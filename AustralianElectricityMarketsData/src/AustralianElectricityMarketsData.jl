@@ -11,6 +11,7 @@ using DuckDB, DBInterface
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
     local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS
+using XML
 
 export populate, populate_legacy_archive, get_table, list_available_tables
 export ARCHIVE_MONTH_PARTITION
@@ -25,6 +26,7 @@ include("nemweb_load/parquet.jl")
 include("nemweb_load/download.jl")
 include("nemweb_load/populate.jl")
 include("nemweb_load/legacy.jl")
+include("isp2026/xml.jl")
 
 @doc (@doc AustralianElectricityMarketsCache.HiveConfiguration) HiveConfiguration
 @doc (@doc AustralianElectricityMarketsCache.AEMDB) AEMDB
