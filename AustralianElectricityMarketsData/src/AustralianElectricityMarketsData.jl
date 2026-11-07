@@ -8,6 +8,7 @@ module AustralianElectricityMarketsData
 
 using HTTP, ZipArchives, Dates, Mmap
 using DuckDB, DBInterface
+using DataFrames
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
     local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS
