@@ -61,6 +61,8 @@ against 0.1.3.
 - ISP 2026 PLEXOS XML parsing, per-scenario DuckDB loading and scalar property resolution
   with date, band and active monthly timeslice selection.
 
+- **`acquire_isp_archives`**: A built-in release record for the 2026 ISP archives (canonical filename, AEMO revision, SHA-256 and source URL each), and an acquisition step that matches archives by SHA-256 so a browser's suggested filename does not matter. AEMO serves these to browsers only, so a refused request is collected across every archive and raised once with each browser link and the destination directory.
+
 - `NEMDEConfiguration`: `nem_system(db, NEMDEConfiguration(); date_range)` builds a NEMDE replica
   of the dispatch intervals in `date_range`: unit registrations and loss factors, energy and FCAS
   bids, telemetry and observed state, generic constraints with their CVPs, interconnector loss

@@ -104,13 +104,14 @@ _is_transient_status(status::Integer) =
 
 """
     _fetch_with_retry(url::String; headers = Pair{String, String}[], ok = (200,),
-                      dest = nothing, http_get = HTTP.get) -> HTTP.Response
+                      dest = nothing, http_get = HTTP.get,
+                      max_attempts::Integer = _DOWNLOAD_MAX_ATTEMPTS) -> HTTP.Response
 
 GET `url`, retrying transient failures with exponential backoff.
 
 Throws [`MissingDataError`](@ref) on a non-transient status outside `ok` (404 included), or
 [`TransientDownloadError`](@ref) if a transient failure ([`_is_transient_status`](@ref))
-persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
+persists across `max_attempts` attempts.
 
 # Arguments
 - `url::String`: URL to fetch.
@@ -119,6 +120,8 @@ persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
 - `dest`: When a path, the body is streamed to it, truncated at the start of every attempt,
   instead of being buffered in the response. The file is left in place only on success.
 - `http_get`: The request function.
+- `max_attempts::Integer`: Retry budget, [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) by default; lower it
+  when a failure is known not to be transient.
 
 # Returns
 - `HTTP.Response`: The successful response; its body is empty when `dest` is set.
@@ -126,9 +129,10 @@ persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
 function _fetch_with_retry(
         url::String; headers = Pair{String, String}[], ok = (200,),
         dest::Union{Nothing, String} = nothing, http_get = HTTP.get,
+        max_attempts::Integer = _DOWNLOAD_MAX_ATTEMPTS,
     )
     last_reason = "unknown"
-    for attempt in 1:_DOWNLOAD_MAX_ATTEMPTS
+    for attempt in 1:max_attempts
         transient = false
         response = nothing
         try
@@ -167,7 +171,7 @@ function _fetch_with_retry(
             end
         end
 
-        if transient && attempt < _DOWNLOAD_MAX_ATTEMPTS
+        if transient && attempt < max_attempts
             delay = _DOWNLOAD_BASE_DELAY_S * 2.0^(attempt - 1)
             @warn "Transient download failure; retrying" url reason = last_reason attempt delay_s = delay
             sleep(delay)
@@ -175,7 +179,7 @@ function _fetch_with_retry(
     end
     return throw(
         TransientDownloadError(
-            "$last_reason after $_DOWNLOAD_MAX_ATTEMPTS attempts: $url\n" *
+            "$last_reason after $max_attempts attempts: $url\n" *
                 "NEMWEB is likely rate-limiting. This is NOT a missing month - re-run to gap-fill."
         )
     )
