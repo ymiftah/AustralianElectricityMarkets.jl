@@ -64,6 +64,7 @@ against 0.1.3.
 
 
 - **ISP trace cache**: `build_isp_cache` loads the trace CSVs into `traces` tables keyed by SHA-256, so files with identical content share one table, and records every file and Data File reference in `cache_meta`. Each scenario gains a `trace_bindings` view joining property records to their trace table, and the build fails when a reference does not resolve or resolves ambiguously. The cache layout version is 2; a database built before traces were loaded is rejected and must be rebuilt with force_new = true.
+- **`AustralianElectricityMarketsPortfolio`**: new package for the 2026 ISP PLEXOS portfolio, pinned to `PowerSystemsInvestmentsPortfolios` revision `c1150d6eadaa3d28f36575e7232d8d77dc722cca`, with its own test project and CI workflow. It resolves in its own environment rather than the root workspace, because PSIP requires HTTP 1.x while the workspace resolves 2.7.1; its PowerSystems and InfrastructureSystems pins are the same revisions the workspace uses.
 
 - `NEMDEConfiguration`: `nem_system(db, NEMDEConfiguration(); date_range)` builds a NEMDE replica
   of the dispatch intervals in `date_range`: unit registrations and loss factors, energy and FCAS

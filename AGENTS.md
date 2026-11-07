@@ -2,7 +2,7 @@
 
 Julia monorepo that turns AEMO **NEMWEB (MMSDM)** market data into **PowerSystems.jl** `System`s and
 solves NEM dispatch replicas of them with **PowerSimulations.jl**. It is a Julia 1.13 workspace of
-four packages sharing the root `Manifest.toml`:
+four packages sharing the root `Manifest.toml`, plus one standalone package with its own manifest:
 
 | Package | Path | Responsible for |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ four packages sharing the root `Manifest.toml`:
 | `AustralianElectricityMarketsData` | `AustralianElectricityMarketsData/` | NEMWEB download and Hive-partitioned parquet population. Depends on Cache, with no AEM, AEMSim or PowerSystems dependency. |
 | `AustralianElectricityMarkets` | repo root (`src/`) | Domain types, Readers submodule, PSY system construction and modification, attached-data accessors, per-interval NEM inputs and market-rule tables (CVP factors, MPC). Depends on Cache, with no Data or Simulations dependency. |
 | `AustralianElectricityMarketsSimulations` | `AustralianElectricityMarketsSimulations/` | NEMDE problems in PSI: `AbstractNEMDispatch` device formulations (batteries included), FCAS market and trapezium formulations, NEM constraint formulations, NEMDE template builder and its presets, decision-model constructor and pre-flight checks. The overnight batch runner is in `scripts/batch_run.jl`. |
+| `AustralianElectricityMarketsPortfolio` | `AustralianElectricityMarketsPortfolio/` | 2026 ISP PLEXOS portfolio package, currently a scaffold. Intended to hold the ISP source records, PLEXOS property resolution and an `AEMInvestmentPortfolio` wrapping a `PSIP.Portfolio`. Depends on Cache, with no Data, AEM or Simulations dependency. Standalone: its own `Manifest.toml`, because PSIP requires HTTP 1.x while the workspace resolves 2.7.1. |
 
 ## Quick start
 
@@ -36,6 +37,7 @@ julia --project -e 'using Pkg; Pkg.test()'                                      
 julia --project=AustralianElectricityMarketsCache -e 'using Pkg; Pkg.test()'       # Cache suite
 julia --project=AustralianElectricityMarketsData -e 'using Pkg; Pkg.test()'        # Data suite
 julia --project=AustralianElectricityMarketsSimulations -e 'using Pkg; Pkg.test()' # Simulations suite
+julia --project=AustralianElectricityMarketsPortfolio -e 'using Pkg; Pkg.test()'   # Portfolio suite
 julia --project=docs docs/make.jl            # Literate + Documenter/Vitepress
 pre-commit run -a                            # Runic + markdownlint + yamlfmt (CI "Linting" job)
 # Real-data integration suite: local only (not in Pkg.test or CI), reads ~/.nemdb_cache
@@ -43,10 +45,11 @@ julia --project=AustralianElectricityMarketsSimulations/test \
     AustralianElectricityMarketsSimulations/test/real_data/runtests.jl [hive_location]
 ```
 
-All four suites run on generated test data and never hit the network. Each package has
-its own CI workflow with native `paths` filters including its source dependencies and shared
-fixtures. Dependency or test CI changes and tags run all packages. Manual dispatch tests the
-selected workflow's package. See the README's continuous integration section.
+The four workspace suites run on generated test data and never hit the network; the Portfolio
+suite is a package-load and Aqua check in its own environment. Each package has its own CI
+workflow with native `paths` filters including its source dependencies, plus the shared fixtures
+where a suite uses them. Dependency or test CI changes and tags run all packages. Manual dispatch
+tests the selected workflow's package. See the README's continuous integration section.
 
 **Run only the test groups your change touches.** The root and Simulations runners take group
 names (listed in `TEST_GROUPS` at the top of each `runtests.jl`; no arguments runs everything):
