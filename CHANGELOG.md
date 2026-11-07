@@ -63,6 +63,8 @@ against 0.1.3.
   with date, band and active monthly timeslice selection.
 
 
+- **ISP trace cache**: `build_isp_cache` loads the trace CSVs into `traces` tables keyed by SHA-256, so files with identical content share one table, and records every file and Data File reference in `cache_meta`. Each scenario gains a `trace_bindings` view joining property records to their trace table, and the build fails when a reference does not resolve or resolves ambiguously. The cache layout version is 2; a database built before traces were loaded is rejected and must be rebuilt with force_new = true.
+
 - `NEMDEConfiguration`: `nem_system(db, NEMDEConfiguration(); date_range)` builds a NEMDE replica
   of the dispatch intervals in `date_range`: unit registrations and loss factors, energy and FCAS
   bids, telemetry and observed state, generic constraints with their CVPs, interconnector loss
