@@ -1,8 +1,12 @@
 # ── Table specifications ─────────────────────────────────────────────────────
 
-# Ordered table specifications — single source of truth for all NEMWEB tables.
-# To add a new table: add one entry here. Nothing else changes.
-const _TABLE_SPECS = [
+"""
+    TABLE_SPECS
+
+The ordered specifications of every supported NEMWEB table: name, cached columns, sort columns, partitions and
+month filter. Adding a table means adding one entry here; [`TABLE_SPECS_BY_NAME`](@ref) is derived from it.
+"""
+const TABLE_SPECS = [
     (
         name = "DISPATCHREGIONSUM",
         columns = [
@@ -342,20 +346,20 @@ const _TABLE_SPECS = [
 ]
 
 
-# O(1) lookup by table symbol, derived from _TABLE_SPECS — not a separate source of truth.
-const _TABLE_SPECS_BY_NAME = Dict(Symbol(spec.name) => spec for spec in _TABLE_SPECS)
+"The entries of [`TABLE_SPECS`](@ref) keyed by table `Symbol`."
+const TABLE_SPECS_BY_NAME = Dict(Symbol(spec.name) => spec for spec in TABLE_SPECS)
 
 
-# ── AEMDB-based lookup and populate — public API ─────────────────────────────
+# ── AEMDB-based lookup and populate: public API ─────────────────────────────
 
 """
     get_table(db::AEMDB, table_name::Symbol) -> DataSource
 
 Build the `DataSource` for `table_name`, rooted at `db.config.hive_location`.
-Available tables are listed in `_TABLE_SPECS` / `list_available_tables()`.
+Available tables are listed in `TABLE_SPECS` / `list_available_tables()`.
 """
 function get_table(db::AEMDB, table_name::Symbol)::DataSource
-    spec = get(_TABLE_SPECS_BY_NAME, table_name) do
+    spec = get(TABLE_SPECS_BY_NAME, table_name) do
         throw(ArgumentError("Table $table_name not found. Available: $(list_available_tables())"))
     end
     return DataSource(
@@ -370,7 +374,7 @@ end
 """
     list_available_tables() -> Vector{String}
 
-List all NEMWEB tables known to `_TABLE_SPECS`.
+List all NEMWEB tables known to `TABLE_SPECS`.
 
 # Examples
 ```julia
@@ -378,4 +382,4 @@ tables = list_available_tables()
 println("Available tables: \$tables")
 ```
 """
-list_available_tables()::Vector{String} = [spec.name for spec in _TABLE_SPECS]
+list_available_tables()::Vector{String} = [spec.name for spec in TABLE_SPECS]

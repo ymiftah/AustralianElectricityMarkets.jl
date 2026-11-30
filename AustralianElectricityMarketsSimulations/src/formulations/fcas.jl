@@ -639,7 +639,7 @@ end
     _fcas_band_labels(offers, svc::FCASService) -> Vector{String}
 
 Band labels `"1"` to `"n"`, `n` the most bands any offer in `offers` has over the whole of its
-offer curve series (the `offer_curves` series of its bid, see `_fcas_offer_key`), at least 1.
+offer curve series (the `offer_curves` series of its bid, see `fcas_offer_key`), at least 1.
 
 # Returns
 `Vector{String}`.
@@ -647,7 +647,7 @@ offer curve series (the `offer_curves` series of its bid, see `_fcas_offer_key`)
 function _fcas_band_labels(offers, svc::FCASService)
     n = 1
     for (device, decremental) in offers
-        key = AustralianElectricityMarkets._fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))
+        key = AustralianElectricityMarkets.fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))
         curves::Vector{IS.PiecewiseStepData} = PSY.get_time_series_values(PSY.SingleTimeSeries, device, IS.get_name(key))
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), curves))
     end
@@ -736,7 +736,7 @@ function _add_fcas_band_costs!(container::PSI.OptimizationContainer, group, svc:
     invariant = _invariant_objective(container)
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
-        bid = AustralianElectricityMarkets._fcas_side_bid(device, get_bid_type(svc), offer_side(decremental))
+        bid = AustralianElectricityMarkets.fcas_side_bid(device, get_bid_type(svc), offer_side(decremental))
         prices = isnothing(bid) ? nothing : bid.band_prices
         isnothing(prices) && throw(
             ArgumentError("$dname has no $(get_bid_type(svc)) band prices; run the NEMDE input stage."),
@@ -777,7 +777,7 @@ function PSI.construct_service!(
         for group in groups, (device, _) in group.offers
             dname = PSY.get_name(device)
             upper_service = fcas_upper_regulation_service(device)
-            lower_service = _other_regulation(upper_service)
+            lower_service = other_regulation(upper_service)
             for t in time_steps
                 upper_reg = _device_regulation_target(container, device, upper_service, t)
                 isnothing(upper_reg) || JuMP.add_to_expression!(upper_lhs[dname, t], 1.0, upper_reg)

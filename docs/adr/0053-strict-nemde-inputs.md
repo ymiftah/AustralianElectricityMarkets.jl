@@ -11,7 +11,7 @@ Accepted. Run entry points named in the original decision were replaced by [0061
 
 ## How
 
-- MNSP (`set_mnsp_offers!`): status comes from effective-dated `INTERCONNECTORCONSTRAINT.ICTYPE`, not from whether offer rows exist. An MNSP needs two registered directional links with compatible endpoints, terminal factors (`LHSFACTOR`), exactly one offer per interval and finite metered flow.
+- MNSP (`attach_mnsp_offers!`): status comes from effective-dated `INTERCONNECTORCONSTRAINT.ICTYPE`, not from whether offer rows exist. An MNSP needs two registered directional links with compatible endpoints, terminal factors (`LHSFACTOR`), exactly one offer per interval and finite metered flow.
 - Energy bids (`_check_nemde_energy_bid_coverage`, called by `nem_system` with `NEMDEConfiguration`): every scheduled unit that is available or metered needs an energy offer for every registered interval and direction with a valid `MAXAVAIL`, and every region with a unit needs regional demand for every interval. Non-scheduled units and units not in the system are not validated. A wholesale demand response unit bids `GEN` only.
 - Constraints and dispatch limits (`check_template_against_sys`, `_check_nemde_system_inputs`): throws on missing `DISPATCHCONSTRAINT` intervals, constraints with a NULL weight (default penalty), skipped constraint definitions, dropped unit terms of registered units, and devices with no dispatch-limit series.
 - Participant fixed loadings come from `FIXEDLOAD` inputs, penalised at `FIXED_LOADING_CVP_FACTOR` (380).

@@ -1,7 +1,7 @@
 using AustralianElectricityMarketsData: HiveConfiguration
 using AustralianElectricityMarketsData:
-    DataSource, get_table, MissingDataError, TransientDownloadError, _TABLE_SPECS, ARCHIVE_MONTH_PARTITION,
-    _extract_d_lines, _csv_to_parquet, _new_duckdb_connection, _get_archive, NEMWEB_URL, NEMWEB_URL_ALT,
+    DataSource, get_table, MissingDataError, TransientDownloadError, TABLE_SPECS, ARCHIVE_MONTH_PARTITION,
+    _extract_d_lines, _csv_to_parquet, new_duckdb_connection, _get_archive, NEMWEB_URL, NEMWEB_URL_ALT,
     _month_filter_bounds, _csv_field, _fetch_with_retry, _download_and_cache
 using DataFrames, Dates, Logging, ZipFile, DuckDB, DBInterface, HTTP, Test
 
@@ -55,7 +55,7 @@ end
 
 # A Hive-partitioned parquet dataset read back into a DataFrame.
 function _read_parquet_file(parquet_path)
-    conn = _new_duckdb_connection()
+    conn = new_duckdb_connection()
     try
         return DBInterface.execute(conn, "SELECT * FROM read_parquet('$parquet_path', hive_partitioning=true)") |> DataFrame
     finally
@@ -203,7 +203,7 @@ end
         println(io, "D,TEST,DISPATCHPRICE,1,NSW1,1.0")
     end
     zip_path = make_zip_with_csv(tmp)
-    tmp_dir = AustralianElectricityMarketsData._local_tmp_dir()
+    tmp_dir = AustralianElectricityMarketsData.local_tmp_dir()
     before = Set(readdir(tmp_dir))
     try
         @test_throws MissingDataError _extract_d_lines(zip_path)
@@ -236,7 +236,7 @@ end
     csv1 = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0")])
     zip1 = make_zip_with_csv(csv1)
     zip2 = make_zip_no_csv()  # second part fails, after the first part's bytes are already combined
-    tmp_dir = AustralianElectricityMarketsData._local_tmp_dir()
+    tmp_dir = AustralianElectricityMarketsData.local_tmp_dir()
     before = Set(readdir(tmp_dir))
     try
         @test_throws MissingDataError _extract_d_lines([zip1, zip2])
@@ -250,7 +250,7 @@ end
     csv1 = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0")])
     csv2 = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP", "EXTRA"], [("VIC1", "2.0", "9")])
     zip1, zip2 = make_zip_with_csv(csv1), make_zip_with_csv(csv2)
-    tmp_dir = AustralianElectricityMarketsData._local_tmp_dir()
+    tmp_dir = AustralianElectricityMarketsData.local_tmp_dir()
     before = Set(readdir(tmp_dir))
     try
         @test_throws ArgumentError _extract_d_lines([zip1, zip2])
@@ -503,7 +503,7 @@ end
 @testset "MNSP and fast-start table specs: every non-key text column is typed explicitly" begin
     text_columns = Set(["PARTICIPANTID", "LINKID", "ENTRYTYPE", "INTERCONNECTORID", "DUID"])
     for name in ("MNSP_DAYOFFER", "MNSP_BIDOFFERPERIOD", "DISPATCH_MNSPBIDTRK")
-        spec = only(filter(s -> s.name == name, _TABLE_SPECS))
+        spec = only(filter(s -> s.name == name, TABLE_SPECS))
         for col in spec.columns
             col in text_columns && continue
             @test haskey(AustralianElectricityMarketsData.COLUMN_TYPES, col)
@@ -514,7 +514,7 @@ end
             "DISPATCHINTERCONNECTORRES" => ["FCASEXPORTLIMIT", "FCASIMPORTLIMIT"],
             "DISPATCHLOAD" => ["DISPATCHMODETIME"],
         )
-        spec = only(filter(s -> s.name == table, _TABLE_SPECS))
+        spec = only(filter(s -> s.name == table, TABLE_SPECS))
         @test issubset(cols, spec.columns)
         @test all(c -> AustralianElectricityMarketsData.COLUMN_TYPES[c] != String, cols)
     end

@@ -142,14 +142,14 @@ end
 """
     NEMOfferCost(; energy = NEMEnergyBid[], fcas = NEMFCASBid[])
 
-The operation cost of a NEM unit: the bids it makes, as AEMO bid them. `NEMOfferCost()` is the offer
-of a unit that bids nothing.
+The offer of a NEM unit: the bids it makes, as AEMO bid them, held in its [`NEMUnitData`](@ref) rather than
+in the device's `operation_cost`. `NEMOfferCost()` is the offer of a unit that bids nothing.
 
 # Fields
 - `energy`: at most one [`NEMEnergyBid`](@ref) per direction.
 - `fcas`: at most one [`NEMFCASBid`](@ref) per `(service, direction)`.
 """
-mutable struct NEMOfferCost <: PSY.OperationalCost
+mutable struct NEMOfferCost <: PSY.DeviceParameter
     energy::Vector{NEMEnergyBid}
     fcas::Vector{NEMFCASBid}
 end

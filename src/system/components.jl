@@ -296,7 +296,7 @@ println(branch_df)
 """
 function get_batteries_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
-    # TODO make assumptions when technology or efficiency is missing ?
+    # A battery without a technology or storage efficiency is left out.
     batteries = @chain units begin
         dropmissing([:TECHNOLOGY, :STORAGEIMPORTEFFICIENCYFACTOR])
         subset(:TECHNOLOGY => ByRow(==(PrimeMovers.BA)))
@@ -321,7 +321,7 @@ function get_batteries_dataframe(bus_df, units)
         )
         dropmissing!
     end
-    unique!(batteries) # TODO verify where duplication happens
+    unique!(batteries) # a battery registered more than once in the window keeps one row
     return batteries
 end
 
@@ -637,7 +637,7 @@ function _set_isp_generation_costs!(sys, gen_df)
         groupby(fixed_opex_df, :primemover),
         :fixed_opex_aud_kw_year => median ∘ skipmissing => :fixed_opex_aud_kw_year_pm,
     )
-    # TODO scenario and year are hardcoded, work on interface
+    # Thermal costs use the 2025 ISP Step Change scenario.
     affine_heatrates = read_isp_thermal_costs_parameters(2025, "Step Change")
 
     costs = @chain gen_df begin

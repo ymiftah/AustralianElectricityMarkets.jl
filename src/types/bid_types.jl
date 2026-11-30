@@ -25,16 +25,18 @@ markets (`RAISE1SEC`, `LOWER1SEC`, `RAISE6SEC`, `LOWER6SEC`, `RAISE60SEC`, `LOWE
 """ BidType
 
 
-# The 8 contingency FCAS markets: very fast (1 s), fast (6 s), slow (60 s) and delayed (5 min), raise and lower.
+"The eight contingency FCAS markets: very fast (1 s), fast (6 s), slow (60 s) and delayed (5 min), raise and lower."
 const FCAS_CONTINGENCY_MARKETS = (
     BidType.RAISE1SEC, BidType.LOWER1SEC, BidType.RAISE6SEC, BidType.LOWER6SEC, BidType.RAISE60SEC,
     BidType.LOWER60SEC, BidType.RAISE5MIN, BidType.LOWER5MIN,
 )
 
 
+"The two regulation FCAS markets, `RAISEREG` and `LOWERREG`."
 const FCAS_REGULATION_MARKETS = (BidType.RAISEREG, BidType.LOWERREG)
 
 
+"The ten FCAS markets: [`FCAS_CONTINGENCY_MARKETS`](@ref) then [`FCAS_REGULATION_MARKETS`](@ref)."
 const FCAS_BID_TYPES = (FCAS_CONTINGENCY_MARKETS..., FCAS_REGULATION_MARKETS...)
 
 

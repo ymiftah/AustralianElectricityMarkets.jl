@@ -4,6 +4,12 @@
 # '=').
 IS.@scoped_enum(ConstraintSense, LE = 1, GE = 2, EQ = 3)
 
+@doc """
+    ConstraintSense
+
+The sense of a [`GenericConstraint`](@ref), AEMO's `CONSTRAINTTYPE`: `LE` (`<=`), `GE` (`>=`) or `EQ` (`=`).
+""" ConstraintSense
+
 
 """
 Abstract supertype for one linear term on a [`GenericConstraint`](@ref)'s LHS. Concrete subtypes

@@ -32,7 +32,7 @@ Whether `table_name` has at least one parquet file in the cache. A glob matching
 `false`; a failure to check (credentials, network, corrupt parquet) raises DuckDB's exception.
 """
 function _table_is_cached(db, table_name::Symbol)
-    hive_root = _parse_hive_root(db.config)
+    hive_root = parse_hive_root(db.config)
     df = _query(db, "SELECT COUNT(*) AS n FROM glob('$hive_root/$table_name/**/*.parquet')")
     return df.n[1] > 0
 end

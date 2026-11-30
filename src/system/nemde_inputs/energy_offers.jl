@@ -1,7 +1,7 @@
 # Throws when two FCAS bids of one service map to the same side of a unit: only the first is read.
 function _check_fcas_bid_sides(sys::PSY.System)
     for device in _bidding_devices(sys)
-        cost = _nem_offer_cost(device)
+        cost = nem_offer_cost(device)
         isnothing(cost) && continue
         seen = Set{Tuple{BidType, OfferSide}}()
         for bid in get_fcas_bids(cost)
@@ -35,10 +35,10 @@ service map to the same side of a unit, or when an energy bid is static rather t
 function _set_referred_energy_offers!(sys::PSY.System, grid = _nemde_grid(sys))
     _check_fcas_bid_sides(sys)
     for device in _bidding_devices(sys)
-        cost = _nem_offer_cost(device)
+        cost = nem_offer_cost(device)
         isnothing(cost) && continue
         for side in energy_offer_sides(device)
-            bid = _energy_bid(cost, side)
+            bid = energy_bid(cost, side)
             isnothing(bid) && continue
             curves = _values_on_grid(device, bid.offer_curves, grid; field = :offer_curves)
             factor = Float64(_loss_factor(device, side))

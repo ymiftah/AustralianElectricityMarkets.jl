@@ -117,7 +117,7 @@ except `fixed_load`, which holds `NaN` so that an unpublished loading is distinc
 and is `nothing` where every row is NULL or zero. Throws `ArgumentError` for a `MAXAVAIL` that is
 missing or not finite.
 """
-function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start_date, resolution, offer_cost = _nem_offer_cost(device))
+function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start_date, resolution, offer_cost = nem_offer_cost(device))
     name = get_name(device)
     rows = view(on_grid, on_grid.HAS_ROW, :)
     bad = findfirst(x -> ismissing(x) || !isfinite(x), rows.MAXAVAIL)
@@ -229,7 +229,7 @@ function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection
         max_avail = series(:max_avail, Float64.(coalesce.(on_grid.MAXAVAIL, 0.0))),
         trapezium = series(:trapezium, _trapezium_on_grid(on_grid)),
     )
-    _set_fcas_bid!(_nem_offer_cost(device), bid)
+    _set_fcas_bid!(nem_offer_cost(device), bid)
     return bid
 end
 
@@ -266,7 +266,7 @@ function _bid_device_energy!(sys, device, groups, grid, start_date, resolution)
         set_available!(device, false)
         return false
     end
-    unit = _nem_unit_data(device)
+    unit = nem_unit_data(device)
     isnothing(unit) && throw(
         ArgumentError("set_market_bids!: $name has no NEM unit data; build it with nem_system"),
     )

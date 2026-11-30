@@ -2,7 +2,7 @@
 
 
 """
-    _has_fixed_load_bid(device) -> Bool
+    has_fixed_load_bid(device) -> Bool
 
 Whether `device` has an energy bid carrying a fixed loading on either side.
 
@@ -12,8 +12,8 @@ Whether `device` has an energy bid carrying a fixed loading on either side.
 # Returns
 `Bool`.
 """
-function _has_fixed_load_bid(device)
-    cost = _nem_offer_cost(device)
+function has_fixed_load_bid(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return false
     return any(b -> !isnothing(b.fixed_load), get_energy_bids(cost))
 end
@@ -25,7 +25,7 @@ end
 function _unobserved_stamp_mask(device, stamps::AbstractVector{DateTime})
     n = length(stamps)
     is_non_scheduled_load(device) && return fill(true, n)
-    unit = _nem_unit_data(device)
+    unit = nem_unit_data(device)
     registration = isnothing(unit) ? nothing : unit.registration
     isnothing(registration) && return fill(false, n)
     return [!_is_registered(registration, t) for t in stamps]
@@ -158,7 +158,7 @@ function _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys))
         observed.initial_mw isa IS.StaticTimeSeriesKey || return
         initial = _initial_mw_series(device, grid)
         PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.initial_mw, first(grid), initial, step(grid)))
-        _has_fixed_load_bid(device) || return
+        has_fixed_load_bid(device) || return
         steps = _fixed_load_step_series(device, grid)
         fixed = [step.target / base for step in steps]
         invoked = [step.invoked ? 1.0 : 0.0 for step in steps]

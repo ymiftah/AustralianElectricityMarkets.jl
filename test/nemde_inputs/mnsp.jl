@@ -5,7 +5,7 @@
     @test AEM.mnsp_fixed_load(-120.0) == (-120.0, 1.0)
 end
 
-# A mock hive with the Basslink flow rows of the MNSP tests, so `set_mnsp_offers!` reads its metered flow.
+# A mock hive with the Basslink flow rows of the MNSP tests, so `attach_mnsp_offers!` reads its metered flow.
 function _mnsp_mock_hive()
     hive = joinpath(mktempdir(), "hive")
     create_mock_data(hive)
@@ -28,7 +28,7 @@ const _MNSP_WINDOW = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1,
 # The MNSP system of `db` with its offers attached, and the fixed-loading series written by the writer.
 function _mnsp_fixed_load_system(db)
     sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-    set_mnsp_offers!(sys, db, _MNSP_WINDOW)
+    attach_mnsp_offers!(sys, db, _MNSP_WINDOW)
     AustralianElectricityMarkets._set_mnsp_fixed_loads!(sys)
     return sys
 end
@@ -39,7 +39,7 @@ function _check_mnsp_fixed_loads(sys)
     AEM = AustralianElectricityMarkets
     counts = Dict(:published => 0, :null => 0)
     for ic in PowerSystems.get_components(PowerSystems.AreaInterchange, sys), dir in ("forward", "reverse")
-        bid = AEM._mnsp_bid(ic, dir)
+        bid = AEM.mnsp_bid(ic, dir)
         isnothing(bid) && continue
         names = AEM.NEM_MNSP_FIXED_LOAD_SERIES
         value_name, invoked_name = getproperty(names, Symbol(dir, "_value")), getproperty(names, Symbol(dir, "_invoked"))

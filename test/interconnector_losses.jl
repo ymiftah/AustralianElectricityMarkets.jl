@@ -111,7 +111,7 @@ let
 
     @testset "interconnector_loss_models" begin
         models = @test_logs (:warn, r"no LOSSMODEL breakpoints") match_mode = :any begin
-            interconnector_loss_models(db, as_of)
+            interconnector_loss_models(db; as_of)
         end
         # IC6 is skipped for want of breakpoints, not included as a lossless interconnector.
         @test Set(keys(models)) == Set("IC$i" for i in 1:5)
@@ -142,14 +142,14 @@ let
         ]
         append!(patches, added)
         try
-            coefficients(d) = interconnector_loss_models(db, d)["IC1"].demand_coefficients
+            coefficients(d) = interconnector_loss_models(db; as_of = d)["IC1"].demand_coefficients
             inside = coefficients(as_of)
             # Fills a region the table omits, never overrides a cached one.
             @test inside["NSW1"] == 1.6981e-6
             @test inside["VIC1"] != 0.0
             @test !haskey(coefficients(Date(2025, 2, 1)), "NSW1")
             # A patch for an interconnector with no cached coefficients adds no model.
-            @test !haskey(interconnector_loss_models(db, as_of), "IC_ABSENT")
+            @test !haskey(interconnector_loss_models(db; as_of), "IC_ABSENT")
         finally
             resize!(patches, length(patches) - length(added))
         end
@@ -167,14 +167,14 @@ let
     @testset "no model resolvable throws" begin
         # Every EFFECTIVEDATE postdates this, so nothing resolves - a real "nothing to model"
         # answer is indistinguishable from missing data here, so it must not be returned empty.
-        @test_throws ArgumentError interconnector_loss_models(db, Date(2020, 1, 1))
+        @test_throws ArgumentError interconnector_loss_models(db; as_of = Date(2020, 1, 1))
     end
 
     @testset "attach_interconnector_losses!" begin
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         base_power = get_base_power(sys)
         added, skipped = @test_logs (:warn, r"no resolvable loss model") match_mode = :any begin
-            attach_interconnector_losses!(sys, db, as_of)
+            attach_interconnector_losses!(sys, db; as_of)
         end
         # IC6 has no LOSSMODEL breakpoints, same as interconnector_loss_models above.
         @test Set(added) == Set("IC$i" for i in 1:5)
@@ -185,6 +185,10 @@ let
         # Attached models are per-unitized to sys's base power - not the raw MW breakpoints
         # interconnector_loss_models itself returns (checked above).
         @test attached.breakpoints == [-500.0, -250.0, 0.0, 250.0, 500.0] ./ base_power
+
+        # A repeat call replaces the attached model rather than adding a second one.
+        @test_logs (:warn, r"no resolvable loss model") match_mode = :any attach_interconnector_losses!(sys, db; as_of)
+        @test length(get_supplemental_attributes(InterconnectorLossModel, ic1)) == 1
     end
 
     @testset "per-unit conversion preserves physical losses" begin

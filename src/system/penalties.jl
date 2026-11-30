@@ -209,7 +209,7 @@ end
 
 
 """
-    _financial_year_mpc(t::DateTime) -> Float64
+    financial_year_mpc(t::DateTime) -> Float64
 
 The published Market Price Cap for the financial year of the dispatch interval ending at `t` (a
 `SETTLEMENTDATE`). The interval ending 00:00 on 1 July runs 23:55-00:00 on 30 June, so it takes the
@@ -218,7 +218,7 @@ earlier year's cap.
 # Returns
 A `\$/MWh` value.
 """
-function _financial_year_mpc(t::DateTime)
+function financial_year_mpc(t::DateTime)
     year_start = _financial_year_start(t)
     idx = findfirst(p -> p[1] == year_start, MARKET_PRICE_CAP_BY_FINANCIAL_YEAR)
     isnothing(idx) && throw(

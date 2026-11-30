@@ -111,7 +111,7 @@ end
             [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], [60.0, 80.0],
         )
         cheap = get_component(ThermalStandard, sys, TOY_CHEAP)
-        @test isempty(get_fcas_bids(AEM._nem_offer_cost(cheap)))
+        @test isempty(get_fcas_bids(AEM.nem_offer_cost(cheap)))
         @test !any(startswith("fcas_effective_"), [get_name(k) for k in get_time_series_keys(cheap)])
     end
 

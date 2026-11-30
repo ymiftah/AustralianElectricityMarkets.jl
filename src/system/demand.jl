@@ -4,8 +4,7 @@
 Reads [`read_demand`](@ref) over `date_range` and attaches it to the `PowerLoad` components of `sys`:
 `TOTALDEMAND` as the `"max_active_power"` series and `LOSSDEMAND` as the `"loss_demand"`
 series. Throws an `ArgumentError` if any available load or area has no demand row for an
-interval of `date_range`, or if a demand value is not finite. A second call on the same system throws
-an `ArgumentError` for the series already attached.
+interval of `date_range`, or if a demand value is not finite. A repeat call replaces both series.
 
 # Arguments
 - `sys`: The `PowerSystems.System` object.
@@ -60,7 +59,7 @@ function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
         max_active_power = with_units_base(() -> get_max_active_power(load), sys, "NATURAL_UNITS")
         for (name, column) in (("loss_demand", :LOSSDEMAND), (NEM_SERIES.max_active_power, :TOTALDEMAND))
             values = isnothing(rows) ? zeros(length(stamps)) : Float64.(sort(rows, :SETTLEMENTDATE)[!, column])
-            add_time_series!(
+            replace_single_series!(
                 sys, load,
                 SingleTimeSeries(;
                     name, data = TimeArray(stamps, values ./ max_active_power),

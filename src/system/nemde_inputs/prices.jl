@@ -51,7 +51,7 @@ function _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys))
     # The final stamp of the grid is not a dispatch interval.
     dispatch(curves) = curves[1:(end - 1)]
     for device in _bidding_devices(sys)
-        cost = _nem_offer_cost(device)
+        cost = nem_offer_cost(device)
         isnothing(cost) && continue
         for bid in copy(get_energy_bids(cost))
             side = _energy_offer_side(bid.direction)

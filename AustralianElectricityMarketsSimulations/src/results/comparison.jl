@@ -40,25 +40,31 @@ end
 
 Summarises the paired solved and published values of each table of a [`compare_intervals`](@ref)
 result, one row per metric: `energy_price`, `dispatch_mw`, `interconnector_flow_mw`,
-`interconnector_losses_mw` and `fcas_price`.
+`interconnector_losses_mw` and `fcas_price`. When the published prices carry `RRP`, `energy_price_rrp`
+compares the solved price with it too: unlike `ROP`, it includes AEMO's administered price adjustments.
 
 # Arguments
 - `comparison`: the named tuple returned by [`compare_intervals`](@ref).
 
 # Returns
 A `DataFrame` with columns `metric`, `n_rows`, `n_paired`, `n_missing`, `n_nonfinite`, `mae`, `rmse`,
-`max_abs_gap` and `bias`. Rows with a `missing` or non-finite side are counted and left out of the
-error statistics, which are `missing` when no row pairs. `bias` is the mean solved minus published.
+`max_abs_gap`, `bias`, `tolerance` and `share_within`. Rows with a `missing` or non-finite side are counted
+and left out of the error statistics, which are `missing` when no row pairs. `bias` is the mean solved minus
+published, and `share_within` the share of paired rows whose gap is at most `tolerance`: 0.001 for prices
+(\$/MWh, \$/MW) and 0.01 MW for dispatch, flows and losses.
 """
 function comparison_summary(comparison::NamedTuple)
     rows = NamedTuple[]
-    for (metric, table, solved, published) in (
-            ("energy_price", :prices, :ROP_solved, :ROP_published),
-            ("dispatch_mw", :dispatch, :TOTALCLEARED_solved, :TOTALCLEARED_published),
-            ("interconnector_flow_mw", :interconnectors, :MWFLOW_solved, :MWFLOW_published),
-            ("interconnector_losses_mw", :interconnectors, :MWLOSSES_solved, :MWLOSSES_published),
-            ("fcas_price", :fcas_prices, :ROP_solved, :ROP_published),
-        )
+    metrics = [
+        ("energy_price", :prices, :ROP_solved, :ROP_published, 1.0e-3),
+        ("dispatch_mw", :dispatch, :TOTALCLEARED_solved, :TOTALCLEARED_published, 1.0e-2),
+        ("interconnector_flow_mw", :interconnectors, :MWFLOW_solved, :MWFLOW_published, 1.0e-2),
+        ("interconnector_losses_mw", :interconnectors, :MWLOSSES_solved, :MWLOSSES_published, 1.0e-2),
+        ("fcas_price", :fcas_prices, :ROP_solved, :ROP_published, 1.0e-3),
+    ]
+    "RRP_published" in names(comparison.prices) &&
+        insert!(metrics, 2, ("energy_price_rrp", :prices, :ROP_solved, :RRP_published, 1.0e-3))
+    for (metric, table, solved, published, tolerance) in metrics
         frame = comparison[table]
         gaps = Float64[]
         n_missing, n_nonfinite = 0, 0
@@ -79,6 +85,8 @@ function comparison_summary(comparison::NamedTuple)
                 rmse = paired == 0 ? missing : sqrt(sum(abs2, gaps) / paired),
                 max_abs_gap = paired == 0 ? missing : maximum(abs, gaps),
                 bias = paired == 0 ? missing : sum(gaps) / paired,
+                tolerance,
+                share_within = paired == 0 ? missing : count(g -> abs(g) <= tolerance, gaps) / paired,
             )
         )
     end

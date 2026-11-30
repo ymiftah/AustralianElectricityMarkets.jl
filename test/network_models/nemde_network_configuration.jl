@@ -296,7 +296,7 @@ end
     @test all(has_nem_unit_data, nem_devices)
     @test !any(d -> get_operation_cost(d) isa MarketBidCost, Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys))))
     # Every recorded bid key resolves to a series on its device.
-    bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(d))]
+    bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))]
     @test !isempty(bids)
     @test all(((d, b),) -> has_time_series(d, SingleTimeSeries, b.offer_curves.name) && has_time_series(d, SingleTimeSeries, b.max_avail.name), bids)
 end
@@ -373,7 +373,7 @@ end
         bidders = Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys)))
         @test all(
             length(get_time_series_values(SingleTimeSeries, device, bid.offer_curves.name; ignore_scaling_factors = true)) == length(grid)
-                for device in bidders for bid in AustralianElectricityMarkets.get_fcas_bids(AustralianElectricityMarkets._nem_offer_cost(device))
+                for device in bidders for bid in AustralianElectricityMarkets.get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(device))
         )
     end
 

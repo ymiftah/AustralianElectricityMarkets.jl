@@ -81,7 +81,7 @@ function _get_legacy_archive(
     isnothing(entry) && throw(
         MissingDataError("$member is not in the MMSDM_$(year)_$(lpad(month, 2, '0')).zip archive")
     )
-    tmp_zip = tempname(_local_tmp_dir()) * ".zip"
+    tmp_zip = tempname(local_tmp_dir()) * ".zip"
     write(tmp_zip, zip_readentry(reader, zip_names(reader)[entry]))
     return [tmp_zip]
 end

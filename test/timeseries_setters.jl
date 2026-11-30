@@ -19,6 +19,18 @@
         @test occursin("missing regional demand inputs", err.msg)
     end
 
+    @testset "a repeat demand call replaces the series" begin
+        sys = deepcopy(sys_base)
+        date_range = DateTime(2025, 1, 1, 0, 0):Minute(5):DateTime(2025, 1, 1, 1, 0)
+        demand = AustralianElectricityMarkets.read_demand(db, date_range; resolution = Minute(5))
+        set_demand!(sys, demand, date_range; resolution = Minute(5))
+        load = first(get_components(PowerLoad, sys))
+        first_values = get_time_series_values(SingleTimeSeries, load, "max_active_power")
+        doubled = transform(demand, :TOTALDEMAND => ByRow(x -> 2x) => :TOTALDEMAND)
+        set_demand!(sys, doubled, date_range; resolution = Minute(5))
+        @test get_time_series_values(SingleTimeSeries, load, "max_active_power") ≈ 2 .* first_values
+    end
+
     # Test with different resolutions
     for resolution in [Minute(5), Minute(30)]
         @testset "Resolution: $resolution" begin
@@ -86,7 +98,7 @@
         @test !isempty(devices)
         # One bid per direction, each over the second call's window.
         @test all(devices) do device
-            directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device))]
+            directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device))]
             return !isempty(directions) && allunique(directions) && all(directions) do direction
                 name = AustralianElectricityMarkets.bid_series_name(AustralianElectricityMarkets.BidType.ENERGY, :offer_curves, direction)
                 return get_time_series_timestamps(SingleTimeSeries, device, name)[1] == second_range[1]
@@ -569,7 +581,7 @@
             sys = deepcopy(sys_base)
             set_available!(get_component(ThermalStandard, sys, "ER02"), false)
             set_unit_conditions!(sys, corrupt_cache(:DISPATCHLOAD, frame -> filter!(r -> r.DUID != "ER02", frame)), check_range)
-            @test isnothing(AustralianElectricityMarkets._nem_unit_data(get_component(ThermalStandard, sys, "ER02")).observed_state)
+            @test isnothing(AustralianElectricityMarkets.nem_unit_data(get_component(ThermalStandard, sys, "ER02")).observed_state)
         end
     end
 

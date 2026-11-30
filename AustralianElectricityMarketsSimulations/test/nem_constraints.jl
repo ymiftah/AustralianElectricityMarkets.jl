@@ -439,9 +439,9 @@ end
         DateTime(2025, 7, 1, 0, 5) => 20_300.0, DateTime(2026, 7, 1) => 20_300.0,
         DateTime(2026, 7, 1, 0, 5) => 23_200.0, DateTime(2027, 7, 1) => 23_200.0,
     ]
-    @test AustralianElectricityMarkets._financial_year_mpc.(first.(published)) == last.(published)
-    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets._financial_year_mpc(DateTime(2021, 7, 1))
-    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets._financial_year_mpc(DateTime(2027, 7, 1, 0, 5))
+    @test AustralianElectricityMarkets.financial_year_mpc.(first.(published)) == last.(published)
+    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets.financial_year_mpc(DateTime(2021, 7, 1))
+    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets.financial_year_mpc(DateTime(2027, 7, 1, 0, 5))
 end
 
 @testset "area-balance network model: unpublished year throws, a supplied cap prices the slack" begin

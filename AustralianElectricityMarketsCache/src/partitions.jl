@@ -28,7 +28,7 @@ function _months_from_paths(files)::Vector{Date}
 end
 
 """
-    _cached_months(source::DataSource; conn = nothing) -> Vector{Date}
+    cached_months(source::DataSource; conn = nothing) -> Vector{Date}
 
 The archive months of `source` that hold at least one `.parquet` file, sorted. A local source
 is read with `readdir`; a remote source is listed with one DuckDB `glob()` query over `httpfs`.
@@ -41,7 +41,7 @@ is read with `readdir`; a remote source is listed with one DuckDB `glob()` query
 # Returns
 - `Vector{Date}`: The first day of each cached month.
 """
-function _cached_months(source::DataSource; conn = nothing)::Vector{Date}
+function cached_months(source::DataSource; conn = nothing)::Vector{Date}
     months = Set{Date}()
     if islocal(source)
         pattern = Regex("^$(ARCHIVE_MONTH_PARTITION)=(\\d{4}-\\d{2}-\\d{2})\$")
@@ -69,13 +69,13 @@ need not be contiguous.
 
 # Arguments
 - `source::DataSource`: The table to inspect.
-- `conn`: An open DuckDB connection to reuse for a remote source, see `_cached_months`.
+- `conn`: An open DuckDB connection to reuse for a remote source, see `cached_months`.
 
 # Returns
 - `Union{Nothing, Tuple{Date, Date}}`: The bounds of the cached months, or `nothing`.
 """
 function cached_date_range(source::DataSource; conn = nothing)::Union{Nothing, Tuple{Date, Date}}
-    months = _cached_months(source; conn)
+    months = cached_months(source; conn)
     isempty(months) && return nothing
     return (first(months), Dates.lastdayofmonth(last(months)))
 end
@@ -89,7 +89,7 @@ that is closed afterwards. Returns the value of `f`.
 """
 function _with_connection(f, conn, source::DataSource)
     isnothing(conn) || return f(conn)
-    new_conn = _new_duckdb_connection(get_filesystem(source))
+    new_conn = new_duckdb_connection(get_filesystem(source))
     try
         return f(new_conn)
     finally

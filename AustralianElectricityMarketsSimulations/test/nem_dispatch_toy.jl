@@ -1,4 +1,4 @@
-const NDT_MPC = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+const NDT_MPC = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 const NDT_HOURS = interval_hours(DISPATCH_INTERVAL)
 ndt_alta(; initial = 60.0, ramp_up = 100.0, bands = [(100.0, 20.0)], kwargs...) =
     TOY_CHEAP => toy_unit(100.0, bands; initial, ramp_up, kwargs...)
@@ -169,7 +169,7 @@ end
         0.0,
     )
     out = solve_toy(sys)
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @test out.dispatch_mw[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
     @test out.ramp_slack_mw.up ≈ 1.0 atol = TOY_TOLERANCE
@@ -200,7 +200,7 @@ end
         end,
     )
     out = solve_toy(sys)
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @test out.battery_in_mw[TOY_BATTERY] ≈ 50.0 atol = TOY_TOLERANCE
     # Static ratings impose no bound on either direction's variable.
@@ -244,7 +244,7 @@ end
 end
 
 @testset "penalty ordering: a lower CVP row breaks before a higher one" begin
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @testset "the area balance (150) breaks before the unit ramp (1155)" begin
         # A 100 MW load against a unit that can climb 5 MW from 0: the 95 MW shortfall is cheaper
@@ -452,7 +452,7 @@ end
         ],
         100.0,
     )
-    AustralianElectricityMarkets._nem_unit_data(PSY.get_component(ThermalStandard, sys, TOY_CHEAP)).offer = NEMOfferCost()
+    AustralianElectricityMarkets.nem_unit_data(PSY.get_component(ThermalStandard, sys, TOY_CHEAP)).offer = NEMOfferCost()
     template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)

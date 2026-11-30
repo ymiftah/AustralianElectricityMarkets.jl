@@ -3,7 +3,7 @@
 
 Attaches each available NEM dispatch device's operating condition from one [`read_unit_conditions`](@ref)
 read. The values are `SingleTimeSeries` in AEMO's natural units, and their keys are held in the device's
-[`NEMTelemetry`](@ref) and [`NEMObservedState`](@ref):
+[`NEMTelemetry`](@ref) and [`NEMObservedState`](@ref): `nem_system(db, NEMDEConfiguration(); date_range)` runs it as one stage of the NEMDE build.
 
 - `"telemetry_agc_status"`: `AGCSTATUS`, `0` or `1`.
 - `"telemetry_uigf"`: `UIGF`, MW, for a semi-scheduled unit only.

@@ -26,7 +26,7 @@ struct _FastStartRows{T}
     devices::Vector{T}
     ramp_up::Matrix{Float64}
     ramp_down::Matrix{Float64}
-    # Whole-series reads of the units' fast-start inputs, kept across the steps of the build (see `_cached_window`).
+    # Whole-series reads of the units' fast-start inputs, kept across the steps of the build (see `cached_window`).
     cache::Dict{Any, Any}
 end
 
@@ -179,7 +179,7 @@ end
 # The effective ramp-up rate of `device` at step `t` of the window from `start_time`, system-base per-unit per minute.
 function _ramp_up_rate(device, start_time::DateTime, t::Integer, cache)
     series = NEM_SERIES.ramp_up_rate
-    values = AustralianElectricityMarkets._cached_window(
+    values = AustralianElectricityMarkets.cached_window(
         () -> (
             PSY.get_time_series_timestamps(PSY.SingleTimeSeries, device, series),
             PSY.get_time_series_values(PSY.SingleTimeSeries, device, series; ignore_scaling_factors = true),

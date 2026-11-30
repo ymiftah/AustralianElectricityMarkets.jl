@@ -31,7 +31,7 @@ end
 # The unscaled FCAS trapeziums of `device`'s bid for `service`, in MW, read from the bid series.
 function _raw_trapeziums(device, service::BidType, start, horizon::Integer; decremental::Bool = false)
     AEM = AustralianElectricityMarkets
-    bid = AEM._fcas_side_bid(device, service, AEM.offer_side(decremental))
+    bid = AEM.fcas_side_bid(device, service, AEM.offer_side(decremental))
     stamps = [start + (i - 1) * Minute(5) for i in 1:horizon]
     points = AEM._values_on_grid(device, bid.trapezium, stamps; field = :trapezium)
     max_avail = AEM._values_on_grid(device, bid.max_avail, stamps; field = :max_avail)
@@ -60,7 +60,7 @@ function _fi_add_fcas_offer!(sys, device, stamps, bid_type, trapeziums, bands; d
         service = bid_type, direction, offer_curves = AEM._series_key(device, field(:offer_curves)),
         max_avail = AEM._series_key(device, field(:max_avail)), trapezium = AEM._series_key(device, field(:trapezium)),
     )
-    AEM._set_fcas_bid!(AEM._nem_offer_cost(device), bid)
+    AEM._set_fcas_bid!(AEM.nem_offer_cost(device), bid)
     return
 end
 
@@ -149,7 +149,7 @@ end
                 telemetry = AEM.get_telemetry(device)
                 direction = fcas_bid_direction(device, service)
                 for side in (OfferSide.GEN, OfferSide.LOAD)
-                    isnothing(AEM._fcas_side_bid(device, service, side)) && continue
+                    isnothing(AEM.fcas_side_bid(device, service, side)) && continue
                     decremental = side == OfferSide.LOAD
                     base = get_base_power(sys)
                     raw = [
@@ -213,7 +213,7 @@ end
     bid_limits = _fcas_writer_window(battery, start, 2)
     @test length(bid_limits.energy_gen) == 2 && length(bid_limits.energy_load) == 2
     # Dropping the load-side energy bid leaves a side with no MAXAVAIL: both sides read the static ratings, per-unit of the system base.
-    cost = AEM._nem_offer_cost(battery)
+    cost = AEM.nem_offer_cost(battery)
     filter!(b -> AEM._energy_offer_side(b.direction) != OfferSide.LOAD, cost.energy)
     window = _fcas_writer_window(battery, start, 2)
     limits = (; gen = window.energy_gen, load = window.energy_load)
@@ -274,7 +274,7 @@ end
 
     @testset "a non-scheduled load without an energy bid reads zero availability" begin
         asload = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
-        @test AEM.is_non_scheduled_load(asload) && isempty(AEM.get_energy_bids(AEM._nem_offer_cost(asload)))
+        @test AEM.is_non_scheduled_load(asload) && isempty(AEM.get_energy_bids(AEM.nem_offer_cost(asload)))
         @test all(==(0.0), _energy_limits_mw(asload, start_date, horizon).gen)
     end
 

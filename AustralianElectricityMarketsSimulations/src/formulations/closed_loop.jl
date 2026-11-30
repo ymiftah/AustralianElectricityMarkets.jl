@@ -152,7 +152,7 @@ function PSI.update_parameter_values!(
     param_container = PSI.get_parameter(container, key)
     attributes = PSI.get_attributes(param_container)
     series = attributes isa PSI.TimeSeriesAttributes ? PSI.get_time_series_name(attributes) : nothing
-    family = isnothing(series) ? nothing : AustralianElectricityMarkets._closed_loop_family(series)
+    family = isnothing(series) ? nothing : AustralianElectricityMarkets.closed_loop_family(series)
     # Before the first solve the system state is NaN, so the observed values written at build stand.
     if PSI.get_execution_count(model) < 1 || isnothing(family) || (family.kind == :ramp && !(T <: PSY.Storage))
         _stock_update!(P(), model, key, state, true)
@@ -225,7 +225,7 @@ mutable struct _StateEntry
 end
 
 struct _StateEntries
-    family::AustralianElectricityMarkets._ClosedLoopFamily
+    family::AustralianElectricityMarkets.ClosedLoopFamily
     entries::Vector{_StateEntry}
 end
 
@@ -233,11 +233,11 @@ end
 function _step_value(cache::_ClosedLoopStepCache, inputs, family, t::DateTime, output, name::String, base::Float64)
     if family.kind == :fcas_offer || family.kind == :fcas_ramping
         values = get!(cache.fcas, (inputs, family.bid_type)) do
-            return AustralianElectricityMarkets._closed_loop_fcas_values(inputs, family.bid_type, t, output(name) * base)
+            return AustralianElectricityMarkets.closed_loop_fcas_values(inputs, family.bid_type, t, output(name) * base)
         end
-        return AustralianElectricityMarkets._closed_loop_fcas_select(values, family)
+        return AustralianElectricityMarkets.closed_loop_fcas_select(values, family)
     end
-    return AustralianElectricityMarkets._closed_loop_input(inputs, family, t, output(name) * base)
+    return AustralianElectricityMarkets.closed_loop_input(inputs, family, t, output(name) * base)
 end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`.

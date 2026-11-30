@@ -25,8 +25,18 @@ struct DataSource
 end
 
 
+"""
+    get_filesystem(source::DataSource) -> String
+
+The filesystem of `source`, `"file"`, `"s3"` or `"gs"`, from the scheme of its path.
+"""
 get_filesystem(source::DataSource) = get_filesystem(source.path)
 
+"""
+    islocal(source::DataSource) -> Bool
+
+Whether `source` lives on the local filesystem.
+"""
 islocal(source::DataSource) = islocal(get_filesystem(source))
 
 
@@ -50,7 +60,7 @@ function DataSource(
         table_columns,
         table_sort_by,
         [ARCHIVE_MONTH_PARTITION],
-        joinpath(_parse_hive_root(config), table_name),
+        joinpath(parse_hive_root(config), table_name),
         month_filter_column,
         row_filter,
     )

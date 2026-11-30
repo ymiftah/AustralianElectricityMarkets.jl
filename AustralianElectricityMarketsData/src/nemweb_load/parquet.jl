@@ -101,8 +101,8 @@ function _write_d_lines(
     )::Vector{String}
     # Pre-filtering to D-only lines before DuckDB ever sees the file works around a DuckDB
     # read_csv behavior confirmed directly on a real BIDPEROFFER_D file: feeding it the
-    # *raw* NEMWEB file — narrow C header/trailer + I header rows mixed with wide D rows,
-    # absorbed via null_padding/ignore_errors — produced one MORE row than the true D-row
+    # *raw* NEMWEB file (narrow C header/trailer + I header rows mixed with wide D rows),
+    # absorbed via null_padding/ignore_errors, produced one MORE row than the true D-row
     # count. Filtering happens in this single Julia pass over the decompressed stream
     # instead, rather than shelling out to `grep` or writing the full CSV to disk first.
     reader = ZipReader(Mmap.mmap(zip_path))
@@ -150,7 +150,7 @@ function _extract_d_lines(
         month_filter_column::Union{Nothing, String} = nothing,
         lo::Union{Nothing, String} = nothing, hi::Union{Nothing, String} = nothing,
     )::Tuple{String, Vector{String}}
-    d_path = tempname(_local_tmp_dir()) * ".csv"
+    d_path = tempname(local_tmp_dir()) * ".csv"
     available_cols = String[]
     try
         open(d_path, "w") do out
@@ -177,7 +177,7 @@ function _extract_d_lines(
         month_filter_column::Union{Nothing, String} = nothing,
         lo::Union{Nothing, String} = nothing, hi::Union{Nothing, String} = nothing,
     )::Tuple{String, Vector{String}}
-    combined_path = tempname(_local_tmp_dir()) * ".csv"
+    combined_path = tempname(local_tmp_dir()) * ".csv"
     available_cols = String[]
     try
         open(combined_path, "w") do out

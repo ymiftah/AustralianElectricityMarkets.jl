@@ -91,9 +91,9 @@ end
     )
     @test isempty(_tpl_constrained(results))
     # Energy-only runs have no NEMConstraintLimit dual, so nothing is left out and nothing is warned about.
-    fcas_prices = @test_logs read_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
+    fcas_prices = @test_logs read_solved_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
     @test isempty(fcas_prices)
-    prices = read_prices(results, sys)
+    prices = read_solved_prices(results, sys)
     @test _tpl_price(prices, "1") ≈ 20.0 atol = TOY_TOLERANCE
     @test _tpl_price(prices, "2") > 20.0
 end
@@ -106,7 +106,7 @@ end
     # The energy constraint is out of the requirement scope: it has no dual and is not reported as skipped.
     @test _tpl_constrained(results) == _tpl_fcas_names(sys)
     @test isempty(template_skipped_constraints(sys, template_fcas()))
-    fcas_prices = @test_logs read_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
+    fcas_prices = @test_logs read_solved_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
     @test any(>(0.0), fcas_prices.ROP)
 end
 

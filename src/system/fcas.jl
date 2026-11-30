@@ -35,7 +35,7 @@ Which sides of a `bid_type` FCAS bid `device` carries, read from the [`NEMFCASBi
 An [`FCASBidDirection`](@ref).
 """
 function fcas_bid_direction(device, bid_type::BidType)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return FCASBidDirection.NONE
     sides = Set{OfferSide}()
     for bid in get_fcas_bids(cost)

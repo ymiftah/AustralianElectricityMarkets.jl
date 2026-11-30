@@ -31,7 +31,7 @@ end
 
 
 """
-    _fcas_offer_key(component, service::BidType, side::OfferSide) -> Union{Nothing, IS.StaticTimeSeriesKey}
+    fcas_offer_key(component, service::BidType, side::OfferSide) -> Union{Nothing, IS.StaticTimeSeriesKey}
 
 The key of the offer curve series of `component`'s FCAS bid for `service` on `side`, the `offer_curves`
 field of its [`NEMFCASBid`](@ref), or `nothing` when `component` bids no such FCAS bid or has no
@@ -40,8 +40,8 @@ field of its [`NEMFCASBid`](@ref), or `nothing` when `component` bids no such FC
 # Returns
 `Union{Nothing, IS.StaticTimeSeriesKey}`.
 """
-function _fcas_offer_key(component, service::BidType, side::OfferSide)
-    cost = _nem_offer_cost(component)
+function fcas_offer_key(component, service::BidType, side::OfferSide)
+    cost = nem_offer_cost(component)
     isnothing(cost) && return nothing
     isempty(_fcas_services(component, service)) && return nothing
     bids = get_fcas_bids(cost)
@@ -60,14 +60,14 @@ end
 """
     _fcas_offer_series_name(component, service::BidType, decremental::Bool) -> String
 
-Name of the series [`_fcas_offer_key`](@ref) keys for `component`'s FCAS offer curve, `decremental`
+Name of the series [`fcas_offer_key`](@ref) keys for `component`'s FCAS offer curve, `decremental`
 selecting the load side. Throws `ArgumentError` when that key is absent.
 
 # Returns
 `String`.
 """
 function _fcas_offer_series_name(component, service::BidType, decremental::Bool)
-    key = _fcas_offer_key(component, service, offer_side(decremental))
+    key = fcas_offer_key(component, service, offer_side(decremental))
     isnothing(key) && throw(
         ArgumentError(
             "\"$(get_name(component))\" has no FCAS offer curve for $(string(service))" *

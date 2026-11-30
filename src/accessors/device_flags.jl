@@ -2,8 +2,8 @@
     is_non_scheduled_load(device) -> Bool
 
 Whether `device` is a non-scheduled load: it has no energy bid, and takes part in the market only
-through FCAS offers. A NEM build records this on the load's [`NEMRegistration`](@ref);
-`ext["non_scheduled"]`, written by a stock build, is honoured as an override.
+through FCAS offers. It reads the schedule type of the load's [`NEMRegistration`](@ref) when it has one, and
+otherwise `ext["non_scheduled"]`, which a regional build writes since its loads carry no registration.
 
 # Arguments
 - `device`: any component.
@@ -13,27 +13,24 @@ through FCAS offers. A NEM build records this on the load's [`NEMRegistration`](
 """
 function is_non_scheduled_load(device)
     device isa ControllableLoad || return false
-    get(get_ext(device), "non_scheduled", nothing) === true && return true
-    unit = _nem_unit_data(device)
-    return !isnothing(unit) && !isnothing(unit.registration) && unit.registration.schedule_type == ScheduleType.NON_SCHEDULED
+    has_registration(device) && return get_registration(device).schedule_type == ScheduleType.NON_SCHEDULED
+    return get(get_ext(device), "non_scheduled", nothing) === true
 end
 
 
 """
     is_commissioned(device) -> Bool
 
-Whether `device` is commissioned. A NEM build records it on the device's
-[`NEMRegistration`](@ref); `ext["commissioned"]`, written by a stock build, is honoured as an
-override. Any other device is commissioned.
+Whether `device` is commissioned. It reads the device's [`NEMRegistration`](@ref) when it has one, and
+otherwise `ext["commissioned"]`, which a regional build writes for its non-scheduled loads. A device with
+neither is commissioned.
 
 # Returns
 `Bool`.
 """
 function is_commissioned(device)
-    flag = get(get_ext(device), "commissioned", nothing)
-    isnothing(flag) || return flag === true
-    unit = _nem_unit_data(device)
-    return isnothing(unit) || isnothing(unit.registration) || unit.registration.commissioned
+    has_registration(device) && return get_registration(device).commissioned
+    return get(get_ext(device), "commissioned", true) === true
 end
 
 
@@ -46,7 +43,7 @@ Whether `device` carries a [`NEMRegistration`](@ref), which holds its schedule t
 `Bool`.
 """
 function has_registration(device)
-    unit = _nem_unit_data(device)
+    unit = nem_unit_data(device)
     return !isnothing(unit) && !isnothing(unit.registration)
 end
 

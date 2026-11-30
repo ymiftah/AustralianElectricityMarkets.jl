@@ -9,13 +9,13 @@ of the setters that built it: with a `GenericConstraint` service model, [`get_mi
 dispatch-limit series of the dispatch-limits build (`DISPATCHLOAD`) on every dispatch
 device, the resolution and five-minute alignment of the series keyed by each device's
 [`NEMObservedState`](@ref AustralianElectricityMarkets.NEMObservedState); and, with an [`NEMInterconnectorLoss`](@ref) interchange model, the offers of
-`set_mnsp_offers!` (`INTERCONNECTORCONSTRAINT`, `MNSP_INTERCONNECTOR`, `MNSP_DAYOFFER`,
+`attach_mnsp_offers!` (`INTERCONNECTORCONSTRAINT`, `MNSP_INTERCONNECTOR`, `MNSP_DAYOFFER`,
 `MNSP_BIDOFFERPERIOD`, `DISPATCH_MNSPBIDTRK`) on every available MNSP.
 
 # Arguments
 - `sys`: the `PSY.System` to check.
 - `template`: the `PSI.ProblemTemplate` the run builds.
-- `has_limits`: the predicate for a device's dispatch-limit series, [`_has_nem_dispatch_limits`](@ref) by default.
+- `has_limits`: the predicate for a device's dispatch-limit series, `_has_nem_dispatch_limits` by default.
 
 # Returns
 `nothing`. Throws an `ArgumentError` naming the first incomplete input and how to supply it.
@@ -139,7 +139,7 @@ end
 """
     _check_mnsp_offers(device)
 
-Verifies that `device` carries either none or all of the MNSP keys of `set_mnsp_offers!`, and all of them when
+Verifies that `device` carries either none or all of the MNSP keys of `attach_mnsp_offers!`, and all of them when
 its [`NEMInterconnectorRegistration`](@ref) is `InterconnectorKind.MNSP`, since a partial set cannot be modelled.
 
 # Arguments
@@ -156,7 +156,7 @@ function _check_mnsp_offers(device::PSY.AreaInterchange)
     (required || any(present)) && !all(present) && throw(
         ArgumentError(
             "AreaInterchange $(PSY.get_name(device)) is an MNSP with incomplete directional offer inputs; " *
-                "call set_mnsp_offers! with complete data before dispatch",
+                "call attach_mnsp_offers! with complete data before dispatch",
         ),
     )
     return

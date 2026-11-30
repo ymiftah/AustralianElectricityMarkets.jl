@@ -204,10 +204,20 @@ end
 
 IS.get_internal(unit::NEMUnitData) = unit.internal
 
-# The unit data attached to `device`, or `nothing`; attachment allows at most one.
-_nem_unit_data(::Any) = nothing
+"""
+    nem_unit_data(device) -> Union{Nothing, NEMUnitData}
 
-function _nem_unit_data(device::PSY.Component)
+The [`NEMUnitData`](@ref) attached to `device`, or `nothing` when it carries none or is not a component.
+
+# Arguments
+- `device`: any value; a `PowerSystems.Component` may carry at most one `NEMUnitData`.
+
+# Returns
+`Union{Nothing, NEMUnitData}`.
+"""
+nem_unit_data(::Any) = nothing
+
+function nem_unit_data(device::PSY.Component)
     attached = PSY.get_supplemental_attributes(NEMUnitData, device)::Vector{NEMUnitData}
     return isempty(attached) ? nothing : only(attached)
 end
@@ -223,7 +233,7 @@ Whether `device` carries a [`NEMUnitData`](@ref). `false` for anything that is n
 # Returns
 `Bool`.
 """
-has_nem_unit_data(device) = !isnothing(_nem_unit_data(device))
+has_nem_unit_data(device) = !isnothing(nem_unit_data(device))
 
 """
     attach_nem_unit_data!(sys, device; offer = NEMOfferCost()) -> NEMUnitData
@@ -267,14 +277,14 @@ end
 
 # The unit data of a device, or an `ArgumentError` when it has none.
 function _stock_unit_data(d::PSY.Component, what::AbstractString)
-    unit = _nem_unit_data(d)
+    unit = nem_unit_data(d)
     isnothing(unit) && throw(ArgumentError("$(PSY.get_name(d)) is not a NEM device, so it has no $what"))
     return unit
 end
 
 # The unit data of a device that is about to be written, or an `ArgumentError` when it has none.
 function _writable_unit_data(d::PSY.Component)
-    unit = _nem_unit_data(d)
+    unit = nem_unit_data(d)
     isnothing(unit) &&
         throw(ArgumentError("$(PSY.get_name(d)) has no NEM unit data; attach it with attach_nem_unit_data!"))
     return unit

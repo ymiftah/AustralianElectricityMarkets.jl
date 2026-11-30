@@ -143,7 +143,7 @@ end
 
 # The telemetry or observed state of a toy unit, `nothing` while unset.
 function _toy_unit_field(device, field::Symbol)
-    unit = AustralianElectricityMarkets._nem_unit_data(device)
+    unit = AustralianElectricityMarkets.nem_unit_data(device)
     return isnothing(unit) ? nothing : getfield(unit, field)
 end
 
@@ -583,7 +583,7 @@ function add_toy_fcas_offer!(
         max_avail = AEM._series_key(device, field(:max_avail)), trapezium = AEM._series_key(device, field(:trapezium)),
     )
     prices = AEM._day_band_prices(curves, PSY.get_name(device))
-    AEM._set_fcas_bid!(AEM._nem_offer_cost(device), AEM._with_band_prices(bid, prices))
+    AEM._set_fcas_bid!(AEM.nem_offer_cost(device), AEM._with_band_prices(bid, prices))
     return
 end
 
@@ -616,7 +616,7 @@ function _toy_energy_bid!(
         roc_up = AEM._series_key(device, field(:roc_up)), roc_down = AEM._series_key(device, field(:roc_down)),
         fixed_load = fixed_load_key, fast_start_profile, minimum_load,
     )
-    AEM._set_energy_bid!(AEM._nem_offer_cost(device), bid)
+    AEM._set_energy_bid!(AEM.nem_offer_cost(device), bid)
     current = AEM.has_registration(device) ? AEM.get_registration(device).schedule_type : ScheduleType.SCHEDULED
     set_registration!(device, _toy_registration(; schedule_type = current))
     return
@@ -626,7 +626,7 @@ end
 # NEMDE input stage does for a built system.
 function _toy_set_band_prices!(device)
     AEM = AustralianElectricityMarkets
-    cost = AEM._nem_offer_cost(device)
+    cost = AEM.nem_offer_cost(device)
     for bid in copy(AEM.get_energy_bids(cost))
         view = AEM._energy_offer_view(device, AEM._energy_offer_side(bid.direction))
         isnothing(view) && continue

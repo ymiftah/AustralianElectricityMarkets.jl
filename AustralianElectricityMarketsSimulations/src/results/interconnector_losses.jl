@@ -78,7 +78,7 @@ with a solved flow. The reference is the full curve stored on the `System`, so u
 # Returns
 A `DataFrame` with columns `interconnector`, `DateTime`, `flow_mw`, `solved_loss_mw`, `curve_loss_mw`,
 `gap_mw` (MW) and `weighted_loss_price` (`\$/MWh`), where `weighted_loss_price` is
-`share * ROP_from + (1 - share) * ROP_to` from [`read_prices`](@ref). The table is empty when the
+`share * ROP_from + (1 - share) * ROP_to` from [`read_solved_prices`](@ref). The table is empty when the
 results hold no interchange flow or no `InterconnectorLossVariable`, as in a lossless run.
 """
 function read_interconnector_loss_gaps(results, sys::PSY.System)
@@ -92,7 +92,7 @@ function read_interconnector_loss_gaps(results, sys::PSY.System)
     end
     frames = _read_variable_frames(results, [flow_key, loss_key])
     rows, weights = _interconnector_loss_rows(sys, frames[flow_key], frames[loss_key])
-    prices = read_prices(results, sys)
+    prices = read_solved_prices(results, sys)
     from_prices = select(prices, :SETTLEMENTDATE => :DateTime, :REGIONID => :from_region, :ROP => :price_from)
     to_prices = select(prices, :SETTLEMENTDATE => :DateTime, :REGIONID => :to_region, :ROP => :price_to)
     return @chain rows begin

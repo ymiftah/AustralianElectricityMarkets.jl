@@ -1024,7 +1024,7 @@ fcas_enabled_mw(results, sys, service_name) =
         # Two intervals, so the resolution is read from `results`.
         results = solve_fcas_requirement(sys, ["1_$(string(bid_type))"], ["F_TOY"]; steps = 2)
         @test fcas_enabled_mw(results, sys, "1_$(string(bid_type))") ≈ [5.0, 5.0] atol = FCAS_TOY_TOLERANCE
-        prices = read_fcas_prices(results, sys)
+        prices = read_solved_fcas_prices(results, sys)
         @test prices.REGIONID == ["1", "1"]
         @test prices.BIDTYPE == [bid_type, bid_type]
         @test prices.ROP ≈ [10.0, 10.0] atol = 1.0e-4
@@ -1038,7 +1038,7 @@ end
     sys = fcas_requirement_toy_system([(bid_type, -10.0)], gcs)
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [3.0] atol = FCAS_TOY_TOLERANCE
-    @test read_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [-10.0] atol = 1.0e-4
+    @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [-10.0] atol = 1.0e-4
 end
 
 @testset "constraints naming the same (region, service) sum, and one naming two services feeds both" begin
@@ -1052,7 +1052,7 @@ end
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [5.0] atol = FCAS_TOY_TOLERANCE
     @test fcas_enabled_mw(results, sys, "1_RAISE60SEC") ≈ [7.0] atol = FCAS_TOY_TOLERANCE
     # F_ONE's dual is 10 - 4 = 6 and F_TWO's is 4: RAISE6SEC sums both, RAISE60SEC gets F_TWO's alone.
-    prices = read_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
+    prices = read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
     @test prices.BIDTYPE == [r60, r6]
     @test prices.ROP ≈ [4.0, 10.0] atol = 1.0e-4
 end
@@ -1064,7 +1064,7 @@ end
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"]; use_slacks = true, mpc = 20_300.0)
     weight = get_constraint_weight(get_component(GenericConstraint, sys, "F_TOY"))
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [20.0] atol = FCAS_TOY_TOLERANCE
-    @test read_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [weight * 20_300.0] rtol = 1.0e-6
+    @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [weight * 20_300.0] rtol = 1.0e-6
 end
 
 @testset "a bidirectional Storage regulation unit enters a constraint through its net gen + load target" begin
@@ -1078,20 +1078,20 @@ end
     gen = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_gen")
     load = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_load")
     @test only(gen.value + load.value) * PSY.get_base_power(sys) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
-    @test read_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [15.0] atol = 1.0e-4
+    @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [15.0] atol = 1.0e-4
 end
 
-@testset "read_fcas_prices needs a resolution for one interval, and warns on constraints without a dual" begin
+@testset "read_solved_fcas_prices needs a resolution for one interval, and warns on constraints without a dual" begin
     bid_type = BidType.RAISE6SEC
     gcs = [("F_TOY", ConstraintSense.GE, 5.0, [UnitTerm(TOY_CHEAP, bid_type, 1.0)], [bid_type])]
     sys = fcas_requirement_toy_system([(bid_type, 10.0)], gcs)
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
-    @test_throws ArgumentError read_fcas_prices(results, sys)
+    @test_throws ArgumentError read_solved_fcas_prices(results, sys)
     extra = GenericConstraint(;
         name = "F_UNBUILT", sense = ConstraintSense.GE, rhs = 0.0, fcas_requirements = [FCASRequirement("1", BidType.LOWER6SEC)],
     )
     PSY.add_component!(sys, extra)
-    prices = @test_logs (:warn, r"F_UNBUILT") read_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
+    prices = @test_logs (:warn, r"F_UNBUILT") read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
     @test nrow(prices) == 1
 end
 
@@ -1201,7 +1201,7 @@ end
     )
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"]; steps = 2)
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [5.0, 5.0] atol = FCAS_TOY_TOLERANCE
-    @test read_fcas_prices(results, sys).ROP ≈ [10.0, 10.0] atol = 1.0e-4
+    @test read_solved_fcas_prices(results, sys).ROP ≈ [10.0, 10.0] atol = 1.0e-4
 end
 
 @testset "_fcas_direction_problem: which device types can offer each FCAS direction" begin
@@ -1247,9 +1247,8 @@ function non_scheduled_fcas_sys(; extra! = nothing)
             for key in collect(PSY.get_time_series_keys(load))
                 PSY.remove_time_series!(sys, PSY.get_time_series_type(key), load, PSY.get_name(key))
             end
-            AustralianElectricityMarkets._nem_unit_data(load).offer = NEMOfferCost()
-            PSY.get_ext(load)["non_scheduled"] = true
-            set_registration!(load, _toy_registration())
+            AustralianElectricityMarkets.nem_unit_data(load).offer = NEMOfferCost()
+            set_registration!(load, _toy_registration(; schedule_type = ScheduleType.NON_SCHEDULED))
             zero_availability = AustralianElectricityMarkets.bid_series_name(BidType.ENERGY, :max_avail, AustralianElectricityMarkets.BidDirection.LOAD)
             # The ramp rates are written by the NEMDE input stage from the zero ramp limits set below.
             for name in ("max_active_power", zero_availability)

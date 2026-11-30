@@ -6,6 +6,11 @@ using DuckDB
 using PowerSystems
 using Test
 
+# The tests also exercise the public, unexported names of AustralianElectricityMarkets.
+for name in names(AustralianElectricityMarkets)
+    Base.isexported(AustralianElectricityMarkets, name) || @eval using AustralianElectricityMarkets: $name
+end
+
 const AEMS = AustralianElectricityMarketsSimulations
 
 include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "mock_data.jl"))
@@ -28,6 +33,7 @@ write_mock_interconnector_results(AEM_TEST_NEMDE_HIVE_DIR)
 # Test groups, in run order: name => (testset title, file). Pass group names as arguments to run
 # only those, e.g. `julia --project=test test/runtests.jl fcas_market pipeline`.
 const TEST_GROUPS = [
+    "aqua" => ("Aqua", "aqua.jl"),
     "time_basis" => ("Time basis", "time_basis.jl"),
     "state" => ("AEMSim state types", "state.jl"),
     "psi_compat" => ("PSI compat", "psi_compat.jl"),

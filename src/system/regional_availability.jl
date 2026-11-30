@@ -1,5 +1,5 @@
 """
-    set_regional_availability!(sys, db, date_range; resolution::Dates.Period = Minute(30), intervention::Integer = 0)
+    set_regional_availability!(sys, db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0)
 
 Attaches a `"max_active_power"` series to every available `RenewableGen` and `HydroGen` in
 `sys`, for the economic studies of a [`RegionalNetworkConfiguration`](@ref). Unlike
@@ -23,7 +23,7 @@ series is per-unit of each device's own `max_active_power`. A repeat call replac
 - `date_range`: the intervals to build. Only its first and last values are used, as the half-open
   `first(date_range) <= t < last(date_range)`. The first value must be a multiple of `resolution` on
   the epoch grid, or an `ArgumentError` is thrown.
-- `resolution`: the spacing of the stamps. Defaults to 30 minutes.
+- `resolution`: the spacing of the stamps. Defaults to five minutes.
 - `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
 
 # Returns
@@ -37,7 +37,7 @@ set_regional_availability!(sys, db, Date(2025, 1, 2):Date(2025, 1, 3))
 ```
 """
 function set_regional_availability!(
-        sys, db, date_range; resolution::Dates.Period = Minute(30), intervention::Integer = 0,
+        sys, db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0,
     )
     start = DateTime(first(date_range))
     floor(start, resolution) == start || throw(

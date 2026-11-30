@@ -108,7 +108,7 @@ function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchPro
             "validate_template: the system has no forecasts; build sys with nem_system(db, NEMDEConfiguration(); date_range)",
         ),
     )
-    AustralianElectricityMarkets._check_nemde_availability(sys)
+    AustralianElectricityMarkets.check_nemde_availability(sys)
     template = PSI.get_template(model)
     ext = PSI.get_ext(PSI.get_settings(model))
     t = PSI.get_initial_time(model)

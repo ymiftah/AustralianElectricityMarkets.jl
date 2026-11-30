@@ -13,13 +13,13 @@ end
 # Throws an `ArgumentError` naming `device` unless its derived fixed-loading series are attached and its bids'
 # fixed-loading keys are named as the writer names them.
 function _require_mnsp_fixed_loads(device::PSY.AreaInterchange)
-    for dir in _MNSP_DIRECTIONS
-        bid = _mnsp_bid(device, dir)
+    for dir in MNSP_DIRECTIONS
+        bid = mnsp_bid(device, dir)
         (isnothing(bid) || isnothing(bid.fixed_load)) && continue
         bid.fixed_load isa IS.StaticTimeSeriesKey &&
             _require_key_name(device, bid.fixed_load, getproperty(NEM_MNSP_SERIES, Symbol(dir, "_fixed_load")))
     end
-    for dir in _MNSP_DIRECTIONS, kind in (:value, :invoked)
+    for dir in MNSP_DIRECTIONS, kind in (:value, :invoked)
         name = getproperty(NEM_MNSP_FIXED_LOAD_SERIES, Symbol(dir, "_", kind))
         PSY.has_time_series(device, PSY.SingleTimeSeries, name) || throw(
             ArgumentError(
@@ -46,7 +46,7 @@ end
 
 # Whether `device`'s `direction` bid holds `field` as a key, which must be named `expected`.
 function _mnsp_key_present(device::PSY.AreaInterchange, direction::AbstractString, field::Symbol, expected::AbstractString)
-    bid = _mnsp_bid(device, direction)
+    bid = mnsp_bid(device, direction)
     isnothing(bid) && return false
     key = getproperty(bid, field)
     key isa IS.StaticTimeSeriesKey || return false
@@ -59,11 +59,11 @@ end
 const _MNSP_BID_KEYS = ((:offer_curves, "offer"), (:max_avail, "max_avail"), (:ramp_up, "ramp_rate"))
 
 
-# Whether each of `device`'s MNSP keys is attached, in `_MNSP_DIRECTIONS` order per `_MNSP_BID_KEYS`, then the initial flow.
+# Whether each of `device`'s MNSP keys is attached, in `MNSP_DIRECTIONS` order per `_MNSP_BID_KEYS`, then the initial flow.
 function _mnsp_offer_series_present(device::PSY.AreaInterchange)
     bids = [
         _mnsp_key_present(device, dir, field, getproperty(NEM_MNSP_SERIES, Symbol(dir, "_", suffix)))
-            for dir in _MNSP_DIRECTIONS, (field, suffix) in _MNSP_BID_KEYS
+            for dir in MNSP_DIRECTIONS, (field, suffix) in _MNSP_BID_KEYS
     ]
     observed = PSY.get_supplemental_attributes(NEMMNSPObservedState, device)::Vector{NEMMNSPObservedState}
     initial = !isempty(observed) && only(observed).initial_flow isa IS.StaticTimeSeriesKey
@@ -75,7 +75,7 @@ end
 """
     _has_mnsp_offers(device) -> Bool
 
-Whether `device` carries both links' offer and availability series from `set_mnsp_offers!`.
+Whether `device` carries both links' offer and availability series from `attach_mnsp_offers!`.
 `_check_mnsp_offers` rejects a partial set.
 """
 function _has_mnsp_offers(device::PSY.AreaInterchange)
@@ -99,7 +99,7 @@ end
 """
     _mnsp_link_tlfs(device, direction) -> NamedTuple
 
-The `from` and `to` loss factors of `device`'s `direction` link, as recorded by `set_mnsp_offers!` in its
+The `from` and `to` loss factors of `device`'s `direction` link, as recorded by `attach_mnsp_offers!` in its
 [`NEMMNSPLink`](@ref). Throws `ArgumentError` when either is not positive.
 """
 function _mnsp_link_tlfs(device::PSY.AreaInterchange, direction::AbstractString)
@@ -150,9 +150,9 @@ whole of its offer curves.
 """
 function _mnsp_band_labels(devices)
     n = 1
-    for d in devices, dir in _MNSP_DIRECTIONS
+    for d in devices, dir in MNSP_DIRECTIONS
         _has_mnsp_offers(d) || continue
-        curves = _series_values(d, _mnsp_bid(d, dir).offer_curves)
+        curves = _series_values(d, mnsp_bid(d, dir).offer_curves)
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), curves))
     end
     return string.(1:n)
@@ -200,9 +200,9 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     base_power = PSI.get_base_power(container)
     jm = PSI.get_jump_model(container)
     labels = _mnsp_band_labels(mnsp)
-    directions = collect(_MNSP_DIRECTIONS)
+    directions = collect(MNSP_DIRECTIONS)
 
-    for dir in _MNSP_DIRECTIONS
+    for dir in MNSP_DIRECTIONS
         PSI.add_parameters!(
             container, MNSPBandWidthParameter, devices, device_model;
             meta = dir, time_series_name = _mnsp_offer_series(dir),
@@ -232,20 +232,20 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     band_var = Dict(
         dir => PSI.add_variable_container!(
             container, MNSPLinkBandVariable(), PSY.AreaInterchange, names, labels, time_steps; meta = dir,
-        ) for dir in _MNSP_DIRECTIONS
+        ) for dir in MNSP_DIRECTIONS
     )
     expr = PSI.get_expression(container, PSI.ActivePowerBalance(), PSY.Area)
 
     for d in mnsp
         name = PSY.get_name(d)
         lower_loss, upper_loss = _loss_range(d, loss_models[name])
-        tlf = Dict(dir => _mnsp_link_tlfs(d, dir) for dir in _MNSP_DIRECTIONS)
-        bound = Dict(dir => _mnsp_link_bound(d, dir) for dir in _MNSP_DIRECTIONS)
+        tlf = Dict(dir => _mnsp_link_tlfs(d, dir) for dir in MNSP_DIRECTIONS)
+        bound = Dict(dir => _mnsp_link_bound(d, dir) for dir in MNSP_DIRECTIONS)
         area = (forward = PSY.get_name(PSY.get_from_area(d)), reverse = PSY.get_name(PSY.get_to_area(d)))
         other = (forward = area.reverse, reverse = area.forward)
         for t in time_steps
             direction_var[name, t] = JuMP.@variable(jm, binary = true, base_name = "MNSPLinkDirectionVariable_{$name,$t}")
-            for dir in _MNSP_DIRECTIONS
+            for dir in MNSP_DIRECTIONS
                 for label in labels
                     band_var[dir][name, label, t] = JuMP.@variable(
                         jm, lower_bound = 0.0, base_name = "MNSPLinkBandVariable_{$name,$dir,$label,$t}",
@@ -299,21 +299,21 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     base_power = PSI.get_base_power(container)
     jm = PSI.get_jump_model(container)
     labels = collect(axes(PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, "forward"), 2))
-    directions = collect(_MNSP_DIRECTIONS)
+    directions = collect(MNSP_DIRECTIONS)
 
     link_var = PSI.get_variable(container, MNSPLinkFlowVariable(), PSY.AreaInterchange)
     direction_var = PSI.get_variable(container, MNSPLinkDirectionVariable(), PSY.AreaInterchange)
     link_loss = PSI.get_variable(container, MNSPLinkLossVariable(), PSY.AreaInterchange)
     flow_var = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
     loss_var = PSI.get_variable(container, InterconnectorLossVariable(), PSY.AreaInterchange)
-    band_var = Dict(dir => PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, dir) for dir in _MNSP_DIRECTIONS)
+    band_var = Dict(dir => PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, dir) for dir in MNSP_DIRECTIONS)
     width = Dict(
         dir => PSI.get_parameter(container, MNSPBandWidthParameter(), PSY.AreaInterchange, dir)
-            for dir in _MNSP_DIRECTIONS
+            for dir in MNSP_DIRECTIONS
     )
     max_avail = Dict(
         dir => PSI.get_parameter(container, MNSPMaxAvailParameter(), PSY.AreaInterchange, dir)
-            for dir in _MNSP_DIRECTIONS
+            for dir in MNSP_DIRECTIONS
     )
     container_for(meta) = PSI.add_constraints_container!(
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, directions, time_steps; meta,
@@ -333,14 +333,14 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     for d in mnsp
         name = PSY.get_name(d)
         lower_loss, upper_loss = _loss_range(d, loss_models[name])
-        bound = Dict(dir => _mnsp_link_bound(d, dir) for dir in _MNSP_DIRECTIONS)
-        widths = Dict(dir => PSI.get_parameter_column_refs(width[dir], name) for dir in _MNSP_DIRECTIONS)
-        width_mult = Dict(dir => PSI.get_multiplier_array(width[dir]) for dir in _MNSP_DIRECTIONS)
-        avails = Dict(dir => PSI.get_parameter_column_refs(max_avail[dir], name) for dir in _MNSP_DIRECTIONS)
-        avail_mult = Dict(dir => PSI.get_multiplier_array(max_avail[dir]) for dir in _MNSP_DIRECTIONS)
+        bound = Dict(dir => _mnsp_link_bound(d, dir) for dir in MNSP_DIRECTIONS)
+        widths = Dict(dir => PSI.get_parameter_column_refs(width[dir], name) for dir in MNSP_DIRECTIONS)
+        width_mult = Dict(dir => PSI.get_multiplier_array(width[dir]) for dir in MNSP_DIRECTIONS)
+        avails = Dict(dir => PSI.get_parameter_column_refs(max_avail[dir], name) for dir in MNSP_DIRECTIONS)
+        avail_mult = Dict(dir => PSI.get_multiplier_array(max_avail[dir]) for dir in MNSP_DIRECTIONS)
         for t in time_steps
             forward_on = direction_var[name, t]
-            for dir in _MNSP_DIRECTIONS
+            for dir in MNSP_DIRECTIONS
                 q = link_var[name, dir, t]
                 bands = band_var[dir]
                 for label in labels
@@ -393,11 +393,11 @@ function _add_mnsp_band_costs!(container::PSI.OptimizationContainer, devices, de
     scale = base_power * interval_hours(resolution)
     time_steps = PSI.get_time_steps(container)
     invariant = _invariant_objective(container)
-    for dir in _MNSP_DIRECTIONS
+    for dir in MNSP_DIRECTIONS
         bands = PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, dir)
         for device in mnsp
             name = PSY.get_name(device)
-            prices = _mnsp_bid(device, dir).band_prices
+            prices = mnsp_bid(device, dir).band_prices
             isnothing(prices) && throw(ArgumentError("$name has no MNSP $dir band prices; run the NEMDE input stage."))
             for t in time_steps, (b, label) in enumerate(labels)
                 JuMP.add_to_expression!(invariant, scale * prices[b], bands[name, label, t])

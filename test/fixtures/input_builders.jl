@@ -18,7 +18,7 @@ function constrained_system(db; date_range, intervention::Integer = 0)
     sys, units = nem_network(db; date_range = date_range)
     set_market_bids!(sys, db, date_range)
     add_nem_constraints!(sys, db, date_range; intervention)
-    attach_interconnector_losses!(sys, db, first(date_range))
+    attach_interconnector_losses!(sys, db; as_of = first(date_range))
     return sys, units
 end
 

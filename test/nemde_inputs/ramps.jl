@@ -67,7 +67,7 @@ end
 # The raw FCAS `MAXAVAIL` of `device`'s bids for `service` that `keep` selects, summed per stamp; `NaN` when none.
 function _ramps_bid_avail(device, service::BidType, n::Int, keep)
     AEM = AustralianElectricityMarkets
-    cost = AEM._nem_offer_cost(device)
+    cost = AEM.nem_offer_cost(device)
     bids = isnothing(cost) ? NEMFCASBid[] : [b for b in get_fcas_bids(cost) if b.service == service && keep(b)]
     isempty(bids) && return fill(NaN, n)
     series = [
@@ -169,7 +169,7 @@ end
     base = get_base_power(sys)
     battery = get_component(EnergyReservoirStorage, sys, "BW01")
     n = length(_ramps_raw(battery, NEM_TELEMETRY_SERIES.ramp_up_limit))
-    @test count(b -> b.service == BidType.RAISEREG, get_fcas_bids(AEM._nem_offer_cost(battery))) == 2
+    @test count(b -> b.service == BidType.RAISEREG, get_fcas_bids(AEM.nem_offer_cost(battery))) == 2
     # A telemetered availability above the combined bid leaves the bid sum binding.
     _ramps_set_series!(sys, battery, NEM_TELEMETRY_SERIES.raise_reg_max_avail, 1.0e6)
     _ramps_strip!(sys)

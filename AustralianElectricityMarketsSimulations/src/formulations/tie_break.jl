@@ -25,7 +25,7 @@ an interval and bands empty throughout the unit's offer series are left out.
 `Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}`.
 """
 function _tie_break_bands(container::PSI.OptimizationContainer, sys::PSY.System)
-    active = _tie_break_active_bands(sys)
+    active = tie_break_active_bands(sys)
     groups = Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}()
     for (key, variables) in PSI.get_variables(container)
         PSI.IS.Optimization.get_entry_type(key) === EnergyOfferBandVariable || continue

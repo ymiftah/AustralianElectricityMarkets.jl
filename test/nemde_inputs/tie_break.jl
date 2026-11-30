@@ -41,9 +41,9 @@ function _tb_units(sys, side, n::Int)
     candidates = PowerSystems.Component[]
     for device in AEM._bidding_devices(sys)
         PowerSystems.get_available(device) || continue
-        cost = AEM._nem_offer_cost(device)
+        cost = AEM.nem_offer_cost(device)
         isnothing(cost) && continue
-        isnothing(AEM._energy_bid(cost, side)) && continue
+        isnothing(AEM.energy_bid(cost, side)) && continue
         push!(candidates, device)
     end
     length(candidates) >= n || error("fewer than $n available units bid on $side")
@@ -100,7 +100,7 @@ end
     services = collect(PowerSystems.get_components(EnergyTieBreak, sys))
     @test length(services) == 1
     service = only(services)
-    has_bid(d) = !isnothing(AEM._nem_offer_cost(d)) && !isempty(AEM.get_energy_bids(AEM._nem_offer_cost(d)))
+    has_bid(d) = !isnothing(AEM.nem_offer_cost(d)) && !isempty(AEM.get_energy_bids(AEM.nem_offer_cost(d)))
     expected = [
         PowerSystems.get_name(d) for d in PowerSystems.get_available_components(PowerSystems.StaticInjection, sys) if has_bid(d)
     ]
@@ -158,7 +158,7 @@ end
     AEM = AustralianElectricityMarkets
     sys = _tb_strip!(deepcopy(_TB_SYS))
     AEM._set_tie_break!(sys)
-    @test isempty(AEM._tie_break_active_bands(sys))
+    @test isempty(AEM.tie_break_active_bands(sys))
     for device in PowerSystems.get_components(PowerSystems.StaticInjection, sys)
         @test !any(k -> startswith(PowerSystems.IS.get_name(k), "tie_break_scale_"), PowerSystems.get_time_series_keys(device))
     end

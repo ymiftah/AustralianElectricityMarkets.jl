@@ -9,7 +9,7 @@ ramp rows of the fast-start units starting in mode 0, 1 or 2. The dispatch run, 
 run's energy targets through a `PSI.FixValueFeedforward` and holds each fast-start unit to the inflexibility
 profile of its end mode, elastic at `FAST_START_CVP_FACTOR` times the Market Price Cap, with the ramp rows of that
 end mode. Prices and results are the dispatch run's. Without a fast-start unit, or with `fast_start = false`, the
-sequence holds one model, named `name`, built as [`PSI.DecisionModel{M}`](@ref) builds it, with no inflexibility
+sequence holds one model, named `name`, built as `PSI.DecisionModel{M}` builds it, with no inflexibility
 profile.
 
 # Arguments
@@ -20,7 +20,7 @@ profile.
 - `commitment_name`: the name of the commitment run.
 - `fast_start`: run NEMDE's two fast-start runs when `sys` has a fast-start unit; `false` builds the single model.
 - `ini_cond_chronology`: the initial-condition chronology of the sequence.
-- `kwargs...`: keyword arguments of [`PSI.DecisionModel{M}`](@ref), e.g. `optimizer`, `initial_time` and
+- `kwargs...`: keyword arguments of `PSI.DecisionModel{M}`, e.g. `optimizer`, `initial_time` and
   `market_price_cap`, given to both models.
 
 # Returns

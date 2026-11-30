@@ -7,6 +7,11 @@ using Chain
 using DataFrames: nrow, DataFrame
 using PowerSystems
 
+# The tests also exercise the public, unexported names of AustralianElectricityMarkets.
+for name in names(AustralianElectricityMarkets)
+    Base.isexported(AustralianElectricityMarkets, name) || @eval using AustralianElectricityMarkets: $name
+end
+
 include("fixtures/mock_data.jl")
 include("fixtures/input_builders.jl")
 # Create mock data in a temporary directory for the duration of the test session

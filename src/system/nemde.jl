@@ -1,6 +1,3 @@
-# TODO This should live in `@network_configurations`
-
-
 """
     table_requirements(::NEMDEConfiguration)
 
@@ -77,7 +74,7 @@ function AustralianElectricityMarkets.nem_system(
     AustralianElectricityMarkets._set_market_bids!(sys, offers, date_range; resolution)
     set_unit_conditions!(sys, db, date_range; intervention)
     add_nem_constraints!(sys, db, date_range; intervention)
-    _, unmodelled = attach_interconnector_losses!(sys, db, first(date_range))
+    _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
     isempty(unmodelled) || throw(
         ArgumentError(
             "interconnectors without a loss model would run lossless: $(join(sort!(collect(keys(unmodelled))), ", ")); " *
@@ -87,8 +84,8 @@ function AustralianElectricityMarkets.nem_system(
 
     # 5. Time series
     set_demand!(sys, demand, date_range; resolution)
-    set_mnsp_offers!(sys, db, date_range; intervention)
-    interval_flow_limits && set_interconnector_flow_limits!(sys, db, date_range; intervention)
+    attach_mnsp_offers!(sys, db, date_range; intervention)
+    interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
 
     # 6. Derive the NEMDE inputs, then validate the built inputs
     AustralianElectricityMarkets._set_nemde_inputs!(sys)

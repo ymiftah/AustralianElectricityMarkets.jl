@@ -14,7 +14,7 @@ Accepted. The cap lookup and its override are now as in [0085](0085-build-time-m
 
 - `GenericConstraintSlackUp` / `GenericConstraintSlackDown` (`PSI.VariableType`) are built by `_add_gc_slack_variables!` for the side(s) the sense needs (`LE` up, `GE` down, `EQ` both) and merged into `NEMConstraintLHS` (`-up`, `+down`).
 - `PSI.objective_function!` for `ServiceModel{GenericConstraint, LinearFactorLimit}` adds `slack * base_power * interval_cost_coefficient(weight, resolution) * mpc` to the invariant objective, with `mpc` from `_container_market_price_cap` at the build's initial time.
-- `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` is the published cap per financial year (AEMC schedules). `_financial_year_mpc` needs an exact year entry and throws otherwise; extend the table by hand each year, or set the `"market_price_cap"` entry of the model settings.
+- `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` is the published cap per financial year (AEMC schedules). `financial_year_mpc` needs an exact year entry and throws otherwise; extend the table by hand each year, or set the `"market_price_cap"` entry of the model settings.
 
 ## Why
 

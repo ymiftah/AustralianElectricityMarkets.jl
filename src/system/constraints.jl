@@ -1,6 +1,6 @@
 "Whether `load` holds a load-side FCAS bid for any FCAS market."
 function _offers_fcas(load)
-    cost = _nem_offer_cost(load)
+    cost = nem_offer_cost(load)
     return !isnothing(cost) && any(b -> _fcas_bid_side(load, b) == OfferSide.LOAD, get_fcas_bids(cost))
 end
 
@@ -206,7 +206,7 @@ end
 
 Reads the invoked constraints and participant fixed loadings over `date_range` from `db` and attaches
 them to `sys`: one [`GenericConstraint`](@ref) per exact `(GENCONID, EFFECTIVEDATE, VERSIONNO)` invoked,
-named `GENCONID@EFFECTIVEDATE#VERSIONNO` and attached via `add_service!` to its contributing devices.
+named `GENCONID@EFFECTIVEDATE#VERSIONNO` and attached via `add_service!` to its contributing devices. `nem_system(db, NEMDEConfiguration(); date_range)` runs it as one stage of the NEMDE build.
 
 # Arguments
 - `sys`: the `System` to add to.

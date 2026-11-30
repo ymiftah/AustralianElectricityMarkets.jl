@@ -7,7 +7,7 @@ function fcas_nemde_system(db, date_range)
     set_market_bids!(sys, db, date_range; resolution = DISPATCH_INTERVAL)
     attach_dispatch_limits!(sys, db, date_range)
     AustralianElectricityMarkets._set_nemde_inputs!(sys)
-    set_mnsp_offers!(sys, db, date_range)
+    attach_mnsp_offers!(sys, db, date_range)
     PSY.transform_single_time_series!(sys, DISPATCH_INTERVAL, DISPATCH_INTERVAL)
     return sys
 end

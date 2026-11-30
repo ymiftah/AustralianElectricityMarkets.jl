@@ -1,5 +1,15 @@
-"The other regulation service: `LOWERREG` for `RAISEREG` and `RAISEREG` for `LOWERREG`."
-_other_regulation(bid_type::BidType) = bid_type == BidType.RAISEREG ? BidType.LOWERREG : BidType.RAISEREG
+"""
+    other_regulation(bid_type::BidType) -> BidType
+
+The other regulation market: `LOWERREG` for `RAISEREG` and `RAISEREG` for `LOWERREG`.
+
+# Arguments
+- `bid_type`: a regulation market.
+
+# Returns
+`BidType`.
+"""
+other_regulation(bid_type::BidType) = bid_type == BidType.RAISEREG ? BidType.LOWERREG : BidType.RAISEREG
 
 
 """

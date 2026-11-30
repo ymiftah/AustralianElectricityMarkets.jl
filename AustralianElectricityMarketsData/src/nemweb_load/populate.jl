@@ -54,7 +54,7 @@ function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _g
             # Clearing only here keeps the existing partition if the download or extraction fails.
             _clear_local_partition(source, partition_dir)
             @info "Writing Hive-partitioned parquet" path = source.path
-            conn = _new_duckdb_connection(get_filesystem(source))
+            conn = new_duckdb_connection(get_filesystem(source))
             try
                 _csv_to_parquet(
                     conn, d_only_path, available_cols, source.table_columns, source.path,
@@ -109,7 +109,7 @@ function populate(
     @info "Populating table" table = source.table_name start = start stop = stop
     date_range = start:Month(1):stop
     # One partition listing replaces a per-month existence check (a connection each on a remote filesystem).
-    cached = force_new ? Date[] : _cached_months(source)
+    cached = force_new ? Date[] : cached_months(source)
     for date in date_range
         year, month = Dates.year(date), Dates.month(date)
         if Date(year, month, 1) in cached

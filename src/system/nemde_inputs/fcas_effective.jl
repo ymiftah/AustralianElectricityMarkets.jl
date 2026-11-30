@@ -17,7 +17,7 @@ bounded by the SCADA ramp-up rate and `RaiseReg` row by the ramp-down rate (§6.
 _fcas_ramp_rate_service(::PSY.Device, bid_type::BidType) = bid_type
 
 
-_fcas_ramp_rate_service(::PSY.ControllableLoad, bid_type::BidType) = _other_regulation(bid_type)
+_fcas_ramp_rate_service(::PSY.ControllableLoad, bid_type::BidType) = other_regulation(bid_type)
 
 
 """
@@ -124,9 +124,21 @@ struct _FCASMarket
 end
 
 
-# The bid of `device` for `bid_type` on `side`, or `nothing`.
-function _fcas_side_bid(device, bid_type::BidType, side::OfferSide)
-    cost = _nem_offer_cost(device)
+"""
+    fcas_side_bid(device, bid_type::BidType, side::OfferSide) -> Union{Nothing, NEMFCASBid}
+
+The [`NEMFCASBid`](@ref) of `device` in the FCAS market `bid_type` on `side`, or `nothing` when it has none.
+
+# Arguments
+- `device`: a NEM device.
+- `bid_type`: the FCAS market.
+- `side`: the offer side, `OfferSide.GEN` or `OfferSide.LOAD`.
+
+# Returns
+`Union{Nothing, NEMFCASBid}`.
+"""
+function fcas_side_bid(device, bid_type::BidType, side::OfferSide)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return nothing
     bids = get_fcas_bids(cost)
     i = findfirst(b -> b.service == bid_type && _fcas_bid_side(device, b) == side, bids)
@@ -139,7 +151,7 @@ end
 function _fcas_fast_start_flags(device, stamps::Vector{DateTime})
     n = length(stamps)
     flags = fill(false, n)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return flags
     for bid in get_energy_bids(cost)
         isnothing(bid.fast_start_profile) && continue
@@ -155,8 +167,8 @@ end
 
 # The energy `MAXAVAIL` of `device` on `side` over `stamps` per-unit, or `nothing` without an energy bid on that side.
 function _fcas_energy_max_avail(device, side::OfferSide, stamps::Vector{DateTime}, base::Float64)
-    cost = _nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : _energy_bid(cost, side)
+    cost = nem_offer_cost(device)
+    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
     isnothing(bid) && return nothing
     return _values_on_grid(device, bid.max_avail, stamps; field = :max_avail) ./ base
 end
@@ -234,7 +246,7 @@ end
 # curves unless `offer_curves`. Throws `ArgumentError` naming `device` when it has no bid on that side.
 function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
     side = offer_side(decremental)
-    bid = _fcas_side_bid(device, bid_type, side)
+    bid = fcas_side_bid(device, bid_type, side)
     isnothing(bid) && throw(
         ArgumentError("\"$(PSY.get_name(device))\" has no FCAS bid for $(string(bid_type)) on $(string(side)); call set_market_bids! first."),
     )

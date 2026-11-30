@@ -14,8 +14,8 @@ invocation flag, on `grid`. A bid without a fixed loading writes zeros.
 """
 function _set_mnsp_fixed_loads!(sys::PSY.System, grid = _nemde_grid(sys))
     for device in PSY.get_components(PSY.AreaInterchange, sys)
-        for dir in _MNSP_DIRECTIONS
-            bid = _mnsp_bid(device, dir)
+        for dir in MNSP_DIRECTIONS
+            bid = mnsp_bid(device, dir)
             isnothing(bid) && continue
             loads = mnsp_fixed_load.(_values_on_grid(device, bid.fixed_load, grid))
             for (kind, data) in ((:value, first.(loads)), (:invoked, last.(loads)))

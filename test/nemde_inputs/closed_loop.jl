@@ -20,7 +20,7 @@ const _CL_SYS = nemde_test_system()
                 isnothing(value) && continue
                 written = only(PowerSystems.get_time_series_values(PowerSystems.SingleTimeSeries, device, name; start_time = t, len = 1))
                 all(isapprox.(collect(value), collect(written); atol = 1.0e-12)) || push!(mismatched, (get_name(device), name, t))
-                family = AEM_._closed_loop_family(name).kind
+                family = AEM_.closed_loop_family(name).kind
                 checked[family] = get(checked, family, 0) + 1
             end
         end

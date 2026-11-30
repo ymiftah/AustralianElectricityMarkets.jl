@@ -9,10 +9,10 @@ function _fast_start_bid(device, cache = nothing)
 end
 
 function _fast_start_bid_uncached(device)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return nothing
     for side in (OfferSide.GEN, OfferSide.LOAD)
-        bid = _energy_bid(cost, side)
+        bid = energy_bid(cost, side)
         (isnothing(bid) || isnothing(bid.fast_start_profile)) && continue
         _any_fast_start(device, bid.fast_start_profile) && return bid
     end
@@ -26,10 +26,25 @@ function _any_fast_start(device, key::IS.StaticTimeSeriesKey)
     return any(t -> is_fast_start(FastStartProfile(t)), raw)
 end
 
-# The `len` values of a window from `start_time`, sliced from a whole-series read `(timestamps, values)` kept in
-# `cache` under `key`, so a caller reading every step reads each series from storage once. A window the read does not
-# cover is read from storage, as `read_window()` does; with no cache, `read_window()` is the whole answer.
-function _cached_window(read_full::Function, cache, key, start_time::DateTime, len::Integer, read_window::Function)
+"""
+    cached_window(read_full, cache, key, start_time, len, read_window) -> AbstractVector
+
+The `len` values of a series window from `start_time`, sliced from the whole-series read `read_full()` kept in `cache`
+under `key`, so a caller reading every step reads each series from storage once. A window the cached read does not
+cover, or any window when `cache` is `nothing`, is read with `read_window()`.
+
+# Arguments
+- `read_full`: returns `(timestamps, values)` of the whole series.
+- `cache`: an `AbstractDict` of whole-series reads, or `nothing`.
+- `key`: the cache key of the series.
+- `start_time`: the first timestamp of the window.
+- `len`: the window length.
+- `read_window`: returns the window's values straight from storage.
+
+# Returns
+The window's values.
+"""
+function cached_window(read_full::Function, cache, key, start_time::DateTime, len::Integer, read_window::Function)
     isnothing(cache) && return read_window()
     stamps, values = get!(read_full, cache, key)
     i = searchsortedfirst(stamps, start_time)
@@ -49,7 +64,7 @@ function _bid_field_window(device, bid, field::Symbol, start_time::DateTime, len
     value isa IS.StaticTimeSeriesKey || return bid_value(device, bid, field, start_time, len)
     read_full() = (IS.get_time_series_timestamps(device, value), _field_values(Val(field), IS.get_time_series_values(device, value)))
     read_window() = bid_value(device, bid, field, start_time, len)
-    return _cached_window(read_full, cache, (PSY.get_name(device), field), start_time, len, read_window)
+    return cached_window(read_full, cache, (PSY.get_name(device), field), start_time, len, read_window)
 end
 
 
@@ -136,7 +151,7 @@ function fast_start_unit_inputs(device, start_time::DateTime, len::Integer; cach
         read_window() = PSY.get_time_series_values(
             PSY.SingleTimeSeries, device, series; start_time, len, ignore_scaling_factors = true,
         )
-        return _cached_window(read_full, cache, (name, series), start_time, len, read_window)
+        return cached_window(read_full, cache, (name, series), start_time, len, read_window)
     end
     flag, mode, time = window.((NEM_FAST_START_SERIES.flag, NEM_FAST_START_SERIES.start_mode, NEM_FAST_START_SERIES.time_in_mode))
     profiles = _bid_field_window(device, bid, :fast_start_profile, start_time, len, cache)

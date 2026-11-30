@@ -13,7 +13,7 @@ Accepted. Replaces per-step re-pricing of the penalties (removed ADRs 0065 and 0
 
 ## How
 
-- `_add_mpc_penalty!` adds the slack terms using `_container_market_price_cap`, which reads `ext["market_price_cap"]` (set at every build from the initial time, or the override) and falls back to `_financial_year_mpc`.
+- `_add_mpc_penalty!` adds the slack terms using `_container_market_price_cap`, which reads `ext["market_price_cap"]` (set at every build from the initial time, or the override) and falls back to `financial_year_mpc`.
 - Generic-constraint slack costs follow the same rule ([0103](0103-aggregated-generic-constraint-containers.md), [0101](0101-aem-writes-aemsim-reads.md)).
 
 ## Why

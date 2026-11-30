@@ -48,7 +48,7 @@ end
     # transforms its series. The removed bid's MAXAVAIL series stays attached but is no longer read.
     without(device_type, name, sides) = (sys, _) -> begin
         device = PSY.get_component(device_type, sys, name)
-        bids = AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device))
+        bids = AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device))
         for side in sides
             name_offer = AustralianElectricityMarkets.energy_offer_series_name(side)
             PSY.has_time_series(device, PSY.SingleTimeSeries, name_offer) &&

@@ -474,7 +474,7 @@ end
 
 The component types in `sys` that participate in a NEM dispatch: any
 `PowerSystems.StaticInjection` with at least one component satisfying
-[`_has_nem_dispatch_limits`](@ref) for [`NEMDispatch`](@ref).
+`_has_nem_dispatch_limits` for [`NEMDispatch`](@ref).
 
 # Arguments
 - `sys`: the `PowerSystems.System` to inspect.

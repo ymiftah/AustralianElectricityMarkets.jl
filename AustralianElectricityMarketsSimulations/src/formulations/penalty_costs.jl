@@ -45,7 +45,7 @@ end
     _container_market_price_cap(container, t::DateTime) -> Float64
 
 The `"market_price_cap"` entry of the model's `PSI.get_ext(PSI.get_settings(model))`, or
-[`_financial_year_mpc`](@ref)`(t)` if unset. The cap of every penalty priced by
+[`financial_year_mpc`](@ref)`(t)` if unset. The cap of every penalty priced by
 [`_add_mpc_penalty!`](@ref).
 
 # Arguments
@@ -57,7 +57,7 @@ A finite, strictly positive `\$/MWh` value; invalid overrides throw `ArgumentErr
 """
 function _container_market_price_cap(container::PSI.OptimizationContainer, t::DateTime)
     rate = get(PSI.get_ext(PSI.get_settings(container)), "market_price_cap", nothing)
-    return _checked_market_price_cap(isnothing(rate) ? _financial_year_mpc(t) : rate)
+    return _checked_market_price_cap(isnothing(rate) ? financial_year_mpc(t) : rate)
 end
 
 
@@ -65,7 +65,7 @@ end
     _resolved_market_price_cap(t::DateTime, market_price_cap = nothing) -> Float64
 
 The Market Price Cap of a build whose first interval is `t`: `market_price_cap` when given, else
-[`_financial_year_mpc`](@ref)`(t)`. A run resolves its cap once through this function; `validate_template` writes the result to the
+[`financial_year_mpc`](@ref)`(t)`. A run resolves its cap once through this function; `validate_template` writes the result to the
 model's `"market_price_cap"` setting, which prices every penalty of the build.
 
 # Returns
@@ -73,7 +73,7 @@ A finite, strictly positive `\$/MWh` value; invalid overrides throw `ArgumentErr
 year absent from `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` with no override throws.
 """
 function _resolved_market_price_cap(t::DateTime, market_price_cap = nothing)
-    isnothing(market_price_cap) && return _financial_year_mpc(t)
+    isnothing(market_price_cap) && return financial_year_mpc(t)
     return _checked_market_price_cap(market_price_cap)
 end
 

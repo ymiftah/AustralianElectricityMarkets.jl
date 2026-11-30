@@ -14,12 +14,7 @@ let db = DuckDB.DB()
     DuckDB.close(db)
 end
 
-# The bid of an MNSP interchange for `direction`, and the values of one of its keys.
-function _mnsp_bid(ic, direction::AbstractString)
-    dir = direction == "forward" ? AustralianElectricityMarkets.MNSPDirection.FORWARD : AustralianElectricityMarkets.MNSPDirection.REVERSE
-    return only(b for b in get_supplemental_attributes(AustralianElectricityMarkets.NEMMNSPBid, ic) if b.direction == dir)
-end
-
+# The values of one key of an MNSP bid.
 _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems.IS.get_time_series_values(ic, key; start_time = start, len = n)
 
 @testset "MNSP offers" begin
@@ -32,12 +27,12 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
     range = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
 
     @testset "offers attach to the link's interconnector with direction and TLFs" begin
-        @test set_mnsp_offers!(sys, db, range) == ["IC2"]
-        @test set_mnsp_offers!(sys, db, range) == ["IC2"]  # idempotent: series are replaced
+        @test attach_mnsp_offers!(sys, db, range) == ["IC2"]
+        @test attach_mnsp_offers!(sys, db, range) == ["IC2"]  # idempotent: series are replaced
         ic = get_component(AreaInterchange, sys, "IC2")
         @test get_name(get_from_area(ic)) == "NSW1"
         # Interval 11:55 carries the first offer (MAXAVAIL 594), 12:00 the rebid (400).
-        forward = _mnsp_bid(ic, "forward")
+        forward = mnsp_bid(ic, "forward")
         avail = _key_values(ic, forward.max_avail)
         @test avail == [594.0, 400.0]
         curves = _key_values(ic, forward.offer_curves)
@@ -60,11 +55,11 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
     @testset "an MNSP over an uncached range fails instead of changing its formulation" begin
         sys2 = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         later = DateTime(2030, 1, 1):Minute(5):DateTime(2030, 1, 1, 0, 10)
-        @test_throws r"DISPATCH_MNSPBIDTRK has no cached partition" set_mnsp_offers!(sys2, db, later)
+        @test_throws r"DISPATCH_MNSPBIDTRK has no cached partition" attach_mnsp_offers!(sys2, db, later)
         @test !has_time_series(get_component(AreaInterchange, sys2, "IC2"))
     end
 
-    @test_throws ArgumentError set_mnsp_offers!(sys, db, DateTime(2025, 1, 1):Minute(30):DateTime(2025, 1, 1, 2))
+    @test_throws ArgumentError attach_mnsp_offers!(sys, db, DateTime(2025, 1, 1):Minute(30):DateTime(2025, 1, 1, 2))
 end
 
 @testset "MNSP input completeness" begin
@@ -78,7 +73,7 @@ end
             rm(joinpath(hive, string(table)); recursive = true)
             db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
             sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-            @test_throws r"not cached" set_mnsp_offers!(sys, db, range)
+            @test_throws r"not cached" attach_mnsp_offers!(sys, db, range)
             @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
         end
     end
@@ -110,27 +105,27 @@ end
         @testset "$query" begin
             db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, table, query)
             sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-            @test_throws message set_mnsp_offers!(sys, db, range)
+            @test_throws message attach_mnsp_offers!(sys, db, range)
             @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
         end
     end
 
     @testset "a failed refresh preserves existing offers" begin
         sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        set_mnsp_offers!(sys, good_db, range)
+        attach_mnsp_offers!(sys, good_db, range)
         db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, :DISPATCH_MNSPBIDTRK, "DELETE FROM input WHERE LINKID = 'BLNKVIC'")
-        @test_throws r"requires exactly one offer for every interval" set_mnsp_offers!(sys, db, range)
+        @test_throws r"requires exactly one offer for every interval" attach_mnsp_offers!(sys, db, range)
         ic = get_component(AreaInterchange, sys, "IC2")
-        @test _key_values(ic, _mnsp_bid(ic, "forward").max_avail) == [594.0, 400.0]
+        @test _key_values(ic, mnsp_bid(ic, "forward").max_avail) == [594.0, 400.0]
     end
 
     @testset "regulated standing data needs no MNSP bids or tables" begin
         db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, :INTERCONNECTORCONSTRAINT, "UPDATE input SET ICTYPE = 'REGULATED'")
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        @test isempty(set_mnsp_offers!(sys, db, range))
+        @test isempty(attach_mnsp_offers!(sys, db, range))
         @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
         rm(joinpath(db.config.hive_location, "MNSP_DAYOFFER"); recursive = true)
-        @test isempty(set_mnsp_offers!(nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE), db, range))
+        @test isempty(attach_mnsp_offers!(nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE), db, range))
     end
 
 end
@@ -139,16 +134,16 @@ end
     db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, :MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = 0")
     sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     window = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
-    set_mnsp_offers!(sys, db, window)
+    attach_mnsp_offers!(sys, db, window)
     ic = get_component(AreaInterchange, sys, "IC2")
-    @test _key_values(ic, _mnsp_bid(ic, "forward").fixed_load) == [0.0, 0.0]  # zero is an active loading
+    @test _key_values(ic, mnsp_bid(ic, "forward").fixed_load) == [0.0, 0.0]  # zero is an active loading
 end
 
 @testset "MNSP starting flow follows the selected dispatch run" begin
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_MNSP_HIVE_DIR, filesystem = "file"))
     sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     window = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
-    set_mnsp_offers!(sys, db, window; intervention = 1)
+    attach_mnsp_offers!(sys, db, window; intervention = 1)
     ic = get_component(AreaInterchange, sys, "IC2")
     observed = only(get_supplemental_attributes(AustralianElectricityMarkets.NEMMNSPObservedState, ic))
     @test _key_values(ic, observed.initial_flow) == [-125.0, 75.0]
@@ -158,8 +153,8 @@ end
     db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, :MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = 4 WHERE PERIODID = 95")
     sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     window = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
-    set_mnsp_offers!(sys, db, window)
-    forward = _mnsp_bid(get_component(AreaInterchange, sys, "IC2"), "forward")
+    attach_mnsp_offers!(sys, db, window)
+    forward = mnsp_bid(get_component(AreaInterchange, sys, "IC2"), "forward")
     raw = _key_values(get_component(AreaInterchange, sys, "IC2"), forward.fixed_load)
     @test raw[1] == 4.0
     @test isnan(raw[2])  # NULL at 12:00 is NaN, not zero

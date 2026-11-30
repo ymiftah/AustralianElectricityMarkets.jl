@@ -27,7 +27,7 @@ sys = nem_system(db, NEMDEConfiguration(); date_range)
 ```
 
 Cache layout: `~/.nemdb_cache/<TABLE>/archive_month=YYYY-MM-01/*.parquet`. Configuration is entirely
-via the `HiveConfiguration` struct (`filesystem = "file" | "s3" | "gs"`) — no env vars are read.
+via the `HiveConfiguration` struct (`filesystem = "file" | "s3" | "gs"`); no env vars are read.
 
 ## Commands
 
@@ -70,7 +70,7 @@ front, so every group runs on its own.
 
 | Path | Role |
 | --- | --- |
-| `…Cache/src/tables.jl` | `_TABLE_SPECS`, table lookup and supported-table metadata |
+| `…Cache/src/tables.jl` | `TABLE_SPECS`, table lookup and supported-table metadata |
 | `…Data/src/nemweb_load/column_types.jl` | `COLUMN_TYPES`; unlisted columns silently become `VARCHAR` |
 | `src/AustralianElectricityMarkets.jl` | exports, includes, `@doc` re-binding of Readers/Cache/RegionModel names |
 | `src/types/` | Domain types, constructors, field accessors and type-specific calculations (`NEMUnitData`, `NEMUnitState`, bids, FCAS, generic constraints, losses, tie-break) |
@@ -85,12 +85,12 @@ front, so every group runs on its own.
 | `…Simulations/src/offers/derivation.jl` | The energy `MAXAVAIL` series name the dispatch parameters register |
 | `…Simulations/src/templates/` | `template_nemde`, the keyword builder, and its presets |
 | `…Simulations/src/problems/` | `NEMDispatchProblem`, the closed-loop sequence and the HiGHS optimizer settings |
-| `…Simulations/src/results/` | Solved and violation readers of PSI results: `read_solved_interval`, `read_constraint_violations`, the `read_prices` / `read_fcas_prices` methods, and the comparison against published outcomes |
+| `…Simulations/src/results/` | Solved and violation readers of PSI results: `read_solved_interval`, `read_constraint_violations`, `read_solved_prices`, `read_solved_fcas_prices`, and the comparison against published outcomes |
 | `…Simulations/src/checks/` | Pre-flight checks run before a build, one file per thing checked |
 | `…Simulations/src/psi_compat.jl` | shims over the pinned PowerSimulations fork |
 | `scripts/batch_run.jl` | overnight batch run of random trading days or sampled intervals on the AEMSim run API |
 | `docs/adr/` | architecture decisions; design rationale goes here |
-| `docs/superpowers/plans/` | implementation plans; follow-up work is recorded here or in an ADR |
+| `docs/adr/nemde-documentation-audit.md` | conformance register against AEMO's documentation; record follow-up work here or in an ADR |
 
 ## Standards
 
@@ -111,9 +111,16 @@ front, so every group runs on its own.
   named dataset; `add_...!` creates components or services in a system; `attach_...!` associates
   supplemental attributes or metadata with existing components. State repeat-call behaviour in
   each public mutator's docstring; the verb alone does not guarantee idempotence.
+- Export the user workflow only (connection, configurations, `nem_system`, readers, domain types and
+  their accessors). Names a sibling package or an advanced user needs (pipeline stages, CVP factors,
+  series names, derivation kernels) are declared `public`, not exported. A sibling never imports a
+  `_`-prefixed name: make it `public` first.
+- `date_range` is positional in readers and setters, and a keyword in `nem_system` and `nem_network`,
+  whose second positional slot is the configuration. `as_of` and `resolution` are always keywords;
+  `resolution` defaults to `Minute(5)`.
 - Names exported from Cache or the Readers/RegionModel submodules are re-exported at the top
   level with `@doc (@doc Sub.f) f` so Documenter resolves the docstring from the top-level name.
-- DataFrame work uses `@chain`. Parquet access goes through **DuckDB.jl** — `read_hive` returns a
+- DataFrame work uses `@chain`. Parquet access goes through **DuckDB.jl**: `read_hive` returns a
   SQL source fragment you query with `DuckDB.execute`.
 - Keep `CHANGELOG.md`'s `## [Unreleased]` current. PRs need green tests and Linting,
   and updated docs.
@@ -134,7 +141,8 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 
 - Packages are registered separately from their folders: `@JuliaRegistrator register subdir=<Folder>`, the root package without `subdir`.
 - Order: Cache, then AEMData and AEM, then AEMSim.
-- A version-bump PR bumps every changed package and the compat of its siblings together.
+- A version-bump PR bumps every changed package and the compat of its siblings together. Sibling
+  compat pins the minor series (`~0.2.0`), since siblings share `public` internals.
 - Registrator comment per package, in order, each after the previous merges in General.
 - Tags: root `vX.Y.Z`; subfolder packages `<PackageName>-vX.Y.Z` (TagBot).
 - `TestRegistered` (manual) strips `[sources]`, workspace and manifests, then tests each package against registered siblings.
@@ -143,9 +151,9 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 ## Gotchas
 
 - `populate` is idempotent (skips months already cached); pass `force_new = true` after changing a
-  `_TABLE_SPECS` column list.
+  `TABLE_SPECS` column list.
 - `read_hive` uses `union_by_name = true`, so old partitions read back `NULL` for newly added columns.
-- DuckDB.jl cannot prepare multiple statements at once — issue `INSTALL httpfs` and `LOAD httpfs`
+- DuckDB.jl cannot prepare multiple statements at once: issue `INSTALL httpfs` and `LOAD httpfs`
   as separate `DuckDB.execute` calls.
 - PSY component types that get serialized must live in the **top-level** `AustralianElectricityMarkets`
   module: `IS.get_module` only resolves top-level package names, so submodule-nested types break

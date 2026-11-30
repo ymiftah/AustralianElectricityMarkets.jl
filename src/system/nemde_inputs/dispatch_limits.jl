@@ -20,7 +20,7 @@ function _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys))
     n = length(grid)
     interval_hours = Dates.value(Millisecond(step(grid))) / 3_600_000
     _foreach_nem_dispatch_device(sys) do device
-        telemetry = _nem_unit_data(device).telemetry
+        telemetry = nem_unit_data(device).telemetry
         # A unit without telemetry gets no limit series; the NEMDE input check names it.
         isnothing(telemetry) && return
         up = _values_on_grid(device, telemetry.ramp_up_limit, grid; field = :ramp_up_limit)
@@ -53,7 +53,7 @@ end
 # The state-independent inputs of a storage device's composite ramp on `grid`: its bid rates on both sides in
 # MW/min and its telemetered limits in MW/h.
 function _storage_ramp_inputs(device, grid, interval_hours::Real)
-    telemetry = _nem_unit_data(device).telemetry
+    telemetry = nem_unit_data(device).telemetry
     return (;
         minutes = interval_hours * 60,
         gen_up = _energy_bid_values(device, OfferSide.GEN, :roc_up, grid),
@@ -82,7 +82,7 @@ end
 # ramp-up rate, and its lower regulation from the ramp-down rate and the raise availability.
 function _set_agc_ramp_rates!(sys::PSY.System, device, telemetry, up, down, base::Real, interval_hours::Real, grid)
     n = length(grid)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     fcas_bids = isnothing(cost) ? NEMFCASBid[] : get_fcas_bids(cost)
     # The regulation MAXAVAIL of a service is the sum of its bids, NaN without one, and caps the telemetered availability.
     function regulation_availability(service, telemetry_key)

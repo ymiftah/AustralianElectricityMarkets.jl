@@ -130,3 +130,29 @@ end
     stored = Set(PSI.IS.Optimization.get_entry_type(k) for k in PSI.list_parameter_keys(one.results[1]))
     @test NEMConstraintRHSParameter in stored
 end
+
+@testset "comparison_summary reports the share within tolerance and the RRP gap" begin
+    t = DateTime(2025, 1, 1, 0, 5)
+    comparison = (;
+        prices = DataFrame(
+            SETTLEMENTDATE = [t, t], REGIONID = ["NSW1", "VIC1"],
+            RRP_published = [50.0, 300.0], ROP_published = [50.0, 100.0], ROP_solved = [50.0005, 100.0],
+        ),
+        dispatch = DataFrame(SETTLEMENTDATE = [t], DUID = ["U1"], TOTALCLEARED_published = [10.0], TOTALCLEARED_solved = [10.5]),
+        interconnectors = DataFrame(
+            SETTLEMENTDATE = [t], INTERCONNECTORID = ["V-SA"], MWFLOW_published = [1.0], MWFLOW_solved = [1.0],
+            MWLOSSES_published = [0.1], MWLOSSES_solved = missing,
+        ),
+        fcas_prices = DataFrame(
+            SETTLEMENTDATE = [t], REGIONID = ["NSW1"], BIDTYPE = [BidType.RAISEREG], ROP_published = [1.0], ROP_solved = [1.0],
+        ),
+    )
+    summary = comparison_summary(comparison)
+    row(metric) = only(eachrow(summary[summary.metric .== metric, :]))
+    @test row("energy_price").share_within == 1.0
+    @test row("energy_price_rrp").share_within == 0.5
+    @test row("energy_price_rrp").max_abs_gap ≈ 200.0
+    @test row("dispatch_mw").share_within == 0.0
+    @test ismissing(row("interconnector_losses_mw").share_within)
+    @test row("fcas_price").tolerance == 1.0e-3
+end

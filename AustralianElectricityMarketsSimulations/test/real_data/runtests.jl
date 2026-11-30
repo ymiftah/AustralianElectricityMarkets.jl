@@ -24,6 +24,11 @@ using PowerSystems: AreaInterchange, EnergyReservoirStorage, HydroDispatch, Rene
 const AEM = AustralianElectricityMarkets
 const AEMS = AustralianElectricityMarketsSimulations
 
+# The checks also use the public, unexported names of AustralianElectricityMarkets.
+for name in names(AEM)
+    Base.isexported(AEM, name) || @eval using AustralianElectricityMarkets: $name
+end
+
 const REAL_HIVE = isempty(ARGS) ? joinpath(homedir(), ".nemdb_cache") : only(ARGS)
 const REAL_START = DateTime(2026, 6, 4, 0, 0)
 const REAL_RESOLUTION = Minute(5)
@@ -32,6 +37,9 @@ const REAL_STEPS = (REAL_START + REAL_RESOLUTION):REAL_RESOLUTION:(REAL_START + 
 
 const VIOLATION_START = DateTime(2026, 6, 9, 5, 0)
 const VIOLATION_STEPS = VIOLATION_START:REAL_RESOLUTION:(VIOLATION_START + REAL_SPAN)
+
+# The smallest share of each compared quantity within its `comparison_summary` tolerance.
+const REAL_FLOORS = ["energy_price" => 0.98, "dispatch_mw" => 0.999, "interconnector_flow_mw" => 0.98, "fcas_price" => 0.99]
 
 const db = aem_connect(HiveConfiguration(hive_location = REAL_HIVE))
 
@@ -181,7 +189,14 @@ end
         @test !isempty(comparison.dispatch)
         @test !isempty(comparison.interconnectors)
         total_area_slack_mw = sum(violations.MW[violations.family .== "area_balance"]; init = 0.0)
-        @info "Real-data run" summary = sprint(show, comparison_summary(comparison); context = :limit => false) total_area_slack_mw
+        summary = comparison_summary(comparison)
+        @info "Real-data run" summary = sprint(show, summary; context = :limit => false) total_area_slack_mw
+        @info "Share within tolerance" shares = Dict(zip(summary.metric, summary.share_within))
+        # Floors just below the run on REAL_STEPS, so a loss of fidelity fails the suite.
+        share(metric) = only(summary.share_within[summary.metric .== metric])
+        for (metric, floor) in REAL_FLOORS
+            @test share(metric) >= floor
+        end
     end
 
     @testset "interconnector loss gap" begin
@@ -221,7 +236,7 @@ end
                     window = AEM._fcas_window(d, stamps, Minute(5), AEM._fcas_system_base(d))
                     market = AEM._fcas_market(window, d, bid_type, direction; offer_curves = false)
                     scaled = [AEM._fcas_scaled_trapezium(market, decremental ? market.load : market.gen, t) for t in 1:horizon]
-                    bid = AEM._fcas_side_bid(d, bid_type, AEM.offer_side(decremental))
+                    bid = AEM.fcas_side_bid(d, bid_type, AEM.offer_side(decremental))
                     raw_max_avail = AEM._values_on_grid(d, bid.max_avail, stamps; field = :max_avail)
                     points = AEM._values_on_grid(d, bid.trapezium, stamps; field = :trapezium)
                     raw = [Float64[p..., m] ./ window.base for (p, m) in zip(points, raw_max_avail)]
@@ -240,7 +255,7 @@ end
 
         # The FCAS prices the solve's constraint duals imply, against AEMO's published ROP (the sum
         # of the requirement constraints' MARGINALVALUE) per (region, service, interval).
-        fcas_prices = AEM.read_fcas_prices(results, sys)
+        fcas_prices = read_solved_fcas_prices(results, sys)
         published_prices = AEM.read_fcas_prices(db, date_range)
         compared = innerjoin(fcas_prices, published_prices; on = [:SETTLEMENTDATE, :REGIONID, :BIDTYPE], makeunique = true)
         n_price_cmp = nrow(compared)

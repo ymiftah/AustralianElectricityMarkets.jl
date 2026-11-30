@@ -1,11 +1,17 @@
+"""
+    AustralianElectricityMarketsData
+
+Downloads AEMO's NEMWEB MMSDM archives and populates the Hive-partitioned parquet cache with
+[`populate`](@ref) and [`populate_legacy_archive`](@ref).
+"""
 module AustralianElectricityMarketsData
 
 using HTTP, ZipArchives, Dates, Mmap
 using DuckDB, DBInterface
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
-    _parse_hive_root, _local_tmp_dir, _new_duckdb_connection, _cached_months,
-    _TABLE_SPECS, _TABLE_SPECS_BY_NAME
+    parse_hive_root, local_tmp_dir, new_duckdb_connection, cached_months,
+    TABLE_SPECS, TABLE_SPECS_BY_NAME
 
 export populate, populate_legacy_archive, get_table, list_available_tables
 export ARCHIVE_MONTH_PARTITION
@@ -26,5 +32,6 @@ include("nemweb_load/legacy.jl")
 @doc (@doc AustralianElectricityMarketsCache.aem_connect) aem_connect
 @doc (@doc AustralianElectricityMarketsCache.get_table) get_table
 @doc (@doc AustralianElectricityMarketsCache.list_available_tables) list_available_tables
+@doc (@doc AustralianElectricityMarketsCache.ARCHIVE_MONTH_PARTITION) ARCHIVE_MONTH_PARTITION
 
 end

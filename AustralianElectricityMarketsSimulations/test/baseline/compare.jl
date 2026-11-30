@@ -10,7 +10,7 @@ const _GATING_KINDS = ("variable", "dual", "aux", "expression", "stats", "derive
 # The objective tolerance is the solver's relative MIP gap (`mip_rel_gap` of `NEMDE_HIGHS_OPTIONS`).
 const _STATS_RTOL = 1.0e-9
 const _STATS_GATING_COLUMNS = ("objective_value",)
-# The duals that gate in invariants mode: the regional power-balance rows `read_prices` reads.
+# The duals that gate in invariants mode: the regional power-balance rows `read_solved_prices` reads.
 const _ENERGY_PRICE_DUAL_KEY = "dual/CopperPlateBalanceConstraint__Area"
 const _FCAS_DUAL_KEY = "dual/NEMConstraintLimit__GenericConstraint"
 # Snapshots from before the generic constraints shared containers hold one table per constraint under
@@ -148,7 +148,7 @@ end
 
 # The sum of the FCAS requirement duals per (interval, region, direction), the quantity that is unique at
 # degenerate points: the duals of twin requirement rows (for example R6 and R60) are not, but their sum is.
-# Each (constraint, region, service) requirement adds its constraint's dual, as `read_fcas_prices` does,
+# Each (constraint, region, service) requirement adds its constraint's dual, as `read_solved_fcas_prices` does,
 # and the direction is `RAISE` or `LOWER` from the service name. Keys are `derived/fcas_sum__<direction>`.
 function _fcas_dual_sums(snapshot::AbstractDict, requirements::DataFrame)
     sums = Dict{String, Dict{Tuple{DateTime, String}, Float64}}()

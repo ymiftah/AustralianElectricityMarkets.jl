@@ -16,7 +16,7 @@ Accepted
   - `DUDETAILSUMMARY`: the row in force at the date (loss factors are published per financial year from 1 July; see the Marginal Loss Factors reports).
   - `AUTHORISEDDATE` is ignored. `as_of = nothing` keeps the latest version.
 - Interconnector region pairs still come from the newest `INTERCONNECTOR` partition: they do not change for active interconnectors.
-- `set_interconnector_flow_limits!` (called when `nem_system` gets `interval_flow_limits = true`, default `false`) bounds flow by `DISPATCHINTERCONNECTORRES` `IMPORTLIMIT` / `EXPORTLIMIT`, as the `"from_to_flow_limit"` / `"to_from_flow_limit"` series `NEMInterconnectorLoss` reads. The lower bound is the smaller signed limit, the upper the larger, each clamped into `[-MAXMWIN, MAXMWOUT]`. `FCASEXPORTLIMIT` / `FCASIMPORTLIMIT` are not used.
+- `attach_interconnector_flow_limits!` (called when `nem_system` gets `interval_flow_limits = true`, default `false`) bounds flow by `DISPATCHINTERCONNECTORRES` `IMPORTLIMIT` / `EXPORTLIMIT`, as the `"from_to_flow_limit"` / `"to_from_flow_limit"` series `NEMInterconnectorLoss` reads. The lower bound is the smaller signed limit, the upper the larger, each clamped into `[-MAXMWIN, MAXMWOUT]`. `FCASEXPORTLIMIT` / `FCASIMPORTLIMIT` are not used.
 - `METEREDMWFLOW` is the flow at the start of the interval (initial flow); `MWFLOW` is the target NEMDE chose.
 
 ## Why

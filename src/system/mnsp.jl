@@ -1,8 +1,8 @@
 """
-    set_mnsp_offers!(sys, db, date_range; intervention = 0) -> Vector{String}
+    attach_mnsp_offers!(sys, db, date_range; intervention = 0) -> Vector{String}
 
 Attaches the offers and link data of each available MNSP interconnector. Standing
-`INTERCONNECTORCONSTRAINT.ICTYPE` data determines which interconnectors require offers.
+`INTERCONNECTORCONSTRAINT.ICTYPE` data determines which interconnectors require offers. `nem_system(db, NEMDEConfiguration(); date_range)` runs it as one stage of the NEMDE build.
 
 Each `PSY.AreaInterchange` of an MNSP receives, per direction, a [`NEMMNSPLink`](@ref) (the link's
 registration) and a [`NEMMNSPBid`](@ref) whose keys hold the cumulative price bands and their
@@ -25,13 +25,13 @@ before any offers in `sys` are changed. Calling it again replaces earlier data, 
 # Returns
 The names of the interconnectors that received offers. Regulated interconnectors require none.
 """
-function set_mnsp_offers!(sys, db, date_range; intervention::Integer = 0)
+function attach_mnsp_offers!(sys, db, date_range; intervention::Integer = 0)
     step(date_range) == Minute(5) ||
-        throw(ArgumentError("set_mnsp_offers!: MNSP offers require five-minute data, got $(step(date_range))"))
+        throw(ArgumentError("attach_mnsp_offers!: MNSP offers require five-minute data, got $(step(date_range))"))
     intervals = collect(date_range)[1:(end - 1)]
-    isempty(intervals) && throw(ArgumentError("set_mnsp_offers!: the range contains no dispatch intervals"))
+    isempty(intervals) && throw(ArgumentError("attach_mnsp_offers!: the range contains no dispatch intervals"))
     start_date = first(date_range)
-    fail(message) = throw(ArgumentError("set_mnsp_offers!: " * message))
+    fail(message) = throw(ArgumentError("attach_mnsp_offers!: " * message))
 
     devices = @chain DataFrame(
         [
@@ -61,7 +61,7 @@ function set_mnsp_offers!(sys, db, date_range; intervention::Integer = 0)
     )
 
     # One row per link of a required MNSP; each interconnector must have exactly two.
-    registered = innerjoin(required, read_mnsp_links(db, start_date); on = :INTERCONNECTORID)
+    registered = innerjoin(required, read_mnsp_links(db; as_of = start_date); on = :INTERCONNECTORID)
     counts = @chain registered begin
         groupby(:INTERCONNECTORID)
         combine(nrow => :n)

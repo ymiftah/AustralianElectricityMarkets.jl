@@ -6,7 +6,7 @@ const _FW_SYS = nemde_test_system(DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(
 # The raw FCAS bid of `device` for `service` on `side`.
 function _fw_bid(device, service::BidType, side::OfferSide)
     AEM = AustralianElectricityMarkets
-    cost = AEM._nem_offer_cost(device)
+    cost = AEM.nem_offer_cost(device)
     return only(b for b in get_fcas_bids(cost) if b.service == service && AEM._fcas_bid_side(device, b) == side)
 end
 
@@ -139,12 +139,12 @@ end
     one_side = 0
     mismatched = String[]
     for device in nem_dispatch_devices(sys)
-        for service in unique(b.service for b in get_fcas_bids(AEM._nem_offer_cost(device)))
+        for service in unique(b.service for b in get_fcas_bids(AEM.nem_offer_cost(device)))
             direction = fcas_bid_direction(device, service)
             direction == FCASBidDirection.NONE && continue
             decremental = direction == FCASBidDirection.DECREMENTAL
             side = direction == FCASBidDirection.DECREMENTAL ? OfferSide.LOAD : OfferSide.GEN
-            bid = AEM._fcas_side_bid(device, service, side)
+            bid = AEM.fcas_side_bid(device, service, side)
             stamps = get_time_series_timestamps(SingleTimeSeries, device, PowerSystems.IS.get_name(bid.trapezium))
             has_time_series(device, SingleTimeSeries, fcas_effective_series_name(service, decremental)) || continue
             window = AEM._fcas_window(device, stamps, Minute(5), AEM._fcas_system_base(device))

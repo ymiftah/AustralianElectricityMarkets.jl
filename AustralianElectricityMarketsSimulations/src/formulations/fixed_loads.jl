@@ -8,7 +8,7 @@ PSI.convert_result_to_natural_units(::Type{FixedLoadTimeSeriesParameter}) = true
 const _FIXED_LOAD_INACTIVE_MW = 1.0e5
 
 
-_fixed_load_devices(devices) = [d for d in devices if _has_fixed_load_bid(d)]
+_fixed_load_devices(devices) = [d for d in devices if has_fixed_load_bid(d)]
 
 
 """

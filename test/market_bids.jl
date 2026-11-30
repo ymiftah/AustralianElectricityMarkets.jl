@@ -9,7 +9,7 @@
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     grid = collect(interval)[1:(end - 1)]
     series(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true)
-    energy_bid(device, direction) = only(b for b in AEM.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device)) if b.direction == direction)
+    energy_bid(device, direction) = only(b for b in AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device)) if b.direction == direction)
     # The `read_offers` rows of one unit, bid type and direction, keyed by interval stamp.
     function rows_by_stamp(offers, duid, bidtype::BidType, direction::AEM.BidDirection)
         keep = (offers.DUID .== duid) .& (offers.BIDTYPE .== Ref(bidtype)) .& (offers.DIRECTION .== string(direction))
@@ -50,7 +50,7 @@
         check(ok, device, bid, field) = (ok || push!(mismatches, "$(get_name(device)) $(bid.direction) $field"); return)
         for device in get_components(Device, bid_sys)
             name = get_name(device)
-            cost = AEM._nem_offer_cost(device)
+            cost = AEM.nem_offer_cost(device)
             isnothing(cost) && continue
             for bid in AEM.get_energy_bids(cost)
                 by = rows_by_stamp(offers, name, BidType.ENERGY, bid.direction)
@@ -106,7 +106,7 @@
     @testset "each bid's series keys are the keys the series were stored under" begin
         keys_checked = Tuple{Any, Any}[]
         for device in get_components(Generator, bid_sys)
-            cost = AEM._nem_offer_cost(device)
+            cost = AEM.nem_offer_cost(device)
             isnothing(cost) && continue
             for bid in AEM.get_energy_bids(cost), field in fieldnames(typeof(bid))
                 key = getfield(bid, field)
@@ -172,8 +172,8 @@
     @testset "a non-scheduled load with an FCAS bid ends available with a zero LOAD MAXAVAIL and no energy bid" begin
         asload = get_component(InterruptiblePowerLoad, bid_sys, "ASLOAD1")
         @test get_available(asload)
-        @test !isempty(AEM.get_fcas_bids(AustralianElectricityMarkets._nem_offer_cost(asload)))
-        @test isempty(AEM.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(asload)))
+        @test !isempty(AEM.get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
+        @test isempty(AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
         max_avail = series(asload, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.LOAD))
         @test !isempty(max_avail) && all(==(0.0), max_avail)
     end

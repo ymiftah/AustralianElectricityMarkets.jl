@@ -3,7 +3,7 @@
 
 # Whether `device` has an energy bid on either side.
 function _has_energy_offer(device::PSY.Component)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     return !isnothing(cost) && !isempty(get_energy_bids(cost))
 end
 
@@ -23,9 +23,9 @@ The energy offer of `device` on `side`, read from the `"energy_offer"` series of
 A `NamedTuple` with fields `side`, `timestamps`, `resolution` and `curves`, or `nothing`.
 """
 function _energy_offer_view(device::PSY.Component, side::OfferSide)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return nothing
-    isnothing(_energy_bid(cost, side)) && return nothing
+    isnothing(energy_bid(cost, side)) && return nothing
     name = energy_offer_series_name(side)
     PSY.has_time_series(device, PSY.SingleTimeSeries, name) || return nothing
     ts = PSY.get_time_series(PSY.SingleTimeSeries, device, name)
@@ -83,7 +83,7 @@ end
 
 
 """
-    _tie_break_active_bands(sys) -> Set{Tuple{Bool, String, Int}}
+    tie_break_active_bands(sys) -> Set{Tuple{Bool, String, Int}}
 
 The `(decremental, unit name, segment)` of each segment of a unit's offer curves with a positive width at some interval.
 
@@ -93,7 +93,7 @@ The `(decremental, unit name, segment)` of each segment of a unit's offer curves
 # Returns
 A `Set`.
 """
-function _tie_break_active_bands(sys::PSY.System)
+function tie_break_active_bands(sys::PSY.System)
     active = unique(_tie_break_band_table(sys, _nemde_grid(sys)), [:side, :name, :band])
     return Set((row.side == OfferSide.LOAD, row.name, row.band) for row in eachrow(active))
 end

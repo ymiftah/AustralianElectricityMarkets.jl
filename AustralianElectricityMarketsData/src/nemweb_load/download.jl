@@ -1,4 +1,4 @@
-# ── HTTP fetch — download and cache a NEMWEB archive ZIP ─────────────────────
+# ── HTTP fetch: download and cache a NEMWEB archive ZIP ─────────────────────
 
 """
     _get_archive(table_name::String, year::Int, month::Int; download! = _download_and_cache) -> Vector{String}
@@ -31,7 +31,7 @@ function _get_archive(
     # others. A TransientDownloadError propagates immediately instead: when NEMWEB is
     # rate-limiting us, retrying a second URL only adds load, and the retry/backoff already
     # happened inside _download_and_cache.
-    tmp_zip = tempname(_local_tmp_dir()) * ".zip"
+    tmp_zip = tempname(local_tmp_dir()) * ".zip"
     try
         @info "Downloading from primary URL" url
         download!(url, tmp_zip)
@@ -49,7 +49,7 @@ function _get_archive(
             "{table}" => table_name,
             "{part:02d}" => lpad(part, 2, '0'),
         )
-        part_zip = tempname(_local_tmp_dir()) * ".zip"
+        part_zip = tempname(local_tmp_dir()) * ".zip"
         try
             @info "Downloading from alternative URL" url_alt part
             download!(url_alt, part_zip)
