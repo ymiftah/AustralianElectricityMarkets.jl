@@ -65,6 +65,17 @@ julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_
 The energy price error is the signed `ROP_solved - ROP_published` of `comparison_prices.csv`,
 summarised under `energy_price` in the report.
 
+## Accuracy gate
+
+`check_thresholds.jl` reads the `analysis/` folder of a run and fails when the share of energy
+prices, dispatch targets, FCAS prices or interconnector flows that match AEMO's published outcome
+falls below its floor. The floors sit just below the 1000-interval 2025 run, so a full benchmark run
+doubles as a regression check:
+
+```sh
+julia --project=benchmarking/report benchmarking/check_thresholds.jl <output>/analysis
+```
+
 ## nempy's published result
 
 Energy price error against the published `ROP` over these 1000 intervals, from nempy's

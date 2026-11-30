@@ -27,7 +27,7 @@ execute:
 ```{julia}
 #| echo: false
 #| output: false
-using CSV, DataFrames, Statistics, StatsBase, Dates, Printf, TOML, Markdown
+using CSV, DataFrames, Statistics, StatsBase, Dates, Printf, TOML, Markdown, DuckDB
 using CairoMakie
 CairoMakie.activate!(type = "png", px_per_unit = 2)
 set_theme!(
@@ -39,6 +39,8 @@ set_theme!(
 
 const RUN = get(ENV, "AEM_BENCHMARK_RUN", joinpath(homedir(), "aem_validation", "ldc-2025"))
 const AN = joinpath(RUN, "analysis")
+# The MMSDM cache the run read, for the cells that query AEMO's own tables.
+const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
 const REGIONS = ["NSW1", "QLD1", "SA1", "TAS1", "VIC1"]
 const REGION_COLOR = Dict(zip(REGIONS, Makie.wong_colors()[1:5]))
 const NEMPY = (mean = 0.13818, median = 0.0, p5 = -0.13336, p95 = 0.01353)
@@ -462,7 +464,7 @@ let
 end
 ```
 
-Dispatch targets agree to within 0.01 MW for `{julia} pct(disp_exact; d = 2)` of unit-intervals and to within 1 MW for `{julia} pct(disp_1mw; d = 2)`. FCAS prices agree to within 0.001 \$/MW for `{julia} pct(fc_exact; d = 2)` of price-intervals. One interval, `{julia} fc_worst.SETTLEMENTDATE`, accounts for the large regulation-service means in the table: TAS1 `RAISEREG` and `LOWERREG` solve to about 175,000 \$/MW against 8.27 and 2.26 published, the price of a violated regulation requirement (see @sec-sources). The interconnector tables show where the replica and NEMDE disagree physically: the flows and the dispatch outcomes of the few intervals discussed in @sec-sources.
+Dispatch targets agree to within 0.01 MW for `{julia} pct(disp_exact; d = 2)` of unit-intervals and to within 1 MW for `{julia} pct(disp_1mw; d = 2)`. FCAS prices agree to within 0.001 \$/MW for `{julia} pct(fc_exact; d = 2)` of price-intervals. One interval, `{julia} fc_worst.SETTLEMENTDATE`, accounts for the large regulation-service means in the table: TAS1 `RAISEREG` and `LOWERREG` solve to about 175,000 \$/MW against 8.27 and 2.26 published, the price of a violated regulation requirement that NEMDE also violates; the published prices come from AEMO's over-constrained re-run, which the replica does not model (@sec-ocd). The interconnector tables show where the replica and NEMDE disagree physically: the flows and the dispatch outcomes of the few intervals discussed in @sec-sources.
 
 # Results: run time
 
@@ -737,9 +739,32 @@ The vertex chosen at a tie in the offer stack does not depend on the inputs alon
 
 Without NEMDE's objective value in the published tables we cannot say whether these dispatches are equal-cost alternatives (a primal degeneracy) or whether the replica's feasible set differs from NEMDE's through an input, a constraint term or a tolerance. We list them as targets for case-by-case analysis against the loaded NEMDE case file, which carries the full input set and solution.
 
-## Family 2b: a violated FCAS requirement that the energy-price classification misses
+## Family 2b: an over-constrained re-run that the replica does not model {#sec-ocd}
 
-The classification above is by energy price, so it cannot see an FCAS-only difference. One interval stands out when the FCAS prices are compared: 2025-03-17 01:20. AEMSim violates both Tasmanian regulation requirement constraints (`F_T+LREG_0050` and `F_T+RREG_0050`, each by the full 50 MW) and therefore prices TAS1 `RAISEREG` and `LOWERREG` at the violated-requirement level, 175,008 and 175,002 \$/MW, against 8.27 and 2.26 published. Energy prices match NEMDE in all five regions (TAS1 is 355.02 in both) and the interval is not among the `{julia} nint_diff` price-differing intervals. The replica finds Tasmanian regulation capacity short where NEMDE does not; we have not found why. It is the only FCAS price error above 12 \$/MW in the sample, and it alone produces the regulation-service means in @tbl-fcas.
+The classification above is by energy price, so it cannot see an FCAS-only difference. One interval stands out when the FCAS prices are compared: 2025-03-17 01:20. AEMSim violates both Tasmanian regulation requirement constraints (`F_T+LREG_0050` and `F_T+RREG_0050`, each by the full 50 MW) and therefore prices TAS1 `RAISEREG` and `LOWERREG` at the violated-requirement level, 175,008 and 175,002 \$/MW, against 8.27 and 2.26 published. NEMDE's solution has the same violation: `DISPATCHCONSTRAINT` records both constraints with a left-hand side of 0 against a right-hand side of 50 MW and a marginal value of 175,000 (@tbl-ocd), so the replica's primal solution agrees with NEMDE's. Energy prices match NEMDE in all five regions (TAS1 is 355.02 in both) and the interval is not among the `{julia} nint_diff` price-differing intervals.
+
+The published regulation prices come from a different run. When an ancillary service constraint is violated and an ancillary service price reaches the Market Price Cap, AEMO's over-constrained dispatch (OCD) process re-runs NEMDE with the violated constraints relaxed and revises every regional energy and ancillary service price from the re-run, while dispatch stays as in the original run [@aemo_dispatch_procedure, section 5.1(b)(iii) and (c)]. The published ROP equals the RRP in this interval, so the re-run price is the one published in both columns, and the published tables carry no OCD flag. AEMSim models only the original run. This interval is the only FCAS price error above 12 \$/MW in the sample, and it alone produces the regulation-service means in @tbl-fcas.
+
+```{julia}
+#| label: tbl-ocd
+#| tbl-cap: "NEMDE's own solution of the Tasmanian regulation requirements in the interval ending 2025-03-17 01:20 (`DISPATCHCONSTRAINT`, pricing run), and the published TAS1 regulation prices (`DISPATCHPRICE`)."
+let
+    con = DuckDB.DB()
+    at = "TIMESTAMP '2025-03-17 01:20:00'"
+    src(table) = "read_parquet('" * joinpath(HIVE, table, "archive_month=2025-03-01", "*.parquet") * "')"
+    constraints = DataFrame(DuckDB.execute(con, """
+        SELECT CONSTRAINTID, RHS, LHS, VIOLATIONDEGREE, MARGINALVALUE FROM $(src("DISPATCHCONSTRAINT"))
+        WHERE SETTLEMENTDATE = $at AND INTERVENTION = 0 AND CONSTRAINTID IN ('F_T+LREG_0050', 'F_T+RREG_0050')
+        ORDER BY CONSTRAINTID"""))
+    prices = DataFrame(DuckDB.execute(con, """
+        SELECT RAISEREGRRP, RAISEREGROP, LOWERREGRRP, LOWERREGROP FROM $(src("DISPATCHPRICE"))
+        WHERE SETTLEMENTDATE = $at AND INTERVENTION = 0 AND REGIONID = 'TAS1'"""))
+    DuckDB.close(con)
+    p = only(eachrow(prices))
+    constraints.published_price = [p.LOWERREGRRP, p.RAISEREGRRP]
+    mdtable(constraints)
+end
+```
 
 ## Family 3: gaps in the source data {#sec-data}
 
