@@ -16,8 +16,10 @@ docs/src/examples/*.png
 docs/src/examples/*.svg
 !docs/src/examples/gather_data.md
 
-# NEMWEB data cache used by docs examples (regenerated locally; never commit parquet fixtures).
-docs/data/
+# Rendered benchmark report (Quarto output); the .qmd source is tracked.
+benchmarking/report/*.html
+benchmarking/report/*_files/
+benchmarking/report/.quarto/
 env
 node_modules
 __pycache__/
