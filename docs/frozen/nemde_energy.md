@@ -1,4 +1,4 @@
-<!-- frozen source=5b83e0ead42805c7e550cc8d99275c31cad954934be3be7097b0e78beddc01c3 -->
+<!-- frozen source=6ffbd9ea9df3f066278015b6eda5bb3cf61105604fa5562c90278d41e88f004b -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_energy.jl"
 ```
@@ -209,3 +209,4 @@ The **Table** column is the MMSDM table and the cache directory; see
 unit, market and direction. They do not hold the history of rebids. The dispatch tables
 are also keyed by `INTERVENTION`, which is 0 except during an intervention; see
 [Violations, tie-breaking and prices](@ref nemde-prices-data).
+

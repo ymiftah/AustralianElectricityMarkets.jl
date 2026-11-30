@@ -1,4 +1,4 @@
-<!-- frozen source=fc282478470b7bcef9306ba62a8ff293ebf93c063fc1fcb26335b01a9e0cda32 -->
+<!-- frozen source=e421e8fae43dbddf72140a9b10f6903c7242c5d4b27c7e964fb8a918f2787444 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -204,3 +204,4 @@ nothing about when the row applies.
 | [Interconnectors](@ref nemde-interconnectors-data) | `INTERCONNECTOR`, `INTERCONNECTORCONSTRAINT`, `LOSSFACTORMODEL`, `LOSSMODEL`, `DISPATCHINTERCONNECTORRES`, `DISPATCHREGIONSUM`, `MNSP_INTERCONNECTOR`, `MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD` |
 | [Fast-start](@ref nemde-fast-start-data) | `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DISPATCHLOAD` |
 | [Prices](@ref nemde-prices-data) | `DISPATCHCONSTRAINT`, `GENCONDATA`, the three `SPD*` tables, `DISPATCHPRICE`, `DISPATCHLOAD`, `MARKET_PRICE_THRESHOLDS` (not cached) |
+

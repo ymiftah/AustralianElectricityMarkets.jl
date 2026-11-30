@@ -1,4 +1,4 @@
-<!-- frozen source=6c63598258a4740b2be012ca8959f90312de3509d4226eaa7213439f94f790df -->
+<!-- frozen source=3b659122b9e0ceebe1b63ac426b3c388541b2e2e64b677efabe39ed36432c2b3 -->
 ```@meta
 EditURL = "../../literate/overview/nem.jl"
 ```
@@ -287,3 +287,4 @@ the energy dispatch described here.
 8. ACER, [*Decision on the harmonised maximum and minimum clearing price for single
    day-ahead coupling*](https://www.acer.europa.eu/sites/default/files/documents/Individual%20Decisions/ACER-Decision-02-2026-harmonised-clearing-prices-day-ahead.pdf) -
    the European comparison figure in the same section.
+

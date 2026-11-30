@@ -48,5 +48,7 @@ to `docs/frozen/` and committed. The regional and NEMDE how-tos need the January
 under `~/.nemdb_cache`.
 
 The build fails when a page's source, or a shared file it uses from `shared/`, changed since the page
-was rendered. Re-render the page and commit the output in that case, and also after a dependency
+was rendered, and for every page after a version bump of AustralianElectricityMarkets or
+AustralianElectricityMarketsSimulations, so the release PR re-renders the whole site against the
+released API. Re-render the page and commit the output in those cases, and also after a dependency
 update that changes its output.

@@ -16,6 +16,7 @@ Pages = ["95-reference.md"]
 
 ```@autodocs
 Modules = [AustralianElectricityMarkets]
+Private = false
 ```
 
 ## AustralianElectricityMarketsSimulations
@@ -25,14 +26,20 @@ formulations, the problem template and sequence, and the readers of solved resul
 
 ```@autodocs
 Modules = [AustralianElectricityMarketsSimulations]
+Private = false
 ```
 
 ## Cache population and infrastructure
 
 ```@docs
+AustralianElectricityMarketsData
+AustralianElectricityMarketsCache
+AustralianElectricityMarkets.Readers
 AustralianElectricityMarketsData.populate
 AustralianElectricityMarketsData.populate_legacy_archive
 AustralianElectricityMarketsCache.AEMDB
 AustralianElectricityMarketsCache.DataSource
 AustralianElectricityMarketsCache.get_table
+AustralianElectricityMarketsCache.list_available_tables
+AustralianElectricityMarketsCache.ARCHIVE_MONTH_PARTITION
 ```

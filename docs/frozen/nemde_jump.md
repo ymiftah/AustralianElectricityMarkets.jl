@@ -1,4 +1,4 @@
-<!-- frozen source=0ff67cec439ed1e363a1490b389a02856738a845a409b22923545b6412e37a23 -->
+<!-- frozen source=420346e1a070c78f958e4e0a990a40803c36e019c64b887da2a29e74b81eb943 -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_jump.jl"
 ```
@@ -515,3 +515,4 @@ reference = solve_toy_jump(sys, market)
 @assert maximum(abs, [constrained.dispatch[u] - reference.dispatch[u] for u in keys(reference.dispatch)]) < 1.0e-6
 @assert abs(constrained.objective - reference.objective) < 1.0e-6
 ````
+
