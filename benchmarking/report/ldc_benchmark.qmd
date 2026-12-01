@@ -37,7 +37,9 @@ set_theme!(
     Legend = (framevisible = false,),
 )
 
-const RUN = get(ENV, "AEM_BENCHMARK_RUN", joinpath(homedir(), "aem_validation", "ldc-2025"))
+const RUN = get(ENV, "AEM_BENCHMARK_RUN", joinpath(homedir(), "aem_validation", "ldc-2025-rerun"))
+# The first run of the same sample, with the runner of the time: for the run-time comparison.
+const FIRST_RUN = get(ENV, "AEM_BENCHMARK_FIRST_RUN", joinpath(homedir(), "aem_validation", "ldc-2025"))
 const AN = joinpath(RUN, "analysis")
 # The MMSDM cache the run read, for the cells that query AEMO's own tables.
 const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
@@ -55,6 +57,7 @@ function rd(name; dir = AN)
 end
 prices = rd("price_errors.csv")
 rt = rd("interval_runtimes.csv")
+rt_first = rd("interval_runtimes.csv"; dir = joinpath(FIRST_RUN, "analysis"))
 disp = rd("dispatch_errors.csv")
 fcas = rd("fcas_errors.csv")
 ic = rd("interconnector_errors.csv")
@@ -90,6 +93,9 @@ isfin(x) = !ismissing(x) && isfinite(x)
 e = filter(isfinite, prices.error_rop)
 ae = abs.(e)
 EXACT = 1.0e-3
+# Wall time of the run: from the sample draw to the analysis files, read from the run folder.
+const WALL_MIN = round(Int, (mtime(joinpath(AN, "price_errors.csv")) - mtime(joinpath(RUN, "ldc_sample.csv"))) / 60)
+wall_min = WALL_MIN
 const PHASE_COLS = ["system_build_s", "simulation_build_s", "execute_s", "compare_s"]
 STALL_S = 300.0
 n_stall = count(>(STALL_S), rt.total_s)
@@ -160,7 +166,7 @@ sc_in = sc_lo - EXACT <= showcase.published <= sc_hi + EXACT
 
 # Abstract {.unnumbered}
 
-We benchmark the NEMDE replica in `AustralianElectricityMarketsSimulations` (a PowerSimulations.jl dispatch problem built from AEMO MMSDM data) against the dispatch outcomes AEMO published, following the interval-by-interval protocol of nempy [@gorman2022nempy]. Rather than a uniform random sample of intervals, we draw `{julia} fint(nrow(rt))` intervals of calendar year 2025, one at random from each of 1000 equal-count strata of the system-demand load duration curve, so that the sample represents the whole demand range, including the scarcity tail. Each interval is solved independently from AEMO's observed state, with NEMDE's two-run fast-start procedure where the interval contains a fast-start unit. Against the published regional reference price (ROP), `{julia} pct(exact_share)` of the `{julia} fint(n_prices)` regional prices agree to within 0.001 \$/MWh, the median error is exactly zero, and the mean signed error is `{julia} f3(mean(e))` \$/MWh (nempy: `{julia} NEMPY.mean`, on a different sample). Only `{julia} nint_large` of the `{julia} fint(n_int)` intervals have any price error above 1 \$/MWh. We trace the residual differences to three families: ties in the offer stack, genuine differences in the primal dispatch in a small set of intervals, and gaps in the source data. A direct test of whether each published price is an optimal price of our model finds that `{julia} pct(n_degen / n_probe; d = 0)` of the `{julia} fint(n_probe)` differing prices are optimal prices of the model within 0.0001 MW of its operating point, including `{julia} n_tasreg_degen` of the `{julia} nrow(tasreg)` Tasmanian regulation ties. For those prices the difference is not evidence of model error. The other `{julia} fint(n_rest)` prices are not, and `{julia} n_rest_cont` of them are mainland contingency FCAS prices. A full interval takes `{julia} f1(mean(rt.total_s))` s on average (median `{julia} f1(med_total)` s) with six solver processes sharing one machine; `{julia} pct(1 - mean(rt.execute_s) / mean(rt.total_s), d = 0)` of that is system and model construction rather than the solve, and `{julia} n_stall` intervals stall for more than five minutes (up to 35) in a single phase, which inflates the mean. We close by placing the work in the design of PowerSimulations.jl.
+We benchmark the NEMDE replica in `AustralianElectricityMarketsSimulations` (a PowerSimulations.jl dispatch problem built from AEMO MMSDM data) against the dispatch outcomes AEMO published, following the interval-by-interval protocol of nempy [@gorman2022nempy]. Rather than a uniform random sample of intervals, we draw `{julia} fint(nrow(rt))` intervals of calendar year 2025, one at random from each of 1000 equal-count strata of the system-demand load duration curve, so that the sample represents the whole demand range, including the scarcity tail. Each interval is solved independently from AEMO's observed state, with NEMDE's two-run fast-start procedure where the interval contains a fast-start unit. Against the published regional reference price (ROP), `{julia} pct(exact_share)` of the `{julia} fint(n_prices)` regional prices agree to within 0.001 \$/MWh, the median error is exactly zero, and the mean signed error is `{julia} f3(mean(e))` \$/MWh (nempy: `{julia} NEMPY.mean`, on a different sample). Only `{julia} nint_large` of the `{julia} fint(n_int)` intervals have any price error above 1 \$/MWh. We trace the residual differences to three families: ties in the offer stack, genuine differences in the primal dispatch in a small set of intervals, and gaps in the source data. A direct test of whether each published price is an optimal price of our model finds that `{julia} pct(n_degen / n_probe; d = 0)` of the `{julia} fint(n_probe)` differing prices are optimal prices of the model within 0.0001 MW of its operating point, including `{julia} n_tasreg_degen` of the `{julia} nrow(tasreg)` Tasmanian regulation ties. For those prices the difference is not evidence of model error. The other `{julia} fint(n_rest)` prices are not, and `{julia} n_rest_cont` of them are mainland contingency FCAS prices. A full interval takes `{julia} f1(mean(rt.total_s))` s on average (median `{julia} f1(med_total)` s) with eight persistent worker processes sharing one machine, and `{julia} pct(1 - mean(rt.execute_s) / mean(rt.total_s), d = 0)` of that is system and model construction rather than the solve. The whole sample solves in under an hour. We close by placing the work in the design of PowerSimulations.jl.
 
 # Introduction
 
@@ -205,9 +211,11 @@ end
 
 Eleven of the first draw (1.1%) fell on 2025-09-30 and 2025-10-01, where AEMO's September `DISPATCHLOAD` and `DISPATCH_MNSPBIDTRK` archive ends at 2025-09-30 04:00 (see @sec-data). They were replaced by new draws from the same strata on other trading days, so the final sample still has exactly one interval per stratum.
 
-## Execution
+## Execution {#sec-method-execution}
 
-The 1000 intervals were grouped by trading day into six shards and solved by six concurrent worker processes on one Apple M5 machine (10 cores, 32 GB). Each shard is a separate batch-runner process that started a fresh Julia worker process for each trading day and held the time series on disk, the runner's defaults at the time (@sec-overheads). For each interval the worker builds a system, builds the PSI decision models, solves, extracts results and compares them to the published tables, then discards the simulation folder. Intervals are independent: none starts from another's solution, only from AEMO's observed initial state. This is the same independent-solve protocol as the nempy benchmark. The run took about 8.5 hours of wall time.
+The 1000 intervals were grouped by trading day into eight shards and solved by eight concurrent worker processes on one Apple M5 machine (10 cores, 32 GB). Each shard is a batch-runner process with one persistent Julia worker that solves all of the shard's trading days and holds the time series in memory, the runner's defaults (@sec-overheads). For each interval the worker builds a system, builds the PSI decision models, solves, extracts results and compares them to the published tables, then discards the simulation folder. Intervals are independent: none starts from another's solution, only from AEMO's observed initial state. This is the same independent-solve protocol as the nempy benchmark. The run took about `{julia} wall_min` minutes of wall time.
+
+The sample was first solved at an earlier revision of the code, with the runner of the time. The results below are a second solve of the same 1000 intervals at the revision recorded in the reproducibility notes. Since the first run, the replica dispatches non-scheduled generators that offer FCAS and wholesale demand response units, resets fast-start modes as AEMO does before dispatch, and applies zero AGC enablement limits to batteries. Where those changes moved a result discussed below, the text says so.
 
 ## Comparison metrics
 
@@ -376,7 +384,7 @@ end
 
 ```{julia}
 #| label: tbl-band
-#| tbl-cap: "Error by published price band. The high-price band is small (n = 52 prices) and is dominated by one interval (2025-06-18 18:20)."
+#| tbl-cap: "Error by published price band. The high-price band is small (n = 52 prices)."
 let
     band(x) = x > 300 ? "> 300" : x >= 0 ? "0 to 300" : "< 0"
     p = transform(prices, :ROP_published => ByRow(band) => :band)
@@ -475,14 +483,14 @@ parts = ["system_build_s", "simulation_build_s", "execute_s", "compare_s"]
 labels = ["System build", "Model build", "Solve (both runs)", "Compare"]
 means = [mean(rt[!, p]) for p in parts]
 total = mean(rt.total_s)
-wall_h = 8.5
+wall_h = WALL_MIN / 60
 ```
 
 ## Where the time goes
 
 ```{julia}
 #| label: tbl-runtime
-#| tbl-cap: "Per-interval run time in seconds (n = 1000 independent solves, six concurrent workers, one HiGHS thread each)."
+#| tbl-cap: "Per-interval run time in seconds (n = 1000 independent solves, eight concurrent workers, one HiGHS thread each)."
 let
     rows = DataFrame(phase = String[], mean = Float64[], median = Float64[], p95 = Float64[], p99 = Float64[], max = Float64[], share_of_total = Float64[])
     for (p, l) in zip(parts, labels)
@@ -495,11 +503,11 @@ let
 end
 ```
 
-A full independent interval costs `{julia} f1(total)` s on average. Constructing the system (`{julia} f1(means[1])` s) and the PSI decision models (`{julia} f1(means[2])` s) accounts for `{julia} pct((means[1] + means[2]) / total, d = 0)` of that; the solve itself, which includes both fast-start runs, result extraction and the dual pass, takes `{julia} f1(means[3])` s on average but only `{julia} f1(median(rt.execute_s))` s at the median. Comparison against the published tables is negligible. The median interval takes `{julia} f1(med_total)` s in total. The mean is inflated by `{julia} n_stall` intervals (`{julia} pct(n_stall / nrow(rt))`) that spend more than five minutes (up to 35) in a single phase (@tbl-runtime): `{julia} stall_by_phase[1]` in system build, `{julia} stall_by_phase[2]` in model build, `{julia} stall_by_phase[3]` in the solve and `{julia} stall_by_phase[4]` in the comparison. Because the stalls are spread over every phase, they look like a machine-level event, not an optimiser effect; we have not established the cause.
+A full independent interval costs `{julia} f1(total)` s on average. Constructing the system (`{julia} f1(means[1])` s) and the PSI decision models (`{julia} f1(means[2])` s) accounts for `{julia} pct((means[1] + means[2]) / total, d = 0)` of that; the solve itself, which includes both fast-start runs, result extraction and the dual pass, takes `{julia} f1(means[3])` s on average but only `{julia} f1(median(rt.execute_s))` s at the median. Comparison against the published tables is negligible. The median interval takes `{julia} f1(med_total)` s in total and the slowest `{julia} f1(maximum(rt.total_s))` s. `{julia} n_stall == 0 ? "No interval spends more than five minutes in any phase." : "$(n_stall) intervals spend more than five minutes in a single phase."` The first run of the sample, with a fresh process per trading day and time series on disk, took `{julia} f1(mean(rt_first.total_s))` s per interval on average (median `{julia} f1(median(rt_first.total_s))` s), and `{julia} count(>(STALL_S), rt_first.total_s)` of its intervals stalled for more than five minutes (up to 35) in a single phase; @sec-overheads measures where that difference comes from.
 
 ```{julia}
 #| label: fig-runtime
-#| fig-cap: "(a) Mean per-interval time by phase. (b) Histogram of the solve time (log x axis); the long right tail is a few slow intervals. (c) Empirical CDF of total time per interval. All with six workers sharing the machine."
+#| fig-cap: "(a) Mean per-interval time by phase. (b) Histogram of the solve time (log x axis). (c) Empirical CDF of total time per interval. All with eight workers sharing the machine."
 #| fig-width: 11
 #| fig-height: 4
 let
@@ -524,7 +532,7 @@ end
 
 ```{julia}
 #| label: fig-demand-time
-#| fig-cap: "Solve time against system demand for the 1000 intervals (log y axis). The line joins the median in each demand decile: solve time falls from about 51 s in the lowest-demand decile to about 29 s in the highest. Ten intervals take between 9 and 35 minutes, at all demand levels."
+#| fig-cap: "Solve time against system demand for the 1000 intervals (log y axis). The line joins the median in each demand decile: solve time is about 9 to 11 s in the eight highest-demand deciles and rises in the two lowest."
 #| fig-width: 8
 #| fig-height: 4.5
 let
@@ -541,7 +549,7 @@ end
 
 ```{julia}
 #| label: fig-mip-dual
-#| fig-cap: "Solver-reported MIP time against the wall time of the solve phase, log-log. Typical intervals spend 1 to 60 s in HiGHS within a 20 to 100 s solve phase; most of the slow outliers (top of the plot) spend little time in the solver. Each point is an interval; the dotted line is equality."
+#| fig-cap: "Solver-reported MIP time against the wall time of the solve phase, log-log. The slow solve phases are slow in HiGHS. Each point is an interval; the dotted line is equality."
 #| fig-width: 7
 #| fig-height: 5
 let
@@ -562,25 +570,23 @@ mip_mean = mean(skipmissing(rt.timed_solve_time))
 dual_mean = mean(skipmissing(rt.timed_calculate_dual_variables))
 ```
 
-The mean MIP time reported by the solver is `{julia} f1(mip_mean)` s and the mean dual solve `{julia} f2(dual_mean)` s, so in a typical interval the optimisation is a small part of the solve phase (`{julia} f1(means[3])` s mean, `{julia} f1(median(rt.execute_s))` s median); the rest is model update, result extraction and writing. The slowest interval, `{julia} s1.interval` with `{julia} fint(s1.execute_s)` s of solve-phase wall time, reports `{julia} f1(s1.timed_solve_time)` s inside the solver, so that time was not spent in HiGHS. This is not true of every slow interval: one of the six slowest, 2025-02-15 06:25, spent 539 s in the MIP itself.
+The mean MIP time reported by the solver is `{julia} f1(mip_mean)` s and the mean dual solve `{julia} f2(dual_mean)` s, so in a typical interval the optimisation is a small part of the solve phase (`{julia} f1(means[3])` s mean, `{julia} f1(median(rt.execute_s))` s median); the rest is model update, result extraction and writing. The slowest interval, `{julia} s1.interval` with `{julia} fint(s1.execute_s)` s of solve-phase wall time, reports `{julia} f1(s1.timed_solve_time)` s inside the solver: the slow intervals are the ones with a hard MIP.
 
 ```{julia}
 #| label: tbl-slow
-#| tbl-cap: "The slowest solve phases. Solver-reported times are in the last two columns; five of the six spent under 20 s in the MIP."
+#| tbl-cap: "The slowest solve phases. Solver-reported times are in the last two columns."
 mdtable(select(first(slow, 6), :interval, :system_demand_mw, :execute_s, :timed_solve_time, :timed_calculate_dual_variables))
 ```
 
 ## Throughput and what it means for use
 
-Six workers delivered `{julia} f2(nrow(rt) / (wall_h * 60))` intervals per minute (`{julia} fint(nrow(rt))` intervals in about `{julia} wall_h` hours), a per-interval cost of `{julia} f1(total)` s for each worker slot. Two observations qualify this figure.
+Eight workers delivered `{julia} f2(nrow(rt) / (wall_h * 60))` intervals per minute (`{julia} fint(nrow(rt))` intervals in about `{julia} wall_min` minutes), a per-interval cost of `{julia} f1(total)` s for each worker slot. Two observations qualify this figure.
 
-First, the cost is dominated by building rather than solving, because each interval here builds a fresh system and model, and in this run reads its time series from an HDF5 file one series at a time (@sec-overheads). This protocol is deliberately the most expensive way to use the code: it pays the full construction cost once per interval so that intervals are statistically independent. In the whole-day mode, a single system and sequence of decision models are built once and stepped through the day with parameter updates, and the same replica solved a 288-interval trading day (2024-12-15) in about 1105 s of wall time in a single process, about 3.8 s per interval, over an uncontended machine. That figure comes from an earlier, separate run, not from the benchmark above, and is not a like-for-like comparison, but it shows the order of magnitude of the amortised cost.
+First, building takes a large share of the cost, because each interval here builds a fresh system and model. This protocol is deliberately the most expensive way to use the code: it pays the full construction cost once per interval so that intervals are statistically independent. In the whole-day mode, a single system and sequence of decision models are built once and stepped through the day with parameter updates, and the same replica solved a 288-interval trading day (2024-12-15) in about 1105 s of wall time in a single process, about 3.8 s per interval, over an uncontended machine. That figure comes from an earlier, separate run, not from the benchmark above, and is not a like-for-like comparison, but it shows the order of magnitude of the amortised cost.
 
-Second, six concurrent processes share one machine and memory bandwidth, so per-process times here are inflated relative to a single uncontended process (our first single-process smoke test took about 50 s per interval). Each worker held about 2.4 to 3.1 GB at peak; six workers used roughly 12 to 15 GB in total with no swapping.
+Second, eight concurrent processes share one machine and memory bandwidth, so per-process times here are inflated relative to a single uncontended process.
 
 ## Runner overheads: process start and time-series storage {#sec-overheads}
-
-The benchmark above ran each trading day in a fresh Julia process and stored the system's time series in an HDF5 file. Two runner changes followed: one persistent worker per shard, and time series held in memory. To measure them, we solved the `{julia} n_ab_int` sampled intervals of `{julia} n_ab_days` trading days spread over 2025 (every 36th trading day of the sample, in date order) twice with the batch runner: once with disk-backed and once with in-memory time series. Each run used one persistent worker on an otherwise idle machine, and the worker's resident set size was sampled every second.
 
 ```{julia}
 #| output: false
@@ -615,13 +621,15 @@ ab_speedup = ab.run_wall_s[1] / ab.run_wall_s[2]
 ab_warm_speedup = ab.warm_per_interval_s[1] / ab.warm_per_interval_s[2]
 ab_rss_delta = ab.peak_rss_mib[2] - ab.peak_rss_mib[1]
 # Benchmark cost of one process per day: package load plus the first-interval excess over the day's later intervals.
-let r = sort(rt, [:trading_day, :interval])
+let r = sort(rt_first, [:trading_day, :interval])
     r.k = [i == 1 || r.trading_day[i] != r.trading_day[i - 1] ? 1 : 0 for i in 1:nrow(r)]
     global first_excess_s = median(r.total_s[r.k .== 1]) - median(r.total_s[r.k .== 0])
     global n_rt_days = length(unique(r.trading_day))
 end
 per_day_overhead_h = n_rt_days * (ab.package_load_s[1] + first_excess_s) / 3600
 ```
+
+The first run of this sample ran each trading day in a fresh Julia process and stored the system's time series in an HDF5 file. Two runner changes followed: one persistent worker per shard, and time series held in memory. To measure them, we solved the `{julia} n_ab_int` sampled intervals of `{julia} n_ab_days` trading days spread over 2025 (every 36th trading day of the sample, in date order) twice with the batch runner: once with disk-backed and once with in-memory time series. Each run used one persistent worker on an otherwise idle machine, and the worker's resident set size was sampled every second.
 
 ```{julia}
 #| label: tbl-overheads
@@ -638,7 +646,7 @@ end
 
 Holding the time series in memory makes the run `{julia} f1(ab_speedup)` times faster end to end and a warm interval `{julia} f1(ab_warm_speedup)` times faster (`{julia} f1(ab.warm_per_interval_s[1])` s against `{julia} f1(ab.warm_per_interval_s[2])` s), with identical results: the largest difference between the two runs' `{julia} nrow(ab_prices)` solved regional prices is `{julia} ab_max_diff` \$/MWh. The time saved is in the system build, the model build and the parameter updates inside the solve phase, not in HiGHS (`{julia} f1(ab.highs_s[1])` s and `{julia} f1(ab.highs_s[2])` s per interval). A sampled profile of the disk-backed run located the cost in the time-series storage: InfrastructureSystems opens and closes the HDF5 file for every series it reads when no file handle is held open, and the model build and the parameter updates read one series per component and parameter. Keeping the file open for the whole build and solve (`open_time_series_store!`) was slower still in a separate test, so the in-memory store is the remedy, and it is now the runner's default. Peak resident memory differs by `{julia} f1(ab_rss_delta)` MiB (`{julia} fint(ab.peak_rss_mib[1])` against `{julia} fint(ab.peak_rss_mib[2])` MiB): a sampled interval's time series are small next to the loaded packages and the optimisation models. The end-of-day resident memory, measured after a garbage collection, stays flat across the days of both runs.
 
-The persistent worker saves less. Package loading takes `{julia} f1(ab.package_load_s[2])` s. Compilation on first use shows in the benchmark itself: the first interval of a day took a median `{julia} f1(first_excess_s)` s longer than the day's later intervals, so starting a process for each of the `{julia} n_rt_days` trading days cost about `{julia} f1(per_day_overhead_h)` hours of the `{julia} f1(sum(rt.total_s) / 3600)` process-hours. With both changes, the warm cost of an interval outside the solver falls from `{julia} f1(ab.warm_per_interval_s[1] - ab.highs_s[1])` s to `{julia} f1(ab.warm_per_interval_s[2] - ab.highs_s[2])` s on an idle machine. The run-time figures of @tbl-runtime, measured with the old runner and six workers sharing the machine, therefore overstate the cost of the current runner.
+The persistent worker saves less. Package loading takes `{julia} f1(ab.package_load_s[2])` s. Compilation on first use shows in the benchmark itself: the first interval of a day took a median `{julia} f1(first_excess_s)` s longer than the day's later intervals, so starting a process for each of the `{julia} n_rt_days` trading days cost about `{julia} f1(per_day_overhead_h)` hours of the first run's `{julia} f1(sum(rt_first.total_s) / 3600)` process-hours. With both changes, the warm cost of an interval outside the solver falls from `{julia} f1(ab.warm_per_interval_s[1] - ab.highs_s[1])` s to `{julia} f1(ab.warm_per_interval_s[2] - ab.highs_s[2])` s on an idle machine. The run of @tbl-runtime uses both, and takes `{julia} f1(sum(rt.total_s) / 3600)` process-hours for the same intervals.
 
 # Sources of difference from NEMDE {#sec-sources}
 
@@ -698,9 +706,9 @@ end
 
 ## Family 1: ties in the offer stack
 
-`{julia} n_same` intervals have the same dispatch as NEMDE but a different price. Most differ by well under 0.1 \$/MWh. Two do not: 2025-06-16 10:45 in South Australia (1.17 \$/MWh, where one unit's dispatch differs by 0.14 MW) and 2025-07-07 12:15 in Tasmania, where AEMSim's price is `{julia} f2(showcase.solved_benchmark)` \$/MWh and NEMDE's is `{julia} f2(showcase.published)` \$/MWh, a difference of `{julia} f2(showcase.solved_benchmark - showcase.published)` \$/MWh. We examine the larger one.
+`{julia} n_same` intervals have the same dispatch as NEMDE but a different price. Most differ by well under 0.1 \$/MWh. Three do not: 2025-07-26 15:35 in Tasmania (0.12 \$/MWh), 2025-06-16 10:45 in South Australia (1.17 \$/MWh, where one unit's dispatch differs by 0.14 MW) and 2025-07-07 12:15 in Tasmania, where AEMSim's price is `{julia} f2(showcase.solved_benchmark)` \$/MWh and NEMDE's is `{julia} f2(showcase.published)` \$/MWh, a difference of `{julia} f2(showcase.solved_benchmark - showcase.published)` \$/MWh. We examine the larger one.
 
-Dispatch is identical for all 518 unit rows and the interconnector flows agree, so the difference is entirely in the dual. AEMO's published NEMDE case files for the interval (the loaded case and the price-setter file, both available on NEMWEB) show why. NEMDE's price setter output decomposes each regional price into the unit bands that would move if one more MW of demand were served:
+Dispatch agrees to within 0.01 MW for all `{julia} count(==(DateTime("2025-07-07T12:15:00")), disp2.SETTLEMENTDATE)` unit rows and the interconnector flows agree, so the difference is entirely in the dual. AEMO's published NEMDE case files for the interval (the loaded case and the price-setter file, both available on NEMWEB) show why. NEMDE's price setter output decomposes each regional price into the unit bands that would move if one more MW of demand were served:
 
 ```{julia}
 #| label: tbl-pricesetter
@@ -723,19 +731,21 @@ end
 
 The Basslink interconnector (`T-V-MNSP1`) is a price setter on the TAS1-side offer band at 57.42 \$/MWh. Its TAS1 offer holds 55 MW at band 4 and 50 MW at band 5, so the cumulative offer through band 5 ends exactly at 105 MW (band 6 offers a further 333 MW at a higher price). NEMDE's solution has the flow at $-104.99987$ MW, just inside band 5 by 0.00013 MW, so band 5 is the marginal band and sets the price. AEMSim's flow is $-105.0$ MW: exactly the band edge. At the edge, the lower band and the next source (a Tasmanian generator whose band begins at 190.04 \$/MWh) both set a price that the offer stack can produce. The price-setter file points to a tie at the band edge, and HiGHS may have returned a different vertex from NEMDE's.
 
-The same interval shows the same pattern in a second market. TAS1 `RAISEREG` is 7.24 \$/MW in AEMSim against 6.24 \$/MW published. NEMDE's price-setter file names `TUNGATIN` at band 3 (6.24), and that unit clears 22 MW against a 22 MW band: again exactly the band edge, and again NEMDE reports the lower band. AEMO's constraint FAQ specifies pro-rata tie-breaking for price-tied *energy* bands and states that it does not apply to FCAS [@aemo_constraint_faq], so the FCAS case at least has no specified rule.
+The same interval shows the same pattern in a second market. NEMDE's price-setter file names `TUNGATIN` at band 3 (6.24 \$/MW) for TAS1 `RAISEREG`, and that unit clears 22 MW against a 22 MW band: again exactly the band edge. The first run of the sample, at an earlier revision, priced TAS1 energy at the published 163.58 \$/MWh and `RAISEREG` at 7.24 \$/MW, the band above; this run prices `RAISEREG` at the published 6.24 and energy at the band above. The dispatch is the same in both runs to within 0.01 MW, and the two runs sit on different sides of the same band edges. AEMO's constraint FAQ specifies pro-rata tie-breaking for price-tied *energy* bands and states that it does not apply to FCAS [@aemo_constraint_faq], so the FCAS case at least has no specified rule.
 
-Two cautions apply. First, this is one interval, and other intervals with differing prices have solved prices *lower* than published (for example 2025-06-16 SA1, 2025-07-26 TAS1, 2025-11-01 QLD1), so no single direction of bias explains them. Second, we do not know why NEMDE lands 0.00013 MW inside the band; it may be solver tolerance rather than a rule. Whether this price is degenerate depends on the finer step. Across the 0.0001 MW step the price runs from `{julia} f2(sc_lo)` to `{julia} f2(sc_hi)` \$/MWh. The probe classifies the published `{julia} f2(showcase.published)` \$/MWh as `{julia} showcase.distance` (@sec-dualrange). `{julia} sc_in ? "The published price lies within the model's optimal-price range at 0.0001 MW of the operating point, so this difference is degeneracy and not evidence of model error." : "The published price is not reached within 0.0001 MW, so this difference is not degeneracy at that size."}`
+Two cautions apply. First, this is one interval, and other intervals with differing prices have solved prices *lower* than published (for example 2025-06-16 SA1, 2025-07-26 TAS1, 2025-12-31 SA1), so no single direction of bias explains them. Second, we do not know why NEMDE lands 0.00013 MW inside the band; it may be solver tolerance rather than a rule. Whether this price is degenerate depends on the finer step. Across the 0.0001 MW step the price runs from `{julia} f2(sc_lo)` to `{julia} f2(sc_hi)` \$/MWh. The probe classifies the published `{julia} f2(showcase.published)` \$/MWh as `{julia} showcase.distance` (@sec-dualrange). `{julia} sc_in ? "The published price lies within the model's optimal-price range at 0.0001 MW of the operating point, so this difference is degeneracy and not evidence of model error." : "The published price is not reached within 0.0001 MW, so this difference is not degeneracy at that size."`
 
 The vertex chosen at a tie in the offer stack does not depend on the inputs alone. A refactor of system construction, checked outside this benchmark on ten sampled intervals, moved FCAS prices at two of them, and a later change moved them back. At both intervals the runs before and after the refactor have the same objective, the same dispatch for every unit, and the same interconnector flows and energy prices. At 2025-04-29 22:15, the system built before the refactor and the one built after the later change hold identical values in all 18,678 of their time series. Mainland `RAISEREG` at 2025-04-29 22:15 went from 18.65 to 17.53 \$/MW (published 17.53) and back to 18.65. TAS1 `LOWERREG` at 2025-03-11 16:00 went from 3.31 to 2.82 (published 2.49) and back to 3.31. With the solver and its options unchanged, the order in which the model is assembled is enough to change which optimal dual HiGHS returns. An FCAS price that moves closer to or further from NEMDE while the primal solution is unchanged therefore says nothing about model fidelity, and we compare code revisions on inputs, objective and dispatch first.
 
 ## Family 2: genuinely different dispatch
 
-`{julia} n_diffd` intervals have a dispatch difference above 0.5 MW in some unit or a flow difference above 0.5 MW. These include the largest price errors, and we have not diagnosed them to the same depth as the tie in family 1. The facts are:
+`{julia} n_diffd` intervals have a differing price and a dispatch difference above 0.5 MW in some unit or a flow difference above 0.5 MW. Their price errors are all below 1.6 \$/MWh. The facts are:
 
-- **2025-06-18 18:20.** The largest error in the sample: VIC1, NSW1, SA1 and QLD1 ROPs are 33 to 57 \$/MWh above published, at published prices of about 590 to 1000 \$/MWh and a system demand of 32.0 GW (the second-highest in the sample). The largest unit difference is 9.5 MW (`CAPBES1`, a battery) and the largest interconnector flow difference 2.3 MW. This is a scarcity interval, where small changes in which constraints violate or which FCAS requirements are met move prices.
-- **2025-03-06 18:40.** `BRAEMAR6` differs by 154 MW although all interconnector flows match to 0.004 MW and the price error is 0.1 \$/MWh: an offer or limit that NEMDE treats differently, or an alternative optimum among equal-cost options.
-- **2025-02-21 23:35, 2025-06-26 21:00, 2025-06-14 18:20, 2025-12-31 20:30, 2025-11-12 17:50.** Unit differences of 13 to 28 MW and flow differences of 1 to 31 MW, with price errors between 0.6 and 3 \$/MWh.
+- **2025-06-14 18:20.** The largest of them: the four mainland ROPs are 1.2 to 1.5 \$/MWh above published. `REECE2` differs by 2.1 MW, `BARKIPS1` by 1.6 MW and the `V-SA` flow by 1.6 MW.
+- **2025-12-31 20:30.** SA1 is 0.60 \$/MWh below published. `PAREPW1` is dispatched 12.8 MW lower and the `V-SA` flow is 12.8 MW higher.
+- **2025-08-14 00:25, 2025-11-11 08:50, 2025-05-28 17:25, 2025-12-22 07:50 and 2025-10-17 15:10.** Price errors of 0.002 to 0.27 \$/MWh, with unit differences of 0.6 to 23 MW (`COLEASF1`, at 2025-10-17 15:10, where the price error is 0.002 \$/MWh).
+
+The first run of the sample had larger differences in this family, which the changes listed under @sec-method-execution removed. The scarcity interval 2025-06-18 18:20 had mainland prices 33 to 57 \$/MWh above published, and `BRAEMAR6` was dispatched 154 MW lower at 2025-03-06 18:40, after a fast-start mode reset that the replica did not model; both now match NEMDE.
 
 Without NEMDE's objective value in the published tables we cannot say whether these dispatches are equal-cost alternatives (a primal degeneracy) or whether the replica's feasible set differs from NEMDE's through an input, a constraint term or a tolerance. We list them as targets for case-by-case analysis against the loaded NEMDE case file, which carries the full input set and solution.
 
@@ -814,7 +824,7 @@ Degeneracy does not account for all the differences. `{julia} n_degen` of the `{
 
 Re-solving the same interval moves the price. `{julia} nrow(moved)` of the differing prices change when the interval is solved again, and `{julia} moved_to_pub` of them then match the published price exactly. Every benchmark price but `{julia} n_probe - bench_in_range` is an optimal price of the re-solved model at 0.0001 MW, so for those the benchmark and the re-solve picked different optimal prices of the same problem. The exceptions are in `{julia} bench_out_ints`.
 
-The `{julia} n_small` prices (`{julia} pct(n_small / n_probe)`) are reached only more than 0.0001 MW and at most 0.01 MW from the operating point. The other `{julia} n_far` (`{julia} pct(n_far / n_probe)`) are further away, and for these NEMDE's price is not an optimal price of our model within 0.01 MW of its operating point, so degeneracy at that size does not explain them. The mainland raise contingency services carry `{julia} nrow(mainland_raise)` of the prices outside TAS1, `{julia} pct(count(!=(DR_ORDER[1]), mainland_raise.distance) / nrow(mainland_raise))` of them not degenerate. For `{julia} flat10` of the `{julia} n_rest` non-degenerate prices our price does not move under a 10 MW change in the demand or requirement. NEMDE's price is then not reached within 10 MW, so NEMDE and the replica clear a different marginal band or unit. That points to a difference in offers, availability or requirement inputs, not to the choice of dual. For energy, `{julia} n_ergy_10` of the `{julia} n_ergy_rest` non-degenerate energy prices become NEMDE's price within 1 to 10 MW of demand, which is consistent with small differences in offered or available MW. We have not diagnosed these differences.
+The `{julia} n_small` prices (`{julia} pct(n_small / n_probe)`) are reached only more than 0.0001 MW and at most 0.01 MW from the operating point. The other `{julia} n_far` (`{julia} pct(n_far / n_probe)`) are further away, and for these NEMDE's price is not an optimal price of our model within 0.01 MW of its operating point, so degeneracy at that size does not explain them. `{julia} nrow(mainland_raise) == 0 ? "No mainland raise contingency price differs; the first run of the sample had several hundred, which the dispatch of non-scheduled generators that offer FCAS and the zero AGC enablement limits of batteries removed." : "The mainland raise contingency services carry $(nrow(mainland_raise)) of the prices outside TAS1, $(pct(count(!=(DR_ORDER[1]), mainland_raise.distance) / nrow(mainland_raise))) of them not degenerate."` For `{julia} flat10` of the `{julia} n_rest` non-degenerate prices our price does not move under a 10 MW change in the demand or requirement. NEMDE's price is then not reached within 10 MW, so NEMDE and the replica clear a different marginal band or unit. That points to a difference in offers, availability or requirement inputs, not to the choice of dual. For energy, `{julia} n_ergy_10` of the `{julia} n_ergy_rest` non-degenerate energy prices become NEMDE's price within 1 to 10 MW of demand, which is consistent with small differences in offered or available MW. We have not diagnosed these differences.
 
 Two limits apply to the test. It probes one price at a time, so a degenerate price is shown to be an optimal price on its own, not that NEMDE's whole price vector is optimal for our model; for the non-degenerate prices this does not matter, since failing on one price is enough. It also holds the binaries at the re-solved optimum. NEMDE may fix interconnector loss segments or MNSP directions differently at the same objective, which would give a different LP. The benchmark price is not an optimal price of the re-solved model at 0.0001 MW for the `{julia} n_probe - bench_in_range` prices in `{julia} bench_out_ints`, so there the two solves produced different fixed LPs, through different binaries or through code changes since the benchmark commit. Such a change of LP cannot account for the `{julia} n_beyond10` prices that remain beyond 10 MW.
 
@@ -867,14 +877,14 @@ let
     println("Run folder:    ", RUN)
     println("Created:       ", manifest["created"])
     println("Julia:         ", manifest["julia"])
-    println("Git commit:    ", manifest["git_commit"], " (the benchmark scripts were uncommitted)")
+    println("Git commit:    ", manifest["git_commit"])
     println("Probe commit:  ", join(unique(dr_all.git_commit), ", "))
     println("Year / seed:   ", o["year"], " / ", o["seed"])
     println("Workers:       ", o["workers"], " (HiGHS threads each: ", o["solver-threads"], ")")
 end
 ```
 
-The benchmark runs in six steps. Steps 1 and 2 populate the cache, draw the load-duration-stratified sample, solve it in parallel shards and write the analysis files that this notebook reads. Step 3 builds the probe targets from those files, step 4 probes the optimal-price ranges of the differing prices, step 5 measures the runner overheads and step 6 renders this report. Set `AEM_RUNTIME_AB_RUN` to read the overhead measurement from another folder.
+The benchmark runs in six steps. Steps 1 and 2 populate the cache, draw the load-duration-stratified sample, solve it in parallel shards and write the analysis files that this notebook reads. Step 3 builds the probe targets from those files, step 4 probes the optimal-price ranges of the differing prices, step 5 measures the runner overheads and step 6 renders this report. Set `AEM_RUNTIME_AB_RUN` to read the overhead measurement from another folder, and `AEM_BENCHMARK_FIRST_RUN` the first run's run times.
 
 ```sh
 # 1. populate the cache, draw the sample and solve it in parallel shards
@@ -885,10 +895,25 @@ julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_b
     --resample true --workers 6 --output "$HOME/aem_validation/ldc-2025"
 ```
 
+The results in this report solve that final sample again at a later revision, with eight workers, into the folder `AEM_BENCHMARK_RUN` names. The load duration curve and the NEMDE case files are shared with the first run:
+
+```julia
+# 2b. solve the final sample of the first run again
+include("scripts/nempy_benchmark.jl")
+first_run, run = joinpath(homedir(), "aem_validation", "ldc-2025"), joinpath(homedir(), "aem_validation", "ldc-2025-rerun")
+options = parse_args(["--output", run, "--workers", "8", "--hours", "24"])
+mkpath(run)
+cp(joinpath(first_run, "analysis", "ldc_sample.csv"), joinpath(run, "ldc_sample.csv"); force = true)
+symlink(joinpath(first_run, "load_duration_curve.csv"), joinpath(run, "load_duration_curve.csv"))
+symlink(joinpath(first_run, "nemde_xml"), joinpath(run, "nemde_xml"))
+run_batch(options, DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(joinpath(run, "ldc_sample.csv"))', header = true)")))
+analyse(options)
+```
+
 ```julia
 # 3. build the probe targets (interval, market, region, published, solved) from the analysis files
 using CSV, DataFrames
-analysis = joinpath(homedir(), "aem_validation", "ldc-2025", "analysis")
+analysis = joinpath(homedir(), "aem_validation", "ldc-2025-rerun", "analysis")
 prices = CSV.read(joinpath(analysis, "price_errors.csv"), DataFrame)
 fcas = CSV.read(joinpath(analysis, "fcas_errors.csv"), DataFrame)
 energy = filter(r -> !ismissing(r.error_rop) && abs(r.error_rop) > 0.001, prices)
@@ -905,15 +930,15 @@ CSV.write(joinpath(analysis, "targets.csv"), targets)
 ```sh
 # 4. probe the optimal-price range of each differing price
 julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/dual_range_probe.jl \
-    "$HOME/aem_validation/ldc-2025/analysis/targets.csv" \
-    "$HOME/aem_validation/ldc-2025/analysis/dual_ranges.csv"
+    "$HOME/aem_validation/ldc-2025-rerun/analysis/targets.csv" \
+    "$HOME/aem_validation/ldc-2025-rerun/analysis/dual_ranges.csv"
 ```
 
 If the targets are split into parts and probed separately, each writing its own output file in `analysis/dual_parts/`, stack the parts with their headers read rather than concatenating text:
 
 ```julia
 using CSV, DataFrames
-analysis = joinpath(homedir(), "aem_validation", "ldc-2025", "analysis")
+analysis = joinpath(homedir(), "aem_validation", "ldc-2025-rerun", "analysis")
 files = filter(endswith(".csv"), readdir(joinpath(analysis, "dual_parts"); join = true))
 CSV.write(joinpath(analysis, "dual_ranges.csv"), reduce(vcat, [CSV.read(f, DataFrame) for f in files]))
 ```
