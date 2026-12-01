@@ -39,18 +39,23 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
   intervals no present unit's effective MaxAvail falls below AEMO's published actual availability by more than
   1 MW.
 
-### Mainland regulation: an unconfirmed lead on batteries
+### Mainland regulation on batteries: ties, not a formulation error
 
-- 74 of the 98 non-degenerate mainland regulation prices are below published, so the replica finds regulation
-  slightly cheaper than NEMDE. Over the 20 re-solved intervals the replica enables 85 MW more `LOWERREG` in total
-  than NEMDE, and the same `RAISEREG` within 2 MW.
-- The largest unit gaps are on batteries (`TIB1`, `VBB1`, `WANDB1`, `LOYYB2`), whose effective regulation
-  MaxAvail is far above AEMO's published actual availability (for `TIB1`, 398 MW against 197 MW in
-  `LOWERREG`). Actual availability is a post-dispatch quantity, so this gap alone is not proof of an error; the
-  joint capacity and trapezium treatment of two-sided storage regulation (ADRs 0020 and 0105) is the lead to
-  check against AEMO's *FCAS Model in NEMDE*.
+- 74 of the 98 non-degenerate mainland regulation prices are below published. Over the 20 re-solved intervals
+  the replica enables 85 MW more `LOWERREG` than NEMDE, but per battery the gaps offset (`VBB1` +80 MW, `TIB1`
+  -30 MW, `BRNDBES1` -35 MW against `ULPBESS1` +35 MW).
+- Each battery gap of more than 0.5 MW sits on a band priced at the clearing price, with the published and
+  solved prices equal: NEMDE has no FCAS tie-break (CVP item 53 is energy only), so the split is a tied optimum.
+  `VBB1`'s 80 MW surplus clears at \$0. The one non-tie interval, 2025-10-30 08:35, matched after
+  [0115](0115-non-scheduled-generator-fcas-offers.md); 2025-11-12 17:50 differs in Tasmania (`F_TASCAP_LREG_0210`).
+- The per-side energy term of two-sided regulation ([0017](0017-fcas-market-formulation.md)) agrees with NEMDE's
+  behaviour: in 2025 NEMDE enables `LOWERREG` above a discharging battery's energy target in 13,666 unit
+  intervals (up to 244 MW for `WDBESS1`), and `RAISEREG` above a charging battery's load in 22,079 (up to 200 MW
+  for `TIB1`), which net energy on both sides would forbid.
+- Effective MaxAvail against `ACTUALAVAILABILITY` is no evidence either way: the replica's figure sums the two
+  per-side trapeziums, AEMO's is the amalgamated trapezium of *FCAS Model in NEMDE* section 7.
 
-### Differing dispatch: unit-specific constraints on batteries
+### Differing dispatch: unit-specific constraints are degenerate, not causes
 
 - For the 14 intervals whose price and dispatch both differ, the replica's generic-constraint duals (binaries
   fixed at the optimum) were compared with `DISPATCHCONSTRAINT.MARGINALVALUE`. Constraints binding in only one
@@ -66,11 +71,20 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
 
 - `$<DUID>` rows are absent from the replica by design: it applies a fixed loading through the unit's own
   rows. They are not a difference.
-- The unit-specific constraints are mostly on batteries and hybrid units (`KESSB1`, `LVES1`, `MREHA1`, `WDBESS1`,
-  `PIBESS1`, `BBATTERY1`, `GPWFEST1-3`), often binding in the replica with a large dual where NEMDE's is zero.
-  `BRAEMAR6`'s 154 MW difference at 2025-03-06 18:40 coincides with `#WDBESS1_E1` and `#GPWFEST2_E1` binding in
-  the replica only. Which constraint is the cause and which the consequence needs NEMDE's case file for each
-  interval; only one is cached.
+- All 32 `#<DUID>_E` rows (batteries `KESSB1`, `LVES1`, `WDBESS1`, `LGAPBS1` and others, wind and solar farms)
+  are a one-unit limit `<DUID>.ENERGY <= RHS` whose RHS equals the unit's bid MaxAvail or UIGF, and the replica's
+  dispatch of the unit equals the published one in every row. Two rows bind at one point, so which carries the
+  dual is arbitrary. `T_MRWF_GCS` at 2025-11-12 17:50 is the same case.
+- Of the 26 battery dispatch differences above 0.5 MW, 16 sit at a regional price of \$0 with the battery
+  offering a \$0 band: a \$0 band refers to \$0 in every region, and NEMDE breaks ties per region only, so
+  the split between regions is a tied optimum (2025-02-21 07:05: NEMDE clears the SA batteries' \$0 bands pro
+  rata at 23.07% and QLD's at 0; the replica the reverse).
+- `WTAHB1`'s +2.0 MW at 2025-10-03 18:00 and 2025-10-05 18:30 is a wholesale demand response unit: NEMDE
+  dispatches `DRXNFF01` at 2 MW, which the replica leaves unavailable ([0032](0032-scheduled-loads-and-unresolved-constraint-terms.md)),
+  and the marginal NSW battery covers it. Wholesale demand response is dispatched in 11 of the 1000 sampled
+  intervals (52 MW) and 1466 intervals of 2025.
+- `BRAEMAR6`'s 154 MW difference at 2025-03-06 18:40 is not explained by its unit constraints; the network and
+  regulation requirement rows of the table are the remaining leads.
 
 ### TAS1 and mainland lower contingency
 
@@ -82,9 +96,10 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
 1. Done in [0115](0115-non-scheduled-generator-fcas-offers.md): a non-scheduled generator with an FCAS bid is
    available for FCAS with zero energy availability, as a non-scheduled load is. In the 97 re-solved intervals
    where `SNOWYGJP` offers, every mainland raise contingency price now matches.
-2. Load the NEMDE case files of the 14 differing-dispatch intervals and compare the unit-specific battery
-   constraints term by term (factors, RHS and the units each resolves to).
-3. Check two-sided storage regulation availability against *FCAS Model in NEMDE* on the battery units above.
+2. Dispatch wholesale demand response units that bid `GEN` as load reduction, instead of leaving them
+   unavailable ([0032](0032-scheduled-loads-and-unresolved-constraint-terms.md)).
+3. Compare the network and regulation requirement constraints of the remaining differing-dispatch intervals.
+   The battery leads are closed: their unit constraints are degenerate, and their regulation gaps are ties.
 4. Model the over-constrained re-run ([0113](0113-ocd-rerun-and-administered-pricing-not-modelled.md)).
 
 ## How
