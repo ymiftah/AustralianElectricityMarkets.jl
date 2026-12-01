@@ -177,9 +177,8 @@ end
     NEMUnitData(; offer = NEMOfferCost(), registration = nothing, telemetry = nothing,
         observed_state = nothing)
 
-The NEM unit data of a stock device in a NEMDE system, attached to it as a supplemental attribute: the
-unit's offer, registration, telemetry and observed state. A `nothing` field is a value AEMO does not
-publish for the unit.
+Supplemental attribute attached to a dispatch device in a NEMDE system holding its offer,
+registration, telemetry and observed state. A `nothing` field is unset.
 
 # Fields
 - `offer`: the [`NEMOfferCost`](@ref) of the unit.
@@ -227,10 +226,10 @@ end
 """
     has_nem_unit_data(device) -> Bool
 
-Whether `device` carries a [`NEMUnitData`](@ref). `false` for anything that is not a component.
+Whether `device` carries a [`NEMUnitData`](@ref). Returns `false` for non-components.
 
 # Arguments
-- `device`: any component.
+- `device`: any value.
 
 # Returns
 `Bool`.
@@ -240,8 +239,8 @@ has_nem_unit_data(device) = !isnothing(nem_unit_data(device))
 """
     attach_nem_unit_data!(sys, device; offer = NEMOfferCost()) -> NEMUnitData
 
-Attaches a fresh [`NEMUnitData`](@ref) with `offer` to `device` in `sys`, and returns it. Throws an
-`ArgumentError` naming `device` when it already carries one, so repeat calls do not replace data.
+Attaches a [`NEMUnitData`](@ref) with `offer` to `device` in `sys` and returns it. Throws an
+`ArgumentError` naming `device` if it already carries one.
 
 # Arguments
 - `sys`: the system that holds `device`.
@@ -262,7 +261,7 @@ end
 """
     NEM_DISPATCH_DEVICE_TYPES
 
-The stock device types that NEMDE systems build for NEM dispatch units, in the order
+The `PowerSystems` device types used for NEM dispatch units, in the order
 [`nem_dispatch_devices`](@ref) collects them. A NEMDE unit is a device of one of these types that
 carries a [`NEMUnitData`](@ref).
 """
@@ -302,7 +301,7 @@ The [`NEMRegistration`](@ref) of the device `d`, read from its attached [`NEMUni
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with a registration.
 
 # Returns
-- The [`NEMRegistration`](@ref) of `d`.
+The [`NEMRegistration`](@ref) of `d`.
 """
 function get_registration(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "registration").registration, "registration", d)
@@ -318,7 +317,7 @@ The [`NEMTelemetry`](@ref) of the device `d`, read from its attached [`NEMUnitDa
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with telemetry.
 
 # Returns
-- The [`NEMTelemetry`](@ref) of `d`.
+The [`NEMTelemetry`](@ref) of `d`.
 """
 function get_telemetry(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "telemetry").telemetry, "telemetry", d)
@@ -334,7 +333,7 @@ The [`NEMObservedState`](@ref) of the device `d`, read from its attached [`NEMUn
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with an observed state.
 
 # Returns
-- The [`NEMObservedState`](@ref) of `d`.
+The [`NEMObservedState`](@ref) of `d`.
 """
 function get_observed_state(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "observed state").observed_state, "observed state", d)
@@ -351,7 +350,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `registration`: the [`NEMRegistration`](@ref), or `nothing` to unset it.
 
 # Returns
-- `registration`.
+`registration`.
 """
 function set_registration!(d::PSY.Component, registration)
     _writable_unit_data(d).registration = registration
@@ -369,7 +368,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `telemetry`: the [`NEMTelemetry`](@ref), or `nothing` to unset it.
 
 # Returns
-- `telemetry`.
+`telemetry`.
 """
 function set_telemetry!(d::PSY.Component, telemetry)
     _writable_unit_data(d).telemetry = telemetry
@@ -387,7 +386,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `observed_state`: the [`NEMObservedState`](@ref), or `nothing` to unset it.
 
 # Returns
-- `observed_state`.
+`observed_state`.
 """
 function set_observed_state!(d::PSY.Component, observed_state)
     _writable_unit_data(d).observed_state = observed_state

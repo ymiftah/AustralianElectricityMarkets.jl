@@ -88,13 +88,12 @@ const NEM_OBSERVED_SERIES = (
 """
     NEM_FAST_START_SERIES
 
-Names of the per-device `SingleTimeSeries` that the NEMDE input stage writes for a unit whose energy offer
-carries a fast-start profile, read through [`fast_start_unit_inputs`](@ref):
+Names of the per-device fast-start `SingleTimeSeries` read through [`fast_start_unit_inputs`](@ref):
 
-- `flag`: `1` at the intervals the offer's profile makes the unit fast-start ([`is_fast_start`](@ref)), `0`
+- `flag`: `1` where the unit's offer carries a fast-start profile ([`is_fast_start`](@ref)), `0`
   elsewhere.
-- `start_mode`: the fast-start dispatch mode at the start of each interval, from 0 to 4.
-- `time_in_mode`: the minutes in that mode at the start of each interval, capped at the mode's length
+- `start_mode`: starting fast-start dispatch mode, from 0 to 4.
+- `time_in_mode`: minutes in `start_mode`, capped at the mode's length
   ([`fast_start_time_in_mode`](@ref)).
 """
 const NEM_FAST_START_SERIES = (
@@ -215,9 +214,8 @@ const NEM_MNSP_SERIES = (
 """
     NEM_MNSP_FIXED_LOAD_SERIES
 
-Names of the NaN-free fixed-loading series that [`nem_system`](@ref) writes per MNSP link direction from
-the bid's `fixed_load`: `value` is the loading in MW, `0` where the bid is NULL, and `invoked` is `1` where a
-loading is published and `0` where it is NULL.
+Names of the per-direction MNSP fixed-loading series: `value` (loading in MW, `0` where absent)
+and `invoked` (`1` where a loading is published, `0` otherwise).
 """
 const NEM_MNSP_FIXED_LOAD_SERIES = (
     forward_value = "forward_fixed_load_value",

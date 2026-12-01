@@ -19,11 +19,11 @@ end
 """
     _set_nemde_availability!(sys::PSY.System) -> Nothing
 
-Records the unavailable devices and services of `sys` in its `ext`, as plain data, for
+Records the unavailable devices and services of `sys` for later verification by
 [`check_nemde_availability`](@ref).
 
 # Arguments
-- `sys`: the system whose NEMDE inputs were just written.
+- `sys`: the system to record availability for.
 
 # Returns
 `nothing`.

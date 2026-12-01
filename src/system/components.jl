@@ -224,27 +224,18 @@ _with_dispatch_subtype(units) =
 """
     get_generators_dataframe(bus_df, units)
 
-Generates a DataFrame of generator information, one row per non-load unit with a technology and per
-wholesale demand response unit ([`is_wholesale_demand_response`](@ref)). The `kind` column is
-`:renewable`, `:hydro`, `:thermal` or `:other`, from the unit's prime mover, and `ramp_limits` is
-`nothing` or an `(up, down)` tuple per-unitized by `base_power`. A wholesale demand response unit, whose
-dispatch is load reduction, is a `:thermal` unit with the `OT` prime mover and `OTHER` fuel.
+Builds a DataFrame of generators, one row per non-load unit with a mapped prime mover and per
+wholesale demand response unit ([`is_wholesale_demand_response`](@ref), mapped to `PrimeMovers.OT`
+and `ThermalFuels.OTHER`).
 
 # Arguments
-- `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
-- `units`: A `DataFrame` of unit data, as returned by `read_units` and mapped by `_map_unit_technology`.
+- `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
+- `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` and
+  `FUELTYPE::ThermalFuels` mapped.
 
 # Returns
-A `DataFrame` containing generator details.
-
-# Example
-```julia
-db = aem_connect()
-date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
-bus_df = get_bus_dataframe(read_interconnectors(db, date_range))
-gen_df = get_generators_dataframe(bus_df, _map_unit_technology(read_units(db, date_range)))
-println(gen_df)
-```
+A `DataFrame` of generator attributes including `kind` (`:renewable`, `:hydro`, `:thermal` or
+`:other`) and per-unitized `ramp_limits`.
 """
 function get_generators_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
@@ -289,23 +280,14 @@ end
 """
     get_batteries_dataframe(bus_df, units)
 
-Generates a DataFrame of Battery information.
+Builds a DataFrame of battery storage units with mapped technology and storage efficiency.
 
 # Arguments
-- `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
-- `units`: A `DataFrame` of unit data, as returned by `read_units` and mapped by `_map_unit_technology`.
+- `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
+- `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` mapped.
 
 # Returns
-A `DataFrame` containing batteries details.
-
-# Example
-```julia
-db = aem_connect()
-date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
-bus_df = get_bus_dataframe(read_interconnectors(db, date_range))
-batteries_df = get_batteries_dataframe(bus_df, _map_unit_technology(read_units(db, date_range)))
-println(batteries_df)
-```
+A `DataFrame` containing battery attributes.
 """
 function get_batteries_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)

@@ -30,8 +30,7 @@ struct NEMConstraintRHSParameter <: PSI.TimeSeriesParameter end
 
 Formulation for a [`GenericConstraint`](@ref): assembles [`NEMConstraintLHS`](@ref) from the
 constraint's terms and bounds it against [`NEMConstraintRHSParameter`](@ref) with a
-[`NEMConstraintLimit`](@ref). Slack penalties are added directly to the objective rather than to
-a PowerSimulations cost expression.
+[`NEMConstraintLimit`](@ref). Slack penalties are added directly to the objective.
 """
 struct LinearFactorLimit <: PSI.AbstractServiceFormulation end
 
@@ -40,7 +39,7 @@ struct LinearFactorLimit <: PSI.AbstractServiceFormulation end
     FCASMarket
 
 Formulation for an [`FCASService`](@ref), co-optimising FCAS capacity alongside energy. Band costs
-and slack penalties are objective terms only, not part of any PowerSimulations cost expression.
+and slack penalties are added directly to the objective.
 """
 struct FCASMarket <: PSI.AbstractServiceFormulation end
 
@@ -70,11 +69,8 @@ struct FCASSideCapacityVariable <: PSI.VariableType end
     FCASUnitRegulationTarget
 
 Expression type for a device's total regulation FCAS target in one [`FCASService`](@ref), per
-`(device, t)`: [`FCASCapacityVariable`](@ref) for a device bidding one side, or the sum of both
-[`FCASSideCapacityVariable`](@ref)s for a `PSY.Storage` device bidding both sides. This is what
-AEMO *FCAS Model in NEMDE* §6.2's joint capacity constraint, the BDU and joint ramping rows of
-[`FCASUnitConstraint`](@ref) read as "Raise Regulation FCAS Target"/"Lower
-Regulation FCAS Target".
+`(device, t)`: [`FCASCapacityVariable`](@ref) for a one-sided offer, or the sum of both
+[`FCASSideCapacityVariable`](@ref)s for a two-sided `PSY.Storage` offer.
 """
 struct FCASUnitRegulationTarget <: PSI.ExpressionType end
 
@@ -82,13 +78,9 @@ struct FCASUnitRegulationTarget <: PSI.ExpressionType end
 """
     FCASJointCapacityLHS
 
-Expression type for one side (named `"<service>_upper"`/`"<service>_lower"` in its container
-key, or `"<service>_gen_upper"`/`"<service>_gen_lower"`/`"<service>_load_upper"`/
-`"<service>_load_lower"` for a `PSY.Storage` device bidding a regulation market on both sides)
-of the AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint capacity constraint's left-hand side, per
-`(device, t)`: energy dispatch and any matching regulation term. The service's own trapezium slope
-term is added in the [`FCASJointCapacityConstraint`](@ref) row, with its coefficient driven by
-[`FCASUpperSlopeParameter`](@ref) or [`FCASLowerSlopeParameter`](@ref).
+Expression type for one side (`"<service>_upper"`/`"<service>_lower"`, or with `"_gen"`/`"_load"`
+for two-sided `PSY.Storage` regulation) of the AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint
+capacity left-hand side per `(device, t)`: energy dispatch plus any coupled regulation term.
 """
 struct FCASJointCapacityLHS <: PSI.ExpressionType end
 
@@ -97,10 +89,8 @@ struct FCASJointCapacityLHS <: PSI.ExpressionType end
     FCASOfferBandVariable
 
 One band of a contributing device's FCAS offer at one timestep, non-negative and per-unit of the
-system base. Indexed `(device name, band label, t)` with the meta of the capacity variable it sums
-to: the service name, or `"<service>_gen"`/`"<service>_load"` for a `PSY.Storage` device's two
-regulation sides. The band axis is sized to the most bands any of those offers has over the
-system's series; a band an offer does not have at an interval has zero width.
+system base. Indexed `(device name, band label, t)` with the meta of its capacity variable
+(`"<service>"`, or `"<service>_gen"`/`"<service>_load"` for two-sided `PSY.Storage` regulation).
 """
 struct FCASOfferBandVariable <: PSI.VariableType end
 

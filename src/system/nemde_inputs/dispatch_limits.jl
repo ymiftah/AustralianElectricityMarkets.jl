@@ -1,16 +1,14 @@
 """
     _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds the ramp rates and AGC ramp rates of each NEMDE unit of `sys` that carries telemetry: the
-`NEM_SERIES.ramp_up_rate` and `NEM_SERIES.ramp_down_rate` series in system-base per-unit per minute, and
-one `fcas_series_name("fcas_agc_ramp_rate", service)` series per regulation service the unit's availability
-supports. The ramps are the lesser of the bid and telemetered rates, a unit bid on both sides of the energy
-market takes its composite cross-zero rate, and a non-scheduled unit is zero. A unit without telemetry
-gets no series.
+Attaches effective energy ramp-rate series (`NEM_SERIES.ramp_up_rate`, `NEM_SERIES.ramp_down_rate`)
+in system-base per-unit per minute and per-service regulation AGC ramp-rate series to every NEMDE
+unit of `sys` with telemetry. Uses the lesser of bid and telemetered rates (composite cross-zero
+rates for two-sided storage, zero for non-scheduled units); units without telemetry are skipped.
 
 # Arguments
-- `sys`: the system whose telemetry [`set_unit_conditions!`](@ref) attached.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the system with telemetry attached.
+- `grid`: the shared timestamp grid of `sys`; inferred from `sys` by default.
 
 # Returns
 `nothing`.

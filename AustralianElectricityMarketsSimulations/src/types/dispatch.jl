@@ -4,8 +4,7 @@
 Supertype for NEM dispatch device formulations over `PowerSystems.StaticInjection`, modeling a
 per-band energy bid stack, per-interval ramp limits, availability limits and fixed loading on
 one active power variable per device (consumed MW for `PowerSystems.ControllableLoad`). Offer
-costs and always-enabled slack penalties enter the objective directly rather than through
-PowerSimulations cost expressions, with violations reported in results.
+costs and slack penalties are added directly to the objective, with violations reported in results.
 """
 abstract type AbstractNEMDispatch <: PSI.AbstractDeviceFormulation end
 
@@ -13,8 +12,9 @@ abstract type AbstractNEMDispatch <: PSI.AbstractDeviceFormulation end
 """
     NEMDispatch
 
-[`AbstractNEMDispatch`](@ref) whose ramp constraint measures against the device's initial MW at every
-interval, read from the observed state series `NEM_STATE_INPUT_SERIES`. Intervals are decoupled.
+[`AbstractNEMDispatch`](@ref) whose ramp constraint measures against each interval's initial MW
+(from `NEM_STATE_INPUT_SERIES` in open-loop runs, or the prior interval's solved output in
+closed-loop runs).
 """
 struct NEMDispatch <: AbstractNEMDispatch end
 
