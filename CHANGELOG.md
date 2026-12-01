@@ -100,6 +100,8 @@ against 0.1.3.
 - AEMO's fast-start pre-processing resets a unit changing from slow-start to fast-start, or offered
   unavailable, to mode 4 or mode 0 before dispatch (`fast_start_reset_state`). `NEMObservedState`
   gains `previous_target`, and `read_unit_conditions` returns `TOTALCLEARED`.
+- A battery's zero AGC regulation enablement limit is applied, as NEMDE does, instead of being read
+  as absent (`scale_fcas_trapezium(...; zero_enablement_limits)`).
 
 ### Documentation
 

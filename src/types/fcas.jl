@@ -107,15 +107,15 @@ end
 
 """
     scale_fcas_trapezium(trapezium; agc_enablement_min = nothing, agc_enablement_max = nothing,
-        agc_max_avail = nothing, uigf = nothing, is_regulation) -> FCASTrapezium
+        agc_max_avail = nothing, uigf = nothing, is_regulation, zero_enablement_limits = false) -> FCASTrapezium
 
 Applies AEMO *FCAS Model in NEMDE* §4's trapezium scaling to the offered `trapezium`: the AGC
 enablement limits (§4.1) and AGC ramping capability (§4.2) for a regulation trapezium
 (`is_regulation`), and the UIGF ceiling (§4.3) for a semi-scheduled unit. A bound is replaced only
 when the input is more restrictive, and its paired breakpoint moves to keep the bid's slope. The
 result is not clamped, so it can have `high_breakpoint < low_breakpoint` or
-`enablement_max < enablement_min`. A `nothing` or `0.0` AGC input is ignored; a `0.0` `uigf`
-clamps `enablement_max` to zero.
+`enablement_max < enablement_min`. A `nothing` or `0.0` AGC input is ignored, except a `0.0` AGC
+enablement limit when `zero_enablement_limits` holds; a `0.0` `uigf` clamps `enablement_max` to zero.
 
 # Arguments
 - `trapezium`: the offered `FCASTrapezium`.
@@ -126,6 +126,8 @@ clamps `enablement_max` to zero.
 - `uigf`: the semi-scheduled unit's weather ceiling, in `trapezium`'s units, or `nothing` for a
   scheduled unit.
 - `is_regulation`: whether `trapezium` is a `RAISEREG`/`LOWERREG` trapezium.
+- `zero_enablement_limits`: apply a `0.0` AGC enablement limit, as for a bidirectional unit, whose
+  energy axis crosses zero.
 
 # Returns
 An `FCASTrapezium`.
@@ -137,8 +139,10 @@ function scale_fcas_trapezium(
         agc_max_avail::Union{Nothing, Float64} = nothing,
         uigf::Union{Nothing, Float64} = nothing,
         is_regulation::Bool,
+        zero_enablement_limits::Bool = false,
     )
     lower_slope = get_lower_slope_coeff(trapezium)
+    applies(limit) = !isnothing(limit) && (zero_enablement_limits || !iszero(limit))
     upper_slope = get_upper_slope_coeff(trapezium)
 
     new_enablement_min = get_enablement_min(trapezium)
@@ -146,12 +150,8 @@ function scale_fcas_trapezium(
     new_max_avail = get_max_avail(trapezium)
 
     if is_regulation
-        if !isnothing(agc_enablement_min) && !iszero(agc_enablement_min)
-            new_enablement_min = max(new_enablement_min, agc_enablement_min)
-        end
-        if !isnothing(agc_enablement_max) && !iszero(agc_enablement_max)
-            new_enablement_max = min(new_enablement_max, agc_enablement_max)
-        end
+        applies(agc_enablement_min) && (new_enablement_min = max(new_enablement_min, agc_enablement_min))
+        applies(agc_enablement_max) && (new_enablement_max = min(new_enablement_max, agc_enablement_max))
         if !isnothing(agc_max_avail) && !iszero(agc_max_avail)
             new_max_avail = min(new_max_avail, agc_max_avail)
         end

@@ -331,6 +331,8 @@ function _fcas_scaled_trapezium(market::_FCASMarket, side::_FCASBidSeries, t::In
         agc_max_avail = regulation ? _unless_nan(market.capability[t]) : nothing,
         uigf = _unless_nan(market.window.uigf[t]),
         is_regulation = regulation,
+        # On a bidirectional unit's axis 0 MW is a real AGC limit: NEMDE applies it.
+        zero_enablement_limits = market.storage,
     )
 end
 

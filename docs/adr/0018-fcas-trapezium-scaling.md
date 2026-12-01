@@ -8,7 +8,7 @@ Accepted; the §4.2 ramp input is amended by [0087](0087-agc-ramp-rate-from-mmsd
 
 NEMDE shrinks the bid trapezium before optimising. Each bound is replaced only when the input is more restrictive, and the paired breakpoint slides to keep the bid's own slope angle:
 
-- §4.1, `RAISEREG`/`LOWERREG` only: telemetered AGC enablement limits replace `EnablementMin`/`EnablementMax`. No scaling if the limit is zero or absent.
+- §4.1, `RAISEREG`/`LOWERREG` only: telemetered AGC enablement limits replace `EnablementMin`/`EnablementMax`. No scaling if the limit is zero or absent, except that a zero limit is applied to a battery ([0118](0118-zero-agc-enablement-limits-on-batteries.md)).
 - §4.2, regulation only: the AGC ramp rate times the dispatch interval replaces `MaxAvail`. No scaling if the rate is zero or absent.
 - §4.3, every service on a semi-scheduled unit: UIGF replaces `EnablementMax`. No zero exemption: a UIGF of `0.0` is a real forecast of no output.
 - A contingency bid from a scheduled unit is never scaled.
