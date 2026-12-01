@@ -178,6 +178,34 @@
         @test !isempty(max_avail) && all(==(0.0), max_avail)
     end
 
+    @testset "a non-scheduled generator is available only when it offers FCAS, with a zero GEN MAXAVAIL" begin
+        # ER01, ER02 and the battery BW01 are re-registered as non-scheduled, and ER02's FCAS rows are dropped:
+        # only ER01 offers FCAS on its single energy side.
+        sys, _ = nem_network(db; date_range = interval)
+        for name in ("ER01", "ER02", "BW01")
+            device = get_component(Device, sys, name)
+            r = AEM.get_registration(device)
+            AEM.set_registration!(
+                device,
+                AEM.NEMRegistration(;
+                    schedule_type = AEM.ScheduleType.NON_SCHEDULED, r.gen_loss_factor, r.load_loss_factor,
+                    r.registered_from, r.registered_until, r.commissioned,
+                ),
+            )
+        end
+        offers = subset(read_offers(db, interval), [:DUID, :BIDTYPE] => ByRow((d, b) -> d != "ER02" || b == BidType.ENERGY))
+        AEM._set_market_bids!(sys, offers, interval)
+        er01 = get_component(Device, sys, "ER01")
+        @test AEM.is_non_scheduled(er01) && !AEM.is_non_scheduled_load(er01)
+        @test get_available(er01)
+        @test isempty(AEM.get_energy_bids(AEM.nem_offer_cost(er01)))
+        @test !isempty(AEM.get_fcas_bids(AEM.nem_offer_cost(er01)))
+        max_avail = series(er01, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.GEN))
+        @test !isempty(max_avail) && all(==(0.0), max_avail)
+        @test !get_available(get_component(Device, sys, "ER02"))
+        @test !get_available(get_component(Device, sys, "BW01"))
+    end
+
     @testset "a regional system gets MarketBidCost curves referred by the loss factor and capped at MAXAVAIL" begin
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = mock_range_at(first(interval)))
         @test !AEM._is_nemde_system(sys)

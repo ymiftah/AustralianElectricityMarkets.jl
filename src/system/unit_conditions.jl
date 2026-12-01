@@ -18,7 +18,7 @@ read. The values are `SingleTimeSeries` in AEMO's natural units, and their keys 
 - `"observed_dispatch_mode_time"`: `DISPATCHMODETIME` of the previous interval, the minutes in that mode at the
   start of each interval.
 
-A non-scheduled load is pinned to zero initial output, but keeps its metered ramp rates for AGC ramping.
+A non-scheduled unit is pinned to zero initial output, but keeps its metered ramp rates for AGC ramping.
 The read also covers the interval before the first, which supplies the first dispatch mode. A ramp, regulation or
 AGC status value with no row at an interval is `NaN`, and so is a dispatch mode or mode time whose previous interval
 has no row;
@@ -27,7 +27,7 @@ across every device is raised as one `ArgumentError`, and `sys` is left unmodifi
 it writes, and replaces the structs on the devices.
 
 # Arguments
-- `sys`: the `System` to add to, after [`set_market_bids!`](@ref) has made the non-scheduled loads
+- `sys`: the `System` to add to, after [`set_market_bids!`](@ref) has made the non-scheduled units
   with FCAS bids available.
 - `db`: an `AEMDB` connection.
 - `date_range`: the five-minute dispatch intervals to run, including the exclusive stop timestamp.
@@ -49,7 +49,7 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
     _foreach_nem_dispatch_device(sys) do device
         registration = get_registration(device)
         storage = device isa PSY.Storage
-        pinned = is_non_scheduled_load(device)
+        pinned = is_non_scheduled(device)
         semi = !pinned && !storage && registration.schedule_type == ScheduleType.SEMI_SCHEDULED
         smap = storage ? NaN : with_units_base(() -> get_max_active_power(device), sys, "NATURAL_UNITS")
         push!(devices, (; order = nrow(devices) + 1, device, DUID = get_name(device), pinned, storage, semi, registration, smap))

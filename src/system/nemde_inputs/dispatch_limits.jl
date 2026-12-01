@@ -5,7 +5,7 @@ Adds the ramp rates and AGC ramp rates of each NEMDE unit of `sys` that carries 
 `NEM_SERIES.ramp_up_rate` and `NEM_SERIES.ramp_down_rate` series in system-base per-unit per minute, and
 one `fcas_series_name("fcas_agc_ramp_rate", service)` series per regulation service the unit's availability
 supports. The ramps are the lesser of the bid and telemetered rates, a unit bid on both sides of the energy
-market takes its composite cross-zero rate, and a non-scheduled load is zero. A unit without telemetry
+market takes its composite cross-zero rate, and a non-scheduled unit is zero. A unit without telemetry
 gets no series.
 
 # Arguments
@@ -27,7 +27,7 @@ function _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys))
         down = _values_on_grid(device, telemetry.ramp_down_limit, grid; field = :ramp_down_limit)
         # The per-interval ramp limits in MW/h: a device bid on both sides of the energy market takes the composite
         # cross-zero rate of both its bids, every other device its per-side rate, each capped by the telemetered limit.
-        if is_non_scheduled_load(device)
+        if is_non_scheduled(device)
             effective_up, effective_down = zeros(n), zeros(n)
         elseif device isa PSY.Storage
             inputs = _storage_ramp_inputs(device, grid, interval_hours)

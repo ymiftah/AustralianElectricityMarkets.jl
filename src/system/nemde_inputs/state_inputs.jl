@@ -21,10 +21,10 @@ end
 
 # Whether the build observes no dispatched state for `device` at each of `stamps`: the stamp is outside
 # the device's registration span, where AEMO publishes no DISPATCHLOAD row, or the device is a pinned
-# non-scheduled load. A device without a registration is always observed.
+# non-scheduled unit. A device without a registration is always observed.
 function _unobserved_stamp_mask(device, stamps::AbstractVector{DateTime})
     n = length(stamps)
-    is_non_scheduled_load(device) && return fill(true, n)
+    is_non_scheduled(device) && return fill(true, n)
     unit = nem_unit_data(device)
     registration = isnothing(unit) ? nothing : unit.registration
     isnothing(registration) && return fill(false, n)
@@ -39,7 +39,7 @@ The state of `device` at the start of the interval beginning at each stamp of `s
 [`NEMObservedState`](@ref). A stamp with a finite dispatch mode gives its observed output and mode, and the
 time in mode of [`fast_start_time_in_mode`](@ref) from the observed mode time and the fast-start profile of the
 device's energy offer at the stamp. A stamp with a non-finite mode gives zero output in mode `0` when the build
-does not observe the unit there (outside the device's registration, or a pinned non-scheduled load), and the
+does not observe the unit there (outside the device's registration, or a pinned non-scheduled unit), and the
 observed output in mode `0` when the previous interval is unobserved, which is the device's first registered
 interval. The time in mode is zero in mode `0`.
 

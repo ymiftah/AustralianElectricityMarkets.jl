@@ -200,8 +200,7 @@ function _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, da
         name = PSY.get_name(device)
         name in required_names || continue
         registration = get_registration(device)
-        registration.schedule_type == ScheduleType.NON_SCHEDULED && continue
-        is_non_scheduled_load(device) && continue
+        is_non_scheduled(device) && continue
         required[name] = _required_bid_directions(device, coverage)
         registrations[name] = registration
     end

@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. A diagnosis of the 1000-interval LDC 2025 benchmark: it records causes and ranks fixes, and changes
-no formulation. The fixes are follow-up work.
+no formulation. Fix 1 is implemented in [0115](0115-non-scheduled-generator-fcas-offers.md); the others are
+follow-up work.
 
 ## What
 
@@ -78,9 +79,9 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
 
 ## Ranked fixes
 
-1. Keep a non-scheduled generator with an FCAS bid available for FCAS with zero energy availability, as a
-   non-scheduled load is (`set_market_bids!`). Expected to remove most of the 441 mainland raise contingency
-   differences. Check the treatment against AEMO's market ancillary service registration rules first.
+1. Done in [0115](0115-non-scheduled-generator-fcas-offers.md): a non-scheduled generator with an FCAS bid is
+   available for FCAS with zero energy availability, as a non-scheduled load is. In the 97 re-solved intervals
+   where `SNOWYGJP` offers, every mainland raise contingency price now matches.
 2. Load the NEMDE case files of the 14 differing-dispatch intervals and compare the unit-specific battery
    constraints term by term (factors, RHS and the units each resolves to).
 3. Check two-sided storage regulation availability against *FCAS Model in NEMDE* on the battery units above.

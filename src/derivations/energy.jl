@@ -22,7 +22,7 @@ end
     effective_energy_availability(max_avail, uigf, ramp_up_raw, pinned::Bool) -> Float64
 
 The energy availability of a unit in one interval, in the unit of `max_avail`: its energy `MAXAVAIL`,
-limited by `uigf` for a semi-scheduled unit, and zero for a non-scheduled load or an interval with no
+limited by `uigf` for a semi-scheduled unit, and zero for a non-scheduled unit or an interval with no
 `DISPATCHLOAD` row (a `NaN` ramp limit). Broadcast it over the intervals of a series.
 
 # Arguments
@@ -30,7 +30,7 @@ limited by `uigf` for a semi-scheduled unit, and zero for a non-scheduled load o
 - `uigf`: the unconstrained intermittent generation forecast, or `nothing` when the unit is not
   semi-scheduled; a `NaN` forecast gives a `NaN` availability.
 - `ramp_up_raw`: the telemetered ramp-up limit, `NaN` at an interval with no row.
-- `pinned`: whether the unit is a non-scheduled load, dispatched by constraint rather than by offer.
+- `pinned`: whether the unit is non-scheduled, dispatched by constraint rather than by offer.
 
 # Returns
 A `Float64`.

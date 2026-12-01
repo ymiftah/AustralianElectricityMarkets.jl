@@ -21,7 +21,7 @@ using AustralianElectricityMarkets: mnsp_bid, MNSP_DIRECTIONS, BidType, Constrai
     is_semi_scheduled, FCASBidDirection, fcas_bid_direction, fcas_series_name, fcas_service_name, get_bid_type,
     get_defaulted_constraint_weights, get_devices, get_dropped_terms, get_duid, get_factor, get_interconnector,
     get_missing_constraint_intervals, get_region, get_sense, get_skipped_constraints, get_terms,
-    get_unavailable_constraints, dispatch_intervals, loss_curve_vertex_values, is_non_scheduled_load, loss_segments,
+    get_unavailable_constraints, dispatch_intervals, loss_curve_vertex_values, is_non_scheduled, loss_segments,
     nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, nem_offer_cost, energy_bid, has_fixed_load_bid,
     energy_offer_sides, FCAS_CAPACITY_CVP_FACTOR, FCAS_RAMPING_CVP_FACTOR, FCAS_MAXAVAIL_CVP_FACTOR,
     FCAS_BDU_RAMPING_CVP_FACTOR, financial_year_mpc, get_fcas_requirements, get_service, fixed_load_invoked,

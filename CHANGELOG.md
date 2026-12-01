@@ -91,6 +91,9 @@ against 0.1.3.
     and the gap to the published `RRP`.
 - `scripts/batch_run.jl` runs trading days or sampled intervals on the run API, and
   `scripts/nempy_benchmark.jl` reproduces nempy's 1000-interval price benchmark.
+- `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
+  non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
+  a non-scheduled load is.
 
 ### Documentation
 

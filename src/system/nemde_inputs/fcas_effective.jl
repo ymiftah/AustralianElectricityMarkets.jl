@@ -179,7 +179,7 @@ end
 
 The energy limits of `device` per interval per-unit, as `(gen, load)`, that the AEMO *FCAS Model in NEMDE* §5
 energy pre-condition reads. A non-storage device reads its [`effective_energy_availability`](@ref) in `gen`
-(`Inf` without an energy bid, zero for a non-scheduled load without one) and `Inf` in `load`. A storage
+(`Inf` without an energy bid, zero for a non-scheduled unit without one) and `Inf` in `load`. A storage
 device reads its `MAXAVAIL` on each side, or the static output and input ratings when either side has none.
 
 # Arguments
@@ -203,7 +203,7 @@ function _fcas_energy_limits(device, stamps::Vector{DateTime}, base::Float64, ui
         input = getproperty(device, :input_active_power_limits).max * scale
         return (; gen = fill(output, n), load = fill(input, n))
     end
-    pinned = is_non_scheduled_load(device)
+    pinned = is_non_scheduled(device)
     max_avail = _fcas_energy_max_avail(device, only(energy_offer_sides(device)), stamps, base)
     gen = if isnothing(max_avail)
         pinned ? zeros(n) : fill(Inf, n)

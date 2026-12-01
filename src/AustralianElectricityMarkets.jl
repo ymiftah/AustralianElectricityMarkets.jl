@@ -50,7 +50,7 @@ export get_energy_bids, get_fcas_bids, get_direction, get_offer_curves, get_roc_
 export NEMRegistration, NEMTelemetry, NEMObservedState, NEMStation, NEMUnitData, ScheduleType, attach_nem_unit_data!, has_nem_unit_data
 export get_registration, get_telemetry, get_observed_state, set_registration!, set_telemetry!, set_observed_state!
 export EnergyTieBreak
-export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled_load, is_commissioned, has_registration,
+export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled, is_non_scheduled_load, is_commissioned, has_registration,
     is_semi_scheduled
 
 # NEMDE pipeline stages that `nem_system` runs; public for a custom assembly, not part of the user workflow.

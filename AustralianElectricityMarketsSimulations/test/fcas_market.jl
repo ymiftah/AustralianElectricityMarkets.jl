@@ -1277,6 +1277,50 @@ end
     @test PSI.JuMP.value(var["ASLOAD", 1]) ≈ 0.0 atol = FCAS_TOY_TOLERANCE
 end
 
+"""
+    non_scheduled_gen_fcas_sys()
+
+A toy `System` whose `TOY_EXPENSIVE` unit is built as a non-scheduled generator (an empty `NEMOfferCost`, no energy
+bid, zero availability) offering 32 MW of RAISE6SEC on the point trapezium `(0, 0, 0, 0)`.
+"""
+function non_scheduled_gen_fcas_sys()
+    return nem_toy_system(
+        [
+            TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 1.0e4, ramp_down = 1.0e4),
+            TOY_EXPENSIVE => toy_unit(32.0, [(32.0, 1.0)]; initial = 0.0, ramp_up = 0.0, ramp_down = 0.0, availability = 0.0),
+        ],
+        40.0;
+        mutate! = (sys, stamps) -> begin
+            gen = PSY.get_component(ThermalStandard, sys, TOY_EXPENSIVE)
+            for key in collect(PSY.get_time_series_keys(gen))
+                PSY.remove_time_series!(sys, PSY.get_time_series_type(key), gen, PSY.get_name(key))
+            end
+            AustralianElectricityMarkets.nem_unit_data(gen).offer = NEMOfferCost()
+            set_registration!(gen, _toy_registration(; schedule_type = ScheduleType.NON_SCHEDULED))
+            zero_availability = AustralianElectricityMarkets.bid_series_name(BidType.ENERGY, :max_avail, AustralianElectricityMarkets.BidDirection.GEN)
+            for name in ("max_active_power", zero_availability)
+                PSY.add_time_series!(
+                    sys, gen, PSY.SingleTimeSeries(; name = name, data = PSY.TimeSeries.TimeArray(stamps, zeros(length(stamps)))),
+                )
+            end
+            AustralianElectricityMarkets.set_telemetry!(gen, nothing)
+            AustralianElectricityMarkets.set_observed_state!(gen, nothing)
+            for field in (:initial_mw, :ramp_up_limit, :ramp_down_limit)
+                set_toy_unit_field!(sys, gen, stamps, field, zeros(length(stamps)))
+            end
+            add_toy_fcas!(sys, gen, stamps[1], length(stamps), BidType.RAISE6SEC, (0.0, 0.0, 0.0, 0.0, 32.0), [(32.0, 3.0)])
+            PSY.add_service!(sys, FCASService(; name = "TAS1_RAISE6SEC", region = "TAS1", bid_type = BidType.RAISE6SEC), [gen])
+        end,
+    )
+end
+
+@testset "a non-scheduled generator with zero energy offers FCAS" begin
+    container = build_fcas(non_scheduled_gen_fcas_sys(), ["TAS1_RAISE6SEC"])
+    @test max_fcas_mw(container, "TAS1_RAISE6SEC", TOY_EXPENSIVE) ≈ 32.0 atol = FCAS_TOY_TOLERANCE
+    var = PSI.get_variable(container, PSI.ActivePowerVariable(), ThermalStandard)
+    @test PSI.JuMP.value(var[TOY_EXPENSIVE, 1]) ≈ 0.0 atol = FCAS_TOY_TOLERANCE
+end
+
 @testset "a violation-priced constraint cannot dispatch a non-scheduled load for energy" begin
     # A GE row demanding 5 MW of ASLOAD energy is violable at the constraint violation price, which
     # dwarfs the load's elastic zero MaxAvail row; only the fixed energy variable keeps it at 0 MW.

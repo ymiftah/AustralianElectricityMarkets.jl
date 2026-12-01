@@ -1,9 +1,10 @@
 """
-    is_non_scheduled_load(device) -> Bool
+    is_non_scheduled(device) -> Bool
 
-Whether `device` is a non-scheduled load: it has no energy bid, and takes part in the market only
-through FCAS offers. It reads the schedule type of the load's [`NEMRegistration`](@ref) when it has one, and
-otherwise `ext["non_scheduled"]`, which a regional build writes since its loads carry no registration.
+Whether `device` is a non-scheduled unit, a generator or a load: it has no energy bid, and takes part in
+the market only through FCAS offers, with its energy held at zero MW. It reads the schedule type of the
+device's [`NEMRegistration`](@ref) when it has one, and otherwise `ext["non_scheduled"]`, which a
+regional build writes for its loads since they carry no registration.
 
 # Arguments
 - `device`: any component.
@@ -11,11 +12,24 @@ otherwise `ext["non_scheduled"]`, which a regional build writes since its loads 
 # Returns
 `Bool`.
 """
-function is_non_scheduled_load(device)
-    device isa ControllableLoad || return false
+function is_non_scheduled(device)
     has_registration(device) && return get_registration(device).schedule_type == ScheduleType.NON_SCHEDULED
     return get(get_ext(device), "non_scheduled", nothing) === true
 end
+
+
+"""
+    is_non_scheduled_load(device) -> Bool
+
+Whether `device` is a `ControllableLoad` for which [`is_non_scheduled`](@ref) holds.
+
+# Arguments
+- `device`: any component.
+
+# Returns
+`Bool`.
+"""
+is_non_scheduled_load(device) = device isa ControllableLoad && is_non_scheduled(device)
 
 
 """

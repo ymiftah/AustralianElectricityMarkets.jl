@@ -297,12 +297,13 @@ energy bids are read: each bidding unit gets a `MarketBidCost` with the incremen
 `GEN` bid and the decremental curves of its `LOAD` bid, prices divided by the loss factor of
 [`read_loss_factors`](@ref) and quantities capped at `MAXAVAIL`. No FCAS service is added.
 
-Generators bid `GEN`. Scheduled loads bid `LOAD`, and a non-scheduled load bids no energy; an available one
-gets a zero `MAXAVAIL` series of the `LOAD` energy bid name instead. Storage
-devices bid both directions. A unit missing a required energy direction is set unavailable. A
-device bidding a required direction at a stamp of its registration without a row throws. FCAS bids are
-recorded for every unit, and the FCAS services of `markets` are added by [`add_fcas_services!`](@ref).
-A non-scheduled load with an FCAS bid is made available when it is commissioned. Repeat calls
+Generators bid `GEN`, scheduled loads bid `LOAD` and storage devices bid both directions. A unit missing
+a required energy direction is set unavailable. A device bidding a required direction at a stamp of its
+registration without a row throws. FCAS bids are recorded for every unit, and the FCAS services of
+`markets` are added by [`add_fcas_services!`](@ref). A non-scheduled unit ([`is_non_scheduled`](@ref)),
+generator or load, bids no energy: it is available only when it is commissioned and offers FCAS on its
+energy side, and then gets a zero `MAXAVAIL` series of that side's energy bid name. A non-scheduled
+storage device is set unavailable. Repeat calls
 replace the series and the bids of the same direction and service.
 
 # Arguments
@@ -430,16 +431,22 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
         get_name(d) => d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)
     )
     fcas_types = filter(in(markets), FCAS_BID_TYPES)
+    fcas_only = Set{String}()
     for (key, rows) in pairs(groups)
         service = key.BIDTYPE
         service in fcas_types || continue
         device = device_by_name[key.DUID]
         direction = BidDirection(key.DIRECTION)
         _write_fcas_bid!(sys, device, service, direction, _bid_on_grid(rows, grid), start_date, resolution)
-        if device isa ControllableLoad && is_non_scheduled_load(device) && is_commissioned(device) &&
-                direction == BidDirection.LOAD
-            set_available!(device, true)
+        # A non-scheduled one-sided unit offering FCAS on its energy side is available for FCAS only.
+        sides = energy_offer_sides(device)
+        if is_non_scheduled(device) && is_commissioned(device) && length(sides) == 1 &&
+                direction == BidDirection(string(only(sides)))
+            push!(fcas_only, get_name(device))
         end
+    end
+    for device in values(device_by_name)
+        is_non_scheduled(device) && set_available!(device, get_name(device) in fcas_only)
     end
     # Services must exist before energy availability is set, so a unit unavailable for energy keeps them.
     added, excluded = add_fcas_services!(sys; bid_types = fcas_types)
@@ -447,17 +454,17 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     unbid = String[]
     gen_bid_loads = String[]
     for device in (d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys))
-        device isa ControllableLoad && is_non_scheduled_load(device) && continue
+        is_non_scheduled(device) && continue
         _bid_device_energy!(sys, device, groups, grid, start_date, resolution) && continue
         bids_gen = device isa ControllableLoad && !isnothing(energy_rows(get_name(device), BidDirection.GEN))
         push!(bids_gen ? gen_bid_loads : unbid, get_name(device))
     end
 
-    # A non-scheduled load has no energy bid; its energy availability is held at zero MW on the bid grid.
-    zero_availability = bid_series_name(BidType.ENERGY, :max_avail, BidDirection.LOAD)
-    for load in get_components(ControllableLoad, sys)
-        is_non_scheduled_load(load) && get_available(load) || continue
-        _bid_field!(sys, load, zero_availability, zeros(length(grid)), start_date, resolution)
+    # A non-scheduled unit has no energy bid; its energy availability is held at zero MW on the bid grid.
+    for device in values(device_by_name)
+        is_non_scheduled(device) && get_available(device) || continue
+        side = BidDirection(string(only(energy_offer_sides(device))))
+        _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), start_date, resolution)
     end
 
     isempty(gen_bid_loads) || @warn "set_market_bids!: $(length(gen_bid_loads)) scheduled load(s) bid GEN, not LOAD (wholesale demand response); setting to unavailable: $(join(gen_bid_loads, ", "))"
