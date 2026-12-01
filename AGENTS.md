@@ -153,6 +153,8 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 - `populate` is idempotent (skips months already cached); pass `force_new = true` after changing a
   `TABLE_SPECS` column list.
 - `read_hive` uses `union_by_name = true`, so old partitions read back `NULL` for newly added columns.
+  `DUDETAILSUMMARY.DISPATCHSUBTYPE` is one: without it, wholesale demand response units are left
+  unavailable instead of being built as generators.
 - DuckDB.jl cannot prepare multiple statements at once: issue `INSTALL httpfs` and `LOAD httpfs`
   as separate `DuckDB.execute` calls.
 - PSY component types that get serialized must live in the **top-level** `AustralianElectricityMarkets`

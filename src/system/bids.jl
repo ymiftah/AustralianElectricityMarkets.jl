@@ -467,7 +467,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
         _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), start_date, resolution)
     end
 
-    isempty(gen_bid_loads) || @warn "set_market_bids!: $(length(gen_bid_loads)) scheduled load(s) bid GEN, not LOAD (wholesale demand response); setting to unavailable: $(join(gen_bid_loads, ", "))"
+    isempty(gen_bid_loads) || @warn "set_market_bids!: $(length(gen_bid_loads)) scheduled load(s) bid GEN, not LOAD (wholesale demand response); setting to unavailable: $(join(gen_bid_loads, ", ")). Repopulate DUDETAILSUMMARY with populate(...; force_new = true) so DISPATCHSUBTYPE builds them as generators."
     isempty(unbid) || @warn "set_market_bids!: $(length(unbid)) unit(s) have no bid data for a required direction; setting to unavailable: $(join(unbid, ", "))"
 
     return (; added, excluded)

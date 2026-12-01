@@ -3,8 +3,8 @@
 ## Status
 
 Accepted. A diagnosis of the 1000-interval LDC 2025 benchmark: it records causes and ranks fixes, and changes
-no formulation. Fix 1 is implemented in [0115](0115-non-scheduled-generator-fcas-offers.md); the others are
-follow-up work.
+no formulation. Fixes 1 and 2 are implemented in [0115](0115-non-scheduled-generator-fcas-offers.md) and
+[0116](0116-wholesale-demand-response-as-generation.md); the others are follow-up work.
 
 ## What
 
@@ -96,8 +96,8 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
 1. Done in [0115](0115-non-scheduled-generator-fcas-offers.md): a non-scheduled generator with an FCAS bid is
    available for FCAS with zero energy availability, as a non-scheduled load is. In the 97 re-solved intervals
    where `SNOWYGJP` offers, every mainland raise contingency price now matches.
-2. Dispatch wholesale demand response units that bid `GEN` as load reduction, instead of leaving them
-   unavailable ([0032](0032-scheduled-loads-and-unresolved-constraint-terms.md)).
+2. Done in [0116](0116-wholesale-demand-response-as-generation.md): wholesale demand response units are
+   dispatched as load reduction on their `GEN` bid.
 3. Compare the network and regulation requirement constraints of the remaining differing-dispatch intervals.
    The battery leads are closed: their unit constraints are degenerate, and their regulation gaps are ties.
 4. Model the over-constrained re-run ([0113](0113-ocd-rerun-and-administered-pricing-not-modelled.md)).

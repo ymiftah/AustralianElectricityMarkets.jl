@@ -33,6 +33,19 @@ is_non_scheduled_load(device) = device isa ControllableLoad && is_non_scheduled(
 
 
 """
+    is_wholesale_demand_response(dispatch_type, dispatch_subtype) -> Bool
+
+Whether a unit registered with `DISPATCHTYPE = dispatch_type` and `DISPATCHSUBTYPE = dispatch_subtype`
+(`DUDETAILSUMMARY`) is a wholesale demand response unit: a `LOAD` with subtype `WDR`. Its dispatch target is
+load reduction below a baseline, offered on the `GEN` side, so it is built as a generator.
+
+# Returns
+`Bool`; `false` when either value is `missing`.
+"""
+is_wholesale_demand_response(dispatch_type, dispatch_subtype) =
+    isequal(dispatch_type, "LOAD") && isequal(dispatch_subtype, "WDR")
+
+"""
     is_commissioned(device) -> Bool
 
 Whether `device` is commissioned. It reads the device's [`NEMRegistration`](@ref) when it has one, and

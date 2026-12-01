@@ -98,6 +98,7 @@ const TABLE_SPECS = [
             "LOAD_MINIMUM_ENERGY_PRICE", "LOAD_MAXIMUM_ENERGY_PRICE",
             "LOAD_MIN_RAMP_RATE_UP", "LOAD_MIN_RAMP_RATE_DOWN",
             "LOAD_MAX_RAMP_RATE_UP", "LOAD_MAX_RAMP_RATE_DOWN", "SECONDARY_TLF",
+            "DISPATCHSUBTYPE",
         ],
         sort_by = ["END_DATE", "REGIONID", "DUID"],
     ),

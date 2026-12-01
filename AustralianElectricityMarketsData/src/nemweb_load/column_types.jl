@@ -59,6 +59,7 @@ const COLUMN_TYPES = Dict(
     "START_DATE" => Date,
     "END_DATE" => Date,
     "DISPATCHTYPE" => String,
+    "DISPATCHSUBTYPE" => String,
     "CONNECTIONPOINTID" => String,
     "TRANSMISSIONLOSSFACTOR" => Float64,
     "DISTRIBUTIONLOSSFACTOR" => Float64,

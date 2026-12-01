@@ -216,12 +216,19 @@ function get_branch_dataframe(bus_df, interconnectors)
 end
 
 
+# `units` with a `DISPATCHSUBTYPE` column, all `missing` when the cache predates it.
+_with_dispatch_subtype(units) =
+    hasproperty(units, :DISPATCHSUBTYPE) ? units : insertcols(units, :DISPATCHSUBTYPE => missing)
+
+
 """
     get_generators_dataframe(bus_df, units)
 
-Generates a DataFrame of generator information, one row per non-load unit with a technology. The
-`kind` column is `:renewable`, `:hydro`, `:thermal` or `:other`, from the unit's prime mover, and
-`ramp_limits` is `nothing` or an `(up, down)` tuple per-unitized by `base_power`.
+Generates a DataFrame of generator information, one row per non-load unit with a technology and per
+wholesale demand response unit ([`is_wholesale_demand_response`](@ref)). The `kind` column is
+`:renewable`, `:hydro`, `:thermal` or `:other`, from the unit's prime mover, and `ramp_limits` is
+`nothing` or an `(up, down)` tuple per-unitized by `base_power`. A wholesale demand response unit, whose
+dispatch is load reduction, is a `:thermal` unit with the `OT` prime mover and `OTHER` fuel.
 
 # Arguments
 - `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
@@ -242,9 +249,15 @@ println(gen_df)
 function get_generators_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
     ramp(rate, capacity) = capacity > 0 ? rate / capacity : 0
-    return @chain units begin
+    return @chain _with_dispatch_subtype(units) begin
         # Scheduled loads (some have a GENUNITS row) are built by `get_scheduled_loads_dataframe`.
-        subset(:DISPATCHTYPE => ByRow(!isequal("LOAD")))
+        subset([:DISPATCHTYPE, :DISPATCHSUBTYPE] => ByRow((t, s) -> !isequal(t, "LOAD") || is_wholesale_demand_response(t, s)))
+        transform(
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE, :TECHNOLOGY] =>
+                ByRow((t, s, x) -> is_wholesale_demand_response(t, s) ? PrimeMovers.OT : x) => :TECHNOLOGY,
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE, :FUELTYPE] =>
+                ByRow((t, s, x) -> is_wholesale_demand_response(t, s) ? ThermalFuels.OTHER : x) => :FUELTYPE,
+        )
         select(
             # A battery registered as separate generator and load units: its generator half has no storage data.
             [:TECHNOLOGY, :DISPATCHTYPE] =>
@@ -331,7 +344,7 @@ end
 
 Generates a DataFrame of loads (`DISPATCHTYPE = LOAD` units, scheduled pumps and the
 non-scheduled ancillary-service and demand-response loads alike), each on its region's generator
-bus. A non-scheduled load starts unavailable: it carries no energy bid, and
+bus. A wholesale demand response unit is built by [`get_generators_dataframe`](@ref) instead. A non-scheduled load starts unavailable: it carries no energy bid, and
 [`set_market_bids!`](@ref) makes it available only when it offers FCAS.
 
 # Arguments
@@ -344,9 +357,10 @@ A `DataFrame` with `name`, `bus_id`, `region`, `base_power`, `max_active_power` 
 """
 function get_scheduled_loads_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
-    loads = @chain units begin
+    loads = @chain _with_dispatch_subtype(units) begin
         subset(
-            :DISPATCHTYPE => ByRow(isequal("LOAD")), :SCHEDULE_TYPE => ByRow(in(("SCHEDULED", "NON-SCHEDULED"))),
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE] => ByRow((t, s) -> isequal(t, "LOAD") && !is_wholesale_demand_response(t, s)),
+            :SCHEDULE_TYPE => ByRow(in(("SCHEDULED", "NON-SCHEDULED"))),
             :REGISTEREDCAPACITY => ByRow(x -> !ismissing(x) && x > 0),
         )
         select(

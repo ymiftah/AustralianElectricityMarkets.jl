@@ -94,6 +94,9 @@ against 0.1.3.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
+- Wholesale demand response units (`DISPATCHTYPE = LOAD`, `DISPATCHSUBTYPE = WDR`) are built as
+  generators and dispatched as load reduction on their `GEN` bid (`is_wholesale_demand_response`).
+  `DUDETAILSUMMARY` gains the `DISPATCHSUBTYPE` column; repopulate it with `force_new = true`.
 
 ### Documentation
 

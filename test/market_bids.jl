@@ -206,6 +206,29 @@
         @test !get_available(get_component(Device, sys, "BW01"))
     end
 
+    @testset "a wholesale demand response unit is a generator dispatched on its GEN bid" begin
+        # WDR1 is a LOAD that bids GEN; with DISPATCHSUBTYPE = WDR it is built as a generator.
+        wdr_db = damaged_cache(
+            AEM_TEST_HIVE_DIR, :DUDETAILSUMMARY,
+            [
+                "ALTER TABLE input ADD COLUMN DISPATCHSUBTYPE VARCHAR",
+                "UPDATE input SET DISPATCHSUBTYPE = 'WDR' WHERE DUID = 'WDR1'",
+            ],
+        )
+        sys, _ = nem_network(wdr_db; date_range = interval)
+        @test isnothing(get_component(ControllableLoad, sys, "WDR1"))
+        wdr = get_component(ThermalStandard, sys, "WDR1")
+        @test get_prime_mover_type(wdr) == PrimeMovers.OT
+        @test !isnothing(get_component(InterruptiblePowerLoad, sys, "PUMP1"))
+        @test_logs (:warn, r"PUMP2") match_mode = :any set_market_bids!(sys, wdr_db, interval)
+        @test get_available(wdr)
+        bid = energy_bid(wdr, AEM.BidDirection.GEN)
+        @test bid.direction == AEM.BidDirection.GEN
+        @test AEM.is_wholesale_demand_response("LOAD", "WDR")
+        @test !AEM.is_wholesale_demand_response("LOAD", missing)
+        @test !AEM.is_wholesale_demand_response("GENERATOR", "WDR")
+    end
+
     @testset "a regional system gets MarketBidCost curves referred by the loss factor and capped at MAXAVAIL" begin
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = mock_range_at(first(interval)))
         @test !AEM._is_nemde_system(sys)
