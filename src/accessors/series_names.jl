@@ -85,6 +85,7 @@ const NEM_OBSERVED_SERIES = (
     initial_mw = "observed_initial_mw",
     dispatch_mode = "observed_dispatch_mode",
     dispatch_mode_time = "observed_dispatch_mode_time",
+    previous_target = "observed_previous_target",
 )
 
 

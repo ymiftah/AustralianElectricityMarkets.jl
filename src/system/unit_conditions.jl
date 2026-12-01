@@ -17,10 +17,11 @@ read. The values are `SingleTimeSeries` in AEMO's natural units, and their keys 
   interval.
 - `"observed_dispatch_mode_time"`: `DISPATCHMODETIME` of the previous interval, the minutes in that mode at the
   start of each interval.
+- `"observed_previous_target"`: `TOTALCLEARED` of the previous interval, MW.
 
 A non-scheduled unit is pinned to zero initial output, but keeps its metered ramp rates for AGC ramping.
 The read also covers the interval before the first, which supplies the first dispatch mode. A ramp, regulation or
-AGC status value with no row at an interval is `NaN`, and so is a dispatch mode or mode time whose previous interval
+AGC status value with no row at an interval is `NaN`, and so is a dispatch mode, mode time or target whose previous interval
 has no row;
 the telemetry `uigf` is zero there. A registered unit with a `NaN` mode is refused by the NEMDE state. Every problem
 across every device is raised as one `ArgumentError`, and `sys` is left unmodified. A repeat call replaces each series
@@ -60,7 +61,7 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
     metered = transform!(conditions, :DUID => ByRow(String) => :DUID, :DUID => ByRow(_ -> true) => :HAS_ROW)
     previous = select(
         metered, :DUID, :SETTLEMENTDATE => ByRow(t -> t + Minute(5)) => :SETTLEMENTDATE,
-        :DISPATCHMODE => :PREV_MODE, :DISPATCHMODETIME => :PREV_MODE_TIME,
+        :DISPATCHMODE => :PREV_MODE, :DISPATCHMODETIME => :PREV_MODE_TIME, :TOTALCLEARED => :PREV_TOTALCLEARED,
     )
     # `crossjoin` lists each device's stamps in grid order, and `leftjoin!` keeps that order.
     rows = @chain crossjoin(devices, DataFrame(SETTLEMENTDATE = grid)) begin
@@ -137,6 +138,7 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
             NEM_OBSERVED_SERIES.initial_mw => pinned ? zeros(nrow(unit)) : Float64.(coalesce.(unit.INITIALMW, 0.0)),
             NEM_OBSERVED_SERIES.dispatch_mode => nan(unit.PREV_MODE),
             NEM_OBSERVED_SERIES.dispatch_mode_time => nan(unit.PREV_MODE_TIME),
+            NEM_OBSERVED_SERIES.previous_target => nan(unit.PREV_TOTALCLEARED),
             NEM_TELEMETRY_SERIES.agc_status => nan(unit.AGCSTATUS),
             NEM_TELEMETRY_SERIES.ramp_up_limit => nan(unit.RAMPUPRATE),
             NEM_TELEMETRY_SERIES.ramp_down_limit => nan(unit.RAMPDOWNRATE),
@@ -183,6 +185,7 @@ function _set_unit_data!(sys, device, semi::Bool, series_keys::AbstractDict{Stri
             initial_mw = series_keys[NEM_OBSERVED_SERIES.initial_mw],
             dispatch_mode = series_keys[NEM_OBSERVED_SERIES.dispatch_mode],
             dispatch_mode_time = series_keys[NEM_OBSERVED_SERIES.dispatch_mode_time],
+            previous_target = series_keys[NEM_OBSERVED_SERIES.previous_target],
         ),
     )
     return

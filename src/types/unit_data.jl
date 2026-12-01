@@ -138,10 +138,10 @@ end
 
 
 """
-    NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0)
+    NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0, previous_target = 0.0)
 
 AEMO's published unit state from `DISPATCHLOAD`, in natural units: the output at the start of the
-interval, the fast-start dispatch mode and the time in that mode. Each field is a static value or a key of the
+interval, the fast-start dispatch mode and the time in that mode, and the previous interval's target. Each field is a static value or a key of the
 time series that holds it on the unit.
 
 # Fields
@@ -150,16 +150,18 @@ time series that holds it on the unit.
   the previous interval.
 - `dispatch_mode_time`: the minutes in `dispatch_mode` at the start of the interval, which is the
   `DISPATCHMODETIME` of the previous interval, as published (not capped at the mode's length).
+- `previous_target`: the `TOTALCLEARED` of the previous interval, MW, `NaN` where unpublished.
 """
 struct NEMObservedState <: PSY.DeviceParameter
     initial_mw::Union{IS.StaticTimeSeriesKey, Float64}
     dispatch_mode::Union{IS.StaticTimeSeriesKey, Int}
     dispatch_mode_time::Union{IS.StaticTimeSeriesKey, Float64}
+    previous_target::Union{IS.StaticTimeSeriesKey, Float64}
 end
 
-function NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0)
+function NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0, previous_target = 0.0)
     mode = dispatch_mode isa IS.StaticTimeSeriesKey ? dispatch_mode : Int(dispatch_mode)
-    return NEMObservedState(_bid_number(initial_mw), mode, _bid_number(dispatch_mode_time))
+    return NEMObservedState(_bid_number(initial_mw), mode, _bid_number(dispatch_mode_time), _bid_number(previous_target))
 end
 
 function Base.:(==)(a::NEMObservedState, b::NEMObservedState)

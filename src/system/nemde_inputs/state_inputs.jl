@@ -38,7 +38,7 @@ end
 The state of `device` at the start of the interval beginning at each stamp of `stamps`, read from its
 [`NEMObservedState`](@ref). A stamp with a finite dispatch mode gives its observed output and mode, and the
 time in mode of [`fast_start_time_in_mode`](@ref) from the observed mode time and the fast-start profile of the
-device's energy offer at the stamp. A stamp with a non-finite mode gives zero output in mode `0` when the build
+device's energy offer at the stamp, after AEMO's fast-start pre-processing ([`fast_start_reset_state`](@ref)). A stamp with a non-finite mode gives zero output in mode `0` when the build
 does not observe the unit there (outside the device's registration, or a pinned non-scheduled unit), and the
 observed output in mode `0` when the previous interval is unobserved, which is the device's first registered
 interval. The time in mode is zero in mode `0`.
@@ -58,6 +58,8 @@ function observed_unit_states(device, stamps::AbstractVector{DateTime})::Vector{
     mode = _values_on_grid(device, observed.dispatch_mode, stamps)
     mode_time = _values_on_grid(device, observed.dispatch_mode_time, stamps)
     profiles = _fast_start_profile_window(device, stamps)
+    previous_target = _values_on_grid(device, observed.previous_target, stamps)
+    max_avail = _fast_start_max_avail(device, stamps)
     unobserved = _unobserved_stamp_mask(device, stamps)
     previous = _unobserved_stamp_mask(device, stamps .- Minute(5))
     states = Vector{NEMUnitState}(undef, length(stamps))
@@ -71,6 +73,7 @@ function observed_unit_states(device, stamps::AbstractVector{DateTime})::Vector{
                         "Check that DISPATCHLOAD publishes DISPATCHMODETIME at the previous interval (t - 5 minutes).",
                 ),
             )
+            m, time = fast_start_reset_state(m, time, profiles[i], initial[i], previous_target[i], max_avail[i])
             states[i] = NEMUnitState(initial[i], m, time)
         elseif unobserved[i]
             states[i] = NEMUnitState(0.0, 0)
@@ -88,6 +91,14 @@ function observed_unit_states(device, stamps::AbstractVector{DateTime})::Vector{
         end
     end
     return states
+end
+
+
+# The energy `MAXAVAIL` of the bid carrying `device`'s fast-start profile at each of `stamps`, `NaN` without one.
+function _fast_start_max_avail(device, stamps::AbstractVector{DateTime})
+    bid = _fast_start_bid(device)
+    isnothing(bid) && return fill(NaN, length(stamps))
+    return _values_on_grid(device, bid.max_avail, stamps)
 end
 
 

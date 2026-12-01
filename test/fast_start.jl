@@ -23,6 +23,29 @@ end
     @test_throws ArgumentError _FS.fast_start_mode_length(p, 5)
 end
 
+# AEMO, Fast Start Inflexibility Profile guide, sections 3.2 and 3.3.
+@testset "fast_start_reset_state applies the slow-to-fast and unavailable resets" begin
+    p = _fs_profile(6, 8, 0, 8)
+    reset(mode, initial, previous, avail; time = 0.0, profile = p) =
+        _FS.fast_start_reset_state(mode, time, profile, initial, previous, avail)
+    # Slow-start to fast-start: scheduled last run in mode 0, available now (BRAEMAR6, 2025-03-06 18:40).
+    @test reset(0, 152.2, 154.0, 154.0) == (4, 8.0)
+    @test reset(0, 0.5, 154.0, 154.0) == (0, 0.0)
+    # Not a transition: not scheduled last run, or already in a fast-start mode, or no fast-start profile.
+    @test reset(0, 0.0, 0.0, 154.0) == (0, 0.0)
+    @test reset(0, 0.0, NaN, 154.0) == (0, 0.0)
+    @test reset(2, 90.0, 154.0, 154.0; time = 3.0) == (2, 3.0)
+    @test reset(0, 152.2, 154.0, 154.0; profile = _fs_profile(0, 0, 0, 0)) == (0, 0.0)
+    @test reset(0, 152.2, 154.0, 154.0; profile = nothing) == (0, 0.0)
+    # Re-offered unavailable: decommitted through mode 4, unless it is off in mode 0.
+    @test reset(2, 90.0, 120.0, 0.0; time = 3.0) == (4, 8.0)
+    @test reset(1, 0.0, 0.0, 0.0; time = 2.0) == (4, 8.0)
+    @test reset(0, 0.2, 0.0, 0.0) == (0, 0.0)
+    @test reset(0, 40.0, 0.0, 0.0) == (4, 8.0)
+    # Unknown availability leaves the state unchanged.
+    @test reset(2, 90.0, 120.0, NaN; time = 3.0) == (2, 3.0)
+end
+
 # The cases follow nempy's `UnitData._update_modes` step by step: commit above 0.0 MW, then modes 1, 2 and 3
 # advance once each while `T_k - time_in_mode < time_left`, mode 0 ends at 0 minutes and mode 4 is capped at T4.
 @testset "fast_start_end_state follows nempy's _update_modes" begin
@@ -129,12 +152,14 @@ end
     # DISPATCHMODETIME of the previous interval, as published.
     @test get_time_series_values(SingleTimeSeries, bw04, PowerSystems.get_name(observed.dispatch_mode_time); ignore_scaling_factors = true) == [0.0, 0.0, 7.0]
     states = _FS.observed_unit_states(bw04, collect(interval)[1:(end - 1)])
-    # In mode 4 at 00:10, so it starts 00:15 in mode 4; its zero T4 caps the 7 minutes to 0.
-    @test [s.dispatch_mode for s in states] == [0, 0, 4]
+    # In mode 4 at 00:10, so it starts 00:15 in mode 4; its zero T4 caps the 7 minutes to 0. At 00:05 and 00:10
+    # it was cleared at 50 MW in mode 0 and offers a fast-start profile, so AEMO's slow-to-fast pre-processing
+    # resets it to mode 4 with T4 = 0 minutes.
+    @test [s.dispatch_mode for s in states] == [4, 4, 4]
     @test [s.time_in_mode for s in states] == [0.0, 0.0, 0.0]
     inputs = _FS.fast_start_unit_inputs(bw04, first(interval), 3)
     @test all(i -> i.fast_start, inputs)
-    @test [i.start_mode for i in inputs] == [0, 0, 4]
+    @test [i.start_mode for i in inputs] == [4, 4, 4]
     @test [i.time_in_mode for i in inputs] == [0.0, 0.0, 0.0]
     @test all(i -> i.profile == _fs_profile(10, 0, 0, 0) && i.side == _FS.OfferSide.GEN, inputs)
     others = [get_component(Device, sys, name) for name in ("BW01", "BW02")]

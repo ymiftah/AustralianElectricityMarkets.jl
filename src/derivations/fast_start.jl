@@ -62,6 +62,42 @@ end
 
 
 """
+    fast_start_reset_state(mode, time_in_mode, profile, initial_mw, previous_target, max_avail) -> Tuple{Int, Float64}
+
+The starting dispatch mode and time in mode of a unit after AEMO's pre-processing of fast-start parameters for
+real-time dispatch. A unit offering a fast-start profile ([`is_fast_start`](@ref)) is reset when it changes from
+slow-start to fast-start (starting in mode 0, scheduled in the previous run and available now), or when it is
+offered unavailable: to mode 0 with 0 minutes when its starting output is below 1 MW (and, when offered
+unavailable, it starts in mode 0), else to mode 4 with `T4` minutes. Any other state is returned unchanged.
+
+# Arguments
+- `mode`: the starting dispatch mode, the previous interval's `DISPATCHMODE`, from 0 to 4.
+- `time_in_mode`: the minutes in `mode` ([`fast_start_time_in_mode`](@ref)).
+- `profile`: the offer's [`FastStartProfile`](@ref) at the interval, or `nothing` without one.
+- `initial_mw`: the starting output `INITIALMW`, MW.
+- `previous_target`: the previous interval's `TOTALCLEARED`, MW, `NaN` where unpublished.
+- `max_avail`: the energy offer's `MAXAVAIL` at the interval, MW, `NaN` where unknown.
+
+# Returns
+`(mode, time_in_mode)`.
+"""
+function fast_start_reset_state(
+        mode::Integer, time_in_mode::Real, profile::Union{Nothing, FastStartProfile}, initial_mw::Real,
+        previous_target::Real, max_avail::Real,
+    )
+    unchanged = (Int(mode), Float64(time_in_mode))
+    (is_fast_start(profile) && !isnan(max_avail)) || return unchanged
+    if max_avail > 0.0
+        # Slow-start to fast-start transition.
+        (mode == 0 && previous_target > 0.0) || return unchanged
+        return initial_mw < 1.0 ? (0, 0.0) : (4, profile.t4)
+    end
+    # Re-offered unavailable.
+    return initial_mw < 1.0 && mode == 0 ? (0, 0.0) : (4, profile.t4)
+end
+
+
+"""
     FastStartEndState(mode, time_in_mode, time_since_end_of_mode_two)
 
 A fast-start unit's dispatch mode at the end of an interval, from [`fast_start_end_state`](@ref).

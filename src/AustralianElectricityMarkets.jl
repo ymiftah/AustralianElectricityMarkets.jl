@@ -79,7 +79,7 @@ public fcas_preconditions_ok, fcas_effective_offer, fcas_ramping_limits, effecti
     in_fast_start_profile, fixed_load_invoked, effective_fixed_load,
     fcas_state_stranded_ok, fcas_both_sides_stranded_ok, fcas_ramping_active, fcas_ramping_limit,
     composite_ramp_rates, effective_ramp_limit, effective_regulation_max_avail, agc_ramp_rate,
-    fast_start_mode_length, fast_start_time_in_mode, FastStartEndState, fast_start_end_state,
+    fast_start_mode_length, fast_start_time_in_mode, fast_start_reset_state, FastStartEndState, fast_start_end_state,
     FastStartEnvelope, fast_start_envelope, fast_start_ramp_up_limit, fast_start_ramp_exempt,
     FastStartUnitInputs, fast_start_unit_inputs
 # Closed-loop inputs: the state-dependent NEMDE inputs recomputed each step of a closed-loop run.

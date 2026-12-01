@@ -97,6 +97,9 @@ against 0.1.3.
 - Wholesale demand response units (`DISPATCHTYPE = LOAD`, `DISPATCHSUBTYPE = WDR`) are built as
   generators and dispatched as load reduction on their `GEN` bid (`is_wholesale_demand_response`).
   `DUDETAILSUMMARY` gains the `DISPATCHSUBTYPE` column; repopulate it with `force_new = true`.
+- AEMO's fast-start pre-processing resets a unit changing from slow-start to fast-start, or offered
+  unavailable, to mode 4 or mode 0 before dispatch (`fast_start_reset_state`). `NEMObservedState`
+  gains `previous_target`, and `read_unit_conditions` returns `TOTALCLEARED`.
 
 ### Documentation
 

@@ -136,7 +136,7 @@ end
     read_unit_conditions(db, date_range; intervention = 0) -> DataFrame
 
 Reads each unit's operating condition from one `DISPATCHLOAD` read: the metered and dispatch
-state (`INITIALMW`, `AVAILABILITY`, `RAMPUPRATE`, `RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`,
+state (`INITIALMW`, `TOTALCLEARED`, `AVAILABILITY`, `RAMPUPRATE`, `RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`,
 `DISPATCHMODETIME`, `AGCSTATUS`), the regulation enablement limits and the regulation availabilities, for each
 interval of the half-open `date_range`. Rates are as published: MW/h, and the ramp rates are
 the lesser of bid and telemetered rate.
@@ -147,7 +147,7 @@ the lesser of bid and telemetered rate.
 - `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
 
 # Returns
-A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `AVAILABILITY`, `RAMPUPRATE`,
+A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `TOTALCLEARED`, `AVAILABILITY`, `RAMPUPRATE`,
 `RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`, `DISPATCHMODETIME`, `AGCSTATUS`, `RAISEREGENABLEMENTMIN`, `RAISEREGENABLEMENTMAX`,
 `LOWERREGENABLEMENTMIN`, `LOWERREGENABLEMENTMAX`, `RAISEREGAVAILABILITY` and `LOWERREGAVAILABILITY`,
 sorted by `DUID` and `SETTLEMENTDATE`. Throws an `ArgumentError` when `DISPATCHLOAD` has no cached
@@ -167,6 +167,7 @@ function read_unit_conditions(db, date_range; intervention::Integer = 0)
         )
         SELECT SETTLEMENTDATE, DUID,
                TRY_CAST(INITIALMW AS DOUBLE) AS INITIALMW,
+               TRY_CAST(TOTALCLEARED AS DOUBLE) AS TOTALCLEARED,
                TRY_CAST(AVAILABILITY AS DOUBLE) AS AVAILABILITY,
                TRY_CAST(RAMPUPRATE AS DOUBLE) AS RAMPUPRATE,
                TRY_CAST(RAMPDOWNRATE AS DOUBLE) AS RAMPDOWNRATE,
