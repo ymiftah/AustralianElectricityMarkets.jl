@@ -30,13 +30,11 @@ PSI.objective_function_multiplier(::PSI.ActivePowerVariable, ::AbstractNEMDispat
 """
     PSI.get_default_time_series_names(::Type{<:PSY.StaticInjection}, ::Type{<:AbstractNEMDispatch})
 
-Registers the time series [`AbstractNEMDispatch`](@ref) reads as parameters, each under its fixed series
-name. [`RampRateTimeSeriesParameter`](@ref) and [`EnergyLimitTimeSeriesParameter`](@ref) have one entry each;
-their per-meta series names are set where they are added. The initial-power and fixed-loading parameters have
-no entry.
+Returns the default time-series names for [`RampRateTimeSeriesParameter`](@ref) and
+[`EnergyLimitTimeSeriesParameter`](@ref) under [`AbstractNEMDispatch`](@ref).
 
 # Returns
-A `Dict` mapping each `PowerSimulations.TimeSeriesParameter` type to its series name.
+A `Dict{Type{<:PSI.TimeSeriesParameter}, String}` mapping parameter types to series names.
 """
 function PSI.get_default_time_series_names(
         ::Type{<:PSY.StaticInjection},
@@ -66,17 +64,16 @@ end
 
 
 """
-    _has_nem_dispatch_limits(device)
+    _has_nem_dispatch_limits(device) -> Bool
 
-Whether `device` carries every series [`NEMDispatch`](@ref) reads as a parameter, under the
-series names the parameters register, and the observed state and telemetry series it reads through.
-The observed state's keyed series and the UIGF series must exist.
+Returns whether `device` has the registration, observed initial MW, ramp-rate, availability, and
+(for semi-scheduled units) UIGF time series required by [`NEMDispatch`](@ref).
 
 # Arguments
 - `device`: the `PowerSystems.Component` to inspect.
 
 # Returns
-`true` when every required registered series is attached, `false` otherwise.
+`true` when all required metadata and time series are attached, `false` otherwise.
 """
 function _has_nem_dispatch_limits(device)
     if !(device isa PSY.Storage)
@@ -173,11 +170,10 @@ end
 """
     PSI.get_initial_conditions_device_model(::PSI.OperationModel, ::PSI.DeviceModel{T, <:AbstractNEMDispatch})
 
-Device model PowerSimulations requires of every formulation for an initial-conditions sub-model;
-[`NEMDispatch`](@ref) builds none.
+Returns a `PowerSimulations.DeviceModel` for component type `T` with [`NEMDispatch`](@ref).
 
 # Returns
-A `PowerSimulations.DeviceModel` over the same component type with [`NEMDispatch`](@ref).
+A `PowerSimulations.DeviceModel{T, NEMDispatch}`.
 """
 function PSI.get_initial_conditions_device_model(
         ::PSI.OperationModel,
@@ -190,9 +186,10 @@ end
 """
     PSI.construct_device!(container, sys, ::PSI.ArgumentConstructStage, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model)
 
-Argument stage for [`AbstractNEMDispatch`](@ref): the active power variable, the separate energy
-limit and ramp parameters, the offer-total violation variables, and the device's contribution to the
-active power balance.
+Argument stage for [`AbstractNEMDispatch`](@ref). Adds area-balance slacks, `ActivePowerVariable`
+(fixed to zero for non-scheduled units), energy-limit, fixed-loading and energy-offer slacks,
+ramp-rate, availability, UIGF, initial-power and fixed-loading parameters, `ActivePowerBalance`
+terms, and feedforward arguments.
 
 # Returns
 `nothing`.
@@ -254,9 +251,9 @@ end
 """
     PSI.construct_device!(container, sys, ::PSI.ModelConstructStage, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model)
 
-Model stage for [`AbstractNEMDispatch`](@ref): the elastic energy availability constraints, the ramp
-constraint, the fast-start rows of a fast-start run ([`_add_fast_start_rows!`](@ref)) and the energy offer bands
-and their objective.
+Model stage for [`AbstractNEMDispatch`](@ref). Adds elastic energy availability and UIGF limits,
+fixed-loading constraints, ramp constraints, fast-start rows when applicable, feedforward
+constraints, the objective function, and requested dual containers.
 
 # Returns
 `nothing`.
@@ -290,8 +287,8 @@ const _SETTER_REMEDY = "Build the System with nem_system(db, NEMDEConfiguration(
 """
     PSI.add_constraints!(container, ::Type{PSI.RampConstraint}, ::Type{PSI.ActivePowerVariable}, devices, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model)
 
-Holds each device's active power within its per-interval ramp rates of the base its formulation
-measures against, through [`_add_nem_ramp_constraints!`](@ref).
+Adds elastic up and down `PowerSimulations.RampConstraint` rows bounding each device's active power
+within its per-interval ramp rates around its initial output.
 
 # Returns
 `nothing`.
@@ -403,7 +400,7 @@ closed-loop run.
 
 # Arguments
 - `container`: the `PSI.OptimizationContainer` being built.
-- `T`: the component type whose `InitialPowerTimeSeriesParameter` is read.
+- `T`: the component type.
 - `closed_loop`: whether the model runs closed loop.
 
 # Returns
@@ -445,8 +442,8 @@ end
 """
     PSI.objective_function!(container, devices, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_formulation)
 
-Prices an [`AbstractNEMDispatch`](@ref) device's dispatch on its own submitted energy offer
-bands (`_add_energy_offer_bands!`), so the objective is the device's own bid stack.
+Adds energy offer band variables, constraints, and costs for `devices`, and prices their
+availability, UIGF, fixed-loading, and offer-mismatch slacks in the objective.
 
 # Returns
 `nothing`.
@@ -470,15 +467,15 @@ end
 
 
 """
-    nem_dispatch_participants(sys)
+    nem_dispatch_participants(sys; has_limits)
 
-The component types in `sys` that participate in a NEM dispatch: any
-`PowerSystems.StaticInjection` with at least one component satisfying
-`_has_nem_dispatch_limits` for [`NEMDispatch`](@ref).
+Returns the `PowerSystems.StaticInjection` component types in `sys` that have at least one component
+carrying the dispatch-limit time series required by [`NEMDispatch`](@ref).
 
 # Arguments
 - `sys`: the `PowerSystems.System` to inspect.
-- `has_limits`: the predicate for a device's dispatch-limit series, `_has_nem_dispatch_limits` by default.
+- `has_limits`: optional predicate `device -> Bool` testing whether a component carries its required
+  dispatch-limit series.
 
 # Returns
 A sorted `Vector` of component types.
@@ -496,18 +493,18 @@ end
 """
     set_nem_dispatch_models!(template, sys; tie_breaks = true)
 
-Sets [`NEMDispatch`](@ref) as the device model for every dispatch participant in `sys`, and, when
-`sys` carries the [`EnergyTieBreak`](@ref) of [`nem_system`](@ref AustralianElectricityMarkets.nem_system), its
-[`TieBreakMarket`](@ref) service model, which dispatches price-tied energy bands pro rata.
+Sets [`NEMDispatch`](@ref) as the device model for every dispatch participant in `sys` and, when
+`tie_breaks` is `true` and `sys` carries an [`EnergyTieBreak`](@ref) service from
+[`nem_system`](@ref AustralianElectricityMarkets.nem_system), sets its [`TieBreakMarket`](@ref)
+service model.
 
 # Arguments
 - `template`: the `PowerSimulations.ProblemTemplate` to mutate.
-- `sys`: the `PowerSystems.System` whose participants are read, via
-  [`nem_dispatch_participants`](@ref). A participant without its dispatch series fails the build by name.
+- `sys`: the `PowerSystems.System` whose participants are found via [`nem_dispatch_participants`](@ref).
 - `tie_breaks`: when `false`, no tie-break service model is set.
 
 # Returns
-The types the formulation was set for, as a `Vector`.
+A `Vector` of component types configured with [`NEMDispatch`](@ref).
 """
 function set_nem_dispatch_models!(template, sys; tie_breaks::Bool = true)
     types = nem_dispatch_participants(sys)

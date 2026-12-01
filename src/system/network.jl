@@ -1,22 +1,21 @@
 """
     _nem_network(db; date_range, nemde = false, time_series_in_memory = true, kwargs...) -> (sys, units, gen_df)
 
-Builds the NEM network without operation costs: buses, loads, branches, generators, batteries,
-scheduled loads and area interfaces, with every generator's operation cost zero. Reads no ISP cost
-table. `units` is the unit table over `date_range` (see [`read_units`](@ref)), and `gen_df` is the generator table the generators were built from, for
-`_set_isp_generation_costs!`.
+Builds a NEM `PowerSystems.System` with buses, loads, branches, generators (with zero operation
+costs), batteries, controllable loads, and area interfaces over `date_range`.
 
 # Arguments
-- `db`: The database connection.
-- `date_range`: The half-open range of interval-ending stamps the units and interconnectors are
-  resolved over.
-- `nemde`: Build a NEMDE network: attach a [`NEMUnitData`](@ref) to every dispatch device and record
-  each unit's [`NEMRegistration`](@ref).
-- `time_series_in_memory`: Store time series in memory when `true`.
-- `kwargs...`: Passed to the `PowerSystems.System` constructor.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps over which units and interconnectors are
+  resolved.
+- `nemde`: when `true`, attaches [`NEMUnitData`](@ref) and [`NEMRegistration`](@ref) to each
+  dispatch device and builds legacy split-battery generators.
+- `time_series_in_memory`: store time series in memory when `true`.
+- `kwargs...`: passed to the `PowerSystems.System` constructor.
 
 # Returns
-A tuple `(sys, units, gen_df)`.
+A tuple `(sys, units, gen_df)`, where `units` is from [`read_units`](@ref) and `gen_df` is the
+generator table.
 """
 function _nem_network(db; date_range, nemde::Bool = false, time_series_in_memory = true, kwargs...)
     @info "parsing buses"
@@ -65,11 +64,10 @@ end
 """
     _attach_nem_unit_data!(sys)
 
-Attaches an empty [`NEMUnitData`](@ref) to every dispatch device of `sys`, available or not, so that
-registrations, bids and unit conditions can be written to it.
+Attaches an empty [`NEMUnitData`](@ref) to every dispatch device in `sys`, available or not.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
+- `sys`: the `PowerSystems.System`.
 
 # Returns
 `nothing`.
@@ -130,21 +128,19 @@ end
 """
     nem_network(db; date_range, time_series_in_memory = true, kwargs...) -> (sys, units)
 
-Builds the NEM network without operation costs: buses, loads, branches, generators, batteries,
-scheduled loads and area interfaces. Devices are stock PowerSystems types; each dispatch device
-(the `NEM_DISPATCH_DEVICE_TYPES` components) carries a [`NEMUnitData`](@ref) with an empty
-[`NEMOfferCost`](@ref). Reads no ISP cost table. `units` is the unit
-table over `date_range` (see [`read_units`](@ref)).
+Builds a NEM `PowerSystems.System` over `date_range` with zero generator operation costs and an
+attached [`NEMUnitData`](@ref) and [`NEMRegistration`](@ref) on every dispatch device
+(`NEM_DISPATCH_DEVICE_TYPES`).
 
 # Arguments
-- `db`: The database connection.
-- `date_range`: The half-open range of interval-ending stamps the units and interconnectors are
-  resolved over.
-- `time_series_in_memory`: Store time series in memory when `true`.
-- `kwargs...`: Passed to the `PowerSystems.System` constructor.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps over which units and interconnectors are
+  resolved.
+- `time_series_in_memory`: store time series in memory when `true`.
+- `kwargs...`: passed to the `PowerSystems.System` constructor.
 
 # Returns
-A tuple `(sys, units)`.
+A tuple `(sys, units)`, where `units` is returned by [`read_units`](@ref).
 """
 function nem_network(db; date_range, time_series_in_memory = true, kwargs...)
     sys, units, _ = _nem_network(db; date_range, nemde = true, time_series_in_memory, kwargs...)

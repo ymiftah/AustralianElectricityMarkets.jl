@@ -67,9 +67,7 @@ end
 """
     get_missing_constraint_intervals(sys) -> Vector{DateTime}
 
-The dispatch intervals of the range [`nem_system`](@ref) ran over that had no invoked
-constraint in `DISPATCHCONSTRAINT`, so their generic constraints are absent from `sys`. They are
-stored with the [`NEMBuildReport`](@ref), so they survive a `System` JSON round-trip.
+The dispatch intervals in the build range that had no invoked constraint in `DISPATCHCONSTRAINT`.
 
 # Arguments
 - `sys`: a `System` built by `nem_system`.

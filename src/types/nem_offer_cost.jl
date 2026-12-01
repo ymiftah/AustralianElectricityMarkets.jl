@@ -54,7 +54,7 @@ time series that holds it on the unit, or `nothing` where AEMO publishes no valu
 - `normal_status`: `NORMALSTATUS`, `true` for `ON`.
 - `energy_limit`: `ENERGYLIMIT`, MWh.
 - `band_prices`: the ten band prices of the trading day in `\$/MWh` at the reference node, padded with `0.0`,
-  or `nothing` until the NEMDE inputs are written.
+  or `nothing` when unset.
 """
 struct NEMEnergyBid <: PSY.DeviceParameter
     direction::BidDirection
@@ -112,8 +112,7 @@ One direction of a unit's offer for one FCAS market, as AEMO bid it.
 - `offer_curves`: the ten price bands, in MW and `\$/MWh`, as `PiecewiseStepData`.
 - `max_avail`: `MAXAVAIL`, MW.
 - `trapezium`: the [`FCASTrapeziumPoints`](@ref) of the bid, MW.
-- `band_prices`: the ten band prices of the trading day in `\$/MWh`, padded with `0.0`, or `nothing` until the
-  NEMDE inputs are written.
+- `band_prices`: the ten band prices of the trading day in `\$/MWh`, padded with `0.0`, or `nothing` when unset.
 """
 struct NEMFCASBid <: PSY.DeviceParameter
     service::BidType
@@ -142,8 +141,8 @@ end
 """
     NEMOfferCost(; energy = NEMEnergyBid[], fcas = NEMFCASBid[])
 
-The offer of a NEM unit: the bids it makes, as AEMO bid them, held in its [`NEMUnitData`](@ref) rather than
-in the device's `operation_cost`. `NEMOfferCost()` is the offer of a unit that bids nothing.
+The energy and FCAS bids of a NEM unit, stored in its [`NEMUnitData`](@ref).
+`NEMOfferCost()` represents a unit with no bids.
 
 # Fields
 - `energy`: at most one [`NEMEnergyBid`](@ref) per direction.

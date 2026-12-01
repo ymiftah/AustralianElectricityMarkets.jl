@@ -1,10 +1,8 @@
 """
     is_non_scheduled(device) -> Bool
 
-Whether `device` is a non-scheduled unit, a generator or a load: it has no energy bid, and takes part in
-the market only through FCAS offers, with its energy held at zero MW. It reads the schedule type of the
-device's [`NEMRegistration`](@ref) when it has one, and otherwise `ext["non_scheduled"]`, which a
-regional build writes for its loads since they carry no registration.
+Whether `device` is a non-scheduled unit. Reads `schedule_type` from the device's
+[`NEMRegistration`](@ref) when present, falling back to `get_ext(device)["non_scheduled"]`.
 
 # Arguments
 - `device`: any component.
@@ -35,9 +33,8 @@ is_non_scheduled_load(device) = device isa ControllableLoad && is_non_scheduled(
 """
     is_wholesale_demand_response(dispatch_type, dispatch_subtype) -> Bool
 
-Whether a unit registered with `DISPATCHTYPE = dispatch_type` and `DISPATCHSUBTYPE = dispatch_subtype`
-(`DUDETAILSUMMARY`) is a wholesale demand response unit: a `LOAD` with subtype `WDR`. Its dispatch target is
-load reduction below a baseline, offered on the `GEN` side, so it is built as a generator.
+Whether `dispatch_type` and `dispatch_subtype` (`DUDETAILSUMMARY`) identify a wholesale demand
+response unit (`DISPATCHTYPE == "LOAD"` and `DISPATCHSUBTYPE == "WDR"`).
 
 # Returns
 `Bool`; `false` when either value is `missing`.
@@ -48,9 +45,9 @@ is_wholesale_demand_response(dispatch_type, dispatch_subtype) =
 """
     is_commissioned(device) -> Bool
 
-Whether `device` is commissioned. It reads the device's [`NEMRegistration`](@ref) when it has one, and
-otherwise `ext["commissioned"]`, which a regional build writes for its non-scheduled loads. A device with
-neither is commissioned.
+Whether `device` is commissioned. Reads `commissioned` from the device's
+[`NEMRegistration`](@ref) when present, falling back to `get_ext(device)["commissioned"]`
+(defaulting to `true`).
 
 # Returns
 `Bool`.

@@ -1,11 +1,9 @@
 """
     _offer_curves(present, prices, avail, load::Bool) -> Vector{PiecewiseStepData}
 
-The offer curve of each row of one bid on the dispatch grid, from its price band and band
-availability columns (`prices` and `avail`, equal-length tuples of column vectors). Every band is a segment, so
-segment `k` is always the same price band; a `load` bid's bands are reversed so the curve stays
-concave. A row that is not `present` gets a zero-width curve on the prices of the first present row.
-Consecutive rows with the same prices share one price vector.
+Builds one `PiecewiseStepData` per dispatch interval from equal-length tuples of price and
+availability band vectors, reversing band order when `load` is `true`. Intervals with
+`!present[k]` receive a zero-width curve using the first present row's prices.
 """
 function _offer_curves(present, prices, avail, load::Bool)
     n = length(prices)
@@ -107,15 +105,13 @@ end
 
 
 """
-    _write_energy_bid!(sys, device, direction, on_grid, start_date, resolution) -> NEMEnergyBid
+    _write_energy_bid!(sys, device, direction, on_grid, start_date, resolution, offer_cost = nem_offer_cost(device)) -> NEMEnergyBid
 
-Writes the energy bid of `device` in `direction` from `on_grid` (its [`read_offers`](@ref) rows of that
-direction on the dispatch grid, see `_bid_on_grid`) as one series per field, named by
-[`bid_series_name`](@ref), and records it in the device's [`NEMOfferCost`](@ref). A NULL
-field over every row is `nothing`; otherwise NULL intervals and intervals without a row hold zero,
-except `fixed_load`, which holds `NaN` so that an unpublished loading is distinct from one of zero
-and is `nothing` where every row is NULL or zero. Throws `ArgumentError` for a `MAXAVAIL` that is
-missing or not finite.
+Writes the energy bid series of `device` in `direction` from grid-aligned offer rows `on_grid` and
+records the resulting [`NEMEnergyBid`](@ref) in `offer_cost`. Optional fields that are `missing` on
+every present row are stored as `nothing` (`fixed_load` also when all zero); missing intervals are
+zero-filled except `fixed_load`, which uses `NaN`. Throws an `ArgumentError` if any present
+`MAXAVAIL` is missing or non-finite.
 """
 function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start_date, resolution, offer_cost = nem_offer_cost(device))
     name = get_name(device)
@@ -209,11 +205,10 @@ end
 """
     _write_fcas_bid!(sys, device, service, direction, on_grid, start_date, resolution) -> NEMFCASBid
 
-Writes the FCAS bid of `device` for `service` in `direction` from `on_grid` (its [`read_offers`](@ref)
-rows of that market and direction on the dispatch grid, see `_bid_on_grid`) as one series
-per field, named by [`bid_series_name`](@ref), and records it in the device's [`NEMOfferCost`](@ref). Intervals
-without a row hold a zero-width curve, a zero `MAXAVAIL` and a zero trapezium. Throws `ArgumentError`
-for a row whose trapezium is missing or out of order.
+Writes the FCAS bid series of `device` for `service` in `direction` from grid-aligned offer rows
+`on_grid` and records the resulting [`NEMFCASBid`](@ref) in `device`'s [`NEMOfferCost`](@ref).
+Intervals without a row receive a zero-width curve, zero `MAXAVAIL`, and zero trapezium; throws an
+`ArgumentError` on an invalid trapezium.
 """
 function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection, on_grid, start_date, resolution)
     has_nem_unit_data(device) || throw(
@@ -284,37 +279,24 @@ end
 
 
 """
-    set_market_bids!(sys, db, date_range; markets = NEM_MARKETS, resolution = Minute(5)) -> (; added, excluded)
+    set_market_bids!(sys, db, date_range; markets = NEM_MARKETS, resolution = Minute(5)) -> NamedTuple
 
-Stores the bids of each unit of `sys` for `date_range`. On a NEMDE system (units carrying NEM unit
-data) the [`read_offers`](@ref) rows of `markets` are written as one series per bid field
-([`bid_series_name`](@ref)) and recorded on the unit's [`NEMOfferCost`](@ref) as
-[`NEMEnergyBid`](@ref)s and [`NEMFCASBid`](@ref)s, as offered: MW, `\$/MWh` at the connection point
-and MW/min.
-
-On a system without NEM unit data, such as a [`RegionalNetworkConfiguration`](@ref) system, only
-energy bids are read: each bidding unit gets a `MarketBidCost` with the incremental curves of its
-`GEN` bid and the decremental curves of its `LOAD` bid, prices divided by the loss factor of
-[`read_loss_factors`](@ref) and quantities capped at `MAXAVAIL`. No FCAS service is added.
-
-Generators bid `GEN`, scheduled loads bid `LOAD` and storage devices bid both directions. A unit missing
-a required energy direction is set unavailable. A device bidding a required direction at a stamp of its
-registration without a row throws. FCAS bids are recorded for every unit, and the FCAS services of
-`markets` are added by [`add_fcas_services!`](@ref). A non-scheduled unit ([`is_non_scheduled`](@ref)),
-generator or load, bids no energy: it is available only when it is commissioned and offers FCAS on its
-energy side, and then gets a zero `MAXAVAIL` series of that side's energy bid name. A non-scheduled
-storage device is set unavailable. Repeat calls
-replace the series and the bids of the same direction and service.
+Attaches market bids over `date_range` to `sys` and updates unit availability: [`NEMOfferCost`](@ref)
+energy and FCAS bids (plus [`add_fcas_services!`](@ref)) on systems with [`NEMUnitData`](@ref), or
+loss-referred energy `MarketBidCost` curves on systems without [`NEMUnitData`](@ref). Units missing
+a required energy direction are set unavailable, and repeat calls replace existing bid series and
+bids for the same direction and service.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object, with NEM unit data attached to the bidding units.
-- `db`: The database connection.
-- `date_range`: The intervals to read (half-open, the last stamp exclusive).
-- `markets`: The `BidType`s to read; defaults to [`NEM_MARKETS`](@ref).
-- `resolution`: The spacing of the series, which must match the intervals of `date_range`.
+- `sys`: the `PowerSystems.System` (with or without [`NEMUnitData`](@ref)).
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `markets`: `BidType` values to read on NEMDE systems; defaults to [`NEM_MARKETS`](@ref).
+- `resolution`: series spacing; defaults to five minutes.
 
 # Returns
-`(; added, excluded)` as [`add_fcas_services!`](@ref) returns them.
+A `NamedTuple` `(; added, excluded)` with the FCAS services created and devices excluded by
+[`add_fcas_services!`](@ref) (both empty on systems without [`NEMUnitData`](@ref)).
 """
 function set_market_bids!(
         sys, db, date_range;
@@ -344,17 +326,14 @@ end
 
 
 """
-    _set_regional_market_bids!(sys, offers, factors, date_range; resolution = Minute(5)) -> (; added, excluded)
+    _set_regional_market_bids!(sys, offers, factors, date_range; resolution = Minute(5)) -> NamedTuple
 
-Gives each bidding unit of `sys` a `MarketBidCost` from the energy rows of `offers` (from
-[`read_offers`](@ref)), as [`set_market_bids!`](@ref) does on a system without NEM unit data:
-incremental curves from the `GEN` bid of a generator or storage unit, decremental curves from the
-`LOAD` bid of a scheduled load or storage unit, referred by the loss factors of `factors` (from
-[`read_loss_factors`](@ref)). A unit missing a required direction is set unavailable; a bidding unit
-without a loss factor throws an `ArgumentError`. Non-scheduled loads are left as built.
+Attaches loss-referred energy `MarketBidCost` curves from `offers` and `factors` to bidding units in
+a system without [`NEMUnitData`](@ref), marking units without a required direction unavailable.
+Throws an `ArgumentError` if a bidding unit has no loss factor.
 
 # Returns
-`(; added, excluded)`, both empty: no FCAS service is added.
+`(; added = String[], excluded = Dict{String, Vector{String}}())`.
 """
 function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = Minute(5))
     start_date = first(date_range)

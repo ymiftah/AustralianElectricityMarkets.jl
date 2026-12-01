@@ -75,8 +75,8 @@ end
 """
     _has_mnsp_offers(device) -> Bool
 
-Whether `device` carries both links' offer and availability series from `attach_mnsp_offers!`.
-`_check_mnsp_offers` rejects a partial set.
+Returns `true` when `device` carries both links' offer, availability, and ramp-rate series keys and
+an observed `initial_flow` key, `false` otherwise.
 """
 function _has_mnsp_offers(device::PSY.AreaInterchange)
     bids, initial = _mnsp_offer_series_present(device)
@@ -162,8 +162,8 @@ end
 """
     _mnsp_link_bound(device, direction) -> Float64
 
-The non-negative flow extent of `device`'s loss-model domain in `direction`, in system-base per-unit.
-Commercial availability and offered MW do not restrict this direction-selection bound.
+Returns the non-negative flow extent of `device`'s loss-model breakpoint domain in `direction`, in
+system-base per-unit.
 """
 function _mnsp_link_bound(device::PSY.AreaInterchange, direction::AbstractString)
     model = _loss_model(device)
@@ -175,15 +175,15 @@ end
 """
     _add_mnsp_link_variables!(container, devices, device_model)
 
-Adds, for each device in `devices` carrying MNSP offers, the MNSP parameters, a link flow, band
-and loss variable per direction and timestep, and a direction binary per timestep. Link flows enter
-the regional balances at the link's ends, and each directional loss at its sending area, bounded
-by [`_loss_range`](@ref). Devices without offers keep their free-flow model.
+Adds MNSP offer, availability, and operating parameters (with [`NEMInitialFlow`](@ref) initial
+conditions in closed-loop runs), [`MNSPSlack`](@ref) variables, directional flow, band, loss, and
+direction-indicator variables, and regional `ActivePowerBalance` terms for each device in `devices`
+carrying MNSP offers.
 
 # Arguments
-- `container`: the optimization container of the model being built.
+- `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the `PSY.AreaInterchange` devices of the formulation.
-- `device_model`: the `PSI.DeviceModel` supplying the MNSP parameter time-series names.
+- `device_model`: the `PSI.DeviceModel` for `devices`.
 
 # Returns
 `nothing`.
@@ -280,12 +280,9 @@ end
 """
     _add_mnsp_link_constraints!(container, devices, device_model)
 
-Adds, for each device in `devices` carrying MNSP offers, the rows over the variables of
-[`_add_mnsp_link_variables!`](@ref): each band within its offered width, the bands plus an offer surplus summing to the
-link flow (meta `"band"`), an elastic `MAXAVAIL` limit (`"max_avail"`), `flow = forward - reverse` (`"flow"`),
-one direction at a time (`"direction"`), each directional loss zero on the inactive link (`"loss|lb"` and
-`"loss|ub"`), and the two losses summing to the interconnector loss (`"loss_split"`), all rows of
-[`MNSPLinkConstraint`](@ref).
+Adds MNSP band-width bounds and [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`,
+`"direction"`, `"loss|lb"`, `"loss|ub"`, `"flow"`, and `"loss_split"`) for each modelled MNSP in
+`devices`.
 
 # Returns
 `nothing`.
@@ -372,14 +369,14 @@ end
 """
     _add_mnsp_band_costs!(container, devices, device_model)
 
-Prices each [`MNSPLinkBandVariable`](@ref) of the devices in `devices` carrying MNSP offers in the invariant
-objective expression: the `band_prices` entry (`\$/MWh`, the day price of the link's bid) times the system base
-power and the interval hours.
+Prices [`MNSPLinkBandVariable`](@ref) quantities at each link's `band_prices` and adds
+[`MNSPSlack`](@ref) violation penalties to the invariant objective for each modelled MNSP in
+`devices`.
 
 # Arguments
-- `container`: the optimization container of the model being built.
+- `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the `PSY.AreaInterchange` devices of the formulation.
-- `device_model`: the `PSI.DeviceModel` of the formulation.
+- `device_model`: the `PSI.DeviceModel` for `devices`.
 
 # Returns
 `nothing`.

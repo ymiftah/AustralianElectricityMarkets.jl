@@ -100,27 +100,26 @@ end
 """
     read_constraint_violations(results, sys::PSY.System) -> DataFrame
 
-Reads every elastic slack above tolerance of a PSI model, in every interval and every family of
-the slack table. A generic constraint's slack counts only at the intervals where it is invoked.
+Reads every elastic slack above tolerance across all intervals of `results` (excluding tie-break
+slacks), counting generic-constraint slacks only at intervals where the constraint is invoked.
 Rows are sorted by `DateTime`, `family`, `name`, `variable` and `direction`.
-
-The families are `"energy_offer"`, `"energy_max_avail"`, `"energy_uigf"`, `"fixed_load"`,
-`"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"unit_ramp"`, `"fast_start_profile"`,
-`"interconnector_flow"`, `"fcas_max_avail"`, `"fcas_bdu_ramping"`, `"fcas_joint_ramping"`,
-`"fcas_enablement"`, `"generic_constraint"` and `"area_balance"`. `direction` is `"up"` for a slack
-relaxing a `<=` row and `"down"` for one relaxing a `>=` row; for `"area_balance"`, an equality,
-`"up"` is a deficit (demand left unserved) and `"down"` a surplus. The tie-break slacks are not listed.
 
 # Arguments
 - `results`: `PSI.OptimizationProblemResults` of a model, or `PSI.SimulationProblemResults` of a
-  simulation, whose realized values are read.
+  simulation (its realized values).
 - `sys`: the `System` the model was built from.
 
 # Returns
-A `DataFrame` with `family`, `name`, `DateTime`, `MW`, `direction` and `variable` (the slack
-variable's key as PSI encodes it in result files, e.g. `"NEMUnitSlack__HydroDispatch__unit_ramp|up"`; a generic
-constraint's slack key is followed by `"__"` and the constraint name). The
-unit ramp rows are those with `family == "unit_ramp"`.
+A `DataFrame` with columns `family`, `name`, `DateTime`, `MW`, `direction` and `variable` (PSI's
+encoded variable key, suffixed with `"__<constraint>"` for generic constraints):
+- `family`: one of `"energy_offer"`, `"energy_max_avail"`, `"energy_uigf"`, `"fixed_load"`,
+  `"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"unit_ramp"`,
+  `"fast_start_profile"`, `"interconnector_flow"`, `"fcas_max_avail"`, `"fcas_bdu_ramping"`,
+  `"fcas_joint_ramping"`, `"fcas_enablement"`, `"generic_constraint"` and `"area_balance"`.
+- `direction`: `"up"` (`<=` relaxation, or deficit for `"area_balance"`) or `"down"` (`>=`
+  relaxation, or surplus for `"area_balance"`); `"forward"` or `"reverse"` for `"mnsp_max_avail"`
+  and `"mnsp_offer"`; `"forward_up"`, `"forward_down"`, `"reverse_up"` or `"reverse_down"` for
+  `"mnsp_fixed_load"`.
 """
 function read_constraint_violations(
         results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System,

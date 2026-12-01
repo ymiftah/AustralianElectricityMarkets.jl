@@ -13,10 +13,8 @@ const _NEM_SERVICE_MODELS = Union{
 """
     PSI._modify_device_model!(devices_template, service_model::_NEM_SERVICE_MODELS, contributing_devices)
 
-No-op override of `PowerSimulations.jl`'s private `_modify_device_model!` hook, called
-unconditionally when registering a service model with contributing devices.
-[`LinearFactorLimit`](@ref), [`FCASMarket`](@ref) and [`TieBreakMarket`](@ref) add no device-side
-range expressions, so they have nothing to fold into the device models.
+No-op override of `PowerSimulations._modify_device_model!` for [`LinearFactorLimit`](@ref),
+[`FCASMarket`](@ref) and [`TieBreakMarket`](@ref).
 
 # Returns
 `nothing`.
@@ -29,13 +27,11 @@ end
 """
     PSI.get_initial_conditions_service_model(model, service_model::_NEM_SERVICE_MODELS)
 
-Override of `PowerSimulations.jl`'s private `get_initial_conditions_service_model` hook, called for
-every registered `ServiceModel` when building the sub-model PSI derives ramp and commitment initial
-conditions from. The services of [`GenericConstraint`](@ref), [`FCASService`](@ref) and
-[`EnergyTieBreak`](@ref) carry no such state of their own.
+Returns a default `PSI.ServiceModel` for [`GenericConstraint`](@ref), [`FCASService`](@ref) and
+[`EnergyTieBreak`](@ref) service models.
 
 # Returns
-A `PSI.ServiceModel` of the same service and formulation types, with default settings.
+A `PSI.ServiceModel` with the same service and formulation types and default settings.
 """
 function PSI.get_initial_conditions_service_model(::PSI.OperationModel, service_model::_NEM_SERVICE_MODELS)
     return PSI.ServiceModel(PSI.get_component_type(service_model), PSI.get_formulation(service_model))

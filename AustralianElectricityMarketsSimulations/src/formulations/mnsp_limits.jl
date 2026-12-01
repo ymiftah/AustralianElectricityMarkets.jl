@@ -85,8 +85,8 @@ end
 """
     _add_mnsp_operating_constraints!(container, devices)
 
-Adds signed net-flow ramp limits about metered flow and directional fixed-loading rows for
-MNSPs. Natural MW and MW/min inputs are converted to the container's per-unit interval limits.
+Adds signed net-flow ramp limits about initial flow and directional fixed-loading rows for MNSPs in
+`devices`, converting MW and MW/min inputs to system-base per-unit interval limits.
 
 # Returns
 `nothing`.

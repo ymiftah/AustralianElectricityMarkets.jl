@@ -7,9 +7,10 @@ Download and cache the NEMWEB archive ZIP file(s) for one month. When the `PUBLI
 URL returns 404, fetches the numbered `PUBLIC_ARCHIVE#...#FILEnn#...` parts until one returns 404.
 
 # Arguments
-- `table_name::String`: Name of the NEMWEB table
-- `year::Int`: Year to download
-- `month::Int`: Month to download
+- `table_name::String`: Name of the NEMWEB table.
+- `year::Int`: Year to download.
+- `month::Int`: Month to download.
+- `download!`: Function `download!(url, dest)` used to download each archive.
 
 # Returns
 - `Vector{String}`: Paths to the downloaded ZIP file(s), in part order (caller is

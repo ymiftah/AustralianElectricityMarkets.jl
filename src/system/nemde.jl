@@ -1,13 +1,12 @@
 """
-    table_requirements(::NEMDEConfiguration)
+    table_requirements(::NEMDEConfiguration) -> Vector{Symbol}
 
-Returns the regional network tables plus the rebid daily energy offers (`BIDDAYOFFER`, whose version in
-force sets each interval's fast-start profile and minimum load), the price, FCAS requirement, constraint,
-interconnector loss, MNSP offer and metered-flow tables needed for run. `DISPATCHINTERCONNECTORRES` is required for MNSP
-ramping even when published interval flow limits are not attached.
+Returns the NEMWEB table symbols required to build a NEMDE system, extending
+`table_requirements(RegionalNetworkConfiguration())` with dispatch prices, FCAS requirements,
+generic constraints, interconnector losses, MNSP offers, and interconnector metered flows.
 
 # Returns
-A vector of NEMWEB table symbols.
+A `Vector{Symbol}` of NEMWEB table names.
 """
 function AustralianElectricityMarkets.table_requirements(::NEMDEConfiguration)
     return [
@@ -34,23 +33,25 @@ end
     nem_system(db, ::NEMDEConfiguration; date_range, intervention = 0,
         interval_flow_limits = false, time_series_in_memory = true, time_series_directory = nothing)
 
-Builds a constrained system populated with demand, energy and FCAS bids, unit conditions,
-interconnector losses and MNSP offers as single time series. Every unit registered at any
-interval of `date_range` is built for the whole range; outside its registration it has zero
-availability and offers nothing. A missing input inside a registration is an error.
+Builds a NEMDE `PowerSystems.System` over `date_range` populated with demand, energy and FCAS bids,
+unit conditions, generic constraints, interconnector losses, MNSP offers, and derived NEMDE inputs.
+Units registered during `date_range` are included for the full range with zero availability outside
+their registration; missing required inputs throw an `ArgumentError`.
 
 # Arguments
-- `db`: the market cache connection.
-- `date_range`: five-minute interval-ending timestamps, including the exclusive stop; at least three stamps. The
-  dispatch intervals, all but the last two stamps, must fall in one trading day and one financial year.
-- `intervention`: the run of the dispatch inputs: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
-- `interval_flow_limits`: attach published interval flow limits for diagnostic runs; default `false`.
-  These limits are computed after dispatch and must not be used to validate simulated flows.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open `StepRange{DateTime}` of five-minute interval-ending stamps with at least
+  three stamps; dispatch intervals (all but the last two stamps) must fall within one trading day
+  and one financial year.
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+- `interval_flow_limits`: when `true`, attaches published diagnostic interval flow limits; defaults
+  to `false`.
 - `time_series_in_memory`: store time series in memory when `true`.
 - `time_series_directory`: optional directory for file-backed time series.
 
 # Returns
-A populated `PSY.System`. Throws `ArgumentError` for an invalid range or incomplete required inputs.
+A populated `PSY.System`.
 """
 function AustralianElectricityMarkets.nem_system(
         db, ::NEMDEConfiguration; date_range::StepRange{DateTime}, intervention::Integer = 0,
@@ -143,26 +144,22 @@ _required_bid_directions(device::PSY.ControllableLoad, coverage) =
 """
     _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention = 0, resolution = Minute(5))
 
-Verifies the cached bids and demand cover every interval of `date_range` (its last stamp
-excluded). Every region with a unit (`DUDETAILSUMMARY`) needs regional demand (`DISPATCHREGIONSUM`)
-at every interval. Every scheduled unit of `sys` that bids energy (`BIDPEROFFER_D`), or is
-available or metered in `DISPATCHLOAD`, needs an energy period offer with a finite non-negative
-`MAXAVAIL` at every interval of its registration (its [`NEMRegistration`](@ref) on `sys`),
-read from `offers`, the [`read_offers`](@ref) rows of `date_range`.
-Non-scheduled units and loads are not checked.
+Reads dispatch limits and regional demand over `date_range` and verifies that regional demand and
+energy offers cover every required interval for `sys`. Throws an `ArgumentError` on missing demand
+or incomplete energy offers.
 
 # Arguments
-- `sys`: the `PSY.System` whose units are checked.
+- `sys`: the `PSY.System` whose scheduled and semi-scheduled units are checked.
 - `db`: an `AEMDB` connection.
-- `date_range`: the dispatch range.
-- `units`: the unit table over `date_range`, as [`nem_network`](@ref) returns it; its regions need demand.
-- `offers`: the [`read_offers`](@ref) rows of `date_range`, whose `ENERGY` rows carry the energy coverage.
-- `intervention`: the `DISPATCHLOAD` run: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
-- `resolution`: the spacing of the dispatch intervals that `DISPATCHLOAD` and regional demand are aggregated to.
+- `date_range`: half-open range of interval-ending stamps.
+- `units`: unit table over `date_range` (from [`nem_network`](@ref)).
+- `offers`: offer rows over `date_range` (from [`read_offers`](@ref)).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+- `resolution`: dispatch interval spacing; defaults to five minutes.
 
 # Returns
-A named tuple `(; dispatch, demand)` of the read inputs. Throws an `ArgumentError` naming
-the first unit and direction, or region, missing an input.
+A `NamedTuple` `(; dispatch, demand)`.
 """
 function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention::Integer = 0, resolution = Minute(5))
     bids = offers[offers.BIDTYPE .== Ref(BidType.ENERGY), :]

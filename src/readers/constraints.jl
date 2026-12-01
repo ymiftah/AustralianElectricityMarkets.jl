@@ -1,8 +1,17 @@
 """
-    read_invoked_constraints(db, date_range; intervention = 0)
+    read_invoked_constraints(db, date_range; intervention = 0) -> DataFrame
 
-Reads `DISPATCHCONSTRAINT` over `date_range`: one row per `(SETTLEMENTDATE, GENCONID)` invoked in
-dispatch, with `RHS` and the constraint version NEMDE used (`GENCONID_EFFECTIVEDATE`/`GENCONID_VERSIONNO`).
+Reads invoked constraints from `DISPATCHCONSTRAINT` over the half-open `date_range`.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= SETTLEMENTDATE < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+
+# Returns
+A `DataFrame` with one row per `(SETTLEMENTDATE, GENCONID)` containing `RHS`,
+`GENCONID_EFFECTIVEDATE`, and `GENCONID_VERSIONNO`.
 """
 function read_invoked_constraints(db, date_range; intervention::Integer = 0)
     _check_intervention(intervention)
@@ -28,13 +37,20 @@ function read_invoked_constraints(db, date_range; intervention::Integer = 0)
 end
 
 """
-    read_constraint_definitions(db, gencon_versions)
+    read_constraint_definitions(db, gencon_versions) -> DataFrame
 
-Joins each `(GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO)` row of `gencon_versions`
-(from [`read_invoked_constraints`](@ref)) to its exact `GENCONDATA` version: `CONSTRAINTTYPE`,
-`GENERICCONSTRAINTWEIGHT`, `CONSTRAINTVALUE`, `DESCRIPTION`, `LIMITTYPE` and `SOURCE`. A version
-with no cached `GENCONDATA` row is absent from the result. Throws an `ArgumentError` on an empty
-`gencon_versions`.
+Reads the exact `GENCONDATA` definitions for the `(GENCONID, GENCONID_EFFECTIVEDATE,
+GENCONID_VERSIONNO)` versions in `gencon_versions`. Versions without a cached `GENCONDATA` row are
+omitted; throws an `ArgumentError` on an empty `gencon_versions`.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `gencon_versions`: `DataFrame` with `GENCONID`, `GENCONID_EFFECTIVEDATE`, and
+  `GENCONID_VERSIONNO` (as returned by [`read_invoked_constraints`](@ref)).
+
+# Returns
+A `DataFrame` with `GENCONID`, `EFFECTIVEDATE`, `VERSIONNO`, `CONSTRAINTTYPE`,
+`GENERICCONSTRAINTWEIGHT`, `CONSTRAINTVALUE`, `DESCRIPTION`, `LIMITTYPE`, and `SOURCE`.
 """
 function read_constraint_definitions(db, gencon_versions)
     _require_invoked(gencon_versions)
@@ -68,14 +84,22 @@ end
 
 
 """
-    read_constraint_terms(db, gencon_versions, date_range)
+    read_constraint_terms(db, gencon_versions, date_range) -> DataFrame
 
-Reads the three `SPD*` tables for the exact versions in `gencon_versions`.
+Reads the `SPDCONNECTIONPOINTCONSTRAINT`, `SPDREGIONCONSTRAINT`, and
+`SPDINTERCONNECTORCONSTRAINT` LHS terms for the exact constraint versions in `gencon_versions`,
+mapping connection points to DUIDs active in `DUDETAILSUMMARY` over `date_range`. Throws an
+`ArgumentError` on an empty `gencon_versions`.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `gencon_versions`: `DataFrame` with `GENCONID`, `GENCONID_EFFECTIVEDATE`, and
+  `GENCONID_VERSIONNO` (as returned by [`read_invoked_constraints`](@ref)).
+- `date_range`: date range used to resolve `CONNECTIONPOINTID` to `DUID` in `DUDETAILSUMMARY`.
 
 # Returns
-Long-format `DataFrame`, one row per
-`(GENCONID, EFFECTIVEDATE, VERSIONNO, TERM_KIND, KEY, BIDTYPE, FACTOR)`. Throws
-`ArgumentError` on an empty `gencon_versions`.
+A long-format `DataFrame` with `GENCONID`, `EFFECTIVEDATE`, `VERSIONNO`, `TERM_KIND`, `KEY`,
+`BIDTYPE`, and `FACTOR`.
 """
 function read_constraint_terms(db, gencon_versions, date_range)
     _require_invoked(gencon_versions)
@@ -164,14 +188,21 @@ function read_constraint_terms(db, gencon_versions, date_range)
 end
 
 """
-    read_constraint_fcas_requirements(db, date_range; intervention = 0)
+    read_constraint_fcas_requirements(db, date_range; intervention = 0) -> DataFrame
 
-Reads the dispatch FCAS requirement table's `GENCONID -> (REGIONID, BIDTYPE)` mapping over
-`date_range`. Keyed by bare `GENCONID`.
+Reads the `GENCONID` to `(REGIONID, BIDTYPE)` mapping from the cached dispatch FCAS requirement
+table over `date_range`. Throws an `ArgumentError` when neither `DISPATCH_FCAS_REQ` nor
+`DISPATCH_FCAS_REQ_CONSTRAINT` is cached.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-Long-format `DataFrame`. Throws `ArgumentError` when neither `DISPATCH_FCAS_REQ` nor
-`DISPATCH_FCAS_REQ_CONSTRAINT` is cached.
+A long-format `DataFrame` with unique `(GENCONID, REGIONID, BIDTYPE)` rows, where `BIDTYPE` is a
+[`BidType`](@ref).
 """
 function read_constraint_fcas_requirements(db, date_range; intervention::Integer = 0)
     governed = @chain _fcas_requirement_rows(db, first(date_range), last(date_range), intervention) begin

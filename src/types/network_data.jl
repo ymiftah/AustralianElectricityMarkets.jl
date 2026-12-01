@@ -47,10 +47,10 @@ An interconnector's flow limits derived from the signed flow range AEMO publishe
 value or a key of the time series that holds it on the owning `AreaInterchange`.
 
 # Fields
-- `from_to_limit`: the negated lower bound of the published signed flow range, MW. For a published
-  `[IMPORTLIMIT, EXPORTLIMIT]` it holds `-min(IMPORTLIMIT, EXPORTLIMIT)`, so a flow row recovers the bound with a
-  `-1` multiplier.
-- `to_from_limit`: the upper bound of the published signed flow range, MW: `max(IMPORTLIMIT, EXPORTLIMIT)`.
+- `from_to_limit`: negated lower bound of the published signed flow range in MW,
+  `-min(IMPORTLIMIT, EXPORTLIMIT)`.
+- `to_from_limit`: upper bound of the published signed flow range in MW,
+  `max(IMPORTLIMIT, EXPORTLIMIT)`.
 - `internal`: `InfrastructureSystems` bookkeeping.
 """
 struct NEMInterconnectorLimits <: PSY.SupplementalAttribute
@@ -121,8 +121,7 @@ value or a key of the time series that holds it on that interchange.
   the net flow's decrease is the opposite direction's `ramp_up`.
 - `fixed_load`: the link's `FIXEDLOAD`, MW, with NaN at the intervals where AEMO publishes NULL, or `nothing`
   when it is NULL over the whole range.
-- `band_prices`: the ten band prices of the trading day in `\$/MWh`, padded with `0.0`, or `nothing` until the
-  NEMDE inputs are written.
+- `band_prices`: the ten band prices of the trading day in `\$/MWh`, padded with `0.0`, or `nothing` when unset.
 - `internal`: `InfrastructureSystems` bookkeeping.
 """
 struct NEMMNSPBid <: PSY.SupplementalAttribute

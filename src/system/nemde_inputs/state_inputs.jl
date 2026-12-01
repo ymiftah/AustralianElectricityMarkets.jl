@@ -35,22 +35,19 @@ end
 """
     observed_unit_states(device, stamps::AbstractVector{DateTime}) -> Vector{NEMUnitState}
 
-The state of `device` at the start of the interval beginning at each stamp of `stamps`, read from its
-[`NEMObservedState`](@ref). A stamp with a finite dispatch mode gives its observed output and mode, and the
-time in mode of [`fast_start_time_in_mode`](@ref) from the observed mode time and the fast-start profile of the
-device's energy offer at the stamp, after AEMO's fast-start pre-processing ([`fast_start_reset_state`](@ref)). A stamp with a non-finite mode gives zero output in mode `0` when the build
-does not observe the unit there (outside the device's registration, or a pinned non-scheduled unit), and the
-observed output in mode `0` when the previous interval is unobserved, which is the device's first registered
-interval. The time in mode is zero in mode `0`.
+Returns the starting [`NEMUnitState`](@ref) of `device` at each stamp of `stamps` from its
+[`NEMObservedState`](@ref), applying [`fast_start_time_in_mode`](@ref) and
+[`fast_start_reset_state`](@ref) where a finite dispatch mode is present. Unobserved stamps
+(outside registration or pinned non-scheduled units) return `NEMUnitState(0.0, 0)`, and a first
+registered interval after an unobserved stamp returns its observed output in mode `0`.
 
 # Arguments
 - `device`: the NEM device.
-- `stamps`: the first timestamps of the intervals, consecutive at the series' resolution.
+- `stamps`: consecutive interval start timestamps at the series resolution.
 
 # Returns
-A `Vector{NEMUnitState}` the length of `stamps`. Throws an `ArgumentError` naming `device` and the stamp
-when `device` has no NEM observed state, when the dispatch mode is not finite at a stamp whose previous
-interval is observed, or when the mode time of a fast-start unit in modes 1 to 4 is not finite.
+A `Vector{NEMUnitState}` of the same length as `stamps`. Throws `ArgumentError` when `device` has
+no observed state, or when a required dispatch mode or mode time is non-finite.
 """
 function observed_unit_states(device, stamps::AbstractVector{DateTime})::Vector{NEMUnitState}
     observed = get_observed_state(device)
@@ -114,17 +111,16 @@ end
 """
     _fixed_load_step_series(device, stamps::AbstractVector{DateTime}) -> Vector{NamedTuple}
 
-The fixed-loading target and invocation of `device` at each of `stamps`, as `(; target, invoked)`. The
-target is on the net-injection axis in MW: the generation side's loading plus the load side's, with a
-storage device's load side negated. A side applies only when [`fixed_load_invoked`](@ref) holds for its
-loading and the unit's [`observed_unit_states`](@ref) state.
+Computes the net-injection fixed-loading target (MW) and invocation flag of `device` at each
+stamp of `stamps` from its energy bids and [`observed_unit_states`](@ref). For a `PSY.Storage`
+device, the load side's effective fixed loading is subtracted from the generation side's.
 
 # Arguments
 - `device`: the NEM device.
-- `stamps`: the first timestamps of the intervals, consecutive at the series' resolution.
+- `stamps`: consecutive interval start timestamps at the series resolution.
 
 # Returns
-A `Vector` the length of `stamps` of `(; target, invoked)` named tuples, `target` in MW and `invoked` a `Bool`.
+A `Vector` of `(; target, invoked)` named tuples of the same length as `stamps`.
 """
 function _fixed_load_step_series(device, stamps::AbstractVector{DateTime})
     states = observed_unit_states(device, stamps)
@@ -149,15 +145,13 @@ end
 """
     _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds, for each NEM dispatch device of `sys` whose observed starting output is a time series, the series
-named by [`NEM_STATE_INPUT_SERIES`](@ref) on `grid`: `initial_mw` in MW, zero where
-the build does not observe the unit. A device whose energy bid carries a fixed loading also gets
-`fixed_load`, the target in system-base per-unit, and `fixed_load_invoked`, `1` or `0`, from
-[`_fixed_load_step_series`](@ref). A device with a static starting output gets none of them.
+Attaches the [`NEM_STATE_INPUT_SERIES`](@ref) time series on `grid` to each NEM dispatch device
+of `sys` with a time-series observed starting output: `initial_mw` (MW), plus per-unit
+`fixed_load` and `fixed_load_invoked` when the device carries a fixed-loading bid.
 
 # Arguments
-- `sys`: the system whose observed state [`nem_system`](@ref) attached.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the `System` to update.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.

@@ -66,13 +66,17 @@ read_biomass_prices() = _read_isp_prices("biomass_prices.csv", [:scenario])
 
 
 """
-    read_isp_thermal_costs_parameters(year::Int, scenario::String)
+    read_isp_thermal_costs_parameters(year::Int, scenario::String) -> DataFrame
 
-Read thermal costs parameters from ISP 2025 data for a given `year` and `scenario`.
+Reads thermal heat-rate and fuel-price parameters from ISP 2025 data for `year` and `scenario`.
 
 # Arguments
-- `year::Int`: The year to read data for.
-- `scenario::String`: The scenario to read data for.
+- `year::Int`: financial start year to read.
+- `scenario::String`: ISP scenario name.
+
+# Returns
+A `DataFrame` joining [`read_affine_heatrates`](@ref) with coal, gas, and biomass fuel prices
+(`price_aud`). Throws an `ArgumentError` for an unknown `year` or `scenario`.
 """
 function read_isp_thermal_costs_parameters(year::Int, scenario::String)
     prices = vcat(read_coal_prices(), read_gas_prices())
@@ -95,17 +99,12 @@ end
 
 
 """
-    read_isp_fixed_opex()
+    read_isp_fixed_opex() -> DataFrame
 
-Read fixed OPEX (AUD/kW/year) per generator from ISP 2025 data.
+Reads fixed OPEX (AUD/kW/year) per generator from ISP 2025 data.
 
-Returns a `DataFrame` with columns:
-- `unit`: IASR ID of the generator
-- `isp_technology`: ISP technology category (e.g. "Steam Sub Critical", "Wind")
-- `fixed_opex_aud_kw_year`: fixed OPEX in AUD/kW of installed capacity per year
-
-To convert to AUD/h for a unit with `base_power` in MVA:
-    `fixed_opex_aud_kw_year * base_power * 1000 / 8760`
+# Returns
+A `DataFrame` with `unit` (IASR ID), `isp_technology`, and `fixed_opex_aud_kw_year`.
 """
 function read_isp_fixed_opex()
     return @chain joinpath(ISP_DATA_DIR, "fixed_opex.csv") begin
@@ -116,16 +115,12 @@ end
 
 
 """
-    read_isp_variable_opex()
+    read_isp_variable_opex() -> DataFrame
 
-Read variable OPEX (AUD/MWh sent out) per generator from ISP 2025 data.
+Reads variable OPEX (AUD/MWh sent out) per generator from ISP 2025 data.
 
-Returns a `DataFrame` with columns:
-- `unit`: IASR ID of the generator
-- `isp_technology`: ISP technology category (e.g. "Steam Sub Critical", "Wind")
-- `variable_opex_aud_mwh`: variable OPEX in AUD/MWh sent out
-
-Covers all technology types; Wind and Large-scale Solar PV have 0 AUD/MWh.
+# Returns
+A `DataFrame` with `unit` (IASR ID), `isp_technology`, and `variable_opex_aud_mwh`.
 """
 function read_isp_variable_opex()
     return @chain joinpath(ISP_DATA_DIR, "variable_opex.csv") begin
@@ -139,13 +134,12 @@ end
 
 
 """
-    read_isp_renewable_costs_parameters()
+    read_isp_renewable_costs_parameters() -> DataFrame
 
-Read renewable variable OPEX parameters from ISP 2025 data.
+Reads renewable (Wind and Large scale Solar PV) variable OPEX parameters from ISP 2025 data.
 
-Returns a `DataFrame` with columns:
-- `unit`: DUID (or IASR ID) of the generator
-- `variable_opex_aud_mwh`: variable OPEX in AUD/MWh sent out (0 for Wind and Large-scale Solar PV)
+# Returns
+A `DataFrame` with `unit` (IASR ID) and `variable_opex_aud_mwh` (AUD/MWh sent out).
 """
 function read_isp_renewable_costs_parameters()
     renewable_techs = ["Wind", "Large scale Solar PV"]

@@ -6,10 +6,18 @@ and written into constraint coefficients and row bounds.
 """
 abstract type NEMFloatTimeSeriesParameter <: PSI.TimeSeriesParameter end
 
-"Time-series parameter whose value is the coefficient of a variable in a constraint row; see `_add_coefficient_target!`."
+"""
+    NEMConstraintCoefficientParameter
+
+Time-series parameter whose value sets the coefficient of a variable in a constraint row.
+"""
 abstract type NEMConstraintCoefficientParameter <: NEMFloatTimeSeriesParameter end
 
-"Time-series parameter that frees (value 0) or bounds (nonzero) a constraint row; see `_add_bound_target!`."
+"""
+    NEMConstraintBoundParameter
+
+Time-series parameter that frees (when zero) or bounds (when nonzero) a constraint row.
+"""
 abstract type NEMConstraintBoundParameter <: NEMFloatTimeSeriesParameter end
 
 # Coefficient of `variable` in `constraint`, `scale * value * multiplier` at `(param_row, time_step)` / `(multiplier_row, time_step)`.

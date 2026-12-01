@@ -1,38 +1,18 @@
 """
     set_unit_conditions!(sys, db, date_range; intervention = 0)
 
-Attaches each available NEM dispatch device's operating condition from one [`read_unit_conditions`](@ref)
-read. The values are `SingleTimeSeries` in AEMO's natural units, and their keys are held in the device's
-[`NEMTelemetry`](@ref) and [`NEMObservedState`](@ref): `nem_system(db, NEMDEConfiguration(); date_range)` runs it as one stage of the NEMDE build.
-
-- `"telemetry_agc_status"`: `AGCSTATUS`, `0` or `1`.
-- `"telemetry_uigf"`: `UIGF`, MW, for a semi-scheduled unit only.
-- `"telemetry_ramp_up_limit"`, `"telemetry_ramp_down_limit"`: `RAMPUPRATE`, `RAMPDOWNRATE`, MW/h.
-- `"telemetry_raise_reg_enablement"`, `"telemetry_lower_reg_enablement"`: the `(min, max)` MW
-  enablement of each regulation service.
-- `"telemetry_raise_reg_max_avail"`, `"telemetry_lower_reg_max_avail"`: `RAISEREGAVAILABILITY`,
-  `LOWERREGAVAILABILITY`, MW.
-- `"observed_initial_mw"`: `INITIALMW`, MW, zero where no row is published.
-- `"observed_dispatch_mode"`: `DISPATCHMODE` of the previous interval, the fast-start mode at the start of each
-  interval.
-- `"observed_dispatch_mode_time"`: `DISPATCHMODETIME` of the previous interval, the minutes in that mode at the
-  start of each interval.
-- `"observed_previous_target"`: `TOTALCLEARED` of the previous interval, MW.
-
-A non-scheduled unit is pinned to zero initial output, but keeps its metered ramp rates for AGC ramping.
-The read also covers the interval before the first, which supplies the first dispatch mode. A ramp, regulation or
-AGC status value with no row at an interval is `NaN`, and so is a dispatch mode, mode time or target whose previous interval
-has no row;
-the telemetry `uigf` is zero there. A registered unit with a `NaN` mode is refused by the NEMDE state. Every problem
-across every device is raised as one `ArgumentError`, and `sys` is left unmodified. A repeat call replaces each series
-it writes, and replaces the structs on the devices.
+Reads [`read_unit_conditions`](@ref) over `date_range` (including one preceding interval for initial
+fast-start state) and attaches [`NEMTelemetry`](@ref) and [`NEMObservedState`](@ref) time series in
+natural units to each available NEM dispatch device in `sys`. Throws an `ArgumentError` without
+modifying `sys` if any device has missing or invalid required inputs; a repeat call replaces the
+written series and structs.
 
 # Arguments
-- `sys`: the `System` to add to, after [`set_market_bids!`](@ref) has made the non-scheduled units
-  with FCAS bids available.
+- `sys`: the `PowerSystems.System` containing NEM dispatch devices.
 - `db`: an `AEMDB` connection.
-- `date_range`: the five-minute dispatch intervals to run, including the exclusive stop timestamp.
-- `intervention`: the `DISPATCHLOAD` run: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of five-minute interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
 `nothing`.

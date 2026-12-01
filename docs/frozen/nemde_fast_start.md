@@ -200,4 +200,3 @@ The **Table** column is the MMSDM table and the cache directory; see
 
 `DISPATCHMODE` and `DISPATCHMODETIME` are results of the interval they are stamped with.
 The starting state of an interval is therefore read from the row of the interval before it.
-

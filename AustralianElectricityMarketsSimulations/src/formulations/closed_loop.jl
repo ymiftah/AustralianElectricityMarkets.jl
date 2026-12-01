@@ -137,10 +137,9 @@ end
 """
     PSI.update_parameter_values!(model::PSI.DecisionModel{NEMClosedLoopDispatchProblem}, key, state)
 
-Updates a time-series parameter of a closed-loop run: PowerSimulations' own update reads the interval's
-series, then each component whose series is state-dependent (see `is_state_dependent_input`) gets the value
-`closed_loop_input` computes from its solved output at the previous interval. The first execution of the model
-keeps the stock series values, the build-time observed values; the overwrite starts from the second execution.
+Updates time-series parameter `key` for a closed-loop dispatch run. On the first execution it keeps
+the series values from `state`; on subsequent executions it overwrites state-dependent parameters
+using the previous interval's solved outputs.
 
 # Returns
 `nothing`.

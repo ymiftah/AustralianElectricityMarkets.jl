@@ -90,9 +90,13 @@ end
 
 # --- Term validation: fail loudly, never a partial LHS ---
 
-"A device's ENERGY variables and each one's multiplier in its net injection. `PSY.Storage` has no
-`ActivePowerVariable`: storage formulations split it into charge/discharge, which PSI's own
-nodal balance nets with variable multipliers of -1.0 and +1.0."
+"""
+    _energy_variables(device::PSY.Device)
+
+Returns the `(VariableType, multiplier)` pairs representing `device`'s net energy injection:
+`(ActivePowerOutVariable, 1.0)` and `(ActivePowerInVariable, -1.0)` for `PSY.Storage`, and
+`(ActivePowerVariable, 1.0)` for all other devices.
+"""
 _energy_variables(::PSY.Storage) =
     ((PSI.ActivePowerOutVariable, 1.0), (PSI.ActivePowerInVariable, -1.0))
 
@@ -225,12 +229,14 @@ end
 """
     _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type, factor)
 
-Adds `factor` times `device`'s enablement of its [`fcas_service_name`](@ref) service into `expr`:
-its [`FCASCapacityVariable`](@ref) for a contingency service, or its
-[`FCASUnitRegulationTarget`](@ref) for a regulation service (the net gen + load target, AEMO
-*FCAS Model in NEMDE* §2.4). Adds nothing when the service is absent, unavailable or has no
-available devices, or `device` has no variable in it. Throws `ArgumentError` when the service has
-devices but the template sets no [`FCASMarket`](@ref) model for it.
+Adds `factor` times `device`'s enablement for its [`fcas_service_name`](@ref) service into `expr`:
+[`FCASCapacityVariable`](@ref) for a contingency service or [`FCASUnitRegulationTarget`](@ref) for
+a regulation service. Does nothing when the service is absent, unavailable, has no available
+devices, or excludes `device`; throws `ArgumentError` when the service has available devices but no
+[`FCASMarket`](@ref) model in `container`.
+
+# Returns
+`nothing`.
 """
 function _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type::BidType, factor)
     svc_name = fcas_service_name(device, bid_type)
@@ -638,11 +644,10 @@ end
 """
     PSI.objective_function!(container, gc, model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit})
 
-Prices `gc`'s elastic slacks (filled by [`_add_gc_slack_variables!`](@ref), a no-op unless
-`PSI.get_use_slacks(model)`) at the system base power times [`constraint_cvp_factor`](@ref) per interval
-times the Market Price Cap of the service model at the build's initial time, as constants of the
-invariant objective.
-`GenericConstraint`s built without slacks carry no cost of their own.
+Prices `gc`'s [`GenericConstraintSlackUp`](@ref) and [`GenericConstraintSlackDown`](@ref) variables in
+the invariant objective when `PSI.get_use_slacks(model)` is `true`, using [`constraint_cvp_factor`](@ref)
+times the container's Market Price Cap at the initial time, scaled by system base power and interval
+duration. A no-op when `use_slacks` is `false`.
 
 # Returns
 `nothing`.

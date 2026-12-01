@@ -29,11 +29,9 @@ struct NEMConstraintRHSParameter <: PSI.TimeSeriesParameter end
     LinearFactorLimit
 
 Formulation for a [`GenericConstraint`](@ref): assembles [`NEMConstraintLHS`](@ref) from the
-constraint's own stored terms and bounds it against [`NEMConstraintRHSParameter`](@ref) with a
-[`NEMConstraintLimit`](@ref). Slack penalties are objective terms only, not part of any
-PowerSimulations cost expression. Every constraint of a model shares one container per role (expression,
-limit, dual, parameters and each slack direction), with the constraint name as the first axis and an empty
-key meta.
+constraint's terms and bounds it against [`NEMConstraintRHSParameter`](@ref) with a
+[`NEMConstraintLimit`](@ref). Slack penalties are added directly to the objective rather than to
+a PowerSimulations cost expression.
 """
 struct LinearFactorLimit <: PSI.AbstractServiceFormulation end
 
@@ -201,8 +199,8 @@ struct FCASJointCapacityConstraint <: PSI.ConstraintType end
     GenericConstraintSlackUp
 
 Variable type for the elastic slack absorbing a [`GenericConstraint`](@ref)'s left-hand side
-above its right-hand side limit, built only when [`LinearFactorLimit`](@ref)'s `sense` is `LE`
-or `EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
+above its right-hand side limit, built when the [`GenericConstraint`](@ref)'s `sense` is `LE` or
+`EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
 [`NEMConstraintLHS`](@ref) with multiplier `-1.0`.
 """
 struct GenericConstraintSlackUp <: PSI.VariableType end
@@ -212,8 +210,8 @@ struct GenericConstraintSlackUp <: PSI.VariableType end
     GenericConstraintSlackDown
 
 Variable type for the elastic slack absorbing a [`GenericConstraint`](@ref)'s left-hand side
-below its right-hand side limit, built only when [`LinearFactorLimit`](@ref)'s `sense` is `GE`
-or `EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
+below its right-hand side limit, built when the [`GenericConstraint`](@ref)'s `sense` is `GE` or
+`EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
 [`NEMConstraintLHS`](@ref) with multiplier `+1.0`.
 """
 struct GenericConstraintSlackDown <: PSI.VariableType end

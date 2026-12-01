@@ -3,8 +3,8 @@
 """
     TABLE_SPECS
 
-The ordered specifications of every supported NEMWEB table: name, cached columns, sort columns, partitions and
-month filter. Adding a table means adding one entry here; [`TABLE_SPECS_BY_NAME`](@ref) is derived from it.
+Ordered specifications of all supported NEMWEB tables: name, cached columns, sort columns, and
+optional month or row filters. [`TABLE_SPECS_BY_NAME`](@ref) indexes these entries by table `Symbol`.
 """
 const TABLE_SPECS = [
     (

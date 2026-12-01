@@ -1,13 +1,12 @@
 """
     _set_nemde_forecasts!(sys::PSY.System) -> Nothing
 
-Transforms the single time series of `sys` into five-minute forecast windows of one interval each, so the
-run reads one interval per step. Called last by `_set_nemde_inputs!`: a series added after it is not
-transformed, and adding one fails.
+Transforms the single time series of `sys` into single-interval five-minute forecast windows at
+[`DISPATCH_INTERVAL`](@ref) resolution.
 
 # Arguments
-- `sys`: the system built by [`nem_system`](@ref), whose series hold one point per stamp of its date range
-  but the last two.
+- `sys`: the `System` to transform, whose single time series hold every stamp of its half-open
+  `date_range` (excluding the exclusive end stamp).
 
 # Returns
 `nothing`.

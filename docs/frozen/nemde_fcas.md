@@ -457,4 +457,3 @@ Three points need care when reading these tables.
 - A requirement is defined by its coefficient rows, not by its name or its right-hand side.
   The rows are matched by identifier, effective date and version, and can sit in an archive
   month long before the interval.
-

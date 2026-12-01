@@ -1,21 +1,21 @@
 """
-    NEMBuildReport(; skipped_constraints, missing_constraint_intervals = DateTime[],
-        defaulted_constraint_weights = String[], dropped_terms, unavailable_constraints)
+    NEMBuildReport(; skipped_constraints = Dict{String, Any}[],
+        missing_constraint_intervals = DateTime[], defaulted_constraint_weights = String[],
+        dropped_terms = Dict{String, Any}[], unavailable_constraints = Dict{String, Any}[])
 
-What [`nem_system`](@ref) left out of, or defaulted in, the constraints it built into a `System`, and which
-built constraints the NEMDE inputs made unavailable. The three table keywords take a `DataFrame` or a vector
-of row `Dict`s with the columns below (default: no rows); the report stores its own copy.
+Summary of constraints skipped, defaulted, or marked unavailable when [`nem_system`](@ref) builds
+a `System`. The three table keywords accept a `DataFrame` or a vector of row `Dict`s; the report
+stores its own copy.
 
 # Fields
-- `skipped_constraints`: a `DataFrame` with one row per invoked constraint version that was not built, with
-  `constraint`, `reason` and `missing` (the unresolved keys).
-- `missing_constraint_intervals`: the dispatch intervals with no invoked constraint.
-- `defaulted_constraint_weights`: the versioned names built with the default `constraint_weight`.
-- `dropped_terms`: a `DataFrame` with one row per unit term dropped from a built constraint, with `constraint`,
-  `kind`, `key`, `bid_type`, `factor` and `registered` (the unit is registered at some interval of the build
-  range; `true` when not given).
-- `unavailable_constraints`: a `DataFrame` with one row per built constraint set unavailable by the NEMDE
-  inputs, with `constraint` and `reason` (`"never_invoked"` or `"no_available_device"`).
+- `skipped_constraints`: `DataFrame` with one row per invoked constraint version not built, with
+  columns `constraint`, `reason`, and `missing` (unresolved keys).
+- `missing_constraint_intervals`: dispatch intervals with no invoked constraint.
+- `defaulted_constraint_weights`: versioned names built with the default `constraint_weight`.
+- `dropped_terms`: `DataFrame` with one row per unit term dropped from a built constraint, with
+  columns `constraint`, `kind`, `key`, `bid_type`, `factor`, and `registered` (defaults to `true`).
+- `unavailable_constraints`: `DataFrame` with one row per built constraint marked unavailable,
+  with columns `constraint` and `reason` (`"never_invoked"` or `"no_available_device"`).
 """
 struct NEMBuildReport
     skipped_constraints::DataFrame
@@ -84,8 +84,8 @@ end
 """
     set_build_report!(sys, report::NEMBuildReport) -> NEMBuildReport
 
-Stores a copy of `report` on `sys` under one key of its `ext`, as plain data so it survives a `System` JSON
-round-trip. Later changes to `report` do not reach `sys`. Repeat calls replace the stored report.
+Stores a copy of `report` on `sys`. Repeat calls replace the stored report; later changes to
+`report` do not affect `sys`.
 
 # Arguments
 - `sys`: the `System` the report describes.
@@ -109,14 +109,13 @@ end
 """
     get_build_report(sys) -> NEMBuildReport
 
-The [`NEMBuildReport`](@ref) stored on `sys` by [`set_build_report!`](@ref).
+Returns the [`NEMBuildReport`](@ref) stored on `sys` by [`set_build_report!`](@ref).
 
 # Arguments
 - `sys`: a `System` built by `nem_system`.
 
 # Returns
-The stored report, or an empty `NEMBuildReport` when none was stored. Throws `ArgumentError` for a
-stored report without `unavailable_constraints`.
+The stored report, or an empty [`NEMBuildReport`](@ref) when none was stored.
 """
 function get_build_report(sys)
     data = get(get_ext(sys), "build_report", nothing)

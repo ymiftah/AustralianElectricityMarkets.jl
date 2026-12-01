@@ -6,10 +6,13 @@
 """
     _fcas_ramp_rate_service(device, bid_type) -> BidType
 
-The regulation service whose AGC ramp-rate series bounds `device`'s joint ramping row for
-`bid_type`: `bid_type` itself for a generating unit (`RAISEREG` reads the ramp-up rate, `LOWERREG`
-the ramp-down rate), and the other service for a `PSY.ControllableLoad`, whose `LowerReg` row is
-bounded by the SCADA ramp-up rate and `RaiseReg` row by the ramp-down rate (§6.1).
+Returns the regulation service whose AGC ramp-rate series bounds `device`'s joint ramping row
+for `bid_type` (AEMO *FCAS Model in NEMDE* §6.1): `bid_type` for generating units, and the
+opposite regulation service for `PSY.ControllableLoad`.
+
+# Arguments
+- `device`: the contributing `PSY.Device`.
+- `bid_type`: regulation `BidType` (`BidType.RAISEREG` or `BidType.LOWERREG`).
 
 # Returns
 `BidType.RAISEREG` or `BidType.LOWERREG`.
@@ -177,10 +180,11 @@ end
 """
     _fcas_energy_limits(device, stamps, base, uigf) -> @NamedTuple{gen::Vector{Float64}, load::Vector{Float64}}
 
-The energy limits of `device` per interval per-unit, as `(gen, load)`, that the AEMO *FCAS Model in NEMDE* §5
-energy pre-condition reads. A non-storage device reads its [`effective_energy_availability`](@ref) in `gen`
-(`Inf` without an energy bid, zero for a non-scheduled unit without one) and `Inf` in `load`. A storage
-device reads its `MAXAVAIL` on each side, or the static output and input ratings when either side has none.
+Computes per-interval `(gen, load)` per-unit energy limits of `device` for the AEMO *FCAS Model
+in NEMDE* §5 energy pre-condition. Non-storage devices use
+[`effective_energy_availability`](@ref) for `gen` (`0.0` if non-scheduled without an energy bid,
+`Inf` otherwise) and `Inf` for `load`; `PSY.Storage` devices use each side's `MAXAVAIL` or fall
+back to their static power ratings when either side lacks an energy bid.
 
 # Arguments
 - `device`: the bidding device.
@@ -341,12 +345,11 @@ end
     _fcas_interval(gen_trap, gen_widths, load_trap, load_widths, energy_gen, energy_load, agc_status, state,
         capability, bdu, fast_start; regulation, storage, direction, upper, inactive)
 
-One interval of one device's offer in one FCAS market: the effective offer of each side
-([`fcas_effective_offer`](@ref)) and, for a regulation market, the ramping limits ([`fcas_ramping_limits`](@ref)).
-A side is enabled by the AEMO *FCAS Model in NEMDE* §5 pre-conditions ([`fcas_preconditions_ok`](@ref)) and its
-stranded rule ([`fcas_state_stranded_ok`](@ref)); a regulation offer on both sides by the combined stranded rule
-([`fcas_both_sides_stranded_ok`](@ref)), whose per-side result a storage device's sides take. All quantities are in one
-unit, per-unit of the system base as written.
+Computes one interval's effective FCAS offers ([`fcas_effective_offer`](@ref)) and, for
+regulation markets, regulation ramping limits ([`fcas_ramping_limits`](@ref)) in consistent
+units (per-unit of the system base). Side enablement follows AEMO *FCAS Model in NEMDE* §5
+pre-conditions ([`fcas_preconditions_ok`](@ref)) and the stranded-unit rules
+([`fcas_state_stranded_ok`](@ref), [`fcas_both_sides_stranded_ok`](@ref)).
 
 # Arguments
 - `gen_trap`, `load_trap`: the scaled trapezium of each side, `nothing` for a side not offered.
@@ -458,15 +461,15 @@ end
 
 
 """
-    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys))
+    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys)) -> Nothing
 
-Adds the effective FCAS offers and regulation ramping limits of every available device contributing to an
-[`FCASService`](@ref), named by [`fcas_effective_series_name`](@ref) and [`fcas_ramping_series_name`](@ref), per-unit
-of the system base. The AGC ramp rates it reads must already be written by [`_set_dispatch_limits!`](@ref).
+Attaches per-unit effective FCAS offer series ([`fcas_effective_series_name`](@ref)) and
+regulation ramping limit series ([`fcas_ramping_series_name`](@ref)) on `grid` to every
+available device contributing to an [`FCASService`](@ref).
 
 # Arguments
 - `sys`: the `System` to add to.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.

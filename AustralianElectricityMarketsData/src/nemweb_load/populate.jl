@@ -85,7 +85,7 @@ end
 
 
 """
-    populate(source::DataSource, date_range::StepRange{Date}; force_new::Bool=false, fetch_archive=_get_archive)
+    populate(source::DataSource, date_range::StepRange{Date}; force_new::Bool=false)
 
 Populate one table's cache with each month of `date_range`, skipping months already cached
 unless `force_new` is set.
@@ -95,7 +95,6 @@ unless `force_new` is set.
 - `date_range::StepRange{Date}`: Dates whose months are populated; only the first and last
   dates matter.
 - `force_new::Bool`: Refetch months that are already cached.
-- `fetch_archive`: `fetch_archive(table_name, year, month)` returns the downloaded ZIP path(s).
 
 # Returns
 - `Nothing`.

@@ -50,7 +50,7 @@ The [`ConstraintSense`](@ref) of a [`GenericConstraint`](@ref): `LE`, `GE` or `E
 get_sense
 
 """
-    get_terms(constraint::GenericConstraint) -> Vector{ConstraintTerm}
+    get_terms(constraint::GenericConstraint)
 
 The left-hand-side [`ConstraintTerm`](@ref)s of a [`GenericConstraint`](@ref).
 """
@@ -60,7 +60,7 @@ get_terms
     get_enablement_min(trapezium::FCASTrapezium) -> Float64
     get_enablement_max(trapezium::FCASTrapezium) -> Float64
 
-The lower and upper enablement limits of an [`FCASTrapezium`](@ref), MW.
+The lower and upper enablement limits of an [`FCASTrapezium`](@ref).
 """
 get_enablement_min
 
@@ -69,16 +69,16 @@ get_enablement_min
 """
     get_max_avail(x)
 
-The maximum availability of `x`: MW for an [`FCASTrapezium`](@ref); the `MAXAVAIL` series key of a
-[`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref).
+The maximum availability of `x`: a `Float64` for an [`FCASTrapezium`](@ref), or the `MAXAVAIL`
+static value or series key of a [`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref).
 """
 get_max_avail
 
 """
-    get_ramp_up_rate(trapezium::FCASTrapezium) -> Float64
-    get_ramp_down_rate(trapezium::FCASTrapezium) -> Float64
+    get_ramp_up_rate(trapezium::FCASTrapezium) -> Union{Nothing, Float64}
+    get_ramp_down_rate(trapezium::FCASTrapezium) -> Union{Nothing, Float64}
 
-The ramp rates an [`FCASTrapezium`](@ref) was scaled with, MW/min.
+The bid `ROCUP` and `ROCDOWN` ramp rates of an [`FCASTrapezium`](@ref), or `nothing` when unset.
 """
 get_ramp_up_rate
 
@@ -94,8 +94,8 @@ get_direction
 """
     get_offer_curves(bid)
 
-The offer-curve series key of a [`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref): the cumulative price bands of
-each interval.
+The offer-curve static `PiecewiseStepData` or series key of a [`NEMEnergyBid`](@ref) or
+[`NEMFCASBid`](@ref).
 """
 get_offer_curves
 
@@ -103,7 +103,8 @@ get_offer_curves
     get_roc_up(bid::NEMEnergyBid)
     get_roc_down(bid::NEMEnergyBid)
 
-The `ROCUP` and `ROCDOWN` ramp-rate series keys of a [`NEMEnergyBid`](@ref), MW/min.
+The `ROCUP` and `ROCDOWN` ramp-rate static values or series keys of a [`NEMEnergyBid`](@ref), in
+MW/min.
 """
 get_roc_up
 
@@ -112,48 +113,50 @@ get_roc_up
 """
     get_fixed_load(bid::NEMEnergyBid)
 
-The `FIXEDLOAD` series key of a [`NEMEnergyBid`](@ref), MW, `NaN` where no fixed loading is offered.
+The `FIXEDLOAD` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MW (`NaN`
+where unpublished).
 """
 get_fixed_load
 
 """
     get_minimum_load(bid::NEMEnergyBid)
 
-The `MINIMUMLOAD` series key of a [`NEMEnergyBid`](@ref), MW.
+The `MINIMUMLOAD` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MW.
 """
 get_minimum_load
 
 """
     get_fast_start_profile(bid::NEMEnergyBid)
 
-The fast-start profile series key of a [`NEMEnergyBid`](@ref), see [`FastStartProfile`](@ref).
+The [`FastStartProfile`](@ref) static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref).
 """
 get_fast_start_profile
 
 """
     get_daily_energy_constraint(bid::NEMEnergyBid)
 
-The `DAILYENERGYCONSTRAINT` of a [`NEMEnergyBid`](@ref), MWh.
+The `DAILYENERGYCONSTRAINT` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in
+MWh.
 """
 get_daily_energy_constraint
 
 """
     get_normal_status(bid::NEMEnergyBid)
 
-The `NORMALSTATUS` of a [`NEMEnergyBid`](@ref): whether the unit is normally on or off.
+The `NORMALSTATUS` static `Bool`, series key, or `nothing` of a [`NEMEnergyBid`](@ref).
 """
 get_normal_status
 
 """
     get_energy_limit(bid::NEMEnergyBid)
 
-The energy-limit series key of a [`NEMEnergyBid`](@ref), MWh.
+The `ENERGYLIMIT` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MWh.
 """
 get_energy_limit
 
 """
-    get_trapezium(bid::NEMFCASBid)
+    get_trapezium(bid::NEMFCASBid) -> Union{IS.StaticTimeSeriesKey, FCASTrapeziumPoints}
 
-The offered [`FCASTrapezium`](@ref) of a [`NEMFCASBid`](@ref).
+The offered [`FCASTrapeziumPoints`](@ref) static value or series key of a [`NEMFCASBid`](@ref).
 """
 get_trapezium

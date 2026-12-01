@@ -57,8 +57,9 @@ end
 """
     _add_energy_offer_slack_costs!(container, variant, devices)
 
-Prices each total-offer mismatch of `variant` at CVP1135 times the Market Price Cap of the build's initial interval, with system-base MW
-and interval-hour conversion. Submitted energy prices apply only to cleared band quantities.
+Prices each total-offer mismatch slack of `variant` for `devices` at
+[`ENERGY_OFFER_CVP_FACTOR`](@ref) times the container's Market Price Cap at the initial interval,
+scaled by system base power and interval duration.
 
 # Returns
 `nothing`.
@@ -75,9 +76,9 @@ end
 """
     _check_energy_offer_sides(devices)
 
-Throws `ArgumentError` for a device with an energy offer series on a side its type does not bid
-(`GEN` for a scheduled load, `LOAD` for a generator), or, for storage, on one side only, which would
-price the other side at zero. A device with no energy offer (an FCAS-only unit) passes.
+Validates that each device in `devices` carries energy offer series only on the sides allowed for
+its type, and that `PSY.Storage` devices carry either both sides or neither. Throws `ArgumentError`
+otherwise.
 
 # Returns
 `nothing`.
@@ -146,18 +147,15 @@ end
 """
     _add_energy_offer_bands!(container, devices, model, side)
 
-Prices the energy offer of the `devices` of `model` that carry the `energy_offer` series of `side`:
-one [`EnergyOfferBandVariable`](@ref) per band (labelled `"1"` to `"n"`), bounded by its [`EnergyBandWidthParameter`](@ref)
-width, summing with the offer's surplus and deficit slacks to the dispatch variable the side prices
-([`NEMUnitConstraint`](@ref) rows under meta `"offer_band|<side>"`), and costed in the invariant objective at the
-band price times the system base power and the interval hours, negative on the `LOAD` side. Band
-prices are the `band_prices` of each device's energy bid, the loss-factor referred day prices. Devices without the series add nothing.
+Adds [`EnergyOfferBandVariable`](@ref)s, [`EnergyBandWidthParameter`](@ref) bounds, offer-balance
+[`NEMUnitConstraint`](@ref) rows, and invariant objective band costs for the devices in `devices`
+carrying an energy offer series on `side`. Devices without that series are skipped.
 
 # Arguments
-- `container`: the optimization container of the model being built.
+- `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the devices of `model`.
-- `model`: the `PSI.DeviceModel` supplying the device model of the parameters.
-- `side`: the [`OfferSide`](@ref) to price.
+- `model`: the `PSI.DeviceModel` for `devices`.
+- `side`: the [`OfferSide`](@ref) to add.
 
 # Returns
 `nothing`.

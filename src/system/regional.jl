@@ -1,17 +1,17 @@
 """
     nem_system(db, ::RegionalNetworkConfiguration; date_range, kwargs...)
 
-Assembles the energy-only regional `PowerSystems.System` built from the database: the NEM network
-(see [`nem_network`](@ref)) with the ISP operating cost of every generator.
+Builds an energy-only regional `PowerSystems.System` over `date_range` with ISP 2025 generator
+operating costs and no [`NEMUnitData`](@ref).
 
 # Arguments
-- `db`: The database connection.
-- `date_range`: the half-open range of interval-ending stamps the units and interconnectors are
-  resolved over (see [`read_units`](@ref)).
-- `kwargs...`: Passed to the `PowerSystems.System` constructor.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps over which units and interconnectors are
+  resolved (see [`read_units`](@ref)).
+- `kwargs...`: passed to the `PowerSystems.System` constructor.
 
 # Returns
-A `PowerSystems.System` object.
+A `PowerSystems.System`.
 
 # Example
 ```julia
@@ -27,21 +27,13 @@ end
 
 
 """
-    table_requirements(::RegionalNetworkConfiguration)
+    table_requirements(::RegionalNetworkConfiguration) -> Vector{Symbol}
 
+Returns the NEMWEB table symbols required to build a regional network system and populate its
+regional inputs.
 
-    :INTERCONNECTOR,
-    :INTERCONNECTORCONSTRAINT,
-    :DISPATCHREGIONSUM,
-    :DUDETAIL,
-    :DUDETAILSUMMARY,
-    :STATION,
-    :STATIONOPERATINGSTATUS,
-    :GENUNITS,
-    :DUALLOC,
-    :BIDDAYOFFER,
-    :BIDDAYOFFER_D,
-    :BIDPEROFFER_D,
+# Returns
+A `Vector{Symbol}` of NEMWEB table names.
 """
 AustralianElectricityMarkets.table_requirements(::RegionalNetworkConfiguration) = [
     :INTERCONNECTOR,

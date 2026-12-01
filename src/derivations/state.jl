@@ -19,10 +19,8 @@ end
 """
     fixed_load_invoked(fixed_load, state::NEMUnitState) -> Bool
 
-Whether a participant fixed loading applies in the interval: `fixed_load` is finite and positive and
-the unit is not in its fast-start profile ([`in_fast_start_profile`](@ref)). A `NaN` loading is one
-AEMO did not publish, a zero loading is none, and a negative loading is a target on the opposite
-side of the bid, which its direction does not carry, so neither is invoked.
+Whether a fixed loading applies in the interval: `fixed_load` is finite and positive and the unit
+is not in its fast-start profile ([`in_fast_start_profile`](@ref)).
 
 # Arguments
 - `fixed_load`: the energy bid's `FIXEDLOAD` at the interval, MW, `NaN` where unpublished.
@@ -39,9 +37,8 @@ end
 """
     effective_fixed_load(fixed_load, state::NEMUnitState) -> Float64
 
-The fixed-loading target of one bid side in the interval, MW: `fixed_load` when
-[`fixed_load_invoked`](@ref) and zero otherwise. The target is on the bid side's own axis, so a
-storage device's load side is negated when the sides are netted.
+The fixed-loading target of one bid side in the interval in MW: `fixed_load` when
+[`fixed_load_invoked`](@ref) holds, and `0.0` otherwise.
 
 # Arguments
 - `fixed_load`: the energy bid's `FIXEDLOAD` at the interval, MW, `NaN` where unpublished.
@@ -58,15 +55,14 @@ end
 """
     fcas_state_stranded_ok(trap::FCASTrapezium, state::NEMUnitState, storage::Bool) -> Bool
 
-Whether the unit's starting output lies inside the enablement span of `trap`, AEMO *FCAS Model in
-NEMDE* §5's stranded pre-condition. The caller ANDs the result with the other §5 conditions. A
-`NaN` starting output is outside the span, so an unknown starting output leaves the offer disabled.
+Whether the unit's starting output lies within the enablement span of `trap` (AEMO *FCAS Model
+in NEMDE* §5). Returns `false` when `state.initial_mw` is `NaN`.
 
 # Arguments
 - `trap`: the FCAS trapezium.
 - `state`: the [`NEMUnitState`](@ref) at the start of the interval.
-- `storage`: whether the device is a `PowerSystems.Storage`; its stranded point is its net output,
-  while every other device's is `max(output, 0)`.
+- `storage`: whether the device is a `PowerSystems.Storage`; uses net `initial_mw` when `true`
+  and `max(initial_mw, 0.0)` otherwise.
 
 # Returns
 `Bool`.
@@ -80,12 +76,10 @@ end
 """
     fcas_both_sides_stranded_ok(gen_trap, load_trap, gen_ok, load_ok, state::NEMUnitState) -> (Bool, Bool)
 
-The stranded pre-condition of a bidirectional unit's regulation offer on both sides, as AEMO *FCAS
-Model in NEMDE* §5 states it. When both sides pass their other pre-conditions (`gen_ok` and
-`load_ok`), both are enabled only while the starting output lies between the load side's enablement
-minimum and the generation side's enablement maximum; otherwise the side that passes them is
-enabled only inside its own enablement span. The caller ANDs each result with that side's other §5
-conditions, and a `NaN` starting output disables both sides.
+Evaluates AEMO *FCAS Model in NEMDE* §5's stranded pre-condition for a bidirectional unit's
+regulation offers. When both `gen_ok` and `load_ok` hold, checks `state.initial_mw` against the
+combined span `[load_trap.enablement_min, gen_trap.enablement_max]`; otherwise checks each
+passing side against its own enablement span.
 
 # Arguments
 - `gen_trap`, `load_trap`: the generation-side and load-side FCAS trapeziums.
@@ -93,7 +87,7 @@ conditions, and a `NaN` starting output disables both sides.
 - `state`: the [`NEMUnitState`](@ref) at the start of the interval.
 
 # Returns
-`(gen_enabled, load_enabled)` as `Bool`s.
+`(gen_enabled, load_enabled)` as `Bool`s (`(false, false)` when `state.initial_mw` is `NaN`).
 """
 function fcas_both_sides_stranded_ok(
         gen_trap::FCASTrapezium, load_trap::FCASTrapezium, gen_ok::Bool, load_ok::Bool, state::NEMUnitState,
@@ -109,12 +103,11 @@ end
 """
     fcas_ramping_active(capability, state::NEMUnitState) -> Bool
 
-Whether a regulation market's joint ramping row is active in the interval: the AGC ramping
-`capability` is finite and non-zero and the unit's starting output is known. The caller ANDs the
-result with the unit's enablement for the market and writes the inactive limit where it is false.
+Whether a regulation market's joint ramping limit is active: `capability` is finite and non-zero,
+and `state.initial_mw` is not `NaN`.
 
 # Arguments
-- `capability`: the AGC ramping capability over the interval, `0.0` where the ramp rate is absent.
+- `capability`: the AGC ramping capability over the interval, `0.0` where absent.
 - `state`: the [`NEMUnitState`](@ref) at the start of the interval.
 
 # Returns
@@ -128,15 +121,13 @@ end
 """
     fcas_ramping_limit(capability, upper::Bool, state::NEMUnitState) -> Float64
 
-The joint energy and FCAS limit of one direction: `state.initial_mw` plus the AGC ramping
-`capability` on the upper form (energy is dispatched and the regulation side delivered) and minus it
-on the lower form. A `PowerSystems.ControllableLoad`'s LOWERREG row takes the upper form
-(`fcas_upper_regulation_service`). `capability` and the result are in the same unit as
-`state.initial_mw`.
+The joint energy and regulation ramping limit in the units of `state.initial_mw`:
+`state.initial_mw + capability` when `upper` is `true`, and `state.initial_mw - capability`
+otherwise.
 
 # Arguments
-- `capability`: the AGC ramping capability over the interval.
-- `upper`: whether the limit is the upper form.
+- `capability`: the AGC ramping capability over the interval, in the units of `state.initial_mw`.
+- `upper`: whether to compute the upper (`+`) or lower (`-`) limit.
 - `state`: the [`NEMUnitState`](@ref) at the start of the interval.
 
 # Returns
@@ -150,27 +141,19 @@ end
 """
     composite_ramp_rates(gen_up, gen_down, load_up, load_down, period_minutes, state::NEMUnitState) -> (Float64, Float64)
 
-The up and down ramp rates of a scheduled bidirectional unit whose output may cross zero inside the
-interval, MW per minute, `(up, down)` on the net-generation axis, where generation is positive and
-consumption negative. A unit that starts on the generation side raises output at its generation-side
-rate and one that starts on the load side lowers it at its load-side rate. A unit that would reach
-zero inside the interval instead ramps over the whole interval at a rate that blends the two sides,
-so that it finishes the interval at its own rate from zero. A `NaN` rate marks a side without a bid.
-A generation bid's `ROCUP` and `ROCDOWN` are the unit's up and down rates. A load bid's `ROCUP` is
-consumption rising, so it is the unit's down rate and its `ROCDOWN` is the up rate. A
-`PowerSystems.ControllableLoad` takes `(ramp_up, ramp_down) = (down, up)`; no other device type
-reverses the pair. A load-only unit returns `(load_down, load_up)`: at a non-negative start its up
-rate is the load ramp-down rate, and its down rate the load ramp-up rate, with no blend because it
-has no generation rate to compose with.
+Computes the net-generation `(up, down)` ramp rates in MW/min over `period_minutes` from
+generation-side and load-side bid rates, blending the two sides when the unit crosses zero within
+the interval. When only one side is present (the other's rates are `NaN`), returns
+`(gen_up, gen_down)` for generation-only or `(load_down, load_up)` for load-only.
 
 # Arguments
-- `gen_up`, `gen_down`: the generation bid's `ROCUP` and `ROCDOWN`, MW/min, `NaN` without a generation bid.
-- `load_up`, `load_down`: the load bid's `ROCUP` and `ROCDOWN`, MW/min, `NaN` without a load bid.
+- `gen_up`, `gen_down`: the generation bid's `ROCUP` and `ROCDOWN`, MW/min, `NaN` when absent.
+- `load_up`, `load_down`: the load bid's `ROCUP` and `ROCDOWN`, MW/min, `NaN` when absent.
 - `period_minutes`: the interval length in minutes.
 - `state`: the [`NEMUnitState`](@ref) at the start of the interval.
 
 # Returns
-`(up, down)` as `Float64`s in MW per minute.
+`(up, down)` as `Float64`s in MW/min on the net-generation axis.
 """
 function composite_ramp_rates(
         gen_up::Real, gen_down::Real, load_up::Real, load_down::Real, period_minutes::Real,

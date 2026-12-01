@@ -271,11 +271,13 @@ end
 """
     _add_loss_variables!(container, devices, loss_models)
 
-Adds the segment, fill-indicator and loss variables, and the `-share * loss` and
-`-(1 - share) * loss` terms in the from and to area balances. Segment widths are those at zero
-demand. Devices carrying directional MNSP offers omit the balance terms: their losses are supplied
-at the sending area. The segment axis is sized to the largest interconnector; unused cells are
-fixed to zero. All quantities are per-unit of the system base.
+Adds [`InterconnectorLossSegmentVariable`](@ref), [`InterconnectorLossSegmentFullVariable`](@ref),
+and [`InterconnectorLossVariable`](@ref) containers in system-base per-unit, with unused segment
+cells bounded to `[0, 0]`. For interconnectors without MNSP offers, adds the loss shares to the from
+and to `ActivePowerBalance` expressions.
+
+# Returns
+`nothing`.
 """
 function _add_loss_variables!(
         container::PSI.OptimizationContainer,
@@ -431,13 +433,13 @@ end
 """
     _add_flow_limit_constraint!(container, devices, device_model, network_model)
 
-Bounds `PSI.FlowActivePowerVariable` by the static `flow_limits`, or by the from-to and to-from
-flow-limit parameters when every device carries those time series. Each row carries an
-[`InterconnectorFlowSlack`](@ref) with meta `"surplus"` (upper) or `"deficit"` (lower) priced at
-[`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the Market Price Cap, whatever the device model's
-`use_slacks`. Under [`NEMInterconnectorLoss`](@ref) the loss breakpoint range stays a hard bound.
-Building requires a Market Price Cap for the build's initial interval, from
-`MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` (from FY2021-22) or the model's `"market_price_cap"` setting.
+Adds elastic upper and lower `PSI.FlowLimitConstraint` rows on `PSI.FlowActivePowerVariable`, using
+the flow-limit time-series parameters when all devices carry them or static `flow_limits` otherwise.
+Each row includes an [`InterconnectorFlowSlack`](@ref) priced at
+[`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the container's Market Price Cap.
+
+# Returns
+`nothing`.
 """
 function _add_flow_limit_constraint!(
         container::PSI.OptimizationContainer,

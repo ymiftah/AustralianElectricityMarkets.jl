@@ -26,20 +26,20 @@ end
 
 
 """
-    nem_system(db, network_configuration; kwargs...)
+    nem_system(db, network_configuration; date_range, kwargs...)
 
 Builds a regional NEM system from cached market data according to `network_configuration`.
 
 # Arguments
-- `db`: the market cache connection.
+- `db`: an `AEMDB` connection.
 - `network_configuration`: a [`RegionalNetworkConfiguration`](@ref) or
   [`NEMDEConfiguration`](@ref).
-- `date_range`: the half-open range of interval-ending stamps the system is built for; the units
-  and interconnectors are resolved over it.
-- `kwargs`: configuration-specific inputs and `PowerSystems.System` storage options.
+- `date_range`: half-open range of interval-ending stamps over which units and interconnectors are
+  resolved.
+- `kwargs`: configuration-specific options and `PowerSystems.System` storage keywords.
 
 # Returns
-A `PowerSystems.System` populated according to the requested configuration.
+A `PowerSystems.System` populated according to `network_configuration`.
 
 # Example
 ```julia
@@ -52,7 +52,7 @@ end
 
 
 """
-    single_series(name, start_date, values, resolution) -> SingleTimeSeries
+    single_series(name, start_date, values, resolution; kwargs...) -> SingleTimeSeries
 
 Builds a `SingleTimeSeries` named `name` holding `values`, one per interval of `resolution`
 starting at `start_date`.

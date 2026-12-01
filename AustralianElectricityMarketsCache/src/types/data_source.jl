@@ -7,7 +7,7 @@ Description of one NEMWEB MMS table cached as Hive-partitioned parquet under
 # Fields
 - `table_name::String`: Name of the table
 - `table_columns::Vector{String}`: Columns to include
-- `table_sort_by::Vector{String}`: Columns to sort by within each output file (row-group locality; not an enforced uniqueness constraint)
+- `table_sort_by::Vector{String}`: Columns to sort by within each output file
 - `partitions::Vector{String}`: Partition columns
 - `path::String`: Path to parquet dataset (local path, or `scheme://...` URI for remote)
 - `month_filter_column::Union{Nothing, String}`: Column scoping rows to their archive month, or `nothing`

@@ -55,7 +55,6 @@ IS.@scoped_enum(BidDirection, GEN = 1, LOAD = 2, BIDIRECTIONAL = 3)
 @doc """
     BidDirection
 
-AEMO's `DIRECTION` of a bid: `GEN` (generation), `LOAD` (consumption) or `BIDIRECTIONAL`, an FCAS
-bid that a storage device offers on both sides. A `BIDIRECTIONAL` FCAS bid is modelled on the
-generation side.
+AEMO's `DIRECTION` of a bid: `GEN` (generation), `LOAD` (consumption) or `BIDIRECTIONAL`
+(an FCAS bid offered across both sides by a storage device).
 """ BidDirection

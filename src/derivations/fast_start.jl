@@ -118,11 +118,9 @@ end
 """
     fast_start_end_state(start_mode, time_in_mode, profile, run1_mw; interval_minutes = 5.0) -> FastStartEndState
 
-The end state of a fast-start unit after NEMDE's commitment run. A unit starting in mode 0 is committed when its
-first-run energy target `run1_mw` is above 0 MW, entering mode 1 with 0 minutes in it. The unit then moves through
-modes 1, 2 and 3, once each and in that order, leaving mode `k` when the time left in its segment, `T_k` less the
-time in mode, is strictly less than the time left in the interval, and carrying the remainder into the next mode.
-The end time in mode is 0 in mode 0 and capped at `T4` in mode 4; a unit never leaves mode 4.
+Computes a fast-start unit's end-of-interval dispatch mode and elapsed time after NEMDE's
+commitment run. A unit in mode 0 commits to mode 1 when `run1_mw > 0`, then advances through
+modes 1 to 3 as each segment length `T_k` elapses, remaining in mode 4 with time capped at `T4`.
 
 # Arguments
 - `start_mode`: the dispatch mode at the start of the interval, from 0 to 4.
@@ -192,12 +190,10 @@ end
 """
     fast_start_envelope(end_state::FastStartEndState, profile::FastStartProfile, minimum_load) -> FastStartEnvelope
 
-The profile bounds and ramp treatment of a fast-start unit in NEMDE's dispatch run, by its end mode, with `M` the
-minimum loading and `t` the end time in mode: `0` in modes 0 and 1 (the upper bound binds; the lower bound is the
-variable's own), `M t / T2` as a fixed target in mode 2, at least `M` in mode 3, and at least `M (1 - t / T4)` in
-mode 4. A zero `T2` gives `M` in mode 2 and a zero `T4` gives `0` in mode 4. A unit ending in mode 0, 1 or 2 has
-no energy ramp rows, a unit that left mode 2 during the interval ramps up from `M` over the time since, and any
-other unit keeps its usual ramp rows.
+Computes the energy bounds and ramp mode of a fast-start unit in NEMDE's dispatch run from its
+`end_state`, `profile`, and `minimum_load`. Modes 0 and 1 fix output to `0`, mode 2 fixes output
+to `minimum_load * t / T2` (`minimum_load` if `T2 == 0`), mode 3 bounds output below by
+`minimum_load`, and mode 4 bounds output below by `minimum_load * (1 - t / T4)` (`0` if `T4 == 0`).
 
 # Arguments
 - `end_state`: the unit's [`FastStartEndState`](@ref).

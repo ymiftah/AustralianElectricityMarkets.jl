@@ -204,4 +204,3 @@ nothing about when the row applies.
 | [Interconnectors](@ref nemde-interconnectors-data) | `INTERCONNECTOR`, `INTERCONNECTORCONSTRAINT`, `LOSSFACTORMODEL`, `LOSSMODEL`, `DISPATCHINTERCONNECTORRES`, `DISPATCHREGIONSUM`, `MNSP_INTERCONNECTOR`, `MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD` |
 | [Fast-start](@ref nemde-fast-start-data) | `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DISPATCHLOAD` |
 | [Prices](@ref nemde-prices-data) | `DISPATCHCONSTRAINT`, `GENCONDATA`, the three `SPD*` tables, `DISPATCHPRICE`, `DISPATCHLOAD`, `MARKET_PRICE_THRESHOLDS` (not cached) |
-

@@ -209,4 +209,3 @@ The **Table** column is the MMSDM table and the cache directory; see
 unit, market and direction. They do not hold the history of rebids. The dispatch tables
 are also keyed by `INTERVENTION`, which is 0 except during an intervention; see
 [Violations, tie-breaking and prices](@ref nemde-prices-data).
-

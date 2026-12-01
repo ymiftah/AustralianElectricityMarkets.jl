@@ -18,23 +18,8 @@ include("nemde_inputs/closed_loop.jl")
 """
     _set_nemde_inputs!(sys::PSY.System) -> Nothing
 
-Writes the NEMDE input series derived from the built inputs of `sys`, once and in a fixed order, after checking
-that its single time series are at the five-minute dispatch interval. Every series sits on one grid, which the
-writers read each bid and telemetry field on. Called by [`nem_system`](@ref) before its input
-checks. The writers, in order:
-
-- `_set_referred_energy_offers!`: energy offer curves, band prices referred by the side's loss factor.
-- `_set_mnsp_fixed_loads!`: MNSP fixed-loading value and invocation series ([`NEM_MNSP_FIXED_LOAD_SERIES`](@ref)).
-- `_set_dispatch_limits!`: dispatch and AGC ramp rates ([`NEM_SERIES`](@ref)).
-- `_set_observed_state_inputs!`: observed starting output and fixed-loading targets ([`NEM_STATE_INPUT_SERIES`](@ref)).
-- `_set_fast_start_inputs!`: fast-start flag, starting mode and time in mode ([`NEM_FAST_START_SERIES`](@ref)).
-- `_set_fcas_effective_offers!`: effective FCAS offers and regulation ramping limits.
-- `_set_tie_break!`: tie-break scales ([`tie_break_series_name`](@ref)) and the [`EnergyTieBreak`](@ref) service.
-- `_set_loss_demand_coefficients!`: loss-factor demand terms of the loss-modelled interchanges.
-- `_set_constraint_availability!`: marks constraints that cannot bind unavailable.
-- `_set_band_prices!`: band prices of each energy, FCAS and MNSP bid.
-- `_set_nemde_forecasts!`: transforms the single series into five-minute forecast windows; no series may be added after.
-- `_set_nemde_availability!`: records the unavailable devices and services the inputs were derived for.
+Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
+bid band prices and five-minute forecast windows on `sys`.
 
 # Arguments
 - `sys`: the system built by [`nem_system`](@ref).

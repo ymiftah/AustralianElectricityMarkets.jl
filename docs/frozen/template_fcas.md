@@ -129,5 +129,3 @@ comparison_summary(comparison)
 ```
 
 Next: [Generic constraints](@ref template-constraints), which models every generic constraint.
-
-

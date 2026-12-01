@@ -29,20 +29,20 @@ end
 """
     cached_window(read_full, cache, key, start_time, len, read_window) -> AbstractVector
 
-The `len` values of a series window from `start_time`, sliced from the whole-series read `read_full()` kept in `cache`
-under `key`, so a caller reading every step reads each series from storage once. A window the cached read does not
-cover, or any window when `cache` is `nothing`, is read with `read_window()`.
+Returns the `len` values of a time-series window starting at `start_time`, slicing from a
+whole-series read cached under `key` via `read_full()`. Falls back to `read_window()` when
+`cache` is `nothing` or the cached read does not cover the window.
 
 # Arguments
-- `read_full`: returns `(timestamps, values)` of the whole series.
-- `cache`: an `AbstractDict` of whole-series reads, or `nothing`.
-- `key`: the cache key of the series.
-- `start_time`: the first timestamp of the window.
-- `len`: the window length.
-- `read_window`: returns the window's values straight from storage.
+- `read_full`: zero-argument callable returning `(timestamps, values)` of the full series.
+- `cache`: an `AbstractDict` of cached series reads, or `nothing`.
+- `key`: cache key for the series.
+- `start_time`: first timestamp of the window.
+- `len`: number of intervals in the window.
+- `read_window`: zero-argument callable reading the window directly from storage.
 
 # Returns
-The window's values.
+An `AbstractVector` of the window's values.
 """
 function cached_window(read_full::Function, cache, key, start_time::DateTime, len::Integer, read_window::Function)
     isnothing(cache) && return read_window()
@@ -71,10 +71,9 @@ end
 """
     has_fast_start_profile(device) -> Bool
 
-Whether an energy bid of `device` carries a fast-start profile ([`is_fast_start`](@ref)) at some interval of the
-run.
-Such a device gets the series of [`NEM_FAST_START_SERIES`](@ref); whether it is fast-start at a given interval is
-[`fast_start_unit_inputs`](@ref)'s `fast_start` field.
+Returns whether any energy bid of `device` carries a fast-start profile
+([`is_fast_start`](@ref)) at some interval. For per-interval status, see the `fast_start` field
+of [`FastStartUnitInputs`](@ref).
 
 # Arguments
 - `device`: the NEM device.
@@ -119,22 +118,20 @@ end
 
 
 """
-    fast_start_unit_inputs(device, start_time::DateTime, len::Integer) -> Vector{FastStartUnitInputs}
+    fast_start_unit_inputs(device, start_time::DateTime, len::Integer; cache = nothing) -> Vector{FastStartUnitInputs}
 
-The fast-start inputs of `device` at each of the `len` intervals from `start_time`, read from the series that
-[`nem_system`](@ref) writes ([`NEM_FAST_START_SERIES`](@ref)) and from the energy bid carrying the profile. With
-the first run's energy target they are the arguments of [`fast_start_end_state`](@ref) and
-[`fast_start_envelope`](@ref).
+Reads the [`FastStartUnitInputs`](@ref) of `device` for `len` intervals starting at `start_time`
+from its [`NEM_FAST_START_SERIES`](@ref) time series and fast-start energy bid.
 
 # Arguments
-- `device`: a NEMDE unit with [`has_fast_start_profile`](@ref), of a System built by
-  `nem_system(db, NEMDEConfiguration(); date_range)`.
-- `start_time`: the first timestamp of the window.
-- `len`: the number of intervals.
+- `device`: a NEMDE unit with [`has_fast_start_profile`](@ref) whose fast-start series have been written.
+- `start_time`: first timestamp of the window.
+- `len`: number of intervals.
+- `cache`: optional `AbstractDict` caching full-series reads across calls, or `nothing`.
 
 # Returns
-A `Vector{FastStartUnitInputs}` of length `len`. Throws an `ArgumentError` when `device` has no fast-start profile
-or its fast-start series were not written.
+A `Vector{FastStartUnitInputs}` of length `len`. Throws `ArgumentError` when `device` has no
+fast-start profile or its fast-start series are missing.
 """
 function fast_start_unit_inputs(device, start_time::DateTime, len::Integer; cache = nothing)
     name = PSY.get_name(device)
@@ -169,14 +166,13 @@ end
 """
     _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds, for each NEM dispatch device of `sys` with [`has_fast_start_profile`](@ref) and a time-series observed
-starting output, the series named by [`NEM_FAST_START_SERIES`](@ref) on `grid`: the
-fast-start flag, the starting mode and the capped time in mode of [`observed_unit_states`](@ref). A repeat call
-replaces the series.
+Attaches or replaces the [`NEM_FAST_START_SERIES`](@ref) time series on `grid` (fast-start flag,
+starting mode and capped time in mode) for each NEM dispatch device of `sys` with
+[`has_fast_start_profile`](@ref) and a time-series observed starting output.
 
 # Arguments
-- `sys`: the system whose observed state and bids [`nem_system`](@ref) attached.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the `System` to update.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.

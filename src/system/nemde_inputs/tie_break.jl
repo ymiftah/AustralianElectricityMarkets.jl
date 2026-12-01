@@ -40,14 +40,13 @@ end
 """
     _tie_break_band_table(sys, grid) -> DataFrame
 
-The energy offer bands of every available unit on `grid`, one row per (side, unit, interval, segment): the `side`
-(an [`OfferSide`](@ref)), the unit's `region` (area name), `device` and `name`, the `stamp`, the offer segment `band`, and
-its `price` and `width` (MW). Only the segments of a unit and side with a positive width at some interval are kept,
-so a band empty throughout the offer series is left out.
+Collects energy offer bands of every available unit on `grid` with columns `side`, `region`,
+`device`, `name`, `stamp`, `band`, `price` and `width` (MW), keeping only segments that have
+positive width in at least one interval.
 
 # Arguments
-- `sys`: the system whose energy offer series [`_set_referred_energy_offers!`](@ref) wrote.
-- `grid`: the timestamps the single time series of `sys` share.
+- `sys`: the `System` to read energy offers from.
+- `grid`: the shared single-time-series timestamps.
 
 # Returns
 A `DataFrame`.
@@ -120,16 +119,14 @@ end
 """
     _set_tie_break!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds each price-tied energy band's tie-break scale `w / w_ref` (its width over the widest band of its
-tie group at that interval, 0 when the band is untied or the group has no width) as the `SingleTimeSeries`
-[`tie_break_series_name`](@ref) of its unit, where the segment index is the band's offer segment, on `grid`. Adds the
-[`EnergyTieBreak`](@ref) named [`TIE_BREAK_SERVICE_NAME`](@ref), with the available units that carry an energy
-bid as its contributing devices, once. Throws `ArgumentError` when a tied group is not valid. Requires
-the energy offer series written before it in the NEMDE input stage.
+Attaches per-interval tie-break scale series ([`tie_break_series_name`](@ref)) on `grid` for each
+price-tied energy offer band and adds the [`EnergyTieBreak`](@ref) service
+([`TIE_BREAK_SERVICE_NAME`](@ref)) across available units with energy bids. Throws
+`ArgumentError` if a tied group is invalid.
 
 # Arguments
-- `sys`: the `System` to add to.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the `System` to update.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.

@@ -68,8 +68,8 @@ end
     _get_legacy_archive(table_name::String, year::Int, month::Int; open_archive = _open_monthly_archive) -> Vector{String}
 
 Extract `table_name`'s `PUBLIC_DVD_<table>_<yyyymm>010000.zip` from the month's monolithic archive
-into a temporary file, reading only that entry. Returns its path (caller deletes it). Throws
-[`MissingDataError`](@ref) when the archive has no entry for the table.
+into a temporary file, reading only that entry. Returns a 1-element vector containing its path
+(caller deletes it). Throws [`MissingDataError`](@ref) when the archive has no entry for the table.
 """
 function _get_legacy_archive(
         table_name::String, year::Int, month::Int;

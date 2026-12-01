@@ -28,23 +28,23 @@ end
 """
     read_units(db, date_range)
 
-Reads the commissioned units registered at some dispatch interval of `date_range`, one row per
-`DUID` including scheduled loads. A unit's attributes come from its earliest `DUDETAILSUMMARY` row
-overlapping the range and its `DUDETAIL` version in force at the later of `first(date_range)` and
-that row's `START_DATE`. Scheduled loads have no `GENUNITS` row, so their `CO2E_ENERGY_SOURCE` is
-`missing`.
+Reads the commissioned units registered at any dispatch interval of `date_range`, one row per
+`DUID` including scheduled loads. Each unit takes its earliest overlapping `DUDETAILSUMMARY` row
+and the `DUDETAIL` version in force at the later of `first(date_range)` and that row's
+`START_DATE`; units without a `GENUNITS` row have `missing` `CO2E_ENERGY_SOURCE` and
+`CO2E_EMISSIONS_FACTOR`.
 
 # Arguments
-- `db`: the database connection.
-- `date_range`: the half-open range of interval-ending stamps; the last interval is
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps; the last interval is
   `last(date_range) - Minute(5)`.
 
 # Returns
 A `DataFrame` with one row per commissioned `DUID`, including `CO2E_ENERGY_SOURCE`,
-`CO2E_EMISSIONS_FACTOR` and the registration span `REGISTERED_FROM` and `REGISTERED_UNTIL`
-(`2999-12-31` while open) over every overlapping `DUDETAILSUMMARY` row, and `CHANGES_IN_RANGE`, `true`
-when the unit's `REGIONID`, `DISPATCHTYPE` or `SCHEDULE_TYPE` changes inside the range. Warns about
-those units and about currently registered units the range omits.
+`CO2E_EMISSIONS_FACTOR`, `REGISTERED_FROM`, `REGISTERED_UNTIL` (`2999-12-31` while open), and
+`CHANGES_IN_RANGE` (`true` when `REGIONID`, `DISPATCHTYPE`, or `SCHEDULE_TYPE` changes within the
+range). Warns about units that change within the range and currently registered units omitted by
+the range.
 
 # Example
 ```julia

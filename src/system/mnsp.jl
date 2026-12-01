@@ -1,29 +1,21 @@
 """
     attach_mnsp_offers!(sys, db, date_range; intervention = 0) -> Vector{String}
 
-Attaches the offers and link data of each available MNSP interconnector. Standing
-`INTERCONNECTORCONSTRAINT.ICTYPE` data determines which interconnectors require offers. `nem_system(db, NEMDEConfiguration(); date_range)` runs it as one stage of the NEMDE build.
-
-Each `PSY.AreaInterchange` of an MNSP receives, per direction, a [`NEMMNSPLink`](@ref) (the link's
-registration) and a [`NEMMNSPBid`](@ref) whose keys hold the cumulative price bands and their
-`MAXAVAIL` in MW, the `RAMPUPRATE` in MW/min as published, and the `FIXEDLOAD` in MW, NaN where it is
-NULL (a numeric zero is an active fixed loading of zero). The forward link's
-`METEREDMWFLOW` in MW, selected by `intervention`, is held by a [`NEMMNSPObservedState`](@ref).
-The forward link's direction is the interchange's `from_area` to its `to_area`.
-
-Every link must have complete, valid inputs on the five-minute interval grid; missing or invalid
-inputs, or an `ICTYPE` that differs between the first and last interval, throw `ArgumentError`
-before any offers in `sys` are changed. Calling it again replaces earlier data, which requires
-`transform_single_time_series!` not to have run yet.
+Attaches [`NEMMNSPLink`](@ref), [`NEMMNSPBid`](@ref) (both directions), and
+[`NEMMNSPObservedState`](@ref) (forward metered flow) supplemental attributes and time series to
+each available MNSP `PSY.AreaInterchange` in `sys`. Throws an `ArgumentError` without modifying
+`sys` if any MNSP input is missing, invalid, or changes `ICTYPE` across `date_range`; a repeat call
+replaces existing MNSP attributes and series.
 
 # Arguments
-- `sys`: the `PSY.System` to add to.
-- `db`: an `AEMDB` connection holding MNSP registration, offers and dispatch bid tracking.
-- `date_range`: five-minute interval-ending timestamps, with an exclusive final timestamp.
-- `intervention`: the run of the metered flow: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `sys`: the `PowerSystems.System`.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of five-minute interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-The names of the interconnectors that received offers. Regulated interconnectors require none.
+A `Vector{String}` of MNSP interconnector names that received offers.
 """
 function attach_mnsp_offers!(sys, db, date_range; intervention::Integer = 0)
     step(date_range) == Minute(5) ||
@@ -196,8 +188,8 @@ end
 """
     _remove_link_attributes!(sys, device, direction)
 
-Removes the [`NEMMNSPLink`](@ref) and [`NEMMNSPBid`](@ref) of `device`'s `direction` link, so a repeat call
-replaces them.
+Removes the [`NEMMNSPLink`](@ref) and [`NEMMNSPBid`](@ref) supplemental attributes of `device` for
+`direction`.
 """
 function _remove_link_attributes!(sys, device, direction::MNSPDirection)
     for T in (NEMMNSPLink, NEMMNSPBid), attribute in collect(get_supplemental_attributes(T, device))
@@ -210,8 +202,8 @@ end
 """
     _mnsp_offer_curve(row) -> PSY.PiecewiseStepData
 
-The offer curve of one `read_mnsp_offers` row: one step per band `1` to `10`, zero-width where `BANDAVAIL` is
-zero, so step `k` is always `PRICEBAND<k>`.
+Builds a 10-band `PiecewiseStepData` from one MNSP offer row, preserving zero-width steps where
+`BANDAVAIL` is zero.
 """
 function _mnsp_offer_curve(row)
     avail = [Float64(row[Symbol("BANDAVAIL$i")]) for i in 1:10]

@@ -1,18 +1,11 @@
 """
     AbstractNEMDispatch
 
-Supertype for the NEM dispatch device formulations: a per-band bid stack, a per-interval ramp
-limit, and separately priced energy availability limits, applied to one active power variable per device. A scheduled
-load (`PowerSystems.ControllableLoad`) uses the same variable as consumed MW, priced on its
-decremental offer and withdrawn from the area balance.
-
-Methods are defined over `PowerSystems.StaticInjection`; a `PowerSimulations.ProblemTemplate`
-selects the component types they apply to. Subtypes differ only in what the ramp constraint
-measures against; [`NEMDispatch`](@ref) is the one subtype. Ramp,
-availability, offer-total and fixed-loading rows always carry priced slacks; the device model's
-`use_slacks` does not apply to them. The energy offer cost and the slack penalties are objective terms
-only; no `PowerSimulations` cost expression is built, and slack penalties are reported as violation
-rows of a run's results rather than as device cost.
+Supertype for NEM dispatch device formulations over `PowerSystems.StaticInjection`, modeling a
+per-band energy bid stack, per-interval ramp limits, availability limits and fixed loading on
+one active power variable per device (consumed MW for `PowerSystems.ControllableLoad`). Offer
+costs and always-enabled slack penalties enter the objective directly rather than through
+PowerSimulations cost expressions, with violations reported in results.
 """
 abstract type AbstractNEMDispatch <: PSI.AbstractDeviceFormulation end
 

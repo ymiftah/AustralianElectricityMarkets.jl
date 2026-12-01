@@ -1,15 +1,11 @@
 """
     InterconnectorLossModel
 
-One interconnector's NEMDE loss model, resolved to a single `EFFECTIVEDATE`/`VERSIONNO`. The loss
-factor at flow `f` is
-
-```
-lf(f) = loss_constant + loss_flow_coefficient * f + Σ_{r∈regions} demand_coefficients[r] * demand[r]
-```
-
-and the losses are the integral of `lf(f) - 1` over `[0, f]` ([`interconnector_losses`](@ref)),
-linearised on `breakpoints` by [`loss_segments`](@ref).
+One interconnector's NEMDE loss model for a single `EFFECTIVEDATE`/`VERSIONNO`, with loss factor
+`lf(f) = loss_constant + loss_flow_coefficient * f + Σ_r demand_coefficients[r] * demand[r]`
+linearised on `breakpoints` by [`loss_segments`](@ref). Models from
+[`interconnector_loss_models`](@ref) are in MW; models attached by
+[`attach_interconnector_losses!`](@ref) are per-unit of the system base power.
 
 # Fields
 - `interconnector`: `INTERCONNECTORID`.
@@ -20,11 +16,6 @@ linearised on `breakpoints` by [`loss_segments`](@ref).
 - `demand_coefficients`: `REGIONID => DEMANDCOEFFICIENT`.
 - `breakpoints`: `MWBREAKPOINT` values, ascending.
 - `internal`: `InfrastructureSystems` bookkeeping.
-
-A model from [`interconnector_loss_models`](@ref) is in MW; one attached by
-[`attach_interconnector_losses!`](@ref) is per-unit of the `System` base power. Pass `flow` and
-`demand` to [`loss_factor`](@ref), [`interconnector_losses`](@ref) and [`loss_segments`](@ref) in
-the units of `model`.
 """
 struct InterconnectorLossModel <: PSY.SupplementalAttribute
     interconnector::String
@@ -72,8 +63,8 @@ IS.get_internal(model::InterconnectorLossModel) = model.internal
 """
     loss_factor(model, flow, demand) -> Float64
 
-`model`'s loss factor at `flow` MW, given `demand` (`REGIONID => MW`). A region in
-`model.demand_coefficients` but absent from `demand` contributes nothing.
+`model`'s loss factor at `flow`, given `demand` (`REGIONID => value`), both in `model`'s units.
+Regions absent from `demand` contribute zero.
 """
 function loss_factor(model::InterconnectorLossModel, flow::Real, demand::AbstractDict)
     return model.loss_constant + model.loss_flow_coefficient * flow + loss_demand_coefficient(model, demand)
@@ -83,15 +74,8 @@ end
 """
     interconnector_losses(model, flow, demand) -> Float64
 
-MW lost on `model` at `flow`, the integral of `loss_factor(model, f, demand) - 1` over
-`[0, flow]`:
-
-```
-(loss_constant - 1 + Σ_r demand_coefficients[r] * demand[r]) * flow
-    + 0.5 * loss_flow_coefficient * flow^2
-```
-
-`LOSSCONSTANT` is a loss factor relative to unity.
+Losses on `model` at `flow`, in `model`'s units, given `demand` in `model`'s units: the integral
+of `loss_factor(model, f, demand) - 1` over `[0, flow]`.
 """
 function interconnector_losses(model::InterconnectorLossModel, flow::Real, demand::AbstractDict)
     linear = loss_factor(model, 0.0, demand) - 1.0
@@ -102,10 +86,9 @@ end
 """
     loss_curve_vertex_values(model, demand) -> Vector{Float64}
 
-`model`'s dispatch loss at each of `model.breakpoints`, referenced to zero flow. When a chord
-strictly brackets zero, its interpolated zero-flow value is subtracted from every vertex, so the
-piecewise curve is zero at zero flow and keeps the slopes of [`loss_segments`](@ref). Other
-ranges return [`interconnector_losses`](@ref) unchanged.
+`model`'s dispatch loss at each of `model.breakpoints`, shifted to zero at zero flow when a chord
+strictly brackets zero. Otherwise returns [`interconnector_losses`](@ref) at each breakpoint
+unchanged.
 
 # Arguments
 - `model`: An [`InterconnectorLossModel`](@ref).

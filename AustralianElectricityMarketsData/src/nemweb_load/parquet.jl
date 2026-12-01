@@ -43,7 +43,7 @@ end
     _csv_field(line::String, n::Int) -> SubString{String}
 
 The `n`-th (1-based) comma-separated field of `line`, with surrounding double quotes removed.
-Commas inside a quoted field do not split it, and only the bytes up to the field are scanned.
+Commas inside a quoted field do not split it.
 
 # Arguments
 - `line::String`: One CSV line.
@@ -87,7 +87,7 @@ first 19 characters of that field satisfy `lo < field <= hi`.
 
 # Arguments
 - `out::IO`: Destination for the kept lines.
-- `zip_path::String`: ZIP archive whose first `.csv` entry is read; the file is memory-mapped.
+- `zip_path::String`: ZIP archive whose first `.csv` entry is read.
 - `month_filter_column`: Column scoping rows to the archive month, or `nothing` for no filtering.
 - `lo`, `hi`: Exclusive lower and inclusive upper bounds from [`_month_filter_bounds`](@ref).
 

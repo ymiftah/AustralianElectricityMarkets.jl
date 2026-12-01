@@ -108,4 +108,3 @@ sampled intervals and comparing them unit by unit with AEMO's published `DISPATC
 The sample, the per-unit FCAS comparison and the binding-constraint comparison are reproduced by
 `benchmarking/diagnosis/fcas_units.jl` and `benchmarking/diagnosis/binding_constraints.jl`, run on the
 intervals of the benchmark's `dual_ranges.csv` and `price_errors.csv`.
-

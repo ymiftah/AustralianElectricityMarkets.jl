@@ -41,13 +41,10 @@ _fix_value_meta(::Type{V}) where {V <: PSI.VariableType} = "$V"
 """
     _add_fast_start_rows!(container, devices, model::PSI.DeviceModel{T})
 
-Adds the fast-start rows of the units of `devices` with a fast-start profile (`has_fast_start_profile`) in a
-fast-start run, and nothing in a single run or for a battery. Both runs add a
-[`FastStartModeTimeSeriesParameter`](@ref), whose per-step update resets the rows. The dispatch run also adds the
-`"fast_start|lower"`, `"fast_start|upper"` and `"fast_start|ramp_up"` rows of [`NEMUnitConstraint`](@ref), the
-first two with [`NEMUnitSlack`](@ref) slacks priced at `FAST_START_CVP_FACTOR` times the Market Price Cap and the
-third sharing the unit's `"unit_ramp|up"` slack. The rows are then set for the build's initial time
-([`_set_fast_start_rows!`](@ref)).
+Adds [`FastStartModeTimeSeriesParameter`](@ref), dispatch-run fast-start [`NEMUnitConstraint`](@ref)
+rows and [`NEMUnitSlack`](@ref) variables, and initializes row bounds for the initial interval for
+non-storage devices in `devices` with a fast-start profile. A no-op outside fast-start runs or for
+`PSY.Storage`.
 
 # Returns
 `nothing`.
@@ -116,13 +113,9 @@ end
 """
     _set_fast_start_rows!(container, T, start_time::DateTime)
 
-Sets the fast-start rows of the units of type `T` for the window from `start_time`, from AEM's
-`fast_start_unit_inputs`. In the commitment run, a unit exempt by `fast_start_ramp_exempt` (fast-start and starting
-in mode 0, 1 or 2) has its energy ramp rows relaxed. In the dispatch run, the unit's end state
-(`fast_start_end_state`) of the commitment run's target gives its `fast_start_envelope`: the profile rows take the
-envelope's bounds, both ramp rows are relaxed for `:none`, the ramp-up row is replaced by the `"fast_start|ramp_up"`
-row at `fast_start_ramp_up_limit` for `:from_minimum_load`, and both keep their built bounds for `:standard`. A unit
-that is not fast-start at an interval keeps its ramp rows and has its profile rows relaxed.
+Updates the ramp and fast-start profile constraint bounds of fast-start devices of type `T` over the
+window starting at `start_time`. Commitment runs relax ramp rows for ramp-exempt units; dispatch
+runs apply each unit's fast-start envelope and ramp regime derived from its commitment target.
 
 # Returns
 `nothing`.
@@ -233,8 +226,8 @@ end
 """
     PSI.update_parameter_values!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state)
 
-Reads the commitment run's energy targets of the simulation state into the dispatch run's `FixValueParameter`. The
-parameter fixes no variable; [`_set_fast_start_rows!`](@ref) reads it.
+Updates the `PowerSimulations.FixValueParameter` for component type `T` from the commitment run's
+energy targets in `state` without fixing decision variables.
 
 # Returns
 `nothing`.
@@ -253,9 +246,9 @@ end
 """
     PSI.update_parameter_values!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{FastStartModeTimeSeriesParameter, T}, state)
 
-Updates the starting fast-start mode of the interval with PowerSimulations' own update, then sets the fast-start
-rows of `T` for the interval ([`_set_fast_start_rows!`](@ref)), reading the commitment run's targets first in the
-dispatch run.
+Updates [`FastStartModeTimeSeriesParameter`](@ref) for component type `T` from `state` and refreshes
+the fast-start constraint bounds for the current interval, reading commitment targets first when
+present.
 
 # Returns
 `nothing`.

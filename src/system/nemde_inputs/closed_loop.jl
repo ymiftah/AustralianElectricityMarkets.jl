@@ -54,10 +54,8 @@ closed_loop_family(name::AbstractString) = get(_CLOSED_LOOP_FAMILIES, name, noth
 """
     is_state_dependent_input(series_name) -> Bool
 
-Whether the NEMDE input series `series_name` is derived from the unit's starting state, so a closed-loop
-run recomputes it each interval with [`closed_loop_input`](@ref): the ramp rates (state-dependent for a
-storage device), the fixed loading and its invocation, the effective FCAS offers and the regulation ramping
-limits.
+Returns whether `series_name` is a state-dependent NEMDE input series: ramp rates,
+fixed-loading target and invocation, effective FCAS offers, or regulation ramping limits.
 
 # Arguments
 - `series_name`: the name of a NEMDE input series.
@@ -218,21 +216,22 @@ end
     closed_loop_input(device, series_name, t, initial_mw, base) -> Union{Nothing, Any}
     closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t, initial_mw) -> Union{Nothing, Any}
 
-The value of the state-dependent NEMDE input `series_name` of the device at the interval beginning at `t` when the
-unit starts the interval at `initial_mw`, in the units and element type `nem_system` writes the series in. It
-evaluates the writer's rules for that interval with the closed-loop state: `initial_mw` and the observed dispatch
-mode and time in mode.
+Evaluates the state-dependent NEMDE input `series_name` (or `family`) at interval `t` for
+starting output `initial_mw` and the device's observed dispatch mode and time in mode, in the
+units and element type written by [`nem_system`](@ref).
 
 # Arguments
-- `inputs`: the device's [`ClosedLoopInputs`](@ref); the second form builds them for one call.
-- `series_name`: the series name, see [`is_state_dependent_input`](@ref); the third form takes its
-  [`closed_loop_family`](@ref) instead.
-- `t`: the first timestamp of the interval.
-- `initial_mw`: the unit's starting output, MW.
+- `inputs`: precomputed [`ClosedLoopInputs`](@ref) of the device.
+- `device`: NEMDE device (the second method constructs [`ClosedLoopInputs`](@ref) for one call).
+- `series_name`: name of the NEMDE input series (see [`is_state_dependent_input`](@ref)).
+- `family`: [`ClosedLoopFamily`](@ref) of the series.
+- `t`: first timestamp of the interval.
+- `initial_mw`: starting output of the unit, MW.
+- `base`: system base power, MVA.
 
 # Returns
-The series value, or `nothing` when the series does not depend on the state for the device (a ramp rate of a
-non-storage device, a series name that is not state-dependent, an FCAS market the device does not offer).
+The series value, or `nothing` when the series is not state-dependent for the device (such as
+ramp rates on a non-storage device, an unrelated series name, or an unoffered FCAS market).
 """
 function closed_loop_input(inputs::ClosedLoopInputs, series_name::AbstractString, t::DateTime, initial_mw::Real)
     family = closed_loop_family(series_name)

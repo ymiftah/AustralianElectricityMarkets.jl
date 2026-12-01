@@ -1,29 +1,22 @@
 """
-    read_dispatch_limits(db, date_range; intervention = 0, resolution = Minute(5))
+    read_dispatch_limits(db, date_range; intervention = 0, resolution = Minute(5)) -> DataFrame
 
-Reads per-unit dispatch limits from `DISPATCHLOAD`: `INITIALMW`, `RAMPUPRATE`, `RAMPDOWNRATE` and
-`AVAILABILITY`, the ramp rates and dispatch envelope NEMDE applied for each 5-minute interval.
-`AVAILABILITY` is the `MAXAVAIL` bid availability of a scheduled unit, or the lower of `MAXAVAIL`
-and `UIGF` for a semi-scheduled unit.
-
-With a `resolution` coarser than five minutes, the intervals are ceiled onto it and each bucket keeps
-the `INITIALMW` at its first interval (the metered MW at the start of the period) and the minimum of
-each ramp rate and `AVAILABILITY` across its intervals.
-
-!!! warning
-    Coarse buckets aggregate the available rows without checking five-minute coverage. An
-    incomplete bucket can shift `INITIALMW` away from the period start and omit more restrictive
-    ramp rates or availability limits. Ensure the cache covers every five-minute interval.
+Reads per-unit `INITIALMW`, `RAMPUPRATE`, `RAMPDOWNRATE`, and `AVAILABILITY` from `DISPATCHLOAD`
+over `date_range`. For `resolution` coarser than five minutes, rows are ceiled onto `resolution`
+using the first `INITIALMW` and minimum ramp rates and `AVAILABILITY` of each bucket without
+checking five-minute coverage.
 
 # Arguments
 - `db`: an `AEMDB` connection.
-- `date_range`: the dispatch intervals to read (half-open: `start <= t < stop`).
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
-- `resolution`: the `Dates.Period` to aggregate onto. Defaults to 5 minutes.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+- `resolution`: `Dates.Period` to aggregate onto; defaults to five minutes.
 
 # Returns
-A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `RAMPUPRATE`, `RAMPDOWNRATE`,
-`AVAILABILITY`. Throws an `ArgumentError` when `DISPATCHLOAD` has no cached partition for the range.
+A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `RAMPUPRATE`, `RAMPDOWNRATE`, and
+`AVAILABILITY`. Throws an `ArgumentError` when `DISPATCHLOAD` has no cached partition for the
+range.
 """
 function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolution::Dates.Period = Minute(5))
     _check_intervention(intervention)
@@ -68,21 +61,20 @@ end
 
 
 """
-    read_uigf(db, date_range; resolution = Minute(5), intervention = 0)
+    read_uigf(db, date_range; resolution = Minute(5), intervention = 0) -> DataFrame
 
-Reads the per-unit Unconstrained Intermittent Generation Forecast (`DISPATCHLOAD.UIGF`), the
-upper limit NEMDE applies to each semi-scheduled unit in each dispatch interval. Only DUIDs that
-`DUDETAILSUMMARY` lists as `SEMI-SCHEDULED` at the interval appear. Rows are ceiled onto
-`resolution` and averaged within each bucket, as [`read_demand`](@ref) does.
+Reads `DISPATCHLOAD.UIGF` for units registered as `SEMI-SCHEDULED` in `DUDETAILSUMMARY` over
+`date_range`. Rows are ceiled onto `resolution` and averaged within each bucket.
 
 # Arguments
 - `db`: an `AEMDB` connection.
-- `date_range`: the range of interval timestamps to read (half-open: `start <= t < stop`).
-- `resolution`: the resolution to aggregate onto. Defaults to 5 minutes.
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `resolution`: `Dates.Period` to aggregate onto; defaults to five minutes.
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-A `DataFrame` with `SETTLEMENTDATE`, `DUID` and `UIGF` (MW). Throws an `ArgumentError` when
+A `DataFrame` with `SETTLEMENTDATE`, `DUID`, and `UIGF` (MW). Throws an `ArgumentError` when
 `DISPATCHLOAD` has no cached partition for the range or `DUDETAILSUMMARY` is not cached.
 
 # Example
@@ -135,23 +127,21 @@ end
 """
     read_unit_conditions(db, date_range; intervention = 0) -> DataFrame
 
-Reads each unit's operating condition from one `DISPATCHLOAD` read: the metered and dispatch
-state (`INITIALMW`, `TOTALCLEARED`, `AVAILABILITY`, `RAMPUPRATE`, `RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`,
-`DISPATCHMODETIME`, `AGCSTATUS`), the regulation enablement limits and the regulation availabilities, for each
-interval of the half-open `date_range`. Rates are as published: MW/h, and the ramp rates are
-the lesser of bid and telemetered rate.
+Reads per-unit metered state, dispatch limits, fast-start status, and regulation enablement and
+availability from `DISPATCHLOAD` over `date_range`. Ramp rates are returned as published in MW/h.
 
 # Arguments
 - `db`: an `AEMDB` connection.
-- `date_range`: the five-minute dispatch intervals to read (half-open: `start <= t < stop`).
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of five-minute interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `TOTALCLEARED`, `AVAILABILITY`, `RAMPUPRATE`,
-`RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`, `DISPATCHMODETIME`, `AGCSTATUS`, `RAISEREGENABLEMENTMIN`, `RAISEREGENABLEMENTMAX`,
-`LOWERREGENABLEMENTMIN`, `LOWERREGENABLEMENTMAX`, `RAISEREGAVAILABILITY` and `LOWERREGAVAILABILITY`,
-sorted by `DUID` and `SETTLEMENTDATE`. Throws an `ArgumentError` when `DISPATCHLOAD` has no cached
-partition for the range.
+A `DataFrame` sorted by `DUID` and `SETTLEMENTDATE` with `INITIALMW`, `TOTALCLEARED`,
+`AVAILABILITY`, `RAMPUPRATE`, `RAMPDOWNRATE`, `UIGF`, `DISPATCHMODE`, `DISPATCHMODETIME`,
+`AGCSTATUS`, `RAISEREGENABLEMENTMIN`, `RAISEREGENABLEMENTMAX`, `LOWERREGENABLEMENTMIN`,
+`LOWERREGENABLEMENTMAX`, `RAISEREGAVAILABILITY`, and `LOWERREGAVAILABILITY`. Throws an
+`ArgumentError` when `DISPATCHLOAD` has no cached partition for the range.
 """
 function read_unit_conditions(db, date_range; intervention::Integer = 0)
     _check_intervention(intervention)

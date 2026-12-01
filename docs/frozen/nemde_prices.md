@@ -243,4 +243,3 @@ years earlier.
 The dispatch tables hold one row per interval in normal operation, with `INTERVENTION = 0`.
 During an intervention they hold two: `INTERVENTION = 1` is the physical dispatch and
 `INTERVENTION = 0` is the pricing solve.
-

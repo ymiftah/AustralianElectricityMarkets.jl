@@ -288,14 +288,18 @@ _fcas_unit_meta(row::AbstractString, meta::AbstractString) = string(row, "|", me
 """
     _add_fcas_slack!(container, model, variant, meta, names, time_steps, cvp_factor; label)
 
-When `PSI.get_use_slacks(model)`, builds an [`_add_cvp_slack!`](@ref) [`FCASSlack`](@ref) of `variant` per
-`(name, t)`, keyed by `FCASService` and the variant's composite meta of `meta`, priced at the container's
-Market Price Cap. Its variables are named `label`.
+Allocates and prices an [`FCASSlack`](@ref) container of `variant` over `(names, time_steps)` when
+`PSI.get_use_slacks(model)` is `true`, returning `nothing` otherwise.
 
 # Arguments
-- `variant`: the slack's variant tag, such as `FCASMaxAvailVariant()`.
-- `meta`: the row's own container meta, without the variant.
-- `label`: the prefix of each variable's name.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `model`: the `PSI.ServiceModel` controlling whether slacks are enabled.
+- `variant`: the slack variant tag (e.g. `FCASMaxAvailVariant()`).
+- `meta`: the base container meta string before the variant prefix.
+- `names`: component names indexing the first axis.
+- `time_steps`: time steps indexing the second axis.
+- `cvp_factor`: CVP factor multiplying the container's Market Price Cap.
+- `label`: base name prefix for the created JuMP variables.
 
 # Returns
 The slack variable container, or `nothing` when `use_slacks` is `false`.
@@ -315,14 +319,17 @@ end
 """
     _add_fcas_max_avail_row!(jm, variable, slack, con, dname, t, max_avail)
 
-Stores `variable - slack <= max_avail` in `con[dname, t]`, the MaxAvail limit of a capacity
-variable: elastic when `slack` is a slack container, hard when it is `nothing`.
+Stores `variable - slack <= max_avail` in `con[dname, t]`, omitting the slack term when `slack` is
+`nothing`.
 
 # Arguments
 - `jm`: the JuMP model.
-- `variable`, `slack`: the capacity variable and the slack container of [`FCASSlack`](@ref)'s MaxAvail variant, or `nothing`.
-- `con`: the [`FCASUnitConstraint`](@ref) container the row is stored in, at `[dname, t]`.
-- `max_avail`: the effective MaxAvail in per-unit, a number or a parameter.
+- `variable`: the capacity variable at `(dname, t)`.
+- `slack`: the MaxAvail [`FCASSlack`](@ref) container, or `nothing`.
+- `con`: the [`FCASUnitConstraint`](@ref) container receiving the row.
+- `dname`: device name indexing `con` and `slack`.
+- `t`: time-step index.
+- `max_avail`: effective `MaxAvail` bound in system-base per-unit.
 
 # Returns
 `nothing`.
@@ -346,16 +353,21 @@ end
 """
     _add_fcas_capacity_rows!(container, device, meta, capacity, upper_lhs, lower_lhs, slacks, cons, dname, t)
 
-Builds `device`'s MaxAvail row and its two AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint capacity
-rows at `t` for the offer `meta` ([`_fcas_offer_meta`](@ref)) with capacity variable `capacity`:
-`capacity - slack <= MaxAvail`, `upper_lhs + UpperSlopeCoeff × capacity - slack <= EnablementMax` and
-`lower_lhs - LowerSlopeCoeff × capacity + slack >= EnablementMin`. The limits come from
-[`FCASOfferLimitParameter`](@ref) and the slope coefficients from [`FCASUpperSlopeParameter`](@ref)
-and [`FCASLowerSlopeParameter`](@ref).
+Adds `device`'s `MaxAvail` and upper/lower joint-capacity rows at `(dname, t)` using
+[`FCASOfferLimitParameter`](@ref), [`FCASUpperSlopeParameter`](@ref), and
+[`FCASLowerSlopeParameter`](@ref).
 
 # Arguments
-- `slacks`: `(max, upper, lower)` slack containers, each `nothing` without slacks.
-- `cons`: `(max, upper, lower)` constraint containers.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `device`: the contributing `PSY.Device`.
+- `meta`: the offer parameter meta string ([`_fcas_offer_meta`](@ref)).
+- `capacity`: the device's FCAS capacity variable at `t`.
+- `upper_lhs`: upper joint-capacity LHS expression at `(dname, t)`.
+- `lower_lhs`: lower joint-capacity LHS expression at `(dname, t)`.
+- `slacks`: `(max, upper, lower)` slack containers, each `nothing` when slacks are disabled.
+- `cons`: `(max, upper, lower)` constraint containers receiving the rows.
+- `dname`: device name indexing `slacks` and `cons`.
+- `t`: time-step index.
 
 # Returns
 `nothing`.
@@ -387,16 +399,18 @@ end
 """
     _add_fcas_capacity_constraints!(container, model, devices, label, capacity, metas)
 
-Builds the MaxAvail and joint capacity rows ([`_add_fcas_capacity_rows!`](@ref)) of each of
-`devices` at every time step, on its `capacity` variable and the [`FCASJointCapacityLHS`](@ref)
-expressions of meta `"<label>_upper"` and `"<label>_lower"`. The [`FCASUnitConstraint`](@ref) MaxAvail rows take the meta `"max_avail|<label>_maxavail"`, and the
-[`FCASJointCapacityConstraint`](@ref) containers the metas `"<label>_upper"` and `"<label>_lower"`. Their
-[`FCASSlack`](@ref)s take the same metas after the variant prefix.
+Creates the [`FCASUnitConstraint`](@ref) `MaxAvail` container, upper and lower
+[`FCASJointCapacityConstraint`](@ref) containers, and optional [`FCASSlack`](@ref) variables for
+`devices`, populating their rows from [`FCASJointCapacityLHS`](@ref) via
+[`_add_fcas_capacity_rows!`](@ref).
 
 # Arguments
-- `devices`: the devices sharing the capacity variable container `capacity`.
-- `label`: the service name, suffixed with the side for a `PSY.Storage` device bidding both sides.
-- `metas`: each device's offer meta ([`_fcas_offer_meta`](@ref)), in the order of `devices`.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `model`: the `PSI.ServiceModel` for the FCAS service.
+- `devices`: the devices sharing `capacity`.
+- `label`: base meta label (the service name, or side-suffixed for bidirectional storage).
+- `capacity`: capacity variable container indexed `[dname, t]`.
+- `metas`: offer parameter meta strings ([`_fcas_offer_meta`](@ref)), parallel to `devices`.
 
 # Returns
 `nothing`.

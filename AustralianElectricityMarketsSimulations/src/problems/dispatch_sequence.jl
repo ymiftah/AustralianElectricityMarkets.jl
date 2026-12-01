@@ -1,32 +1,26 @@
 """
     nem_dispatch_sequence(::Type{M}, template, sys; name = "dispatch", commitment_name = FAST_START_COMMITMENT_NAME, fast_start = true, ini_cond_chronology = PSI.InterProblemChronology(), kwargs...) where {M <: AbstractNEMDispatchProblem} -> NamedTuple
 
-The decision models of a NEM dispatch run of `template` on `sys` and the `PSI.SimulationSequence` that runs
-them. When an available unit of a non-battery device type that `template` models under an
-[`AbstractNEMDispatch`](@ref) formulation has a fast-start profile (`has_fast_start_profile`), every interval runs
-NEMDE's two dispatch runs at the same timestamp. The commitment run, named `commitment_name`, leaves out the energy
-ramp rows of the fast-start units starting in mode 0, 1 or 2. The dispatch run, named `name`, reads the commitment
-run's energy targets through a `PSI.FixValueFeedforward` and holds each fast-start unit to the inflexibility
-profile of its end mode, elastic at `FAST_START_CVP_FACTOR` times the Market Price Cap, with the ramp rows of that
-end mode. Prices and results are the dispatch run's. Without a fast-start unit, or with `fast_start = false`, the
-sequence holds one model, named `name`, built as `PSI.DecisionModel{M}` builds it, with no inflexibility
-profile.
+Builds the `PSI.SimulationModels` and `PSI.SimulationSequence` for a NEM dispatch run of
+`template` on `sys`. When `fast_start = true` and `sys` has an available non-battery
+[`AbstractNEMDispatch`](@ref) unit with a fast-start profile (`has_fast_start_profile`), it pairs
+a commitment model (`commitment_name`) and a dispatch model (`name`) via a
+`PSI.FixValueFeedforward`; otherwise it builds a single model named `name`.
 
 # Arguments
 - `M`: [`NEMDispatchProblem`](@ref) or [`NEMClosedLoopDispatchProblem`](@ref).
-- `template`: a `PSI.ProblemTemplate`, e.g. [`template_nemde`](@ref)`()`; each model builds from its own copy.
-- `sys`: the NEMDE system, built by `nem_system(db, NEMDEConfiguration(); date_range)`.
-- `name`: the name of the dispatch run, whose results a run reads.
-- `commitment_name`: the name of the commitment run.
-- `fast_start`: run NEMDE's two fast-start runs when `sys` has a fast-start unit; `false` builds the single model.
-- `ini_cond_chronology`: the initial-condition chronology of the sequence.
-- `kwargs...`: keyword arguments of `PSI.DecisionModel{M}`, e.g. `optimizer`, `initial_time` and
-  `market_price_cap`, given to both models.
+- `template`: a `PSI.ProblemTemplate`, e.g. [`template_nemde`](@ref)`()`; each model uses its own copy.
+- `sys`: the NEMDE system built by `nem_system(db, NEMDEConfiguration(); date_range)`.
+- `name`: name of the dispatch model.
+- `commitment_name`: name of the commitment model when two-run fast-start dispatch is active.
+- `fast_start`: whether to use NEMDE's two-run fast-start sequence when fast-start units are present.
+- `ini_cond_chronology`: initial-condition chronology for the sequence.
+- `kwargs...`: keyword arguments forwarded to `PSI.DecisionModel{M}` (e.g. `optimizer`,
+  `initial_time`, `market_price_cap`).
 
 # Returns
-A `NamedTuple` of `models` (the `PSI.SimulationModels`), `sequence` (the `PSI.SimulationSequence`), `dispatch`
-(the dispatch run's `PSI.DecisionModel{M}`) and `commitment` (the commitment run's model, or `nothing` for a
-single model).
+A `NamedTuple` `(; models, sequence, dispatch, commitment)` where `commitment` is `nothing` for a
+single-model sequence.
 
 # Example
 ```julia

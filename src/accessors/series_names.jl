@@ -28,18 +28,14 @@ side_suffix(side::OfferSide) = side == OfferSide.LOAD ? "_decremental" : ""
 """
     NEM_SERIES
 
-Names of the per-device `SingleTimeSeries` the setters attach, by field:
+Names of the per-component `SingleTimeSeries` attached for derived NEMDE inputs:
 
-- `ramp_up_rate`, `ramp_down_rate`: the dispatch ramp rates the formulation reads, system-base per-unit
-  per minute, derived by the NEMDE input stage from the telemetry ramp limits.
-- `max_active_power`: the device's upper dispatch limit, a multiplier of its `max_active_power`.
-- `loss_demand_coefficient`: an interchange's demand term of its loss factor.
+- `ramp_up_rate`, `ramp_down_rate`: dispatch ramp rates in system-base per-unit per minute.
+- `max_active_power`: upper dispatch limit as a multiplier of `max_active_power`.
+- `loss_demand_coefficient`: demand term of an interchange's loss factor.
 
-The unit condition series are named by [`NEM_TELEMETRY_SERIES`](@ref) and [`NEM_OBSERVED_SERIES`](@ref),
-and held by the device's [`NEMTelemetry`](@ref) and [`NEMObservedState`](@ref).
-
-Offer-side series are named by [`energy_offer_series_name`](@ref) and
-[`fcas_series_name`](@ref).
+See also [`NEM_TELEMETRY_SERIES`](@ref), [`NEM_OBSERVED_SERIES`](@ref),
+[`energy_offer_series_name`](@ref), and [`fcas_series_name`](@ref).
 """
 const NEM_SERIES = (
     ramp_up_rate = "ramp_up_rate",
@@ -76,10 +72,10 @@ const NEM_TELEMETRY_SERIES = (
 """
     NEM_OBSERVED_SERIES
 
-Names of the per-device `SingleTimeSeries` that [`set_unit_conditions!`](@ref) attaches for a unit's
-[`NEMObservedState`](@ref), in AEMO's natural units: `initial_mw` (`INITIALMW`, MW), `dispatch_mode`
-(`DISPATCHMODE` of the previous interval) and `dispatch_mode_time` (`DISPATCHMODETIME` of the previous interval,
-minutes).
+Names of the per-device `SingleTimeSeries` that [`set_unit_conditions!`](@ref) attaches for a
+unit's [`NEMObservedState`](@ref), in AEMO's natural units: `initial_mw` (`INITIALMW`, MW),
+`dispatch_mode` (previous interval's `DISPATCHMODE`), `dispatch_mode_time` (previous interval's
+`DISPATCHMODETIME`, minutes), and `previous_target` (previous interval's `TOTALCLEARED`, MW).
 """
 const NEM_OBSERVED_SERIES = (
     initial_mw = "observed_initial_mw",
@@ -111,12 +107,12 @@ const NEM_FAST_START_SERIES = (
 """
     NEM_STATE_INPUT_SERIES
 
-Names of the per-device `SingleTimeSeries` that the NEMDE input stage derives from a unit's
-[`NEMObservedState`](@ref) and fixed loading, read by the dispatch formulation at each interval:
+Names of the per-device `SingleTimeSeries` derived from a unit's [`NEMObservedState`](@ref) and
+fixed loading:
 
-- `initial_mw`: the output at the start of each interval, MW, zero at an interval the build does not observe.
-- `fixed_load`: the fixed-loading target in system-base per-unit, net injection.
-- `fixed_load_invoked`: `1` at the intervals a fixed loading applies, `0` elsewhere.
+- `initial_mw`: output at the start of each interval, in MW (`0.0` where unobserved).
+- `fixed_load`: fixed-loading target in system-base per-unit (net injection).
+- `fixed_load_invoked`: `1` where a fixed loading applies, `0` elsewhere.
 """
 const NEM_STATE_INPUT_SERIES = (
     initial_mw = "initial_mw_seed",

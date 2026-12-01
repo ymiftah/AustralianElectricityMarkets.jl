@@ -19,40 +19,39 @@ struct NEMDispatchProblem <: AbstractNEMDispatchProblem end
 """
     NEMClosedLoopDispatchProblem <: AbstractNEMDispatchProblem
 
-The closed-loop NEM dispatch problem: the first interval starts from AEMO's observed state, and each later
-interval of a `Simulation` from the previous interval's solved output. The starting output of each unit and the
-starting flow of each MNSP are [`NEMInitialPower`](@ref) and [`NEMInitialFlow`](@ref) initial conditions, and the
-inputs derived from that state (battery ramp rates, fixed loadings, effective FCAS offers and regulation ramping
-limits) are recomputed each step. Fast-start dispatch modes keep their observed values.
+Closed-loop NEM dispatch problem: the first interval starts from AEMO's observed state and each
+subsequent `Simulation` interval starts from the previous solved output via
+[`NEMInitialPower`](@ref) and [`NEMInitialFlow`](@ref). State-dependent inputs (battery ramp
+rates, fixed loadings, effective FCAS offers and regulation ramping limits) are recomputed each
+step, while fast-start dispatch modes retain their observed values.
 """
 struct NEMClosedLoopDispatchProblem <: AbstractNEMDispatchProblem end
 
 const _FIXED_TIME_SETTINGS = (:horizon, :interval, :resolution)
 
 """
-    PSI.DecisionModel{M}(template, sys, jump_model = nothing; name = "dispatch", market_price_cap = nothing, fast_start_run = nothing, kwargs...) where {M <: AbstractNEMDispatchProblem} -> PSI.DecisionModel{M}
+    PSI.DecisionModel{M}(template, sys, jump_model = nothing; name = "dispatch", market_price_cap = nothing, fast_start_run = nothing, area_balance_slacks = true, kwargs...) where {M <: AbstractNEMDispatchProblem} -> PSI.DecisionModel{M}
 
-Constructs the one-interval NEM dispatch model of `template` on `sys`. The horizon, resolution and interval
-are one dispatch interval, and the `"closed_loop"` setting records whether `M` is
-[`NEMClosedLoopDispatchProblem`](@ref). Extra keyword arguments are passed to `PSI.Settings`, e.g.
-`optimizer` and `initial_time`.
+Constructs a single-interval NEM dispatch model of `template` on `sys` with horizon, resolution
+and interval fixed to one dispatch interval. Extra keyword arguments are forwarded to
+`PSI.Settings` (for example `optimizer` and `initial_time`).
 
 # Arguments
 - `template`: a `PSI.ProblemTemplate`, e.g. [`template_nemde`](@ref)`()`.
-- `sys`: the system the template is checked against when the model is built.
-- `jump_model`: the `JuMP.Model` to build into, or `nothing`.
-- `name`: the name of the decision problem, used to retrieve its results.
-- `market_price_cap`: a Market Price Cap in `\$/MWh` that replaces the one dated by the initial time, or `nothing`.
-- `fast_start_run`: `:commitment` or `:dispatch` for a run of NEMDE's two-run fast-start dispatch (see
-  [`nem_dispatch_sequence`](@ref)), or `nothing` for a single run without fast-start rows.
-- `area_balance_slacks`: `true` replaces the network model's own balance slacks of an `AreaBalancePowerModel` by
-  [`AreaBalanceSlack`](@ref) at the Market Price Cap. With `false`, or with a network model other than
-  `AreaBalancePowerModel`, PowerSimulations' own balance slacks are kept at PowerSimulations' default cost.
-- `kwargs...`: keyword arguments of `PSI.Settings`. Passing `ext`, `horizon`, `interval` or `resolution` throws
-  `ArgumentError`; use `market_price_cap` for the cap.
+- `sys`: the `PSY.System` validated when the model is built.
+- `jump_model`: optional `JuMP.Model` to build into, or `nothing`.
+- `name`: decision problem name used to retrieve results.
+- `market_price_cap`: override Market Price Cap in `\$/MWh`, or `nothing` to resolve by date.
+- `fast_start_run`: `:commitment` or `:dispatch` for NEMDE's two-run fast-start dispatch (see
+  [`nem_dispatch_sequence`](@ref)), or `nothing` for a single run.
+- `area_balance_slacks`: when `true` and `AreaBalancePowerModel` is used, replaces PSI's balance
+  slacks with [`AreaBalanceSlack`](@ref) priced at the Market Price Cap.
+- `kwargs...`: keyword arguments for `PSI.Settings`; passing `ext`, `horizon`, `interval` or
+  `resolution` throws `ArgumentError`.
 
 # Returns
-A `PSI.DecisionModel{M}`. An invalid `market_price_cap` or `fast_start_run` throws `ArgumentError`.
+A `PSI.DecisionModel{M}`. Throws `ArgumentError` on invalid `market_price_cap` or
+`fast_start_run`.
 """
 function PSI.DecisionModel{M}(
         template::PSI.AbstractProblemTemplate, sys::PSY.System, jump_model::Union{Nothing, JuMP.Model} = nothing;
@@ -83,23 +82,18 @@ end
 """
     PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
 
-Validates `model` before it is built, in order: checks that the system has forecasts and unchanged
-availability since `nem_system`, sets the Market Price Cap, checks the excluded constraints, runs
-[`check_template_against_sys`](@ref) and [`check_fcas_services`](@ref), throws on an available
-`GenericConstraint` the template cannot model and does not tolerate, drops the `GenericConstraint` models the
-template leaves out ([`template_skipped_constraints`](@ref)), runs [`check_dispatch_envelope`](@ref), then the
-default template validation, which prunes device models with no available devices.
-
-The cap is the `"market_price_cap_override"` setting when set, else the one dated by the initial time (or the
-system's forecast initial timestamp when unset), and is written to the `"market_price_cap"` setting on every call.
+Validates `model`'s template against its system before building, resolving the Market Price Cap,
+running [`check_template_against_sys`](@ref), [`check_fcas_services`](@ref) and
+[`check_dispatch_envelope`](@ref), and pruning skipped `GenericConstraint` models on the model's
+copy of the template. Also verifies that the system has forecasts and unchanged availability
+since `nem_system`.
 
 # Arguments
 - `model`: the NEM dispatch `PSI.DecisionModel` being built.
 
 # Returns
-`nothing`. Throws `ArgumentError` from the checks, when the system has no forecasts or its availability changed
-after `nem_system`, or when no Market Price Cap is
-published for the date. The pruning changes the model's copy of the template, not the caller's template.
+`nothing`. Throws `ArgumentError` if any validation check fails or no Market Price Cap is
+published for the model's initial time.
 """
 function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
     sys = PSI.get_system(model)

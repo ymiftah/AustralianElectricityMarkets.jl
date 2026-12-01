@@ -44,16 +44,15 @@ end
 """
     _container_market_price_cap(container, t::DateTime) -> Float64
 
-The `"market_price_cap"` entry of the model's `PSI.get_ext(PSI.get_settings(model))`, or
-[`financial_year_mpc`](@ref)`(t)` if unset. The cap of every penalty priced by
-[`_add_mpc_penalty!`](@ref).
+Returns the `"market_price_cap"` entry from `PSI.get_ext(PSI.get_settings(container))`, or
+[`financial_year_mpc`](@ref)`(t)` when unset.
 
 # Arguments
-  - `container`: the `PSI.OptimizationContainer` being built.
-  - `t`: the interval's timestamp.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `t`: the interval timestamp.
 
 # Returns
-A finite, strictly positive `\$/MWh` value; invalid overrides throw `ArgumentError`.
+A finite, strictly positive `\$/MWh` value. Throws `ArgumentError` if the override is invalid.
 """
 function _container_market_price_cap(container::PSI.OptimizationContainer, t::DateTime)
     rate = get(PSI.get_ext(PSI.get_settings(container)), "market_price_cap", nothing)
@@ -64,13 +63,15 @@ end
 """
     _resolved_market_price_cap(t::DateTime, market_price_cap = nothing) -> Float64
 
-The Market Price Cap of a build whose first interval is `t`: `market_price_cap` when given, else
-[`financial_year_mpc`](@ref)`(t)`. A run resolves its cap once through this function; `validate_template` writes the result to the
-model's `"market_price_cap"` setting, which prices every penalty of the build.
+Returns `market_price_cap` when provided, or [`financial_year_mpc`](@ref)`(t)` when `nothing`.
+
+# Arguments
+- `t`: the first interval timestamp.
+- `market_price_cap`: optional `\$/MWh` override, or `nothing`.
 
 # Returns
-A finite, strictly positive `\$/MWh` value; invalid overrides throw `ArgumentError`, and a financial
-year absent from `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` with no override throws.
+A finite, strictly positive `\$/MWh` value. Throws `ArgumentError` if `market_price_cap` is invalid
+or if `t`'s financial year is absent from `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` with no override.
 """
 function _resolved_market_price_cap(t::DateTime, market_price_cap = nothing)
     isnothing(market_price_cap) && return financial_year_mpc(t)
@@ -81,11 +82,10 @@ end
 """
     _area_balance_network_model(; duals = Vector{DataType}()) -> PSI.NetworkModel{PSI.AreaBalancePowerModel}
 
-The `AreaBalancePowerModel` network model of a run, with PSI's own balance slacks on. A build with a
-formulation of this package that adds [`AreaBalanceSlack`](@ref) replaces them at the Market Price Cap.
+Creates a `PSI.NetworkModel{PSI.AreaBalancePowerModel}` with `use_slacks = true`.
 
 # Arguments
-- `duals`: the dual constraints to record on the network model.
+- `duals`: dual constraint types to record on the network model.
 
 # Returns
 A `PSI.NetworkModel{PSI.AreaBalancePowerModel}`.

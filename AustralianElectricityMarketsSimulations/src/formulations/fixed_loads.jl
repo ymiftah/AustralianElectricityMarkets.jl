@@ -14,10 +14,8 @@ _fixed_load_devices(devices) = [d for d in devices if has_fixed_load_bid(d)]
 """
     _add_fixed_load_arguments!(container, devices, model)
 
-Adds the fixed-loading parameters ([`FixedLoadTimeSeriesParameter`](@ref),
-[`FixedLoadInvokedTimeSeriesParameter`](@ref)) and the surplus and deficit slacks for the
-`devices` whose energy bid carries a fixed loading. The parameters read the observed-state series
-`NEM_STATE_INPUT_SERIES`, which the NEMDE input stage writes from the bids and the observed state.
+Adds [`FixedLoadTimeSeriesParameter`](@ref), [`FixedLoadInvokedTimeSeriesParameter`](@ref), and
+fixed-loading surplus and deficit slacks for the devices in `devices` with a fixed-loading bid.
 
 # Returns
 `nothing`.
@@ -39,11 +37,10 @@ end
 """
     PSI.add_constraints!(container, ::Type{NEMUnitConstraint}, devices, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model)
 
-Adds AEMO's Energy Inflexible Offer rows (*Schedule of Constraint Violation Penalty Factors* v8.0,
-item 13, "Unit = X MW") for the `devices` carrying a fixed loading: the device's net energy
-([`_energy_variables`](@ref)) minus its surplus slack at most, and plus its deficit slack at least,
-its fixed loading. At an interval with no fixed loading both rows are relaxed by
-`_FIXED_LOAD_INACTIVE_MW`, so they never bind.
+Adds elastic upper and lower fixed-loading rows (`"fixed_load|upper"` and `"fixed_load|lower"`)
+for each device in `devices` with a fixed-loading bid, bounding net energy against its
+[`FixedLoadTimeSeriesParameter`](@ref) target when [`FixedLoadInvokedTimeSeriesParameter`](@ref) is
+active and relaxing both bounds when inactive.
 
 # Returns
 `nothing`.
