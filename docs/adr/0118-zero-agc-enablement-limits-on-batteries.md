@@ -41,3 +41,12 @@ Accepted. Amends the zero guard of [0018](0018-fcas-trapezium-scaling.md) for bi
 - Spliced into the full sample, after [0115](0115-non-scheduled-generator-fcas-offers.md) to
   [0117](0117-fast-start-mode-preprocessing.md): FCAS prices within 0.001 \$/MW 99.58%, energy ROP 99.28%,
   dispatch within 1 MW 99.989%, interconnector flows 98.23%.
+- The full sample solved again at this revision, after [0115](0115-non-scheduled-generator-fcas-offers.md) to
+  [0117](0117-fast-start-mode-preprocessing.md): energy ROP 99.28%, FCAS prices 99.488%, dispatch within 0.01 MW
+  99.953% and within 1 MW 99.988%, interconnector flows 98.233%. FCAS prices are below the spliced estimate
+  because 121 prices that matched in the first run differ, in 87 intervals: 113 regulation prices off by about
+  \$1/MW, 79 of them Tasmanian, and 8 `LOWER6SEC`/`LOWER60SEC` swaps. The dual-range probe of the run puts 72%
+  of the differing prices inside the replica's range of optimal prices within 0.0001 MW.
+- TAS1 energy at 2025-07-07 12:15 now differs (190.04 against 163.575) and `RAISEREG` matches, the reverse of
+  the first run, with the same dispatch: `T-V-MNSP1` sits on a band edge that NEMDE clears 0.00013 MW inside.
+  AEMO's price is reached within 0.01 MW but not within 0.0001 MW.
