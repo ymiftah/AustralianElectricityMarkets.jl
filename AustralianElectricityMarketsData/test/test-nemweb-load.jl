@@ -600,6 +600,18 @@ end
     @test isfile(stub)  # stub untouched, no download occurred
 end
 
+@testset "populate: includes ending month even when day(start) > day(stop)" begin
+    tmpdir = mktempdir()
+    source = DataSource("DISPATCHPRICE", ["SETTLEMENTDATE", "REGIONID", "RRP"], HiveConfiguration(hive_location = tmpdir))
+    requested = Tuple{Int, Int}[]
+    fake_fetch(table, year, month) = begin
+        push!(requested, (year, month))
+        throw(MissingDataError("stub"))
+    end
+    populate(source, Date(2025, 1, 20):Day(1):Date(2025, 2, 10); fetch_archive = fake_fetch)
+    @test requested == [(2025, 1), (2025, 2)]
+end
+
 @testset "_clear_local_partition removes a local source's partition and leaves a remote one's" begin
     # Only the source's scheme decides; the gs:// path is unrelated to `partition_dir`.
     for filesystem in ("file", "gs")

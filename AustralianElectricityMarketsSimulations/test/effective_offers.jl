@@ -83,7 +83,7 @@ end
         add_time_series!(sys, device, single_series("other_initial", start_date, values, resolution))
         AEM.set_observed_state!(
             device,
-            AEM.NEMObservedState(; initial_mw = AEM._series_key(device, "other_initial"), dispatch_mode = observed.dispatch_mode),
+            AEM.NEMObservedState(; initial_mw = _series_key(device, "other_initial"), dispatch_mode = observed.dispatch_mode),
         )
         # The default name is only a convenience: the re-keyed series is the one required.
         remove_series_and_forecast!(sys, device, "observed_initial_mw")

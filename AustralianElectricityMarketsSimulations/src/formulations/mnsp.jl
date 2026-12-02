@@ -197,7 +197,6 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     loss_models = _build_loss_models(mnsp, device_model)
     time_steps = PSI.get_time_steps(container)
     names = PSY.get_name.(mnsp)
-    base_power = PSI.get_base_power(container)
     jm = PSI.get_jump_model(container)
     labels = _mnsp_band_labels(mnsp)
     directions = collect(MNSP_DIRECTIONS)
@@ -367,7 +366,7 @@ end
 
 
 """
-    _add_mnsp_band_costs!(container, devices, device_model)
+    _add_mnsp_band_costs!(container, devices)
 
 Prices [`MNSPLinkBandVariable`](@ref) quantities at each link's `band_prices` and adds
 [`MNSPSlack`](@ref) violation penalties to the invariant objective for each modelled MNSP in
@@ -376,12 +375,11 @@ Prices [`MNSPLinkBandVariable`](@ref) quantities at each link's `band_prices` an
 # Arguments
 - `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the `PSY.AreaInterchange` devices of the formulation.
-- `device_model`: the `PSI.DeviceModel` for `devices`.
 
 # Returns
 `nothing`.
 """
-function _add_mnsp_band_costs!(container::PSI.OptimizationContainer, devices, device_model)
+function _add_mnsp_band_costs!(container::PSI.OptimizationContainer, devices)
     mnsp = _modeled_mnsp(container, devices)
     isempty(mnsp) && return
     labels = axes(PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, "forward"), 2)

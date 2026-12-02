@@ -33,19 +33,6 @@ function bid_value(component, bid, ::Val{F}, start_time, len::Integer) where {F}
     return _bid_window_values(Float64, component, value, start_time, len)
 end
 
-# Telemetry enablement pairs are held as `NTuple{2, Float64}` series.
-function bid_value(component, bid, ::Val{:raise_reg_enablement}, start_time, len::Integer)
-    value = bid.raise_reg_enablement
-    value isa IS.StaticTimeSeriesKey || return value
-    return _bid_window_values(NTuple{2, Float64}, component, value, start_time, len)
-end
-
-function bid_value(component, bid, ::Val{:lower_reg_enablement}, start_time, len::Integer)
-    value = bid.lower_reg_enablement
-    value isa IS.StaticTimeSeriesKey || return value
-    return _bid_window_values(NTuple{2, Float64}, component, value, start_time, len)
-end
-
 function bid_value(component, bid, ::Val{:offer_curves}, start_time, len::Integer)
     value = bid.offer_curves
     value isa IS.StaticTimeSeriesKey || return value

@@ -77,19 +77,3 @@ function _resolved_market_price_cap(t::DateTime, market_price_cap = nothing)
     isnothing(market_price_cap) && return financial_year_mpc(t)
     return _checked_market_price_cap(market_price_cap)
 end
-
-
-"""
-    _area_balance_network_model(; duals = Vector{DataType}()) -> PSI.NetworkModel{PSI.AreaBalancePowerModel}
-
-Creates a `PSI.NetworkModel{PSI.AreaBalancePowerModel}` with `use_slacks = true`.
-
-# Arguments
-- `duals`: dual constraint types to record on the network model.
-
-# Returns
-A `PSI.NetworkModel{PSI.AreaBalancePowerModel}`.
-"""
-function _area_balance_network_model(; duals = Vector{DataType}())
-    return PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true, duals = duals)
-end

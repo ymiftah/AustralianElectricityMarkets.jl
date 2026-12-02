@@ -24,12 +24,6 @@ To build the documentation from the repository root:
 julia --project=docs docs/make.jl
 ```
 
-To render just the formulation chapters and figures for local review:
-
-```sh
-julia --project=docs docs/render_formulation_review.jl
-```
-
 ## Frozen pages
 
 Every Literate page is frozen. CI never executes them: `docs/make.jl` copies the rendered Markdown

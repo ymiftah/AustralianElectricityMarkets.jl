@@ -135,7 +135,7 @@ function _expected_series_name(device, names, param, direction::Union{RampUp, Ra
 end
 
 function _expected_series_name(device, names, param, ::Nothing)
-    return param in _AVAILABILITY_PARAMETERS ? _availability_series_name(device, param) : names[param]
+    return _availability_series_name(device, param)
 end
 
 # Adds one ramp-rate parameter of `direction`, read from the series the devices' dispatch inputs name.
@@ -298,7 +298,7 @@ function PSI.add_constraints!(
         ::Type{PSI.RampConstraint},
         ::Type{PSI.ActivePowerVariable},
         devices::IS.FlattenIteratorWrapper{T},
-        model::PSI.DeviceModel{T, D},
+        ::PSI.DeviceModel{T, D},
         ::PSI.NetworkModel{<:PM.AbstractPowerModel},
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
     power = PSI.get_variable(container, PSI.ActivePowerVariable(), T)

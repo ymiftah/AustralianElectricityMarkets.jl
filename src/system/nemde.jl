@@ -11,7 +11,6 @@ A `Vector{Symbol}` of NEMWEB table names.
 function AustralianElectricityMarkets.table_requirements(::NEMDEConfiguration)
     return [
         table_requirements(RegionalNetworkConfiguration())...,
-        :BIDDAYOFFER,
         :DISPATCHPRICE,
         # Both generations of the dispatch FCAS requirement table: DISPATCH_FCAS_REQ covers up
         # to the 2025-05 archive month, DISPATCH_FCAS_REQ_CONSTRAINT from 2025-06 on. A cache
@@ -71,7 +70,7 @@ function AustralianElectricityMarkets.nem_system(
 
     # 4. Units, bids and services
     offers = read_offers(db, date_range)
-    (; dispatch, demand) = _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention, resolution)
+    demand = _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention, resolution)
     AustralianElectricityMarkets._set_market_bids!(sys, offers, date_range; resolution)
     set_unit_conditions!(sys, db, date_range; intervention)
     add_nem_constraints!(sys, db, date_range; intervention)
@@ -159,14 +158,14 @@ or incomplete energy offers.
 - `resolution`: dispatch interval spacing; defaults to five minutes.
 
 # Returns
-A `NamedTuple` `(; dispatch, demand)`.
+The regional demand `DataFrame` over `date_range`.
 """
 function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention::Integer = 0, resolution = Minute(5))
     bids = offers[offers.BIDTYPE .== Ref(BidType.ENERGY), :]
     dispatch = read_dispatch_limits(db, date_range; intervention, resolution)
     demand = read_demand(db, date_range; resolution, intervention)
     _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
-    return (; dispatch, demand)
+    return demand
 end
 
 
@@ -222,6 +221,3 @@ function _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, da
     end
     return
 end
-
-
-export NEMDEConfiguration

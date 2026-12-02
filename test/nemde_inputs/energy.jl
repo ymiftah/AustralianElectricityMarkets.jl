@@ -107,9 +107,9 @@ end
             AEM.nem_offer_cost(gen),
             AEM.NEMFCASBid(;
                 service = AEM.BidType.RAISE6SEC, direction,
-                offer_curves = AEM._series_key(gen, name(:offer_curves)),
-                max_avail = AEM._series_key(gen, name(:max_avail)),
-                trapezium = AEM._series_key(gen, name(:trapezium)),
+                offer_curves = _series_key(gen, name(:offer_curves)),
+                max_avail = _series_key(gen, name(:max_avail)),
+                trapezium = _series_key(gen, name(:trapezium)),
             ),
         )
     end

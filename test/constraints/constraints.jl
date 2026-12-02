@@ -543,9 +543,9 @@ end
         # A missing bid table fails with the documented error.
         missing_bids_hive = mktempdir()
         cp(fixed_hive, missing_bids_hive; force = true)
-        rm(joinpath(missing_bids_hive, "BIDDAYOFFER_D"); recursive = true)
+        rm(joinpath(missing_bids_hive, "BIDPEROFFER_D"); recursive = true)
         missing_bids_db = aem_connect(HiveConfiguration(hive_location = missing_bids_hive, filesystem = "file"))
-        @test_throws r"BIDDAYOFFER_D is not cached" build_constraints!(
+        @test_throws r"BIDPEROFFER_D is not cached" build_constraints!(
             nem_system(missing_bids_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE), missing_bids_db, fixed_range,
         )
 

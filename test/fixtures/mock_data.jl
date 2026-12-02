@@ -1,6 +1,12 @@
 # The values of `gc`'s series in `field` (`:rhs` or `:invoked`), read through its key.
 _constraint_series(gc, field::Symbol) = PowerSystems.IS.get_time_series_values(gc, getproperty(gc, field))
 
+# The `StaticTimeSeriesKey` of `component`'s `SingleTimeSeries` named `name`.
+function _series_key(component, name::AbstractString)
+    keys = PowerSystems.get_time_series_keys(component)
+    return only(k for k in keys if k isa PowerSystems.IS.StaticTimeSeriesKey && PowerSystems.IS.get_name(k) == name)
+end
+
 # Removes `device`'s series `name` with the forecast windows the NEMDE input stage transformed from it.
 function remove_series_and_forecast!(sys, device, name)
     PowerSystems.has_time_series(device, PowerSystems.DeterministicSingleTimeSeries, name) &&

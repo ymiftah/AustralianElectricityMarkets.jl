@@ -94,7 +94,7 @@ end
         name = fcas_ramping_series_name(service)
         has_time_series(device, SingleTimeSeries, name) || continue
         stamps = get_time_series_timestamps(SingleTimeSeries, device, name)
-        window = AEM._fcas_window(device, stamps, Minute(5), AEM._fcas_system_base(device))
+        window = AEM._fcas_window(device, stamps, Minute(5), base)
         market = AEM._fcas_market(window, device, service, fcas_bid_direction(device, service))
         caps = replace(market.capability, NaN => 0.0)
         states = _fw_states(device, stamps, window.base)
@@ -147,7 +147,7 @@ end
             bid = AEM.fcas_side_bid(device, service, side)
             stamps = get_time_series_timestamps(SingleTimeSeries, device, PowerSystems.IS.get_name(bid.trapezium))
             has_time_series(device, SingleTimeSeries, fcas_effective_series_name(service, decremental)) || continue
-            window = AEM._fcas_window(device, stamps, Minute(5), AEM._fcas_system_base(device))
+            window = AEM._fcas_window(device, stamps, Minute(5), get_base_power(sys))
             states = _fw_states(device, stamps, window.base)
             active(dec) = Bool[entry[1] > 0.0 for entry in _fw_written(device, fcas_effective_series_name(service, dec))]
             if direction == FCASBidDirection.BOTH
@@ -199,4 +199,43 @@ end
 @testset "a curve with more bands than FCAS_BAND_COUNT is refused" begin
     curve = PowerSystems.PiecewiseStepData(collect(0.0:11.0), fill(10.0, 11))
     @test_throws ArgumentError AustralianElectricityMarkets._fcas_band_widths(curve, 100.0)
+end
+
+@testset "joint and BDU ramping limits equal the hand-derived mock values" begin
+    sys = _FW_SYS
+    ramping(name, bid_type) = _fw_written(get_component(PowerSystems.Device, sys, name), fcas_ramping_series_name(bid_type))[1]
+    # ER01 (ThermalStandard) RAISEREG at 00:05: InitialMW 45 MW. The AGC ramp rate is the larger of RAMPUPRATE
+    # 9 MW/h and 1.0 MW availability times 12, i.e. 12 MW/h. The §6.1 upper form is 45 + 12 * 5/60 = 46 MW;
+    # a unit that is not a BDU has no §6.4 limit.
+    @test collect(ramping("ER01", BidType.RAISEREG)) ≈ [46.0 / 100, FCAS_INACTIVE_LIMIT_MW / 100] atol = 1.0e-9
+    # BW01 (storage) RAISEREG at 00:05: InitialMW 41 MW. The AGC ramp rate is the larger of RAMPUPRATE 5 MW/h
+    # and 0.5 MW availability times 12, i.e. 6 MW/h. The §6.1 upper form is 41 + 6 * 5/60 MW; the §6.4 BDU
+    # limit is the AGC ramp capability, 6 * 5/60 MW.
+    @test collect(ramping("BW01", BidType.RAISEREG)) ≈ [(41 + 6 * 5 / 60) / 100, (6 * 5 / 60) / 100] atol = 1.0e-9
+    # ER01 LOWERREG at 00:05: the AGC ramp rate is the larger of RAMPDOWNRATE 8 MW/h and 1.75 MW availability
+    # times 12, i.e. 21 MW/h, so the lower form is 45 - 21 * 5/60 = 43.25 MW; not a BDU.
+    @test collect(ramping("ER01", BidType.LOWERREG)) ≈ [(45 - 21 * 5 / 60) / 100, FCAS_INACTIVE_LIMIT_MW / 100] atol = 1.0e-9
+end
+
+@testset "load regulation preprocessing applies interval AGC status without replacing bids" begin
+    db = damaged_cache(
+        AEM_TEST_HIVE_DIR, :DISPATCHLOAD,
+        "UPDATE input SET RAISEREGENABLEMENTMIN = 0, RAISEREGENABLEMENTMAX = 0, AGCSTATUS = CASE WHEN SETTLEMENTDATE = TIMESTAMP '2025-01-01 00:05:00' THEN 1 ELSE 0 END WHERE DUID = 'ASLOAD1'",
+    )
+    start = DateTime(2025, 1, 1, 0, 5)
+    date_range = start:Minute(5):(start + Minute(10))
+    sys, _ = constrained_system(db; date_range)
+    attach_demand!(sys, db, date_range; resolution = Minute(5))
+    set_market_bids!(sys, db, date_range; resolution = Minute(5))
+    attach_dispatch_limits!(sys, db, date_range)
+    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    load = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
+    effective = _fw_written(load, fcas_effective_series_name(BidType.RAISEREG, true))
+    @test effective[1][1] ≈ 15.0 / get_base_power(sys)
+    @test effective[2][1] == 0.0
+    max_avail = AustralianElectricityMarkets.bid_series_name(
+        BidType.RAISEREG, :max_avail, AustralianElectricityMarkets.BidDirection.LOAD,
+    )
+    submitted = _fw_written(load, max_avail)
+    @test all(m -> m ≈ 15.0, submitted)
 end

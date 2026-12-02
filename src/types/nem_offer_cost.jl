@@ -1,15 +1,21 @@
-# Keys are compared field by field: a key's `features` is a `Dict`, which `===` would compare by
-# identity.
+# Keys are compared and hashed field by field: a key's `features` is a `Dict`, which default `===`
+# compares by identity.
 function _keys_equal(a, b)
     a === b && return true
     (a isa IS.StaticTimeSeriesKey && b isa IS.StaticTimeSeriesKey && typeof(a) == typeof(b)) || return false
     return all(getfield(a, f) == getfield(b, f) for f in fieldnames(typeof(a)))
 end
 
-# Compares two bid fields: keys by value, and a key only with a key of the same type.
 function _field_equal(a, b)
-    (a isa IS.StaticTimeSeriesKey || b isa IS.StaticTimeSeriesKey) && return typeof(a) == typeof(b) && _keys_equal(a, b)
+    (a isa IS.StaticTimeSeriesKey || b isa IS.StaticTimeSeriesKey) && return _keys_equal(a, b)
     return a == b
+end
+
+function _field_hash(a, h::UInt)
+    a isa IS.StaticTimeSeriesKey && return hash(
+        (typeof(a), Tuple(getfield(a, f) for f in fieldnames(typeof(a)))), h,
+    )
+    return hash(a, h)
 end
 
 
@@ -92,14 +98,6 @@ _bid_number(x) = x
 _band_prices(::Nothing) = nothing
 _band_prices(x::Union{Tuple, AbstractVector}) = NTuple{10, Float64}(Float64.(x))
 
-function Base.:(==)(a::NEMEnergyBid, b::NEMEnergyBid)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMEnergyBid))
-end
-
-function Base.hash(a::NEMEnergyBid, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMEnergyBid)), h)
-end
-
 
 """
     NEMFCASBid(; service, direction, offer_curves, max_avail, trapezium, band_prices = nothing)
@@ -127,14 +125,6 @@ function NEMFCASBid(;
         service::BidType, direction::BidDirection, offer_curves, max_avail, trapezium, band_prices = nothing,
     )
     return NEMFCASBid(service, direction, offer_curves, _bid_number(max_avail), trapezium, _band_prices(band_prices))
-end
-
-function Base.:(==)(a::NEMFCASBid, b::NEMFCASBid)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMFCASBid))
-end
-
-function Base.hash(a::NEMFCASBid, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMFCASBid)), h)
 end
 
 

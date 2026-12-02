@@ -47,6 +47,16 @@ end
         break
     end
     @test moved
+    # Storage ramp rate depends on starting output when gen and load bid ramp rates differ (unclamped by SCADA).
+    sys_asym = deepcopy(sys)
+    battery = first(collect(get_components(EnergyReservoirStorage, sys_asym)))
+    grid = PowerSystems.get_time_series_timestamps(PowerSystems.SingleTimeSeries, battery, NEM_SERIES.ramp_up_rate)
+    replace_series_and_forecast!(sys_asym, battery, single_series(NEM_TELEMETRY_SERIES.ramp_up_limit, grid, fill(600.0, length(grid))))
+    replace_series_and_forecast!(sys_asym, battery, single_series(AEM_.bid_series_name(BidType.ENERGY, :roc_up, AEM_.BidDirection.GEN), grid, fill(2.0, length(grid))))
+    replace_series_and_forecast!(sys_asym, battery, single_series(AEM_.bid_series_name(BidType.ENERGY, :roc_down, AEM_.BidDirection.LOAD), grid, fill(6.0, length(grid))))
+    ramp_neg = closed_loop_input(battery, NEM_SERIES.ramp_up_rate, t, -40.0, base)
+    ramp_pos = closed_loop_input(battery, NEM_SERIES.ramp_up_rate, t, 40.0, base)
+    @test ramp_neg ≈ 6.0 / base && ramp_pos ≈ 2.0 / base
     @test is_state_dependent_input(NEM_SERIES.ramp_up_rate)
     @test !is_state_dependent_input(NEM_SERIES.max_active_power)
 end

@@ -9,14 +9,12 @@ of a range of dispatch intervals with [`NEMDEConfiguration`](@ref). Start with [
 module AustralianElectricityMarkets
 
 using PowerSystems
-using DuckDB
+import DuckDB
 using Dates
 using DataFrames
 using Chain
-using Statistics
 using AustralianElectricityMarketsCache
-import AustralianElectricityMarketsCache: parse_hive_root
-import TimeSeries: TimeArray, colnames, timestamp
+import TimeSeries: TimeArray
 import PowerSystems as PSY
 import InfrastructureSystems as IS
 
@@ -130,10 +128,8 @@ include("system/unit_conditions.jl")
 include("system/regional_availability.jl")
 include("system/fcas.jl")
 include("derivations/fcas.jl")
-include("system/offers.jl")
 include("system/mnsp.jl")
 include("system/constraints.jl")
-include("system/fixed_loads.jl")
 include("system/interconnectors.jl")
 include("system/penalties.jl")
 include("system/RegionModel.jl")

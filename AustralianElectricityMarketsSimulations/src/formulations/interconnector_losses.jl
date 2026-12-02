@@ -431,7 +431,7 @@ end
 # PSI builds `FlowLimitConstraint` only for the concrete `StaticBranch` model, so it is repeated here.
 
 """
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
+    _add_flow_limit_constraint!(container, devices)
 
 Adds elastic upper and lower `PSI.FlowLimitConstraint` rows on `PSI.FlowActivePowerVariable`, using
 the flow-limit time-series parameters when all devices carry them or static `flow_limits` otherwise.
@@ -441,12 +441,7 @@ Each row includes an [`InterconnectorFlowSlack`](@ref) priced at
 # Returns
 `nothing`.
 """
-function _add_flow_limit_constraint!(
-        container::PSI.OptimizationContainer,
-        devices,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, <:_NEMInterchangeFormulation},
-        ::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
+function _add_flow_limit_constraint!(container::PSI.OptimizationContainer, devices)
     time_steps = PSI.get_time_steps(container)
     device_names = PSY.get_name.(devices)
 
@@ -572,8 +567,8 @@ function PSI.construct_device!(
     _add_loss_constraints!(container, devices, loss_models)
     _add_mnsp_link_constraints!(container, devices, device_model)
     _add_mnsp_operating_constraints!(container, devices)
-    _add_mnsp_band_costs!(container, devices, device_model)
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
+    _add_mnsp_band_costs!(container, devices)
+    _add_flow_limit_constraint!(container, devices)
     PSI.add_feedforward_constraints!(container, device_model, devices)
     return
 end
@@ -636,7 +631,7 @@ function PSI.construct_device!(
     ) where {U <: PSI.AreaBalancePowerModel}
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
+    _add_flow_limit_constraint!(container, devices)
     PSI.add_feedforward_constraints!(container, device_model, devices)
     return
 end

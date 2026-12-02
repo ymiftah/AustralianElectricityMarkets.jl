@@ -128,14 +128,6 @@ function _bid_pair(x)
     return x
 end
 
-function Base.:(==)(a::NEMTelemetry, b::NEMTelemetry)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMTelemetry))
-end
-
-function Base.hash(a::NEMTelemetry, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMTelemetry)), h)
-end
-
 
 """
     NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0, previous_target = 0.0)
@@ -164,12 +156,18 @@ function NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0,
     return NEMObservedState(_bid_number(initial_mw), mode, _bid_number(dispatch_mode_time), _bid_number(previous_target))
 end
 
-function Base.:(==)(a::NEMObservedState, b::NEMObservedState)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMObservedState))
+const _KeyedNEMParameter = Union{NEMEnergyBid, NEMFCASBid, NEMTelemetry, NEMObservedState}
+
+function Base.:(==)(a::T, b::T) where {T <: _KeyedNEMParameter}
+    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(T))
 end
 
-function Base.hash(a::NEMObservedState, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMObservedState)), h)
+function Base.hash(a::_KeyedNEMParameter, h::UInt)
+    h = hash(typeof(a), h)
+    for f in fieldnames(typeof(a))
+        h = _field_hash(getfield(a, f), h)
+    end
+    return h
 end
 
 

@@ -63,10 +63,6 @@ function _constraint_lookup(container::PSI.OptimizationContainer, sys::PSY.Syste
     return lookup
 end
 
-function _constraint_component(::Type{T}, sys::PSY.System, name::String) where {T <: PSY.Component}
-    return PSY.get_component(T, sys, name)
-end
-
 function _constraint_component(::Type{PSY.Device}, lookup::_ConstraintComponentLookup, name::String)
     name in lookup.ambiguous && return PSY.get_component(PSY.Device, lookup.system, name)
     return get(lookup.devices, name, nothing)
@@ -79,13 +75,7 @@ function _constraint_component(::Type{T}, lookup::_ConstraintComponentLookup, na
     return component::Union{Nothing, T}
 end
 
-function _constraint_system(sys::PSY.System)
-    return sys
-end
-
-function _constraint_system(lookup::_ConstraintComponentLookup)
-    return lookup.system
-end
+_constraint_system(lookup::_ConstraintComponentLookup) = lookup.system
 
 
 # --- Term validation: fail loudly, never a partial LHS ---
@@ -120,7 +110,7 @@ available device's energy variables aren't in `container`.
 The resolved `PSY.Device`.
 """
 function _checked_device(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint, term::UnitTerm,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::UnitTerm,
     )
     name = PSY.get_name(gc)
     device = _constraint_component(PSY.Device, sys, get_duid(term))
@@ -152,7 +142,7 @@ when a device is absent from `sys`, or an available device's energy variables ar
 A `Vector{PSY.Device}`.
 """
 function _checked_devices(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint, term::RegionTerm,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::RegionTerm,
     )
     name = PSY.get_name(gc)
     devices = PSY.Device[]
@@ -188,7 +178,7 @@ otherwise.
 The resolved `PSY.AreaInterchange`.
 """
 function _checked_interconnector(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint,
         term::InterconnectorTerm,
     )
     name = PSY.get_name(gc)
@@ -328,9 +318,8 @@ function PSI.add_to_expression!(
         ::Type{UnitTerm},
         gc::GenericConstraint,
         term::UnitTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
-    name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     device = _checked_device(container, sys, gc, term)
     _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
@@ -344,9 +333,8 @@ function PSI.add_to_expression!(
         ::Type{RegionTerm},
         gc::GenericConstraint,
         term::RegionTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
-    name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     for device in _checked_devices(container, sys, gc, term)
         _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
@@ -361,7 +349,7 @@ function PSI.add_to_expression!(
         ::Type{InterconnectorTerm},
         gc::GenericConstraint,
         term::InterconnectorTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
     name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)

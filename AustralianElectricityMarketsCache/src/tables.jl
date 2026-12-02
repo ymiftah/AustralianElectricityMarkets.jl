@@ -4,7 +4,7 @@
     TABLE_SPECS
 
 Ordered specifications of all supported NEMWEB tables: name, cached columns, sort columns, and
-optional month or row filters. [`TABLE_SPECS_BY_NAME`](@ref) indexes these entries by table `Symbol`.
+optional month or row filters.
 """
 const TABLE_SPECS = [
     (
@@ -347,8 +347,7 @@ const TABLE_SPECS = [
 ]
 
 
-"The entries of [`TABLE_SPECS`](@ref) keyed by table `Symbol`."
-const TABLE_SPECS_BY_NAME = Dict(Symbol(spec.name) => spec for spec in TABLE_SPECS)
+const _TABLE_SPECS_BY_NAME = Dict(Symbol(spec.name) => spec for spec in TABLE_SPECS)
 
 
 # ── AEMDB-based lookup and populate: public API ─────────────────────────────
@@ -360,7 +359,7 @@ Build the `DataSource` for `table_name`, rooted at `db.config.hive_location`.
 Available tables are listed in `TABLE_SPECS` / `list_available_tables()`.
 """
 function get_table(db::AEMDB, table_name::Symbol)::DataSource
-    spec = get(TABLE_SPECS_BY_NAME, table_name) do
+    spec = get(_TABLE_SPECS_BY_NAME, table_name) do
         throw(ArgumentError("Table $table_name not found. Available: $(list_available_tables())"))
     end
     return DataSource(

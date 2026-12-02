@@ -223,11 +223,6 @@ mutable struct _StateEntry
     last::Any
 end
 
-struct _StateEntries
-    family::AustralianElectricityMarkets.ClosedLoopFamily
-    entries::Vector{_StateEntry}
-end
-
 # The value of `family` for one device at `t`, from the step cache for an FCAS market; `nothing` when the device has none.
 function _step_value(cache::_ClosedLoopStepCache, inputs, family, t::DateTime, output, name::String, base::Float64)
     if family.kind == :fcas_offer || family.kind == :fcas_ramping
@@ -242,8 +237,8 @@ end
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`.
 function _state_entries!(model, key, param_container, ::Type{T}, family, cache, t, output, base) where {T}
     scratch = _build_scratch(PSI.get_optimization_container(model))
-    store = get!(() -> Dict{PSI.ParameterKey, _StateEntries}(), scratch, :closed_loop_entries)
-    store = store::Dict{PSI.ParameterKey, _StateEntries}
+    store = get!(() -> Dict{PSI.ParameterKey, Vector{_StateEntry}}(), scratch, :closed_loop_entries)
+    store = store::Dict{PSI.ParameterKey, Vector{_StateEntry}}
     return get!(store, key) do
         attributes = PSI.get_attributes(param_container)
         lookup = PSI.get_parameter_array(param_container).lookup[1]
@@ -260,7 +255,7 @@ function _state_entries!(model, key, param_container, ::Type{T}, family, cache, 
             push!(entries, _StateEntry(name, column, inputs, get(first_of, column, 0), nothing))
             haskey(first_of, column) || (first_of[column] = length(entries))
         end
-        return _StateEntries(family, entries)
+        return entries
     end
 end
 
@@ -272,8 +267,8 @@ function _update_state_dependent_parameter!(model, key, param_container, param::
     base = PSI.get_base_power(container)
     output = _solved_output(state, T)
     cache = _closed_loop_cache!(model, t)
-    entries = _state_entries!(model, key, param_container, T, family, cache, t, output, base).entries
-    for (i, entry) in enumerate(entries)
+    entries = _state_entries!(model, key, param_container, T, family, cache, t, output, base)
+    for entry in entries
         value = _step_value(cache, entry.inputs, family, t, output, entry.name, base)
         entry.last = value
         if entry.leader != 0

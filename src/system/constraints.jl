@@ -127,22 +127,6 @@ function _zero_flow_constraint_definitions(gencon_versions)
     return definitions, terms
 end
 
-function _empty_definitions()
-    return DataFrame(
-        GENCONID = String[], EFFECTIVEDATE = DateTime[], VERSIONNO = Int[], CONSTRAINTTYPE = String[],
-        GENERICCONSTRAINTWEIGHT = Float64[], CONSTRAINTVALUE = Float64[], DESCRIPTION = String[],
-        LIMITTYPE = String[], SOURCE = String[],
-    )
-end
-
-
-function _empty_terms()
-    return DataFrame(
-        GENCONID = String[], EFFECTIVEDATE = DateTime[], VERSIONNO = Int[], TERM_KIND = String[],
-        KEY = String[], BIDTYPE = Union{Missing, String}[], FACTOR = Float64[],
-    )
-end
-
 
 """
     _pad_to_grid(rows, grid, initial_fill) -> (series, invoked_mask)
@@ -221,26 +205,28 @@ call on the same system throws when a constraint is already attached.
 """
 function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
     _require_cached(db, :DISPATCHCONSTRAINT)
-    for table in (:BIDPEROFFER_D, :BIDDAYOFFER_D)
-        _require_cached(db, table; context = "the constraint build reads FIXEDLOAD and T1 from it.")
-    end
+    _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
     invoked_all = read_invoked_constraints(db, date_range; intervention)
     fixed = read_fixed_loads(db, date_range)
     start_date = first(date_range)
     missing_intervals = setdiff(collect(date_range)[1:(end - 1)], invoked_all.SETTLEMENTDATE)
     # Fixed loadings are unit offer data, so their `$DUID` rows are not generic constraints.
-    targets = _fixed_load_series(sys, fixed)
-    if DataFrames.isempty(invoked_all) && DataFrames.isempty(targets)
+    available_duids = Set(get_name(d) for d in get_components(Device, sys) if get_available(d))
+    modelled = @chain fixed begin
+        subset(:DUID => ByRow(in(available_duids)))
+        select(:DUID => ByRow(duid -> "\$" * duid) => :GENCONID, :INTERVAL_DATETIME => :SETTLEMENTDATE)
+        unique
+    end
+    if DataFrames.isempty(invoked_all) && DataFrames.isempty(modelled)
         set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
         @warn "No constraints invoked over $date_range; nothing added."
         return String[], Dict{String, Symbol}()
     end
-    modelled = transform(
-        targets,
-        :DUID => ByRow(duid -> "\$" * duid) => :GENCONID,
-        :INTERVAL_DATETIME => :SETTLEMENTDATE,
-    )
-    invoked = antijoin(invoked_all, select(modelled, :GENCONID, :SETTLEMENTDATE); on = [:GENCONID, :SETTLEMENTDATE])
+    invoked = antijoin(invoked_all, modelled; on = [:GENCONID, :SETTLEMENTDATE])
+    if DataFrames.isempty(invoked)
+        set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
+        return String[], Dict{String, Symbol}()
+    end
     # Grouped by the full (GENCONID, EFFECTIVEDATE, VERSIONNO) triple, not GENCONID alone: two
     # versions must never be merged into one constraint's invoked or rhs series.
     invoked_by_version = groupby(invoked, [:GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO])
@@ -263,11 +249,8 @@ function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
     end
 
     gencon_versions = unique(select(invoked, :GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO))
-    # Only fixed-load constraints were invoked: there is nothing to look up in the definition tables.
-    only_fixed = DataFrames.isempty(gencon_versions)
-    definitions = only_fixed ? _empty_definitions() : read_constraint_definitions(db, gencon_versions)
-
-    terms_long = only_fixed ? _empty_terms() : read_constraint_terms(db, gencon_versions, date_range)
+    definitions = read_constraint_definitions(db, gencon_versions)
+    terms_long = read_constraint_terms(db, gencon_versions, date_range)
 
     # Only versions GENCONDATA does not define: a published definition always wins.
     undefined = antijoin(

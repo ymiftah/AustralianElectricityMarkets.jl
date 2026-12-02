@@ -5,7 +5,7 @@
 function _fcas_writer_window(device, start, horizon::Integer; resolution = Minute(5))
     AEM = AustralianElectricityMarkets
     stamps = [start + (i - 1) * resolution for i in 1:horizon]
-    return AEM._fcas_window(device, stamps, resolution, AEM._fcas_system_base(device))
+    return AEM._fcas_window(device, stamps, resolution, PowerSystems.get_system_base_power(device))
 end
 
 # The scaled FCAS trapeziums of `device`'s bid for `service`, per-unit of the system base, as the writer builds its offers.
@@ -19,7 +19,7 @@ end
 
 # The same trapeziums in MW (the slope coefficients are dimensionless and stay as they are).
 function _scaled_trapeziums(device, service::BidType, start, horizon::Integer; decremental::Bool = false, resolution = Minute(5))
-    base = AustralianElectricityMarkets._fcas_system_base(device)
+    base = PowerSystems.get_system_base_power(device)
     return [
         AustralianElectricityMarkets.FCASTrapezium(;
             enablement_min = t.enablement_min * base, low_breakpoint = t.low_breakpoint * base,
@@ -57,8 +57,8 @@ function _fi_add_fcas_offer!(sys, device, stamps, bid_type, trapeziums, bands; d
     replace_series_and_forecast!(sys, device, AEM.single_series(field(:max_avail), stamps[1], max_avail, resolution))
     replace_series_and_forecast!(sys, device, AEM.single_series(field(:trapezium), stamps[1], points, resolution))
     bid = AEM.NEMFCASBid(;
-        service = bid_type, direction, offer_curves = AEM._series_key(device, field(:offer_curves)),
-        max_avail = AEM._series_key(device, field(:max_avail)), trapezium = AEM._series_key(device, field(:trapezium)),
+        service = bid_type, direction, offer_curves = _series_key(device, field(:offer_curves)),
+        max_avail = _series_key(device, field(:max_avail)), trapezium = _series_key(device, field(:trapezium)),
     )
     AEM._set_fcas_bid!(AEM.nem_offer_cost(device), bid)
     return
@@ -206,7 +206,7 @@ end
 
 @testset "the storage energy limits fall back to the static ratings when a side has no energy bid" begin
     AEM = AustralianElectricityMarkets
-    sys = deepcopy(_FW_SYS)
+    sys = deepcopy(nemde_test_system())
     battery = first(filter(AEM.has_nem_unit_data, collect(get_components(EnergyReservoirStorage, sys))))
     start = DateTime(2025, 1, 1, 0, 5)
     # With both energy bids the limits are the bids' MAXAVAIL series, MW per interval.

@@ -106,12 +106,12 @@ function populate(
     start = first(date_range)
     stop = last(date_range)
     @info "Populating table" table = source.table_name start = start stop = stop
-    date_range = start:Month(1):stop
+    months = Dates.firstdayofmonth(start):Month(1):Dates.firstdayofmonth(stop)
     # One partition listing replaces a per-month existence check (a connection each on a remote filesystem).
     cached = force_new ? Date[] : cached_months(source)
-    for date in date_range
+    for date in months
         year, month = Dates.year(date), Dates.month(date)
-        if Date(year, month, 1) in cached
+        if date in cached
             @info "Data already exists, skipping" table = source.table_name year month
         else
             _add_data(source, year, month; fetch_archive)
@@ -148,7 +148,8 @@ function populate(
     )
     @info "Processing table" table = table_name
     source = get_table(db, table_name)
-    return populate(source, start_date:Month(1):end_date; force_new)
+    months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
+    return populate(source, months; force_new)
 end
 
 

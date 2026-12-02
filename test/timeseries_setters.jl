@@ -488,13 +488,11 @@
             schedule_type = registration.schedule_type, gen_loss_factor = registration.gen_loss_factor,
             load_loss_factor = registration.load_loss_factor, registered_from = from, registered_until = until,
         )
-        dispatch_rows(frame) = frame.DUID .== "ER01"
-
         # Sets `column` to `value` on `duid`'s row at 00:05.
         set_at(column, duid, value) = frame -> (frame[!, column] = Union{Float64, Missing}[r.DUID == duid && r.SETTLEMENTDATE == at(5) ? value : r[column] for r in eachrow(frame)])
         @testset "a corrupt DISPATCHLOAD throws ($message) and leaves sys untouched" for (transform!, message) in (
-                set_at(:RAMPUPRATE, "ER01", missing) => "ER01: missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE/AVAILABILITY at $(at(5))",
-                set_at(:AVAILABILITY, "ER01", -1.0) => "ER01: negative AVAILABILITY",
+                set_at(:RAMPUPRATE, "ER01", missing) => "ER01: missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE at $(at(5))",
+                set_at(:RAMPUPRATE, "ER01", -1.0) => "ER01: negative RAMPUPRATE/RAMPDOWNRATE",
                 (frame -> filter!(r -> r.DUID != "ER01", frame)) => "ER01: no DISPATCHLOAD rows",
                 set_at(:UIGF, "BW03", -1.0) => "BW03 at $(at(5)): missing or invalid UIGF",
             )
@@ -510,8 +508,8 @@
             @test untouched(sys)
         end
 
-        @testset "zero AVAILABILITY and zero ramp rates are carried through, not rejected" begin
-            sys = corrupt_and_build(:DISPATCHLOAD, frame -> (set_at(:AVAILABILITY, "ER01", 0.0)(frame); set_at(:RAMPUPRATE, "ER01", 0.0)(frame)))
+        @testset "zero ramp rates are carried through, not rejected" begin
+            sys = corrupt_and_build(:DISPATCHLOAD, set_at(:RAMPUPRATE, "ER01", 0.0))
             er01 = get_component(ThermalStandard, sys, "ER01")
             @test unit_values(er01, get_telemetry(er01).ramp_up_limit)[2] == 0.0
         end
@@ -556,25 +554,6 @@
             @test only(subset(units, :DUID => ByRow(==("ER01")))).SCHEDULE_TYPE != "SEMI-SCHEDULED"
             regional = first(AustralianElectricityMarkets.RegionModel._nem_network(bad; date_range = range))
             @test !isnothing(get_component(ThermalStandard, regional, "ER01"))
-        end
-
-        @testset "a zero static max_active_power throws, naming the DUID" begin
-            sys = deepcopy(sys_base)
-            set_active_power_limits!(get_component(ThermalStandard, sys, "ER01"), (min = 0.0, max = 0.0))
-            @test_throws ArgumentError corrupt_and_build(:DISPATCHLOAD, identity; sys)
-            @test occursin("ER01: static max_active_power is 0.0", last_error[].msg)
-            @test untouched(sys)
-        end
-
-        @testset "a negative UIGF on a semi-scheduled unit throws, naming the DUID" begin
-            sys = deepcopy(sys_base)
-            @test_throws ArgumentError corrupt_and_build(
-                :DISPATCHLOAD, frame -> begin
-                    frame.UIGF = Union{Float64, Missing}[r.DUID == "BW03" && r.SETTLEMENTDATE == at(5) ? -1.0 : r.UIGF for r in eachrow(frame)]
-                end; sys
-            )
-            @test occursin("BW03 at $(at(5)): missing or invalid UIGF", last_error[].msg)
-            @test untouched(sys)
         end
 
         @testset "an unavailable unit is excluded from the strict checks" begin

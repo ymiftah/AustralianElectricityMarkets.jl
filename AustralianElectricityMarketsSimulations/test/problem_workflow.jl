@@ -69,7 +69,7 @@ end
 @testset "a run of a range over the mock cache" begin
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_NEMDE_HIVE_DIR, filesystem = "file"))
     t1, t2 = DateTime(2025, 1, 1, 0, 5), DateTime(2025, 1, 1, 0, 10)
-    result = problem_steps(db, t1:DISPATCH_INTERVAL:t2)
+    result = problem_steps(db, t1:DISPATCH_INTERVAL:t2; time_series_in_memory = false)
     # The mock system leaves no constraint out under the full template.
     @test isempty(result.skipped)
     c = result.comparison

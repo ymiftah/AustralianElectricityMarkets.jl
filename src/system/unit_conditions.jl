@@ -25,15 +25,14 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
     conditions = read_unit_conditions(db, (first(date_range) - Minute(5)):Minute(5):last(date_range); intervention)
     devices = DataFrame(
         order = Int[], device = Any[], DUID = String[], pinned = Bool[], storage = Bool[], semi = Bool[],
-        registration = NEMRegistration[], smap = Float64[],
+        registration = NEMRegistration[],
     )
     _foreach_nem_dispatch_device(sys) do device
         registration = get_registration(device)
         storage = device isa PSY.Storage
         pinned = is_non_scheduled(device)
         semi = !pinned && !storage && registration.schedule_type == ScheduleType.SEMI_SCHEDULED
-        smap = storage ? NaN : with_units_base(() -> get_max_active_power(device), sys, "NATURAL_UNITS")
-        push!(devices, (; order = nrow(devices) + 1, device, DUID = get_name(device), pinned, storage, semi, registration, smap))
+        push!(devices, (; order = nrow(devices) + 1, device, DUID = get_name(device), pinned, storage, semi, registration))
         return
     end
 
@@ -67,19 +66,12 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
         subset(:pinned => ByRow(!), :HAS_ROW => ByRow(!), :registered)
         transform(groupby(_, :DUID), nrow => :n)
     end
-    bad_smap = @chain devices begin
-        subset(:storage => ByRow(!), :smap => ByRow(<=(0)))
-        insertcols(:SETTLEMENTDATE => first(grid))
-    end
     missing_value = subset(
-        live, [:INITIALMW, :RAMPUPRATE, :RAMPDOWNRATE, :AVAILABILITY, :storage] =>
-            ByRow((mw, up, down, avail, storage) -> any(ismissing, (mw, up, down)) || (!storage && ismissing(avail))),
+        live, [:INITIALMW, :RAMPUPRATE, :RAMPDOWNRATE] =>
+            ByRow((mw, up, down) -> any(ismissing, (mw, up, down))),
     )
     negative_ramp = subset(
         live, [:RAMPUPRATE, :RAMPDOWNRATE] => ByRow((up, down) -> coalesce((up < 0) | (down < 0), false)),
-    )
-    negative_availability = subset(
-        live, [:AVAILABILITY, :storage] => ByRow((avail, storage) -> !storage && coalesce(avail < 0, false)),
     )
     bad_uigf = subset(live, [:UIGF, :semi] => ByRow((uigf, semi) -> semi && (ismissing(uigf) || !isfinite(uigf) || uigf < 0)))
     problems = @chain vcat(
@@ -89,18 +81,13 @@ function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
             r -> "$(r.DUID): missing DISPATCHLOAD row(s) for $(r.n) of $(length(grid)) interval(s) (e.g. $(r.SETTLEMENTDATE))",
         ),
         report(
-            bad_smap, 3, 0,
-            r -> "$(r.DUID): static max_active_power is $(r.smap) (cannot normalise AVAILABILITY without dividing by zero)",
-        ),
-        report(
             missing_value, 4, 1,
-            r -> "$(r.DUID): missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE" * (r.storage ? "" : "/AVAILABILITY") * " at $(r.SETTLEMENTDATE)",
+            r -> "$(r.DUID): missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE at $(r.SETTLEMENTDATE)",
         ),
         report(
             negative_ramp, 4, 2,
             r -> "$(r.DUID): negative RAMPUPRATE/RAMPDOWNRATE ($(r.RAMPUPRATE)/$(r.RAMPDOWNRATE)) at $(r.SETTLEMENTDATE)",
         ),
-        report(negative_availability, 4, 3, r -> "$(r.DUID): negative AVAILABILITY ($(r.AVAILABILITY)) at $(r.SETTLEMENTDATE)"),
         report(bad_uigf, 4, 4, r -> "$(r.DUID) at $(r.SETTLEMENTDATE): missing or invalid UIGF");
         cols = :union,
     ) begin

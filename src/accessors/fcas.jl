@@ -1,21 +1,3 @@
-"""
-    _fcas_system_base(component) -> Float64
-
-The system base power, in MVA, that `component`'s FCAS offer curves are divided by on read. Throws
-`ArgumentError` if `component` is not attached to a `System`.
-"""
-function _fcas_system_base(component)
-    info = IS.get_internal(component).units_info
-    isnothing(info) && throw(
-        ArgumentError(
-            "\"$(get_name(component))\" is not attached to a System, so its FCAS offer curves " *
-                "have no system base to convert from.",
-        ),
-    )
-    return Float64(info.base_value)
-end
-
-
 function _read_fcas_series(kind::AbstractString, component, name::AbstractString, service::BidType, decremental::Bool, initial_time, horizon::Integer)
     if !has_time_series(component, SingleTimeSeries, name)
         throw(

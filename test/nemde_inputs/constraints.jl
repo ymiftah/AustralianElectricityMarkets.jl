@@ -14,7 +14,7 @@ function _cs_add_constraint!(sys, name::AbstractString, device, invoked::Vector{
     PowerSystems.add_time_series!(
         sys, gc, AEM.single_series(AEM.NEM_CONSTRAINT_SERIES.invoked, _CS_START, invoked, Minute(5)),
     )
-    gc.invoked = AEM._series_key(gc, AEM.NEM_CONSTRAINT_SERIES.invoked)
+    gc.invoked = _series_key(gc, AEM.NEM_CONSTRAINT_SERIES.invoked)
     return gc
 end
 

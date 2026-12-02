@@ -61,17 +61,16 @@ Builds the slack variables of [`_add_slack_variables!`](@ref) and prices them in
 # Arguments
 - `container`, `var_type`, `T`, `names`, `time_steps`, `meta`, `label`: as for [`_add_slack_variables!`](@ref).
 - `cvp_factor`: the AEMO CVP factor the slack is priced at, times the Market Price Cap.
-- `rate`: a Market Price Cap that replaces the dated one, or `nothing`.
 
 # Returns
 The slack variable container.
 """
 function _add_cvp_slack!(
         container::PSI.OptimizationContainer, var_type, ::Type{T}, names, time_steps, cvp_factor::Real;
-        meta = IS.Optimization.CONTAINER_KEY_EMPTY_META, label = string(nameof(var_type)), rate = nothing,
+        meta = IS.Optimization.CONTAINER_KEY_EMPTY_META, label = string(nameof(var_type)),
     ) where {T}
     slack = _add_slack_variables!(container, var_type, T, names, time_steps; meta = meta, label = label)
-    _add_mpc_penalty!(container, var_type, T, names, cvp_factor; meta = meta, rate = rate)
+    _add_mpc_penalty!(container, var_type, T, names, cvp_factor; meta = meta)
     return slack
 end
 

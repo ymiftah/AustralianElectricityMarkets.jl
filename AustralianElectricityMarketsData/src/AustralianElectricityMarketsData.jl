@@ -10,8 +10,7 @@ using HTTP, ZipArchives, Dates, Mmap
 using DuckDB, DBInterface
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
-    parse_hive_root, local_tmp_dir, new_duckdb_connection, cached_months,
-    TABLE_SPECS, TABLE_SPECS_BY_NAME
+    local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS
 
 export populate, populate_legacy_archive, get_table, list_available_tables
 export ARCHIVE_MONTH_PARTITION

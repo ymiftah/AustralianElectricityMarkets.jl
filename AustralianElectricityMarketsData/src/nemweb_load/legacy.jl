@@ -123,7 +123,8 @@ function populate_legacy_archive(
         )
     end
     source = get_table(db, table_name)
-    return populate(source, start_date:Month(1):end_date; force_new, fetch_archive = _get_legacy_archive)
+    months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
+    return populate(source, months; force_new, fetch_archive = _get_legacy_archive)
 end
 
 function populate_legacy_archive(

@@ -32,7 +32,7 @@ function set_toy_unit_field!(sys, device, stamps, field::Symbol, values)
     )
     fields = merge(
         observed ? _toy_observed_fields(device) : _toy_telemetry_fields(device),
-        NamedTuple{(field,)}((AustralianElectricityMarkets._series_key(device, name),)),
+        NamedTuple{(field,)}((_series_key(device, name),)),
     )
     if observed
         AustralianElectricityMarkets.set_observed_state!(device, AustralianElectricityMarkets.NEMObservedState(; fields...))
@@ -202,13 +202,6 @@ function nem_toy_system(
                 data = PSY.TimeSeries.TimeArray(stamps, _toy_values(value, length(stamps))),
                 scaling_factor_multiplier = multiplier,
             ),
-        )
-        return
-    end
-    function add_forecast!(component, name, value)
-        PSY.add_time_series!(
-            sys, component,
-            AustralianElectricityMarkets.single_series(name, start, _toy_values(value, length(stamps)), TOY_RESOLUTION),
         )
         return
     end
@@ -476,7 +469,7 @@ function solve_toy(
         generic_slacks = false,
         optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
     )
-    network = AEMS._area_balance_network_model(; duals = [PSI.CopperPlateBalanceConstraint])
+    network = _area_balance_network_model(; duals = [PSI.CopperPlateBalanceConstraint])
     template = PSI.ProblemTemplate(network)
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
@@ -579,8 +572,8 @@ function add_toy_fcas_offer!(
     AEM.replace_single_series!(sys, device, AEM.single_series(field(:max_avail), stamps[1], max_avail, TOY_RESOLUTION))
     AEM.replace_single_series!(sys, device, AEM.single_series(field(:trapezium), stamps[1], points, TOY_RESOLUTION))
     bid = AEM.NEMFCASBid(;
-        service = bid_type, direction, offer_curves = AEM._series_key(device, field(:offer_curves)),
-        max_avail = AEM._series_key(device, field(:max_avail)), trapezium = AEM._series_key(device, field(:trapezium)),
+        service = bid_type, direction, offer_curves = _series_key(device, field(:offer_curves)),
+        max_avail = _series_key(device, field(:max_avail)), trapezium = _series_key(device, field(:trapezium)),
     )
     prices = AEM._day_band_prices(curves, PSY.get_name(device))
     AEM._set_fcas_bid!(AEM.nem_offer_cost(device), AEM._with_band_prices(bid, prices))
@@ -608,12 +601,12 @@ function _toy_energy_bid!(
         nothing
     else
         replace_single_series_with!(sys, device, field(:fixed_load), _toy_values(fixed_load, n), stamps)
-        AEM._series_key(device, field(:fixed_load))
+        _series_key(device, field(:fixed_load))
     end
     bid = AEM.NEMEnergyBid(;
-        direction, offer_curves = AEM._series_key(device, field(:offer_curves)),
-        max_avail = AEM._series_key(device, field(:max_avail)),
-        roc_up = AEM._series_key(device, field(:roc_up)), roc_down = AEM._series_key(device, field(:roc_down)),
+        direction, offer_curves = _series_key(device, field(:offer_curves)),
+        max_avail = _series_key(device, field(:max_avail)),
+        roc_up = _series_key(device, field(:roc_up)), roc_down = _series_key(device, field(:roc_down)),
         fixed_load = fixed_load_key, fast_start_profile, minimum_load,
     )
     AEM._set_energy_bid!(AEM.nem_offer_cost(device), bid)
@@ -666,9 +659,6 @@ function _toy_constraint_key(gc, name::AbstractString)
     keys = [k for k in PSY.IS.get_time_series_keys(gc) if k.name == name && k isa PSY.IS.StaticTimeSeriesKey]
     return only(keys)
 end
-
-# The values of `gc`'s series in `field` (`:rhs` or `:invoked`), read through its key.
-_constraint_series(gc, field::Symbol) = PSY.TimeSeries.values(PSY.get_time_series_array(gc, PSY.IS.get_time_series(gc, getproperty(gc, field))))
 
 function add_toy_series!(sys, component, stamps, name, values; scale = 1 / PSY.get_base_power(sys))
     PSY.add_time_series!(sys, component, PSY.SingleTimeSeries(; name, data = PSY.TimeSeries.TimeArray(stamps, Float64.(values) .* scale)))

@@ -36,22 +36,8 @@ end
     @test_throws r"incomplete dispatch inputs for .*; build sys with nem_system" problem_template(sys)
 end
 
-# One regional system: read by the fixed-load test, then made unavailable by the MNSP test.
-const _RI_REGIONAL = nem_system(aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR)), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-
-@testset "fixed loads retain the dispatch variable's direction" begin
-    sys = _RI_REGIONAL
-    t = DateTime(2025, 1, 1, 0, 5)
-    rows = DataFrame(INTERVAL_DATETIME = [t, t], DUID = ["PUMP1", "BW01"], DIRECTION = ["LOAD", "LOAD"], FIXEDLOAD = [30.0, 5.0])
-    targets = AustralianElectricityMarkets._fixed_load_series(sys, rows)
-    by_key = Dict((r.DUID, r.INTERVAL_DATETIME) => r.TARGET for r in eachrow(targets))
-    @test by_key[("PUMP1", t)] == 30.0
-    @test by_key[("BW01", t)] == -5.0
-    @test !haskey(by_key, ("PUMP1", t + Minute(5)))
-end
-
 @testset "an MNSP cannot enter the regulated formulation without its offers" begin
-    sys = _RI_REGIONAL
+    sys = nem_system(aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR)), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     # With every dispatch device unavailable, the template reaches the MNSP check.
     foreach(d -> set_available!(d, false), AustralianElectricityMarkets.nem_dispatch_devices(sys))
     @test_throws r"IC2.*MNSP" problem_template(sys)

@@ -36,10 +36,12 @@ function _update_step_parameters!(model)
     return
 end
 
+_area_balance_network_model(; duals = Vector{DataType}()) = PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true, duals = duals)
+
 "Per-area balances via `AreaBalancePowerModel`, with balance slacks added by the formulation. Mirrors `docs/literate/howto/interchanges.jl`."
 function _area_balance_template(
         sys::PSY.System;
-        network_model = AEMS._area_balance_network_model(; duals = [PSI.CopperPlateBalanceConstraint]),
+        network_model = _area_balance_network_model(; duals = [PSI.CopperPlateBalanceConstraint]),
     )
     template = PSI.ProblemTemplate()
     PSI.set_device_model!(template, PSY.Line, PSI.StaticBranch)
@@ -113,12 +115,6 @@ end
 # the `Dict` `exclude_constraints` (name => reason), and returns it.
 function with_generic_constraints!(template::PSI.ProblemTemplate; exclude_constraints = Dict{String, Symbol}())
     PSI.set_service_model!(template, AEMS._generic_constraint_model(exclude_constraints))
-    return template
-end
-
-# Adds the `template_nemde` tie-break service model to `template` and returns it.
-function with_tie_breaks!(template::PSI.ProblemTemplate)
-    PSI.set_service_model!(template, PSI.ServiceModel(EnergyTieBreak, AEMS.TieBreakMarket))
     return template
 end
 

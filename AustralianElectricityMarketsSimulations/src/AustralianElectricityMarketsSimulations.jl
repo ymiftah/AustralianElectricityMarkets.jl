@@ -24,7 +24,7 @@ using AustralianElectricityMarkets: mnsp_bid, MNSP_DIRECTIONS, BidType, Constrai
     get_unavailable_constraints, dispatch_intervals, loss_curve_vertex_values, is_non_scheduled, loss_segments,
     nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, nem_offer_cost, energy_bid, has_fixed_load_bid,
     energy_offer_sides, FCAS_CAPACITY_CVP_FACTOR, FCAS_RAMPING_CVP_FACTOR, FCAS_MAXAVAIL_CVP_FACTOR,
-    FCAS_BDU_RAMPING_CVP_FACTOR, financial_year_mpc, get_fcas_requirements, get_service, fixed_load_invoked,
+    FCAS_BDU_RAMPING_CVP_FACTOR, financial_year_mpc, get_fcas_requirements, get_service,
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_effective_series_name, fcas_ramping_series_name,
     fcas_upper_regulation_service, fcas_offer_sides, other_regulation, FAST_START_CVP_FACTOR, NEM_FAST_START_SERIES,
     NEMUnitState, has_fast_start_profile, fast_start_unit_inputs, fast_start_end_state, fast_start_envelope,
@@ -34,8 +34,6 @@ using DataFrames: DataFrame, ByRow, combine, eachrow, groupby, leftjoin, nrow, r
 using Dates
 using HiGHS
 using JuMP
-using PowerSimulations
-using PowerSystems
 
 import PowerSimulations as PSI
 import PowerSystems as PSY

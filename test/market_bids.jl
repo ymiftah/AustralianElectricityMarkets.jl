@@ -111,7 +111,7 @@
             for bid in AEM.get_energy_bids(cost), field in fieldnames(typeof(bid))
                 key = getfield(bid, field)
                 key isa PowerSystems.IS.StaticTimeSeriesKey || continue
-                push!(keys_checked, (key, AEM._series_key(device, PowerSystems.IS.get_name(key))))
+                push!(keys_checked, (key, _series_key(device, PowerSystems.IS.get_name(key))))
             end
         end
         @test !isempty(keys_checked)

@@ -233,7 +233,7 @@ end
                 for decremental in (direction == FCASBidDirection.BOTH ? (false, true) : (direction == FCASBidDirection.DECREMENTAL,))
                     # The writer's per-unit window and scaled trapeziums, against the bid's own raw values per-unit.
                     stamps = [first(date_range) + (i - 1) * Minute(5) for i in 1:horizon]
-                    window = AEM._fcas_window(d, stamps, Minute(5), AEM._fcas_system_base(d))
+                    window = AEM._fcas_window(d, stamps, Minute(5), PSY.get_base_power(sys))
                     market = AEM._fcas_market(window, d, bid_type, direction; offer_curves = false)
                     scaled = [AEM._fcas_scaled_trapezium(market, decremental ? market.load : market.gen, t) for t in 1:horizon]
                     bid = AEM.fcas_side_bid(d, bid_type, AEM.offer_side(decremental))

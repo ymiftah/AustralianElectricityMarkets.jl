@@ -12,7 +12,6 @@ using Random
 using TOML
 
 const ROOT = dirname(@__DIR__)
-const INTERVALS_FILE = joinpath(ROOT, "benchmarking", "nempy_2024h2_intervals.csv")
 const NEMPY = (mean = 0.13818, median = 0.0, p5 = -0.13336, p95 = 0.01353)
 const TEST_ENV = joinpath(ROOT, "AustralianElectricityMarketsSimulations", "test")
 
@@ -279,7 +278,7 @@ function analyse(options)
 
     manifest = Dict{String, Any}(
         "created" => string(now()), "julia" => string(VERSION), "options" => options,
-        "intervals_file" => INTERVALS_FILE, "nempy" => Dict(string(k) => v for (k, v) in pairs(NEMPY)),
+        "nempy" => Dict(string(k) => v for (k, v) in pairs(NEMPY)),
         "analysis_files" => files,
         "git_commit" => try
             readchomp(`git -C $ROOT rev-parse HEAD`)

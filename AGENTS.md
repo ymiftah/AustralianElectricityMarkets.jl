@@ -54,7 +54,7 @@ names (listed in `TEST_GROUPS` at the top of each `runtests.jl`; no arguments ru
 ```bash
 julia --project -e 'using Pkg; Pkg.test(; test_args = ["fcas", "timeseries_setters"])'
 julia --project=AustralianElectricityMarketsSimulations/test \
-    AustralianElectricityMarketsSimulations/test/runtests.jl fcas_market fcas_preprocessing
+    AustralianElectricityMarketsSimulations/test/runtests.jl fcas_market effective_offers
 ```
 
 Pick the groups whose test file covers the source you edited (e.g. `src/types/fcas.jl` → `fcas`,
