@@ -71,7 +71,7 @@ public offer_side, side_suffix, energy_offer_sides, nem_offer_cost, nem_unit_dat
     mnsp_bid, MNSP_DIRECTIONS, fcas_offer_key, fcas_side_bid, FCASBidDirection, fcas_bid_direction,
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_offer_sides, fcas_upper_regulation_service, other_regulation,
     loss_segments, loss_curve_vertex_values, resolve_term_devices, tie_break_scale, tie_groups,
-    tie_break_active_bands, cached_window
+    tie_break_active_bands, cached_window, check_nemde_constraint_report
 # Scalar derivation kernels of the run inputs.
 public fcas_preconditions_ok, fcas_effective_offer, fcas_ramping_limits, effective_energy_availability,
     in_fast_start_profile, fixed_load_invoked, effective_fixed_load,

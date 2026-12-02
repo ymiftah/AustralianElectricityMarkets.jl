@@ -1,15 +1,15 @@
-function _energy_offer_side(::Union{EnergyOfferSurplusVariant, EnergyOfferDeficitVariant})
-    return OfferSide.GEN
-end
+# The `(meta, side)` pairs whose slacks sit on the energy offer rows, in variable-build order.
+const _ENERGY_OFFER_SLACKS = (
+    ("energy_offer|surplus", OfferSide.GEN),
+    ("energy_offer|deficit", OfferSide.GEN),
+    ("energy_offer|decremental_surplus", OfferSide.LOAD),
+    ("energy_offer|decremental_deficit", OfferSide.LOAD),
+)
 
-function _energy_offer_side(::Union{EnergyOfferDecrementalSurplusVariant, EnergyOfferDecrementalDeficitVariant})
-    return OfferSide.LOAD
-end
-
-# The (above, below) slack variants of an energy offer side.
+# The (above, below) slack metas of an energy offer side.
 function _energy_offer_slacks(side::OfferSide)
-    return side == OfferSide.GEN ? (EnergyOfferSurplusVariant(), EnergyOfferDeficitVariant()) :
-        (EnergyOfferDecrementalSurplusVariant(), EnergyOfferDecrementalDeficitVariant())
+    return side == OfferSide.GEN ? ("energy_offer|surplus", "energy_offer|deficit") :
+        ("energy_offer|decremental_surplus", "energy_offer|decremental_deficit")
 end
 
 # The sides of the energy offer a device type bids: a scheduled load bids only its consumption.
@@ -33,42 +33,41 @@ function _energy_offer_devices(devices::Union{Vector{T}, IS.FlattenIteratorWrapp
     return T[d for d in devices if PSY.has_time_series(d, PSY.SingleTimeSeries, name)]
 end
 
-function _energy_offer_devices(devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}}, variant::_EnergyOfferVariant) where {T}
-    return _energy_offer_devices(devices, _energy_offer_side(variant))
-end
-
 """
-    _add_energy_offer_slack_variables!(container, variant, devices)
+    _add_energy_offer_slack_variables!(container, devices)
 
-Allocates the total-offer violation variables of `variant` only for devices carrying the corresponding
+Allocates the total-offer violation variables for devices in `devices` carrying each corresponding
 energy offer direction.
 
 # Returns
 `nothing`.
 """
 function _add_energy_offer_slack_variables!(
-        container::PSI.OptimizationContainer, variant::_EnergyOfferVariant,
+        container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    _add_device_unit_slacks!(container, variant, _energy_offer_devices(devices, variant))
+    for (meta, side) in _ENERGY_OFFER_SLACKS
+        _add_device_unit_slacks!(container, meta, _energy_offer_devices(devices, side))
+    end
     return
 end
 
 """
-    _add_energy_offer_slack_costs!(container, variant, devices)
+    _add_energy_offer_slack_costs!(container, devices)
 
-Prices each total-offer mismatch slack of `variant` for `devices` at
-[`ENERGY_OFFER_CVP_FACTOR`](@ref) times the container's Market Price Cap at the initial interval,
-scaled by system base power and interval duration.
+Prices each total-offer mismatch slack for `devices` at [`ENERGY_OFFER_CVP_FACTOR`](@ref) times the
+container's Market Price Cap at the initial interval, scaled by system base power and interval duration.
 
 # Returns
 `nothing`.
 """
 function _add_energy_offer_slack_costs!(
-        container::PSI.OptimizationContainer, variant::_EnergyOfferVariant,
+        container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    _add_device_unit_slack_costs!(container, variant, _energy_offer_devices(devices, variant))
+    for (meta, side) in _ENERGY_OFFER_SLACKS
+        _add_device_unit_slack_costs!(container, meta, _energy_offer_devices(devices, side))
+    end
     return
 end
 
@@ -180,9 +179,9 @@ function _add_energy_offer_bands!(
     end
 
     power = PSI.get_variable(container, _energy_offer_power_variable(T, side)(), T)
-    above_variant, below_variant = _energy_offer_slacks(side)
-    above = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(above_variant))
-    below = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(below_variant))
+    above_meta, below_meta = _energy_offer_slacks(side)
+    above = PSI.get_variable(container, NEMUnitSlack(), T, above_meta)
+    below = PSI.get_variable(container, NEMUnitSlack(), T, below_meta)
     widths = PSI.get_parameter(container, EnergyBandWidthParameter(), T, meta)
     width_multiplier = PSI.get_multiplier_array(widths)
     rows = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta = "offer_band|" * meta)

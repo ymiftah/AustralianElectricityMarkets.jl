@@ -80,9 +80,8 @@ front, so every group runs on its own.
 | `src/derivations/` | Scalar run-input kernels (state, energy, ramps, FCAS, fast-start, tie-break, loss demand): `Float64` inputs and an `NEMUnitState`, no System access |
 | `src/network_configurations/` | `NetworkConfiguration` and its `RegionalNetworkConfiguration` and `NEMDEConfiguration` variants |
 | `src/accessors/` | Attached component data and time-series lookup |
-| `…Simulations/src/types/` | PSI parameter, variable, constraint and slack types and formulation structs; `state.jl` holds the initial-condition types and the telemetry and observed-state accessors of a NEMDE unit |
+| `…Simulations/src/types/` | PSI parameter, variable, constraint and slack types and formulation structs; `dispatch.jl` holds the dispatch, initial-condition and fast-start types and the telemetry and observed-state accessors of a NEMDE unit |
 | `…Simulations/src/formulations/` | `AbstractNEMDispatch` device formulations, FCAS, generic-constraint, loss, MNSP, slack and tie-break formulations |
-| `…Simulations/src/offers/derivation.jl` | The energy `MAXAVAIL` series name the dispatch parameters register |
 | `…Simulations/src/templates/` | `template_nemde`, the keyword builder, and its presets |
 | `…Simulations/src/problems/` | `NEMDispatchProblem`, the closed-loop sequence and the HiGHS optimizer settings |
 | `…Simulations/src/results/` | Solved and violation readers of PSI results: `read_solved_interval`, `read_constraint_violations`, `read_solved_prices`, `read_solved_fcas_prices`, and the comparison against published outcomes |

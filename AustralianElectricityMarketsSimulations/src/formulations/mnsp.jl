@@ -134,11 +134,11 @@ end
 
 # A band-width parameter's band axis: `_mnsp_band_labels` of the links carrying the series.
 function PSI.calc_additional_axes(
-        ::PSI.OptimizationContainer, ::MNSPBandWidthParameter,
+        container::PSI.OptimizationContainer, ::MNSPBandWidthParameter,
         devices::Union{Vector{PSY.AreaInterchange}, IS.FlattenIteratorWrapper{PSY.AreaInterchange}},
         ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
     )
-    return (_mnsp_band_labels(devices),)
+    return (get(() -> _mnsp_band_labels(devices), _build_scratch(container), :mnsp_band_labels),)
 end
 
 
@@ -173,7 +173,7 @@ end
 
 
 """
-    _add_mnsp_link_variables!(container, devices, device_model)
+    _add_mnsp_link_variables!(container, devices, device_model, loss_models)
 
 Adds MNSP offer, availability, and operating parameters (with [`NEMInitialFlow`](@ref) initial
 conditions in closed-loop runs), [`MNSPSlack`](@ref) variables, directional flow, band, loss, and
@@ -184,21 +184,22 @@ carrying MNSP offers.
 - `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the `PSY.AreaInterchange` devices of the formulation.
 - `device_model`: the `PSI.DeviceModel` for `devices`.
+- `loss_models`: prebuilt loss models keyed by interconnector name.
 
 # Returns
 `nothing`.
 """
-function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices, device_model)
-    foreach(_check_mnsp_offers, devices)
+function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices, device_model, loss_models)
     mnsp = filter(_has_mnsp_offers, collect(devices))
-    _build_scratch(container)[:mnsp_names] = Set(PSY.get_name.(mnsp))
+    scratch = _build_scratch(container)
+    scratch[:mnsp_names] = Set(PSY.get_name.(mnsp))
     isempty(mnsp) && return
     foreach(_require_mnsp_fixed_loads, mnsp)
-    loss_models = _build_loss_models(mnsp, device_model)
     time_steps = PSI.get_time_steps(container)
     names = PSY.get_name.(mnsp)
     jm = PSI.get_jump_model(container)
     labels = _mnsp_band_labels(mnsp)
+    scratch[:mnsp_band_labels] = labels
     directions = collect(MNSP_DIRECTIONS)
 
     for dir in MNSP_DIRECTIONS
@@ -214,7 +215,7 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     closed_loop = _closed_loop(container)
     for (meta, series) in _MNSP_OPERATING_SERIES
         # A closed-loop run carries the starting flow as an initial condition.
-        closed_loop && meta == _mnsp_input_meta(MNSPInitialFlowInput()) && continue
+        closed_loop && meta == "initial_flow" && continue
         PSI.add_parameters!(container, MNSPOperatingParameter, mnsp, device_model; meta, time_series_name = series)
     end
     closed_loop && _add_initial_flow!(container, mnsp)
@@ -277,7 +278,7 @@ end
 
 
 """
-    _add_mnsp_link_constraints!(container, devices, device_model)
+    _add_mnsp_link_constraints!(container, devices, loss_models)
 
 Adds MNSP band-width bounds and [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`,
 `"direction"`, `"loss|lb"`, `"loss|ub"`, `"flow"`, and `"loss_split"`) for each modelled MNSP in
@@ -286,10 +287,9 @@ Adds MNSP band-width bounds and [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"m
 # Returns
 `nothing`.
 """
-function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devices, device_model)
+function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devices, loss_models)
     mnsp = _modeled_mnsp(container, devices)
     isempty(mnsp) && return
-    loss_models = _build_loss_models(mnsp, device_model)
     time_steps = PSI.get_time_steps(container)
     names = PSY.get_name.(mnsp)
     base_power = PSI.get_base_power(container)
@@ -342,9 +342,8 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
                 for label in labels
                     JuMP.@constraint(jm, bands[name, label, t] <= width_mult[dir][name, label, t] * widths[dir][label, t] / base_power)
                 end
-                link = _mnsp_direction_link(dir)
-                offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, _mnsp_slack_meta(MNSPOfferVariant(), link))[name, t]
-                avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, _mnsp_slack_meta(MNSPMaxAvailVariant(), link))[name, t]
+                offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir")[name, t]
+                avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir")[name, t]
                 band_con[name, dir, t] = JuMP.@constraint(jm, sum(bands[name, label, t] for label in labels) + offer_slack == q)
                 avail_con[name, dir, t] = JuMP.@constraint(jm, q - avail_slack <= avail_mult[dir][name, t] * avails[dir][t] / base_power)
                 on = dir == "forward" ? forward_on : 1 - forward_on

@@ -234,33 +234,6 @@ then the row's own container meta.
 """
 struct FCASSlack <: PSI.VariableType end
 
-struct FCASJointCapacityVariant end
-struct FCASJointRampingVariant end
-struct FCASMaxAvailVariant end
-struct FCASBDURampingVariant end
-
-# The meta head of each FCAS slack variant.
-_fcas_slack_head(::FCASJointCapacityVariant) = "joint_capacity"
-_fcas_slack_head(::FCASJointRampingVariant) = "joint_ramping"
-_fcas_slack_head(::FCASMaxAvailVariant) = "max_avail"
-_fcas_slack_head(::FCASBDURampingVariant) = "bdu_ramping"
-
-# The key meta of an `FCASSlack` variant on a row's container meta.
-_fcas_slack_meta(variant, meta::AbstractString) = string(_fcas_slack_head(variant), "|", meta)
-
-# The variant an `FCASSlack` meta names, its first segment.
-function _fcas_slack_variant(meta::AbstractString)::Union{FCASJointCapacityVariant, FCASJointRampingVariant, FCASMaxAvailVariant, FCASBDURampingVariant}
-    head = first(split(meta, '|'; limit = 2))
-    head == "joint_capacity" && return FCASJointCapacityVariant()
-    head == "joint_ramping" && return FCASJointRampingVariant()
-    head == "max_avail" && return FCASMaxAvailVariant()
-    head == "bdu_ramping" && return FCASBDURampingVariant()
-    throw(ArgumentError("an FCASSlack has no variant named \"$head\""))
-end
-
-# The row's container meta after an `FCASSlack` meta's variant, split at its first `|`.
-_fcas_slack_row_meta(meta::AbstractString) = String(last(split(meta, '|'; limit = 2)))
-
 
 """
     InterconnectorFlowSlack
@@ -271,17 +244,3 @@ per-unit of the system base. The key meta names the variant: `"surplus"` relaxes
 [`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the Market Price Cap.
 """
 struct InterconnectorFlowSlack <: PSI.VariableType end
-
-struct InterconnectorFlowSurplus end
-struct InterconnectorFlowDeficit end
-
-# The key meta of each interconnector flow slack variant.
-_interconnector_flow_meta(::InterconnectorFlowSurplus) = "surplus"
-_interconnector_flow_meta(::InterconnectorFlowDeficit) = "deficit"
-
-# The variant an `InterconnectorFlowSlack` meta names.
-function _interconnector_flow_variant(meta::AbstractString)::Union{InterconnectorFlowSurplus, InterconnectorFlowDeficit}
-    meta == "surplus" && return InterconnectorFlowSurplus()
-    meta == "deficit" && return InterconnectorFlowDeficit()
-    throw(ArgumentError("an InterconnectorFlowSlack has no variant named \"$meta\""))
-end

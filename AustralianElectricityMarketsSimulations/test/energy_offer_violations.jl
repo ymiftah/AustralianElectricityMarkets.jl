@@ -96,35 +96,33 @@ end
 @testset "every slack variant's key meta reads back as its violation family" begin
     kinds = Dict(AEMS._VIOLATION_FAMILIES)
     family(S, meta) = AEMS._violation_kind(kinds, S, meta)
-    unit(tag) = (AEMS.NEMUnitSlack, AEMS._nem_unit_slack_meta(tag))
-    mnsp(tag, link = nothing) = (AEMS.MNSPSlack, isnothing(link) ? AEMS._mnsp_slack_meta(tag) : AEMS._mnsp_slack_meta(tag, link))
-    fcas(tag) = (AEMS.FCASSlack, AEMS._fcas_slack_meta(tag, "NSW1_RAISEREG"))
-    flow(tag) = (AEMS.InterconnectorFlowSlack, AEMS._interconnector_flow_meta(tag))
     cases = [
-        unit(AEMS.EnergyOfferSurplusVariant()) => ("energy_offer", "up"),
-        unit(AEMS.EnergyOfferDeficitVariant()) => ("energy_offer", "down"),
-        unit(AEMS.EnergyOfferDecrementalSurplusVariant()) => ("energy_offer", "up"),
-        unit(AEMS.EnergyOfferDecrementalDeficitVariant()) => ("energy_offer", "down"),
-        unit(AEMS.EnergyLimitMaxAvailVariant()) => ("energy_max_avail", "up"),
-        unit(AEMS.EnergyLimitUIGFVariant()) => ("energy_uigf", "up"),
-        unit(AEMS.EnergyLimitMaxAvailOutVariant()) => ("energy_max_avail", "up"),
-        unit(AEMS.EnergyLimitMaxAvailInVariant()) => ("energy_max_avail", "down"),
-        unit(AEMS.FixedLoadSurplusVariant()) => ("fixed_load", "up"),
-        unit(AEMS.FixedLoadDeficitVariant()) => ("fixed_load", "down"),
-        unit(AEMS.UnitRampUpVariant()) => ("unit_ramp", "up"),
-        unit(AEMS.UnitRampDownVariant()) => ("unit_ramp", "down"),
-        mnsp(AEMS.MNSPMaxAvailVariant(), AEMS.MNSPForwardLink()) => ("mnsp_max_avail", "up"),
-        mnsp(AEMS.MNSPOfferVariant(), AEMS.MNSPReverseLink()) => ("mnsp_offer", "up"),
-        mnsp(AEMS.MNSPRampUpVariant()) => ("mnsp_ramp", "up"),
-        mnsp(AEMS.MNSPRampDownVariant()) => ("mnsp_ramp", "down"),
-        mnsp(AEMS.MNSPFixedLoadSurplusVariant(), AEMS.MNSPForwardLink()) => ("mnsp_fixed_load", "up"),
-        mnsp(AEMS.MNSPFixedLoadDeficitVariant(), AEMS.MNSPReverseLink()) => ("mnsp_fixed_load", "down"),
-        fcas(AEMS.FCASJointCapacityVariant()) => ("fcas_enablement", "up"),
-        fcas(AEMS.FCASJointRampingVariant()) => ("fcas_joint_ramping", "up"),
-        fcas(AEMS.FCASMaxAvailVariant()) => ("fcas_max_avail", "up"),
-        fcas(AEMS.FCASBDURampingVariant()) => ("fcas_bdu_ramping", "up"),
-        flow(AEMS.InterconnectorFlowSurplus()) => ("interconnector_flow", "up"),
-        flow(AEMS.InterconnectorFlowDeficit()) => ("interconnector_flow", "down"),
+        (AEMS.NEMUnitSlack, "energy_offer|surplus") => ("energy_offer", "up"),
+        (AEMS.NEMUnitSlack, "energy_offer|deficit") => ("energy_offer", "down"),
+        (AEMS.NEMUnitSlack, "energy_offer|decremental_surplus") => ("energy_offer", "up"),
+        (AEMS.NEMUnitSlack, "energy_offer|decremental_deficit") => ("energy_offer", "down"),
+        (AEMS.NEMUnitSlack, "energy_limit|max_avail") => ("energy_max_avail", "up"),
+        (AEMS.NEMUnitSlack, "energy_limit|uigf") => ("energy_uigf", "up"),
+        (AEMS.NEMUnitSlack, "energy_limit|max_avail_out") => ("energy_max_avail", "up"),
+        (AEMS.NEMUnitSlack, "energy_limit|max_avail_in") => ("energy_max_avail", "down"),
+        (AEMS.NEMUnitSlack, "fixed_load|surplus") => ("fixed_load", "up"),
+        (AEMS.NEMUnitSlack, "fixed_load|deficit") => ("fixed_load", "down"),
+        (AEMS.NEMUnitSlack, "unit_ramp|up") => ("unit_ramp", "up"),
+        (AEMS.NEMUnitSlack, "unit_ramp|down") => ("unit_ramp", "down"),
+        (AEMS.NEMUnitSlack, "fast_start|lower") => ("fast_start_profile", "down"),
+        (AEMS.NEMUnitSlack, "fast_start|upper") => ("fast_start_profile", "up"),
+        (AEMS.MNSPSlack, "max_avail|forward") => ("mnsp_max_avail", "up"),
+        (AEMS.MNSPSlack, "offer|reverse") => ("mnsp_offer", "up"),
+        (AEMS.MNSPSlack, "ramp|up") => ("mnsp_ramp", "up"),
+        (AEMS.MNSPSlack, "ramp|down") => ("mnsp_ramp", "down"),
+        (AEMS.MNSPSlack, "fixed_load|surplus|forward") => ("mnsp_fixed_load", "up"),
+        (AEMS.MNSPSlack, "fixed_load|deficit|reverse") => ("mnsp_fixed_load", "down"),
+        (AEMS.FCASSlack, "joint_capacity|NSW1_RAISEREG") => ("fcas_enablement", "up"),
+        (AEMS.FCASSlack, "joint_ramping|NSW1_RAISEREG") => ("fcas_joint_ramping", "up"),
+        (AEMS.FCASSlack, "max_avail|NSW1_RAISEREG") => ("fcas_max_avail", "up"),
+        (AEMS.FCASSlack, "bdu_ramping|NSW1_RAISEREG") => ("fcas_bdu_ramping", "up"),
+        (AEMS.InterconnectorFlowSlack, "surplus") => ("interconnector_flow", "up"),
+        (AEMS.InterconnectorFlowSlack, "deficit") => ("interconnector_flow", "down"),
     ]
     @test [family(key...) for (key, _) in cases] == last.(cases)
 end

@@ -28,8 +28,8 @@ function _add_fixed_load_arguments!(container::PSI.OptimizationContainer, device
         container, FixedLoadInvokedTimeSeriesParameter, fixed, model;
         time_series_name = NEM_STATE_INPUT_SERIES.fixed_load_invoked,
     )
-    _add_device_unit_slacks!(container, FixedLoadSurplusVariant(), fixed)
-    _add_device_unit_slacks!(container, FixedLoadDeficitVariant(), fixed)
+    _add_device_unit_slacks!(container, "fixed_load|surplus", fixed)
+    _add_device_unit_slacks!(container, "fixed_load|deficit", fixed)
     return
 end
 
@@ -58,8 +58,8 @@ function PSI.add_constraints!(
     steps = PSI.get_time_steps(container)
     target, _ = _ts_parameter_accessor(container, FixedLoadTimeSeriesParameter, T)
     invoked, _ = _ts_parameter_accessor(container, FixedLoadInvokedTimeSeriesParameter, T)
-    surplus = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(FixedLoadSurplusVariant()))
-    deficit = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(FixedLoadDeficitVariant()))
+    surplus = PSI.get_variable(container, NEMUnitSlack(), T, "fixed_load|surplus")
+    deficit = PSI.get_variable(container, NEMUnitSlack(), T, "fixed_load|deficit")
     upper = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, steps; meta = "fixed_load|upper")
     lower = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, steps; meta = "fixed_load|lower")
     inactive = _FIXED_LOAD_INACTIVE_MW / PSI.get_base_power(container)
@@ -84,8 +84,8 @@ end
 function _add_fixed_load_costs!(container::PSI.OptimizationContainer, devices, ::Type{T}) where {T}
     names = PSY.get_name.(_fixed_load_devices(devices))
     isempty(names) && return
-    for variant in (FixedLoadSurplusVariant(), FixedLoadDeficitVariant())
-        _add_unit_slack_penalty!(container, variant, T, names)
+    for meta in ("fixed_load|surplus", "fixed_load|deficit")
+        _add_unit_slack_penalty!(container, meta, T, names)
     end
     return
 end

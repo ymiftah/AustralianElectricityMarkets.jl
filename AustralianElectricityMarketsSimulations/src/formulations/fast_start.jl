@@ -75,12 +75,12 @@ end
 function _add_fast_start_profile_rows!(container::PSI.OptimizationContainer, ::Type{T}, names, time_steps) where {T}
     jump_model = PSI.get_jump_model(container)
     power = PSI.get_variable(container, PSI.ActivePowerVariable(), T)
-    slack(variant) = _add_cvp_slack!(
-        container, NEMUnitSlack, T, names, time_steps, _nem_unit_slack_cvp(variant);
-        meta = _nem_unit_slack_meta(variant), label = _nem_unit_slack_label(variant),
-    )
-    below, above = slack(FastStartLowerVariant()), slack(FastStartUpperVariant())
-    ramp_slack = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(UnitRampUpVariant()))
+    slack(meta) = begin
+        spec = _nem_unit_slack_spec(meta)
+        return _add_cvp_slack!(container, NEMUnitSlack, T, names, time_steps, spec.cvp; meta, label = spec.label)
+    end
+    below, above = slack("fast_start|lower"), slack("fast_start|upper")
+    ramp_slack = PSI.get_variable(container, NEMUnitSlack(), T, "unit_ramp|up")
     rows(meta) = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta)
     lower, upper, ramp_up = rows("fast_start|lower"), rows("fast_start|upper"), rows("fast_start|ramp_up")
     for name in names, t in time_steps

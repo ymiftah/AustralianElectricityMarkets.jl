@@ -14,43 +14,56 @@ const _VIOLATION_FAMILIES = (
 # The slack types whose keys carry a variant meta, read by the `_violation_kind` methods.
 const _META_SLACK_TYPES = (NEMUnitSlack, MNSPSlack, InterconnectorFlowSlack, FCASSlack, AreaBalanceSlack)
 
-# The family and default direction of each MNSP slack variant.
-_mnsp_violation_family(::MNSPMaxAvailVariant) = ("mnsp_max_avail", "up")
-_mnsp_violation_family(::MNSPOfferVariant) = ("mnsp_offer", "up")
-_mnsp_violation_family(::MNSPRampUpVariant) = ("mnsp_ramp", "up")
-_mnsp_violation_family(::MNSPRampDownVariant) = ("mnsp_ramp", "down")
-_mnsp_violation_family(::MNSPFixedLoadSurplusVariant) = ("mnsp_fixed_load", "up")
-_mnsp_violation_family(::MNSPFixedLoadDeficitVariant) = ("mnsp_fixed_load", "down")
+const _MNSP_VIOLATION_FAMILIES = Dict(
+    "max_avail" => ("mnsp_max_avail", "up"),
+    "offer" => ("mnsp_offer", "up"),
+    "ramp|up" => ("mnsp_ramp", "up"),
+    "ramp|down" => ("mnsp_ramp", "down"),
+    "fixed_load|surplus" => ("mnsp_fixed_load", "up"),
+    "fixed_load|deficit" => ("mnsp_fixed_load", "down"),
+)
 
-# The family and default direction of each interconnector flow slack variant.
-_interconnector_flow_family(::InterconnectorFlowSurplus) = ("interconnector_flow", "up")
-_interconnector_flow_family(::InterconnectorFlowDeficit) = ("interconnector_flow", "down")
+const _FCAS_VIOLATION_FAMILIES = Dict(
+    "joint_capacity" => ("fcas_enablement", "up"),
+    "joint_ramping" => ("fcas_joint_ramping", "up"),
+    "max_avail" => ("fcas_max_avail", "up"),
+    "bdu_ramping" => ("fcas_bdu_ramping", "up"),
+)
 
-# The family and default direction of each FCAS slack variant.
-_fcas_violation_family(::FCASJointCapacityVariant) = ("fcas_enablement", "up")
-_fcas_violation_family(::FCASJointRampingVariant) = ("fcas_joint_ramping", "up")
-_fcas_violation_family(::FCASMaxAvailVariant) = ("fcas_max_avail", "up")
-_fcas_violation_family(::FCASBDURampingVariant) = ("fcas_bdu_ramping", "up")
+# Splits a directional `MNSPSlack` meta into `(variant_head, link)`; ramp metas have an empty link.
+function _split_mnsp_slack_meta(meta::AbstractString)
+    for dir in MNSP_DIRECTIONS
+        suffix = "|$dir"
+        endswith(meta, suffix) && return String(chop(meta; tail = length(suffix))), dir
+    end
+    return String(meta), ""
+end
 
-# The family and default direction of each NEMUnitSlack variant.
-_nem_unit_violation_family(::Union{EnergyOfferSurplusVariant, EnergyOfferDecrementalSurplusVariant}) = ("energy_offer", "up")
-_nem_unit_violation_family(::Union{EnergyOfferDeficitVariant, EnergyOfferDecrementalDeficitVariant}) = ("energy_offer", "down")
-_nem_unit_violation_family(::Union{EnergyLimitMaxAvailVariant, EnergyLimitMaxAvailOutVariant}) = ("energy_max_avail", "up")
-_nem_unit_violation_family(::EnergyLimitMaxAvailInVariant) = ("energy_max_avail", "down")
-_nem_unit_violation_family(::EnergyLimitUIGFVariant) = ("energy_uigf", "up")
-_nem_unit_violation_family(::FixedLoadSurplusVariant) = ("fixed_load", "up")
-_nem_unit_violation_family(::FixedLoadDeficitVariant) = ("fixed_load", "down")
-_nem_unit_violation_family(::UnitRampUpVariant) = ("unit_ramp", "up")
-_nem_unit_violation_family(::UnitRampDownVariant) = ("unit_ramp", "down")
-_nem_unit_violation_family(::FastStartLowerVariant) = ("fast_start_profile", "down")
-_nem_unit_violation_family(::FastStartUpperVariant) = ("fast_start_profile", "up")
+function _violation_kind(::Dict, ::Type{NEMUnitSlack}, meta::AbstractString)
+    spec = _nem_unit_slack_spec(meta)
+    return spec.family, spec.direction
+end
 
-# The family and default direction of a slack key, from its variant for `NEMUnitSlack`, `MNSPSlack`, `InterconnectorFlowSlack` and `FCASSlack`.
-_violation_kind(::Dict, ::Type{NEMUnitSlack}, meta::AbstractString) = _nem_unit_violation_family(_nem_unit_slack_variant(meta))
-_violation_kind(::Dict, ::Type{MNSPSlack}, meta::AbstractString) = _mnsp_violation_family(_mnsp_slack_variant(String(meta)))
-_violation_kind(::Dict, ::Type{FCASSlack}, meta::AbstractString) = _fcas_violation_family(_fcas_slack_variant(meta))
-_violation_kind(::Dict, ::Type{InterconnectorFlowSlack}, meta::AbstractString) =
-    _interconnector_flow_family(_interconnector_flow_variant(meta))
+function _violation_kind(::Dict, ::Type{MNSPSlack}, meta::AbstractString)
+    head, _ = _split_mnsp_slack_meta(meta)
+    kind = get(_MNSP_VIOLATION_FAMILIES, head, nothing)
+    isnothing(kind) && throw(ArgumentError("an MNSPSlack has no variant named \"$meta\""))
+    return kind
+end
+
+function _violation_kind(::Dict, ::Type{FCASSlack}, meta::AbstractString)
+    head = first(split(meta, '|'; limit = 2))
+    kind = get(_FCAS_VIOLATION_FAMILIES, head, nothing)
+    isnothing(kind) && throw(ArgumentError("an FCASSlack has no variant named \"$head\""))
+    return kind
+end
+
+function _violation_kind(::Dict, ::Type{InterconnectorFlowSlack}, meta::AbstractString)
+    meta == "surplus" && return ("interconnector_flow", "up")
+    meta == "deficit" && return ("interconnector_flow", "down")
+    throw(ArgumentError("an InterconnectorFlowSlack has no variant named \"$meta\""))
+end
+
 _violation_kind(::Dict, ::Type{AreaBalanceSlack}, meta::AbstractString) =
     meta == AREA_BALANCE_DEFICIT ? ("area_balance", "up") : ("area_balance", "down")
 _violation_kind(kinds::Dict, type::Type, ::AbstractString) = kinds[type]
@@ -60,33 +73,21 @@ function _violation_direction(::PSY.System, ::Type, ::AbstractString, ::Abstract
 end
 
 function _violation_direction(::PSY.System, ::Type{MNSPSlack}, meta::AbstractString, ::AbstractString, default::AbstractString)
-    return _mnsp_slack_direction(_mnsp_slack_variant(String(meta)), String(meta), default)
+    head, link = _split_mnsp_slack_meta(meta)
+    isempty(link) && return default
+    return startswith(head, "fixed_load|") ? "$(link)_$default" : link
 end
-
-# The link of a commercial limit, the link and default of a fixed-loading slack, and the default of a ramp.
-_mnsp_slack_direction(::Union{MNSPMaxAvailVariant, MNSPOfferVariant}, meta::String, ::AbstractString) =
-    _mnsp_link_prefix(_mnsp_slack_link(meta))
-_mnsp_slack_direction(::_MNSPFixedLoadVariant, meta::String, default::AbstractString) =
-    "$(_mnsp_link_prefix(_mnsp_slack_link(meta)))_$default"
-_mnsp_slack_direction(::_MNSPRampVariant, ::String, default::AbstractString) = default
 
 function _violation_direction(sys::PSY.System, ::Type{FCASSlack}, meta::AbstractString, name::AbstractString, default::AbstractString)
-    return _fcas_slack_direction(_fcas_slack_variant(meta), sys, _fcas_slack_row_meta(meta), name, default)
+    head, row = split(meta, '|'; limit = 2)
+    head == "joint_capacity" && return endswith(row, "_lower") ? "down" : "up"
+    if head == "joint_ramping"
+        svc = PSY.get_component(FCASService, sys, String(row))
+        device = PSY.get_component(PSY.Device, sys, name)
+        return get_bid_type(svc) == fcas_upper_regulation_service(device) ? "up" : "down"
+    end
+    return default
 end
-
-# Capacity keys end in `_lower` for the >= EnablementMin rows.
-function _fcas_slack_direction(::FCASJointCapacityVariant, ::PSY.System, row::AbstractString, ::AbstractString, ::AbstractString)
-    return endswith(row, "_lower") ? "down" : "up"
-end
-
-# Joint ramping uses the upper form for the device's upper regulation service.
-function _fcas_slack_direction(::FCASJointRampingVariant, sys::PSY.System, service::AbstractString, name::AbstractString, ::AbstractString)
-    svc = PSY.get_component(FCASService, sys, service)
-    device = PSY.get_component(PSY.Device, sys, name)
-    return get_bid_type(svc) == fcas_upper_regulation_service(device) ? "up" : "down"
-end
-
-_fcas_slack_direction(::Union{FCASMaxAvailVariant, FCASBDURampingVariant}, ::PSY.System, ::AbstractString, ::AbstractString, default::AbstractString) = default
 
 
 # The stamps at which `sys`'s generic constraint `name` is invoked.

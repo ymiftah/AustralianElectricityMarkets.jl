@@ -635,7 +635,7 @@ end
     start_date = DateTime(2025, 1, 1, 0, 0)
     date_range = start_date:Minute(5):(start_date + Hour(1))
     vname(gencon_id) = "$gencon_id@2025-01-01#1"
-    check = AustralianElectricityMarkets._check_nemde_constraint_report
+    check = AustralianElectricityMarkets.check_nemde_constraint_report
 
     # Builds from a copy of the hive whose N_PHANTOM_TEST right-hand side is `rhs`.
     function build_with_rhs(rhs)

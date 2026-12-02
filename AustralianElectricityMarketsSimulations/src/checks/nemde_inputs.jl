@@ -87,35 +87,8 @@ constraints, defaulted constraint weights in `scope`, or dropped registered-unit
 `nothing`. Throws `ArgumentError` naming the first incomplete input.
 """
 function _check_nemde_constraint_inputs(sys::PSY.System; scope::Symbol = :all)
-    missing_intervals = get_missing_constraint_intervals(sys)
-    isempty(missing_intervals) || throw(
-        ArgumentError(
-            "check_template_against_sys: missing dispatch constraint intervals: $(join(string.(missing_intervals), ", ")); " *
-                "populate DISPATCHCONSTRAINT for the requested range",
-        ),
-    )
-    defaulted_weights = filter(n -> _record_in_scope(sys, n, scope), get_defaulted_constraint_weights(sys))
-    isempty(defaulted_weights) || throw(
-        ArgumentError(
-            "check_template_against_sys: constraints with a NULL GENERICCONSTRAINTWEIGHT: $(join(defaulted_weights, ", ")); " *
-                "repopulate GENCONDATA with populate(...; force_new = true)",
-        ),
-    )
-    skipped_inputs = filter(:reason => !=(:vacuous_unknown_duid), get_skipped_constraints(sys))
-    isempty(skipped_inputs) || throw(
-        ArgumentError(
-            "check_template_against_sys: incomplete constraint inputs: $(join(skipped_inputs.constraint, ", ")); see " *
-                "get_skipped_constraints(sys) for the missing definitions and keys, and repopulate GENCONDATA and the " *
-                "SPD*CONSTRAINT tables with populate(...; force_new = true)",
-        ),
-    )
-    dropped_inputs = filter(:registered => identity, filter(:constraint => n -> _record_in_scope(sys, n, scope), get_dropped_terms(sys)))
-    isempty(dropped_inputs) || throw(
-        ArgumentError(
-            "check_template_against_sys: incomplete constraint terms: " *
-                "$(join(dropped_inputs.constraint .* ": " .* dropped_inputs.key, ", ")); see get_dropped_terms(sys), and " *
-                "build sys with every unit its constraints name",
-        ),
+    check_nemde_constraint_report(
+        sys; caller = "check_template_against_sys", in_scope = n -> _record_in_scope(sys, n, scope),
     )
     return
 end

@@ -45,129 +45,51 @@ function PSI.get_default_time_series_names(
 end
 
 
-"""
-    PSI.construct_device!(container, sys, ::PSI.ArgumentConstructStage, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model) where {T <: PSY.Storage}
-
-Argument stage for `PowerSystems.Storage` under [`AbstractNEMDispatch`](@ref). Adds area-balance
-slacks, `ActivePowerOutVariable` and `ActivePowerInVariable`, directional availability,
-fixed-loading and energy-offer slacks, ramp-rate, availability, initial-power and fixed-loading
-parameters, `ActivePowerBalance` terms, and feedforward arguments.
-
-# Returns
-`nothing`.
-"""
-function PSI.construct_device!(
-        container::PSI.OptimizationContainer,
-        sys::PSY.System,
-        ::PSI.ArgumentConstructStage,
-        model::PSI.DeviceModel{T, D},
-        network_model::PSI.NetworkModel{<:PM.AbstractActivePowerModel},
+function _add_dispatch_power_variables!(
+        container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T}, ::PSI.DeviceModel{T, D},
     ) where {T <: PSY.Storage, D <: AbstractNEMDispatch}
-    devices = PSI.get_available_components(model, sys)
-    _add_area_balance_slacks!(container, sys, network_model)
-
     PSI.add_variables!(container, PSI.ActivePowerOutVariable, devices, D())
     PSI.add_variables!(container, PSI.ActivePowerInVariable, devices, D())
-    _add_device_unit_slacks!(container, EnergyLimitMaxAvailOutVariant(), devices)
-    _add_device_unit_slacks!(container, EnergyLimitMaxAvailInVariant(), devices)
+    _add_device_unit_slacks!(container, "energy_limit|max_avail_out", devices)
+    _add_device_unit_slacks!(container, "energy_limit|max_avail_in", devices)
+    return
+end
 
-    _add_ramp_rate_parameters!(container, devices, model)
-    for param in _storage_parameters(D)
+function _add_energy_limit_parameters!(
+        container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T}, model::PSI.DeviceModel{T, <:AbstractNEMDispatch},
+    ) where {T <: PSY.Storage}
+    for param in (PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter)
         haskey(PSI.get_time_series_names(model), param) || continue
         PSI.add_parameters!(container, param, devices, model)
     end
-    _add_initial_power!(container, devices, model)
-
-    _add_fixed_load_arguments!(container, devices, model)
-
-    for variant in _ENERGY_OFFER_SLACK_VARIANTS
-        _add_energy_offer_slack_variables!(container, variant, devices)
-    end
-    PSI.add_to_expression!(
-        container,
-        PSI.ActivePowerBalance,
-        PSI.ActivePowerOutVariable,
-        devices,
-        model,
-        network_model,
-    )
-    PSI.add_to_expression!(
-        container,
-        PSI.ActivePowerBalance,
-        PSI.ActivePowerInVariable,
-        devices,
-        model,
-        network_model,
-    )
-
-    PSI.add_feedforward_arguments!(container, model, devices)
     return
 end
 
+function _add_dispatch_balance_terms!(
+        container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T},
+        model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model::PSI.NetworkModel,
+    ) where {T <: PSY.Storage}
+    PSI.add_to_expression!(container, PSI.ActivePowerBalance, PSI.ActivePowerOutVariable, devices, model, network_model)
+    PSI.add_to_expression!(container, PSI.ActivePowerBalance, PSI.ActivePowerInVariable, devices, model, network_model)
+    return
+end
 
-"""
-    PSI.construct_device!(container, sys, ::PSI.ModelConstructStage, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model) where {T <: PSY.Storage}
-
-Model stage for `PowerSystems.Storage` under [`AbstractNEMDispatch`](@ref). Adds elastic
-directional availability limits, net ramp constraints, fixed-loading constraints, feedforward
-constraints, the objective function, and requested dual containers.
-
-# Returns
-`nothing`.
-"""
-function PSI.construct_device!(
-        container::PSI.OptimizationContainer,
-        sys::PSY.System,
-        ::PSI.ModelConstructStage,
-        model::PSI.DeviceModel{T, D},
-        network_model::PSI.NetworkModel{<:PM.AbstractActivePowerModel},
-    ) where {T <: PSY.Storage, D <: AbstractNEMDispatch}
-    devices = PSI.get_available_components(model, sys)
-
-    _add_energy_limit_rows!(container, EnergyLimitMaxAvailOutVariant(), PSI.ActivePowerOutVariable, devices, model, network_model)
-    _add_energy_limit_rows!(container, EnergyLimitMaxAvailInVariant(), PSI.ActivePowerInVariable, devices, model, network_model)
+function _add_dispatch_limit_constraints!(
+        container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T},
+        model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model::PSI.NetworkModel,
+    ) where {T <: PSY.Storage}
+    _add_energy_limit_rows!(container, "energy_limit|max_avail_out", PSI.ActivePowerOutVariable, devices, model, network_model)
+    _add_energy_limit_rows!(container, "energy_limit|max_avail_in", PSI.ActivePowerInVariable, devices, model, network_model)
     PSI.add_constraints!(container, PSI.RampConstraint, PSI.ActivePowerOutVariable, devices, model, network_model)
     PSI.add_constraints!(container, NEMUnitConstraint, devices, model, network_model)
-
-    PSI.add_feedforward_constraints!(container, model, devices)
-    PSI.objective_function!(container, devices, model, PSI.get_network_formulation(network_model))
-    PSI.add_constraint_dual!(container, sys, model)
     return
 end
 
-
-"""
-    PSI.objective_function!(container, devices, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_formulation) where {T <: PSY.Storage}
-
-Adds `GEN` and `LOAD` energy offer band variables, constraints, and costs for `devices`, and prices
-their directional availability, fixed-loading, and offer-mismatch slacks in the objective. Throws
-`ArgumentError` if a storage device carries an energy offer on only one side.
-
-# Returns
-`nothing`.
-"""
-function PSI.objective_function!(
-        container::PSI.OptimizationContainer,
-        devices::IS.FlattenIteratorWrapper{T},
-        model::PSI.DeviceModel{T, D},
-        ::Type{<:PM.AbstractPowerModel},
-    ) where {T <: PSY.Storage, D <: AbstractNEMDispatch}
-    _check_energy_offer_sides(devices)
-    foreach(side -> _add_energy_offer_bands!(container, devices, model, side), _energy_offer_sides(T))
-    _add_device_unit_slack_costs!(container, EnergyLimitMaxAvailOutVariant(), devices)
-    _add_device_unit_slack_costs!(container, EnergyLimitMaxAvailInVariant(), devices)
-    _add_fixed_load_costs!(container, devices, T)
-    for variant in _ENERGY_OFFER_SLACK_VARIANTS
-        _add_energy_offer_slack_costs!(container, variant, devices)
-    end
+function _add_energy_limit_slack_costs!(container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{<:PSY.Storage})
+    _add_device_unit_slack_costs!(container, "energy_limit|max_avail_out", devices)
+    _add_device_unit_slack_costs!(container, "energy_limit|max_avail_in", devices)
     return
 end
-
-
-# Both formulations read live raw availability, independently of their ramp reference.
-_storage_parameters(::Type{<:AbstractNEMDispatch}) = (
-    PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter,
-)
 
 
 """
@@ -192,7 +114,7 @@ function PSI.add_constraints!(
     in_ = PSI.get_variable(container, PSI.ActivePowerInVariable(), T)
     _add_nem_ramp_constraints!(
         container, T, devices, (name, t) -> out[name, t] - in_[name, t],
-        names -> _ramp_base_accessor(container, D, T, names, nothing),
+        names -> _ramp_base_accessor(container, T, names),
     )
     return
 end

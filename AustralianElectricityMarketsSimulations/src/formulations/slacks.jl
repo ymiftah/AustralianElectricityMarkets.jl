@@ -13,14 +13,6 @@ function PSI.convert_result_to_natural_units(::Type{<:_NATURAL_UNIT_SLACKS})
 end
 
 
-# The AEMO CVP factor each unit slack variant is priced at.
-_nem_unit_slack_cvp(::_EnergyOfferVariant) = ENERGY_OFFER_CVP_FACTOR
-_nem_unit_slack_cvp(variant::_EnergyLimitVariant) = _energy_limit_cvp(variant)
-_nem_unit_slack_cvp(::_FixedLoadVariant) = FIXED_LOADING_CVP_FACTOR
-_nem_unit_slack_cvp(::_UnitRampVariant) = UNIT_RAMP_CVP_FACTOR
-_nem_unit_slack_cvp(::_FastStartVariant) = FAST_START_CVP_FACTOR
-
-
 """
     _add_slack_variables!(container, var_type, T, names, time_steps; meta, label = string(nameof(var_type)))
 
@@ -52,7 +44,7 @@ end
 
 
 """
-    _add_cvp_slack!(container, var_type, T, names, time_steps, cvp_factor; meta, label, rate = nothing)
+    _add_cvp_slack!(container, var_type, T, names, time_steps, cvp_factor; meta, label)
 
 Builds the slack variables of [`_add_slack_variables!`](@ref) and prices them in the objective at
 `cvp_factor` times the Market Price Cap of the build's initial interval ([`_add_mpc_penalty!`](@ref)), in
@@ -113,71 +105,67 @@ end
 
 
 """
-    _add_unit_slack_variables!(container, variant, T, names, time_steps)
+    _add_unit_slack_variables!(container, meta, T, names, time_steps)
 
-Builds the [`NEMUnitSlack`](@ref) variables of `variant` for `names` of `T`, keyed by the variant's meta.
+Builds the [`NEMUnitSlack`](@ref) variables of `meta` for `names` of `T`, keyed by `meta`.
 
 # Returns
 The slack variable container.
 """
 function _add_unit_slack_variables!(
-        container::PSI.OptimizationContainer, variant, ::Type{T}, names, time_steps,
+        container::PSI.OptimizationContainer, meta::AbstractString, ::Type{T}, names, time_steps,
     ) where {T}
-    return _add_slack_variables!(
-        container, NEMUnitSlack, T, names, time_steps;
-        meta = _nem_unit_slack_meta(variant), label = _nem_unit_slack_label(variant),
-    )
+    spec = _nem_unit_slack_spec(meta)
+    return _add_slack_variables!(container, NEMUnitSlack, T, names, time_steps; meta, label = spec.label)
 end
 
 
 """
-    _add_unit_slack_penalty!(container, variant, T, names)
+    _add_unit_slack_penalty!(container, meta, T, names)
 
-Prices the [`NEMUnitSlack`](@ref) variables of `variant` for `names` of `T` at the variant's CVP factor
+Prices the [`NEMUnitSlack`](@ref) variables of `meta` for `names` of `T` at the variant's CVP factor
 times the Market Price Cap ([`_add_mpc_penalty!`](@ref)).
 
 # Returns
 `nothing`.
 """
-function _add_unit_slack_penalty!(container::PSI.OptimizationContainer, variant, ::Type{T}, names) where {T}
-    _add_mpc_penalty!(
-        container, NEMUnitSlack, T, names, _nem_unit_slack_cvp(variant); meta = _nem_unit_slack_meta(variant),
-    )
+function _add_unit_slack_penalty!(container::PSI.OptimizationContainer, meta::AbstractString, ::Type{T}, names) where {T}
+    _add_mpc_penalty!(container, NEMUnitSlack, T, names, _nem_unit_slack_spec(meta).cvp; meta)
     return
 end
 
 
 """
-    _add_device_unit_slacks!(container, variant, devices)
+    _add_device_unit_slacks!(container, meta, devices)
 
-Builds the [`NEMUnitSlack`](@ref) variables of `variant` for `devices`, or nothing when `devices` is empty.
+Builds the [`NEMUnitSlack`](@ref) variables of `meta` for `devices`, or nothing when `devices` is empty.
 
 # Returns
 `nothing`.
 """
 function _add_device_unit_slacks!(
-        container::PSI.OptimizationContainer, variant,
+        container::PSI.OptimizationContainer, meta::AbstractString,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
     isempty(devices) && return
-    _add_unit_slack_variables!(container, variant, T, PSY.get_name.(devices), PSI.get_time_steps(container))
+    _add_unit_slack_variables!(container, meta, T, PSY.get_name.(devices), PSI.get_time_steps(container))
     return
 end
 
 
 """
-    _add_device_unit_slack_costs!(container, variant, devices)
+    _add_device_unit_slack_costs!(container, meta, devices)
 
-Prices the [`NEMUnitSlack`](@ref) variables of `variant` for `devices`, or nothing when `devices` is empty.
+Prices the [`NEMUnitSlack`](@ref) variables of `meta` for `devices`, or nothing when `devices` is empty.
 
 # Returns
 `nothing`.
 """
 function _add_device_unit_slack_costs!(
-        container::PSI.OptimizationContainer, variant,
+        container::PSI.OptimizationContainer, meta::AbstractString,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
     isempty(devices) && return
-    _add_unit_slack_penalty!(container, variant, T, PSY.get_name.(devices))
+    _add_unit_slack_penalty!(container, meta, T, PSY.get_name.(devices))
     return
 end
