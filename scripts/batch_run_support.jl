@@ -26,10 +26,6 @@ function package_source_files(root)
     return files
 end
 
-function package_source_hashes(root)
-    return Dict(relpath(path, root) => bytes2hex(sha256(read(path))) for path in package_source_files(root))
-end
-
 # Copies each package file under `output` and returns the hashes of the bytes copied, reading each file once.
 function snapshot_package_sources(root, output)
     hashes = Dict{String, String}()

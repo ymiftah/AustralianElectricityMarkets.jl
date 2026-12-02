@@ -269,7 +269,7 @@ end
     sys = NEM_DISPATCH_SYS
     checked, wrong = 0, String[]
     for device in PSY.get_components(PSY.StaticInjection, sys)
-        cost = AustralianElectricityMarkets._nem_offer_cost(device)
+        cost = AustralianElectricityMarkets.nem_offer_cost(device)
         isnothing(cost) && continue
         for bid in AustralianElectricityMarkets.get_energy_bids(cost)
             side = AustralianElectricityMarkets._energy_offer_side(bid.direction)
@@ -285,5 +285,5 @@ end
     end
     @test checked > 0
     @test isempty(wrong)
-    @test any(d -> d isa InterruptiblePowerLoad && !isempty(AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(d))), PSY.get_components(PSY.StaticInjection, sys))
+    @test any(d -> d isa InterruptiblePowerLoad && !isempty(AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))), PSY.get_components(PSY.StaticInjection, sys))
 end

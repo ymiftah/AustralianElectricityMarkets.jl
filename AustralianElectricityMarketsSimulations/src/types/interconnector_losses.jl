@@ -4,20 +4,12 @@
 """
     NEMInterconnectorLoss
 
-Device formulation for `PSY.AreaInterchange` that apportions the attached
-[`InterconnectorLossModel`](@ref)'s segment losses between its two areas. Supports
-`PSI.AreaBalancePowerModel` only, matching NEMDE's regional balance; other network models,
-missing or ambiguous loss models and concave curves throw `ArgumentError`. The demand term of each
-interval's loss factor is read from the interchange's `"loss_demand_coefficient"` series
-(written by [`nem_system`](@ref AustralianElectricityMarkets.nem_system)) as a [`LossDemandCoefficientParameter`](@ref).
-
-# Notes
-Loss follows the breakpoint interpolation at every price sign: segments fill contiguously from
-the first breakpoint, enforced by binary fill indicators when an interconnector has more than one
-segment. The breakpoint range also bounds flow, with a warning when it is narrower than the
-device's static flow limits. Flow-limit rows always carry priced slacks; the device model's
-`use_slacks` does not apply to them. Slack penalties and MNSP band costs are objective terms only,
-not part of any PowerSimulations cost expression.
+Device formulation for `PSY.AreaInterchange` under `PSI.AreaBalancePowerModel` that apportions
+piecewise-linear segment losses from each interchange's [`InterconnectorLossModel`](@ref) and
+[`LossDemandCoefficientParameter`](@ref) between its endpoint areas, with always-enabled priced
+flow slacks and MNSP link offers. Unsupported network models, missing or ambiguous loss models,
+and concave loss curves throw `ArgumentError`; slack penalties and MNSP band costs enter the
+objective directly.
 """
 struct NEMInterconnectorLoss <: PSI.AbstractBranchFormulation end
 
@@ -25,11 +17,9 @@ struct NEMInterconnectorLoss <: PSI.AbstractBranchFormulation end
 """
     NEMInterconnectorLossless
 
-Device formulation for `PSY.AreaInterchange` with the same flow variable, flow limits and priced
-flow slacks as [`NEMInterconnectorLoss`](@ref), and the balance terms only: `-flow` at the from area and
-`+flow` at the to area. It
-has no loss variables, loss curve or MNSP link offers, so an MNSP is a regulated flow within its
-limits. Supports `PSI.AreaBalancePowerModel` only; other network models throw `ArgumentError`.
+Lossless `PSY.AreaInterchange` formulation under `PSI.AreaBalancePowerModel` with flow variables,
+static flow limits, always-enabled priced flow slacks, and `-flow`/`+flow` area balance terms.
+Unsupported network models throw `ArgumentError`.
 """
 struct NEMInterconnectorLossless <: PSI.AbstractBranchFormulation end
 
@@ -37,14 +27,20 @@ struct NEMInterconnectorLossless <: PSI.AbstractBranchFormulation end
 const _NEMInterchangeFormulation = Union{NEMInterconnectorLoss, NEMInterconnectorLossless}
 
 
-"An interconnector's total loss at one timestep, in MW per-unit of base power."
+"""
+    InterconnectorLossVariable
+
+Variable type for an interconnector's total loss at one timestep, in system-base per-unit.
+"""
 struct InterconnectorLossVariable <: PSI.VariableType end
 
 
 """
-One loss-curve segment's flow allocation for one interconnector at one timestep, in MW per-unit.
-Indexed `(interconnector name, segment label, t)`; the segment axis is sized to the largest
-interconnector's segment count, and a smaller interconnector's unused cells are fixed to `0.0`.
+    InterconnectorLossSegmentVariable
+
+Variable type for one loss-curve segment's flow allocation on an interconnector at one timestep,
+in system-base per-unit. Indexed `(interconnector name, segment label, t)`, with unused segment
+cells for interconnectors with fewer segments bounded to `0.0`.
 """
 struct InterconnectorLossSegmentVariable <: PSI.VariableType end
 
@@ -67,9 +63,11 @@ struct InterconnectorLossConstraint <: PSI.ConstraintType end
 
 
 """
-Binary: segment `s` of an interconnector's loss curve is completely filled at one timestep. Indexed
-`(interconnector name, segment label, t)`, with labels `1:(max segments - 1)`; cells beyond an
-interconnector's own `segments - 1` appear in no constraint.
+    InterconnectorLossSegmentFullVariable
+
+Binary variable type indicating that segment `s` of an interconnector's loss curve is completely
+filled at one timestep. Indexed `(interconnector name, segment label, t)` for labels
+`1:(max segments - 1)`.
 """
 struct InterconnectorLossSegmentFullVariable <: PSI.VariableType end
 

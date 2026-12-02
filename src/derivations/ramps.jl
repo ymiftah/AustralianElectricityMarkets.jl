@@ -22,14 +22,14 @@ end
 """
     effective_regulation_max_avail(bid_max_avail::Float64, telemetry_max_avail::Float64) -> Float64
 
-A regulation service's effective maximum availability: the lesser of the bid `MAXAVAIL` and the
-telemetered value, `DISPATCHLOAD.RAISEREGAVAILABILITY` or `LOWERREGAVAILABILITY`, which AEMO already
-publishes as the minimum of the two. A `NaN` bid availability leaves the telemetered value, and a
-`NaN` telemetered value means the interval has no row and stays `NaN`.
+A regulation service's effective maximum availability: the lesser of `bid_max_avail` and
+`telemetry_max_avail`. Returns `telemetry_max_avail` when `bid_max_avail` is `NaN`, and `NaN`
+when `telemetry_max_avail` is `NaN`.
 
 # Arguments
-- `bid_max_avail`: the regulation FCAS bid `MAXAVAIL`, MW, `NaN` when the bid has none.
-- `telemetry_max_avail`: the telemetered regulation availability, MW, `NaN` at an interval with no row.
+- `bid_max_avail`: the regulation FCAS bid `MAXAVAIL`, MW, `NaN` when absent.
+- `telemetry_max_avail`: the telemetered regulation availability (`RAISEREGAVAILABILITY` or
+  `LOWERREGAVAILABILITY`), MW, `NaN` at an interval with no row.
 
 # Returns
 A `Float64` in MW.

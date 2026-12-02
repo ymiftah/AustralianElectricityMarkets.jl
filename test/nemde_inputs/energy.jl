@@ -23,10 +23,10 @@ function _check_referred_energy_offers(sys)
     AEM = AustralianElectricityMarkets
     checked = Dict(AEM.OfferSide.GEN => 0, AEM.OfferSide.LOAD => 0)
     for device in AEM._bidding_devices(sys)
-        cost = AEM._nem_offer_cost(device)
+        cost = AEM.nem_offer_cost(device)
         isnothing(cost) && continue
         for side in AEM.energy_offer_sides(device)
-            bid = AEM._energy_bid(cost, side)
+            bid = AEM.energy_bid(cost, side)
             isnothing(bid) && continue
             direction = side == AEM.OfferSide.LOAD ? AEM.BidDirection.LOAD : AEM.BidDirection.GEN
             raw = PowerSystems.get_time_series_values(
@@ -55,7 +55,7 @@ end
     # Distinct factors per side, so a swap of the two would change the expected prices.
     _strip_energy_offers!(sys)
     for device in AEM._bidding_devices(sys)
-        isnothing(AEM._nem_offer_cost(device)) && continue
+        isnothing(AEM.nem_offer_cost(device)) && continue
         registration = AEM.get_registration(device)
         AEM.set_registration!(
             device,
@@ -77,7 +77,7 @@ end
     sys = deepcopy(_EN_SYS)
     _strip_energy_offers!(sys)
     gen = PowerSystems.get_component(PowerSystems.ThermalStandard, sys, "ER01")
-    AEM._nem_unit_data(gen).offer = AEM.NEMOfferCost(;
+    AEM.nem_unit_data(gen).offer = AEM.NEMOfferCost(;
         energy = [
             AEM.NEMEnergyBid(;
                 direction = AEM.BidDirection.GEN,
@@ -104,12 +104,12 @@ end
         remove_series_and_forecast!(sys, gen, name(:trapezium))
         PowerSystems.add_time_series!(sys, gen, AEM.single_series(name(:trapezium), first(stamps), fill((0.0, 10.0, 90.0, 100.0), length(stamps)), Minute(5)))
         AEM._set_fcas_bid!(
-            AEM._nem_offer_cost(gen),
+            AEM.nem_offer_cost(gen),
             AEM.NEMFCASBid(;
                 service = AEM.BidType.RAISE6SEC, direction,
-                offer_curves = AEM._series_key(gen, name(:offer_curves)),
-                max_avail = AEM._series_key(gen, name(:max_avail)),
-                trapezium = AEM._series_key(gen, name(:trapezium)),
+                offer_curves = _series_key(gen, name(:offer_curves)),
+                max_avail = _series_key(gen, name(:max_avail)),
+                trapezium = _series_key(gen, name(:trapezium)),
             ),
         )
     end

@@ -14,7 +14,7 @@ end
     @test PowerSystems.get_time_series_counts(sys2) == PowerSystems.get_time_series_counts(sys)
     @test dispatch_intervals(sys2) == dispatch_intervals(sys)
     @test get_build_report(sys2) == get_build_report(sys)
-    @test isnothing(AEM_._check_nemde_availability(sys2))
+    @test isnothing(AEM_.check_nemde_availability(sys2))
     series_names(d) = sort([get_name(k) for k in get_time_series_keys(d) if get_time_series_type(k) === SingleTimeSeries])
     read(d) = [get_time_series_values(SingleTimeSeries, d, n; ignore_scaling_factors = true) for n in series_names(d)]
     @test all(get_components(StaticInjection, sys)) do device
@@ -27,7 +27,7 @@ end
     prices(s, f) = sort(
         [
             (get_name(d), string(hasproperty(b, :service) ? b.service : b.direction), b.band_prices) for d in AEM_.nem_dispatch_devices(s)
-                for c in (AEM_._nem_offer_cost(d),) if !isnothing(c) for b in f(c)
+                for c in (AEM_.nem_offer_cost(d),) if !isnothing(c) for b in f(c)
         ]; by = string,
     )
     @test !isempty(prices(sys, AEM_.get_fcas_bids))
@@ -39,12 +39,12 @@ end
     sys = deepcopy(_ST_SYS)
     device = first(AustralianElectricityMarkets.nem_dispatch_devices(sys))
     PowerSystems.set_available!(device, false)
-    err = (@test_throws ArgumentError AustralianElectricityMarkets._check_nemde_availability(sys)).value
+    err = (@test_throws ArgumentError AustralianElectricityMarkets.check_nemde_availability(sys)).value
     @test occursin("made unavailable: $(nameof(typeof(device))) $(PowerSystems.get_name(device))", err.msg)
     PowerSystems.set_available!(device, true)
-    @test isnothing(AustralianElectricityMarkets._check_nemde_availability(sys))
+    @test isnothing(AustralianElectricityMarkets.check_nemde_availability(sys))
     # A system without NEMDE inputs carries no recorded availability.
-    @test_throws ArgumentError AustralianElectricityMarkets._check_nemde_availability(nem_system(nemde_test_db(), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE))
+    @test_throws ArgumentError AustralianElectricityMarkets.check_nemde_availability(nem_system(nemde_test_db(), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE))
     # A build report written before unavailable_constraints throws instead of a KeyError.
     delete!(PowerSystems.get_ext(sys)["build_report"], "unavailable_constraints")
     @test_throws ArgumentError get_build_report(sys)

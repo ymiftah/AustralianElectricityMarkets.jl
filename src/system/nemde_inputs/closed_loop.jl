@@ -1,9 +1,18 @@
 # The state-dependent NEMDE inputs of one interval for a given starting output, computed by the same writer
 # code that derives them from AEMO's observed state. A closed-loop run reads them each step.
 
-# The kind of a state-dependent series: `kind` is `:ramp` (`flag` set for the up rate), `:fixed_load` (`flag` set for the
-# target, clear for the invocation), `:fcas_offer` (`flag` is `decremental`) or `:fcas_ramping`; `bid_type` is the FCAS market.
-struct _ClosedLoopFamily
+"""
+    ClosedLoopFamily
+
+The kind of a state-dependent NEMDE input series, see [`closed_loop_family`](@ref).
+
+# Fields
+- `kind::Symbol`: `:ramp`, `:fixed_load`, `:fcas_offer` or `:fcas_ramping`.
+- `flag::Bool`: the up rate for `:ramp`, the target (rather than the invocation) for `:fixed_load`, the decremental
+  side for `:fcas_offer`; unused for `:fcas_ramping`.
+- `bid_type::BidType`: the FCAS market of an FCAS family.
+"""
+struct ClosedLoopFamily
     kind::Symbol
     flag::Bool
     bid_type::BidType
@@ -12,31 +21,41 @@ end
 # The family of each state-dependent series name; the other series have none.
 function _closed_loop_families()
     none = first(instances(BidType))
-    families = Dict{String, _ClosedLoopFamily}(
-        NEM_SERIES.ramp_up_rate => _ClosedLoopFamily(:ramp, true, none),
-        NEM_SERIES.ramp_down_rate => _ClosedLoopFamily(:ramp, false, none),
-        NEM_STATE_INPUT_SERIES.fixed_load => _ClosedLoopFamily(:fixed_load, true, none),
-        NEM_STATE_INPUT_SERIES.fixed_load_invoked => _ClosedLoopFamily(:fixed_load, false, none),
+    families = Dict{String, ClosedLoopFamily}(
+        NEM_SERIES.ramp_up_rate => ClosedLoopFamily(:ramp, true, none),
+        NEM_SERIES.ramp_down_rate => ClosedLoopFamily(:ramp, false, none),
+        NEM_STATE_INPUT_SERIES.fixed_load => ClosedLoopFamily(:fixed_load, true, none),
+        NEM_STATE_INPUT_SERIES.fixed_load_invoked => ClosedLoopFamily(:fixed_load, false, none),
     )
     for bid_type in instances(BidType), decremental in (false, true)
-        families[fcas_effective_series_name(bid_type, decremental)] = _ClosedLoopFamily(:fcas_offer, decremental, bid_type)
-        families[fcas_ramping_series_name(bid_type)] = _ClosedLoopFamily(:fcas_ramping, false, bid_type)
+        families[fcas_effective_series_name(bid_type, decremental)] = ClosedLoopFamily(:fcas_offer, decremental, bid_type)
+        families[fcas_ramping_series_name(bid_type)] = ClosedLoopFamily(:fcas_ramping, false, bid_type)
     end
     return families
 end
 
 const _CLOSED_LOOP_FAMILIES = _closed_loop_families()
 
-_closed_loop_family(name::AbstractString) = get(_CLOSED_LOOP_FAMILIES, name, nothing)
+"""
+    closed_loop_family(series_name) -> Union{Nothing, ClosedLoopFamily}
+
+The [`ClosedLoopFamily`](@ref) of the NEMDE input series `series_name`, or `nothing` when the series does not depend
+on the unit's starting state.
+
+# Arguments
+- `series_name`: the name of a NEMDE input series.
+
+# Returns
+`Union{Nothing, ClosedLoopFamily}`.
+"""
+closed_loop_family(name::AbstractString) = get(_CLOSED_LOOP_FAMILIES, name, nothing)
 
 
 """
     is_state_dependent_input(series_name) -> Bool
 
-Whether the NEMDE input series `series_name` is derived from the unit's starting state, so a closed-loop
-run recomputes it each interval with [`closed_loop_input`](@ref): the ramp rates (state-dependent for a
-storage device), the fixed loading and its invocation, the effective FCAS offers and the regulation ramping
-limits.
+Returns whether `series_name` is a state-dependent NEMDE input series: ramp rates,
+fixed-loading target and invocation, effective FCAS offers, or regulation ramping limits.
 
 # Arguments
 - `series_name`: the name of a NEMDE input series.
@@ -44,7 +63,7 @@ limits.
 # Returns
 `Bool`.
 """
-is_state_dependent_input(series_name::AbstractString) = !isnothing(_closed_loop_family(series_name))
+is_state_dependent_input(series_name::AbstractString) = !isnothing(closed_loop_family(series_name))
 
 
 # The storage ramp inputs of one device over the System's range, as `_storage_ramp_at` reads them.
@@ -166,10 +185,23 @@ function _fcas_inputs!(inputs::ClosedLoopInputs, bid_type::BidType)
 end
 
 
-# The effective FCAS offers `(gen, load)` and regulation ramping limits of the device in `bid_type` at the interval
-# beginning at `t` when it starts the interval at `initial_mw`, or `nothing` when it does not offer the market. One call
-# serves both offer sides and the ramping limits of the market.
-function _closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t::DateTime, initial_mw::Real)
+"""
+    closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t, initial_mw) -> Union{Nothing, Tuple}
+
+The effective FCAS offers `(gen, load)` and the regulation ramping limits of the device in the market `bid_type`, at
+the interval beginning at `t` when it starts the interval at `initial_mw`. One call serves both offer sides and the
+ramping limits; [`closed_loop_fcas_select`](@ref) picks one series from the result.
+
+# Arguments
+- `inputs`: the device's [`ClosedLoopInputs`](@ref).
+- `bid_type`: the FCAS market.
+- `t`: the first timestamp of the interval.
+- `initial_mw`: the unit's starting output, MW.
+
+# Returns
+`((gen, load), ramping)`, or `nothing` when the device does not offer the market.
+"""
+function closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t::DateTime, initial_mw::Real)
     i = inputs.index[t]
     market = _fcas_inputs!(inputs, bid_type)
     isnothing(market) && return nothing
@@ -182,30 +214,32 @@ end
 """
     closed_loop_input(inputs::ClosedLoopInputs, series_name, t, initial_mw) -> Union{Nothing, Any}
     closed_loop_input(device, series_name, t, initial_mw, base) -> Union{Nothing, Any}
+    closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t, initial_mw) -> Union{Nothing, Any}
 
-The value of the state-dependent NEMDE input `series_name` of the device at the interval beginning at `t` when the
-unit starts the interval at `initial_mw`, in the units and element type `nem_system` writes the series in. It
-evaluates the writer's rules for that interval with the closed-loop state: `initial_mw` and the observed dispatch
-mode and time in mode.
+Evaluates the state-dependent NEMDE input `series_name` (or `family`) at interval `t` for
+starting output `initial_mw` and the device's observed dispatch mode and time in mode, in the
+units and element type written by [`nem_system`](@ref).
 
 # Arguments
-- `inputs`: the device's [`ClosedLoopInputs`](@ref); the second form builds them for one call.
-- `series_name`: the series name, see [`is_state_dependent_input`](@ref).
-- `t`: the first timestamp of the interval.
-- `initial_mw`: the unit's starting output, MW.
+- `inputs`: precomputed [`ClosedLoopInputs`](@ref) of the device.
+- `device`: NEMDE device (the second method constructs [`ClosedLoopInputs`](@ref) for one call).
+- `series_name`: name of the NEMDE input series (see [`is_state_dependent_input`](@ref)).
+- `family`: [`ClosedLoopFamily`](@ref) of the series.
+- `t`: first timestamp of the interval.
+- `initial_mw`: starting output of the unit, MW.
+- `base`: system base power, MVA.
 
 # Returns
-The series value, or `nothing` when the series does not depend on the state for the device (a ramp rate of a
-non-storage device, a series name that is not state-dependent, an FCAS market the device does not offer).
+The series value, or `nothing` when the series is not state-dependent for the device (such as
+ramp rates on a non-storage device, an unrelated series name, or an unoffered FCAS market).
 """
 function closed_loop_input(inputs::ClosedLoopInputs, series_name::AbstractString, t::DateTime, initial_mw::Real)
-    family = _closed_loop_family(series_name)
+    family = closed_loop_family(series_name)
     isnothing(family) && return nothing
-    return _closed_loop_input(inputs, family, t, initial_mw)
+    return closed_loop_input(inputs, family, t, initial_mw)
 end
 
-# The value of the series of `family`; the FCAS families read `_closed_loop_fcas_values`.
-function _closed_loop_input(inputs::ClosedLoopInputs, family::_ClosedLoopFamily, t::DateTime, initial_mw::Real)
+function closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t::DateTime, initial_mw::Real)
     kind = family.kind
     device = inputs.device
     i = inputs.index[t]
@@ -221,12 +255,24 @@ function _closed_loop_input(inputs::ClosedLoopInputs, family::_ClosedLoopFamily,
         step = _fixed_load_step_at(fixed.gen[i], fixed.load[i], state, device isa PSY.Storage)
         return family.flag ? step.target / inputs.base : (step.invoked ? 1.0 : 0.0)
     end
-    return _closed_loop_fcas_select(_closed_loop_fcas_values(inputs, family.bid_type, t, initial_mw), family)
+    return closed_loop_fcas_select(closed_loop_fcas_values(inputs, family.bid_type, t, initial_mw), family)
 end
 
-# The series of an FCAS `family` from the values of its market: the ramping limits, or the offer of its side.
-_closed_loop_fcas_select(::Nothing, ::_ClosedLoopFamily) = nothing
-function _closed_loop_fcas_select(values, family::_ClosedLoopFamily)
+"""
+    closed_loop_fcas_select(values, family::ClosedLoopFamily)
+
+The series of the FCAS `family` from the [`closed_loop_fcas_values`](@ref) of its market: the ramping limits, or the
+offer of its side.
+
+# Arguments
+- `values`: the result of `closed_loop_fcas_values`, or `nothing`.
+- `family`: an `:fcas_offer` or `:fcas_ramping` family.
+
+# Returns
+The series value, or `nothing` when `values` is `nothing`.
+"""
+closed_loop_fcas_select(::Nothing, ::ClosedLoopFamily) = nothing
+function closed_loop_fcas_select(values, family::ClosedLoopFamily)
     family.kind == :fcas_ramping && return values[2]
     return values[1][family.flag ? 2 : 1]
 end

@@ -9,7 +9,7 @@
     date_range = start_date:Minute(5):(start_date + Minute(30))
     grid = collect(date_range)[1:(end - 1)]
 
-    @testset "set_interconnector_flow_limits!" begin
+    @testset "attach_interconnector_flow_limits!" begin
         # DISPATCHINTERCONNECTORRES is absent from the shared mock hive: write it to its own.
         limits_dir = mktempdir()
         let ddb = DuckDB.DB(), conn = DuckDB.connect(ddb)
@@ -41,7 +41,7 @@
         @test nrow(rows) == 3 * length(grid) - 1
 
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        set_interconnector_flow_limits!(sys, limits_db, date_range)
+        attach_interconnector_flow_limits!(sys, limits_db, date_range)
         # The values of the interchange's flow limit `field` (:from_to_limit or :to_from_limit), in MW.
         function series(name, field)
             ic = get_component(AreaInterchange, sys, name)

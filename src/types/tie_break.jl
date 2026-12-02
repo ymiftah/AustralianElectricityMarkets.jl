@@ -1,14 +1,13 @@
 """
-    EnergyTieBreak(; name, available = true, ext = Dict{String, Any}(), internal = InfrastructureSystemsInternal())
+    EnergyTieBreak(; name, available = true, ext = Dict{String, Any}(),
+        internal = InfrastructureSystemsInternal())
 
-The anchor of the energy tie-break rows: the `add_service!` join between the tie-break and the units
-whose price-tied energy bands it dispatches pro rata. Carries no time series of its own; each unit's
-band scales live on the unit.
+Service component grouping units participating in pro-rata energy tie-breaking.
 
 # Fields
 - `name`: the service name.
-- `available`: whether it is enforced.
-- `ext`: unused, reserved.
+- `available`: whether the service is active.
+- `ext`: free-form metadata dictionary.
 - `internal`: `InfrastructureSystems` bookkeeping.
 """
 mutable struct EnergyTieBreak <: PSY.Service
@@ -54,7 +53,6 @@ const TIE_BREAK_CVP_FACTOR = 1.0e-6
 """
     TIE_BREAK_SERVICE_NAME
 
-Name of the [`EnergyTieBreak`](@ref) service that [`nem_system`](@ref) attaches, and of the
-tie-break service model that the NEM dispatch model set registers for it.
+Name of the [`EnergyTieBreak`](@ref) service attached by [`nem_system`](@ref).
 """
 const TIE_BREAK_SERVICE_NAME = "energy_tie_break"

@@ -68,8 +68,8 @@ end
     _get_legacy_archive(table_name::String, year::Int, month::Int; open_archive = _open_monthly_archive) -> Vector{String}
 
 Extract `table_name`'s `PUBLIC_DVD_<table>_<yyyymm>010000.zip` from the month's monolithic archive
-into a temporary file, reading only that entry. Returns its path (caller deletes it). Throws
-[`MissingDataError`](@ref) when the archive has no entry for the table.
+into a temporary file, reading only that entry. Returns a 1-element vector containing its path
+(caller deletes it). Throws [`MissingDataError`](@ref) when the archive has no entry for the table.
 """
 function _get_legacy_archive(
         table_name::String, year::Int, month::Int;
@@ -81,7 +81,7 @@ function _get_legacy_archive(
     isnothing(entry) && throw(
         MissingDataError("$member is not in the MMSDM_$(year)_$(lpad(month, 2, '0')).zip archive")
     )
-    tmp_zip = tempname(_local_tmp_dir()) * ".zip"
+    tmp_zip = tempname(local_tmp_dir()) * ".zip"
     write(tmp_zip, zip_readentry(reader, zip_names(reader)[entry]))
     return [tmp_zip]
 end
@@ -123,7 +123,8 @@ function populate_legacy_archive(
         )
     end
     source = get_table(db, table_name)
-    return populate(source, start_date:Month(1):end_date; force_new, fetch_archive = _get_legacy_archive)
+    months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
+    return populate(source, months; force_new, fetch_archive = _get_legacy_archive)
 end
 
 function populate_legacy_archive(

@@ -36,27 +36,25 @@ end
 """
     _set_constraint_availability!(sys::PSY.System) -> Nothing
 
-Sets each `GenericConstraint` of `sys` unavailable when it cannot bind over the dispatch intervals of `sys`:
-`:never_invoked` when its invoked series is zero at every interval (or its static `invoked::Bool` is `false`),
-else `:no_available_device` when it has contributing devices and none is available. The unavailable constraints
-are recorded in the build report, as [`get_unavailable_constraints`](@ref) reports them. A repeat call re-decides
-every constraint and replaces the recorded rows; it never makes an unavailable constraint available again.
-Device availability must be final before the call.
+Marks each `GenericConstraint` of `sys` unavailable when it is never invoked over the dispatch
+intervals (`:never_invoked`) or has contributing devices of which none is available
+(`:no_available_device`), and records the results in the build report
+([`get_unavailable_constraints`](@ref)). Repeat calls re-evaluate every constraint and replace
+the recorded rows without re-enabling previously unavailable constraints.
 
 # Arguments
-- `sys`: the system built by [`nem_system`](@ref).
+- `sys`: the `System` to update.
 
 # Returns
 `nothing`.
 """
-function _set_constraint_availability!(sys::PSY.System)
+function _set_constraint_availability!(sys::PSY.System; index = _contributing_device_index(sys))
     stamps = _dispatch_interval_stamps(sys)
     # A series of one point has no dispatch interval, so no constraint is decided.
     isempty(stamps) && return
     constraints = sort!(collect(PSY.get_components(GenericConstraint, sys)); by = PSY.get_name)
     isempty(constraints) && return
     rows = @NamedTuple{constraint::String, reason::String}[]
-    index = _contributing_device_index(sys)
     for constraint in constraints
         reason = _constraint_unavailable_reason(index, constraint, stamps)
         isnothing(reason) && continue

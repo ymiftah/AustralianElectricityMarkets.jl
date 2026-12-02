@@ -128,20 +128,12 @@ function _bid_pair(x)
     return x
 end
 
-function Base.:(==)(a::NEMTelemetry, b::NEMTelemetry)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMTelemetry))
-end
-
-function Base.hash(a::NEMTelemetry, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMTelemetry)), h)
-end
-
 
 """
-    NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0)
+    NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0, previous_target = 0.0)
 
 AEMO's published unit state from `DISPATCHLOAD`, in natural units: the output at the start of the
-interval, the fast-start dispatch mode and the time in that mode. Each field is a static value or a key of the
+interval, the fast-start dispatch mode and the time in that mode, and the previous interval's target. Each field is a static value or a key of the
 time series that holds it on the unit.
 
 # Fields
@@ -150,24 +142,32 @@ time series that holds it on the unit.
   the previous interval.
 - `dispatch_mode_time`: the minutes in `dispatch_mode` at the start of the interval, which is the
   `DISPATCHMODETIME` of the previous interval, as published (not capped at the mode's length).
+- `previous_target`: the `TOTALCLEARED` of the previous interval, MW, `NaN` where unpublished.
 """
 struct NEMObservedState <: PSY.DeviceParameter
     initial_mw::Union{IS.StaticTimeSeriesKey, Float64}
     dispatch_mode::Union{IS.StaticTimeSeriesKey, Int}
     dispatch_mode_time::Union{IS.StaticTimeSeriesKey, Float64}
+    previous_target::Union{IS.StaticTimeSeriesKey, Float64}
 end
 
-function NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0)
+function NEMObservedState(; initial_mw, dispatch_mode, dispatch_mode_time = 0.0, previous_target = 0.0)
     mode = dispatch_mode isa IS.StaticTimeSeriesKey ? dispatch_mode : Int(dispatch_mode)
-    return NEMObservedState(_bid_number(initial_mw), mode, _bid_number(dispatch_mode_time))
+    return NEMObservedState(_bid_number(initial_mw), mode, _bid_number(dispatch_mode_time), _bid_number(previous_target))
 end
 
-function Base.:(==)(a::NEMObservedState, b::NEMObservedState)
-    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(NEMObservedState))
+const _KeyedNEMParameter = Union{NEMEnergyBid, NEMFCASBid, NEMTelemetry, NEMObservedState}
+
+function Base.:(==)(a::T, b::T) where {T <: _KeyedNEMParameter}
+    return all(f -> _field_equal(getfield(a, f), getfield(b, f)), fieldnames(T))
 end
 
-function Base.hash(a::NEMObservedState, h::UInt)
-    return hash(Tuple(getfield(a, f) for f in fieldnames(NEMObservedState)), h)
+function Base.hash(a::_KeyedNEMParameter, h::UInt)
+    h = hash(typeof(a), h)
+    for f in fieldnames(typeof(a))
+        h = _field_hash(getfield(a, f), h)
+    end
+    return h
 end
 
 
@@ -175,9 +175,8 @@ end
     NEMUnitData(; offer = NEMOfferCost(), registration = nothing, telemetry = nothing,
         observed_state = nothing)
 
-The NEM unit data of a stock device in a NEMDE system, attached to it as a supplemental attribute: the
-unit's offer, registration, telemetry and observed state. A `nothing` field is a value AEMO does not
-publish for the unit.
+Supplemental attribute attached to a dispatch device in a NEMDE system holding its offer,
+registration, telemetry and observed state. A `nothing` field is unset.
 
 # Fields
 - `offer`: the [`NEMOfferCost`](@ref) of the unit.
@@ -204,10 +203,20 @@ end
 
 IS.get_internal(unit::NEMUnitData) = unit.internal
 
-# The unit data attached to `device`, or `nothing`; attachment allows at most one.
-_nem_unit_data(::Any) = nothing
+"""
+    nem_unit_data(device) -> Union{Nothing, NEMUnitData}
 
-function _nem_unit_data(device::PSY.Component)
+The [`NEMUnitData`](@ref) attached to `device`, or `nothing` when it carries none or is not a component.
+
+# Arguments
+- `device`: any value; a `PowerSystems.Component` may carry at most one `NEMUnitData`.
+
+# Returns
+`Union{Nothing, NEMUnitData}`.
+"""
+nem_unit_data(::Any) = nothing
+
+function nem_unit_data(device::PSY.Component)
     attached = PSY.get_supplemental_attributes(NEMUnitData, device)::Vector{NEMUnitData}
     return isempty(attached) ? nothing : only(attached)
 end
@@ -215,21 +224,21 @@ end
 """
     has_nem_unit_data(device) -> Bool
 
-Whether `device` carries a [`NEMUnitData`](@ref). `false` for anything that is not a component.
+Whether `device` carries a [`NEMUnitData`](@ref). Returns `false` for non-components.
 
 # Arguments
-- `device`: any component.
+- `device`: any value.
 
 # Returns
 `Bool`.
 """
-has_nem_unit_data(device) = !isnothing(_nem_unit_data(device))
+has_nem_unit_data(device) = !isnothing(nem_unit_data(device))
 
 """
     attach_nem_unit_data!(sys, device; offer = NEMOfferCost()) -> NEMUnitData
 
-Attaches a fresh [`NEMUnitData`](@ref) with `offer` to `device` in `sys`, and returns it. Throws an
-`ArgumentError` naming `device` when it already carries one, so repeat calls do not replace data.
+Attaches a [`NEMUnitData`](@ref) with `offer` to `device` in `sys` and returns it. Throws an
+`ArgumentError` naming `device` if it already carries one.
 
 # Arguments
 - `sys`: the system that holds `device`.
@@ -250,7 +259,7 @@ end
 """
     NEM_DISPATCH_DEVICE_TYPES
 
-The stock device types that NEMDE systems build for NEM dispatch units, in the order
+The `PowerSystems` device types used for NEM dispatch units, in the order
 [`nem_dispatch_devices`](@ref) collects them. A NEMDE unit is a device of one of these types that
 carries a [`NEMUnitData`](@ref).
 """
@@ -267,14 +276,14 @@ end
 
 # The unit data of a device, or an `ArgumentError` when it has none.
 function _stock_unit_data(d::PSY.Component, what::AbstractString)
-    unit = _nem_unit_data(d)
+    unit = nem_unit_data(d)
     isnothing(unit) && throw(ArgumentError("$(PSY.get_name(d)) is not a NEM device, so it has no $what"))
     return unit
 end
 
 # The unit data of a device that is about to be written, or an `ArgumentError` when it has none.
 function _writable_unit_data(d::PSY.Component)
-    unit = _nem_unit_data(d)
+    unit = nem_unit_data(d)
     isnothing(unit) &&
         throw(ArgumentError("$(PSY.get_name(d)) has no NEM unit data; attach it with attach_nem_unit_data!"))
     return unit
@@ -290,7 +299,7 @@ The [`NEMRegistration`](@ref) of the device `d`, read from its attached [`NEMUni
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with a registration.
 
 # Returns
-- The [`NEMRegistration`](@ref) of `d`.
+The [`NEMRegistration`](@ref) of `d`.
 """
 function get_registration(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "registration").registration, "registration", d)
@@ -306,7 +315,7 @@ The [`NEMTelemetry`](@ref) of the device `d`, read from its attached [`NEMUnitDa
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with telemetry.
 
 # Returns
-- The [`NEMTelemetry`](@ref) of `d`.
+The [`NEMTelemetry`](@ref) of `d`.
 """
 function get_telemetry(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "telemetry").telemetry, "telemetry", d)
@@ -322,7 +331,7 @@ The [`NEMObservedState`](@ref) of the device `d`, read from its attached [`NEMUn
 - `d`: the device, which must carry a [`NEMUnitData`](@ref) with an observed state.
 
 # Returns
-- The [`NEMObservedState`](@ref) of `d`.
+The [`NEMObservedState`](@ref) of `d`.
 """
 function get_observed_state(d::PSY.Component)
     return _require_unit_data(_stock_unit_data(d, "observed state").observed_state, "observed state", d)
@@ -339,7 +348,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `registration`: the [`NEMRegistration`](@ref), or `nothing` to unset it.
 
 # Returns
-- `registration`.
+`registration`.
 """
 function set_registration!(d::PSY.Component, registration)
     _writable_unit_data(d).registration = registration
@@ -357,7 +366,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `telemetry`: the [`NEMTelemetry`](@ref), or `nothing` to unset it.
 
 # Returns
-- `telemetry`.
+`telemetry`.
 """
 function set_telemetry!(d::PSY.Component, telemetry)
     _writable_unit_data(d).telemetry = telemetry
@@ -375,7 +384,7 @@ Repeat calls overwrite. Throws an `ArgumentError` naming `d` when it has no unit
 - `observed_state`: the [`NEMObservedState`](@ref), or `nothing` to unset it.
 
 # Returns
-- `observed_state`.
+`observed_state`.
 """
 function set_observed_state!(d::PSY.Component, observed_state)
     _writable_unit_data(d).observed_state = observed_state

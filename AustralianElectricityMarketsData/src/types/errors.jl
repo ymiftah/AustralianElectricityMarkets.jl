@@ -12,8 +12,8 @@ end
 """
     TransientDownloadError
 
-Exception raised when a NEMWEB download still fails after [`_DOWNLOAD_MAX_ATTEMPTS`](@ref)
-attempts with backoff on rate limiting (403/429), a server error (5xx) or a connection failure.
+Exception raised when a NEMWEB download fails after retrying with backoff on rate limiting
+(HTTP 403/429), server errors (5xx), or connection failures.
 """
 struct TransientDownloadError <: Exception
     msg::String

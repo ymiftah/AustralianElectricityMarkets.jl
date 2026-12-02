@@ -13,19 +13,21 @@ const _DEMAND_COEFFICIENT_PATCHES = [
 
 
 """
-    interconnector_loss_models(db, as_of) -> Dict{String, InterconnectorLossModel}
+    interconnector_loss_models(db; as_of) -> Dict{String, InterconnectorLossModel}
 
-Every interconnector's [`InterconnectorLossModel`](@ref), assembled from
-[`read_interconnector_loss_parameters`](@ref),
-[`read_interconnector_demand_coefficients`](@ref) and
-[`read_interconnector_loss_breakpoints`](@ref) as of `as_of`.
+Builds each interconnector's [`InterconnectorLossModel`](@ref) as of `as_of` from
+[`read_interconnector_loss_parameters`](@ref), [`read_interconnector_demand_coefficients`](@ref),
+and [`read_interconnector_loss_breakpoints`](@ref). Interconnectors without `LOSSMODEL` breakpoints
+are skipped with a warning; throws an `ArgumentError` if none remain.
 
-An interconnector with no `LOSSMODEL` breakpoints is skipped with one summary `@warn`. The loss share
-of `T-V-MNSP1` (Basslink) is fixed at `1.0`. Demand coefficients absent from `LOSSFACTORMODEL` but
-published by AEMO (V-SA `NSW1` for FY2025-26) are filled in, never overriding a cached value. Throws
-`ArgumentError` when no interconnector remains.
+# Arguments
+- `db`: an `AEMDB` connection.
+- `as_of`: a `Date` or `DateTime`.
+
+# Returns
+A `Dict{String, InterconnectorLossModel}` keyed by `INTERCONNECTORID`.
 """
-function interconnector_loss_models(db, as_of::Union{Date, DateTime})
+function interconnector_loss_models(db; as_of::Union{Date, DateTime})
     params = read_interconnector_loss_parameters(db; as_of = as_of)
     coefficients = read_interconnector_demand_coefficients(db; as_of = as_of)
     breakpoints = read_interconnector_loss_breakpoints(db; as_of = as_of)
@@ -81,22 +83,22 @@ end
 
 
 """
-    attach_interconnector_losses!(sys, db, as_of) -> (added, skipped)
+    attach_interconnector_losses!(sys, db; as_of) -> (added, skipped)
 
-Attaches each `PSY.AreaInterchange` already in `sys` its [`InterconnectorLossModel`](@ref) from
-[`interconnector_loss_models`](@ref), as of `as_of`, per-unitized to `sys`'s base power.
+Attaches each `PSY.AreaInterchange` in `sys` its per-unitized [`InterconnectorLossModel`](@ref) from
+[`interconnector_loss_models`](@ref) as of `as_of`. A repeat call replaces existing loss models.
 
 # Arguments
-- `sys`: the `System` to attach to.
-- `db`: the database connection.
-- `as_of`: `Date` or `DateTime` passed through to [`interconnector_loss_models`](@ref).
+- `sys`: the `PowerSystems.System`.
+- `db`: an `AEMDB` connection.
+- `as_of`: `Date` or `DateTime` passed to [`interconnector_loss_models`](@ref).
 
 # Returns
-`(added, skipped)`: `added::Vector{String}` of interconnector names attached, `skipped::Dict{
-String, Symbol}` mapping a skipped name to `:no_loss_model`.
+`(added, skipped)`: `added::Vector{String}` of attached interconnector names, and
+`skipped::Dict{String, Symbol}` mapping skipped names to `:no_loss_model`.
 """
-function attach_interconnector_losses!(sys, db, as_of::Union{Date, DateTime})
-    models = interconnector_loss_models(db, as_of)
+function attach_interconnector_losses!(sys, db; as_of::Union{Date, DateTime})
+    models = interconnector_loss_models(db; as_of)
     base_power = PSY.get_base_power(sys)
 
     added = String[]
@@ -110,6 +112,9 @@ function attach_interconnector_losses!(sys, db, as_of::Union{Date, DateTime})
         end
         # SupplementalAttribute is never stamped with units_info, so unlike GenericConstraint
         # this per-unitizes once here rather than converting on every read.
+        for old in PSY.get_supplemental_attributes(InterconnectorLossModel, area_interchange)
+            PSY.remove_supplemental_attribute!(sys, area_interchange, old)
+        end
         PSY.add_supplemental_attribute!(sys, area_interchange, _to_pu(model, base_power))
         push!(added, name)
     end
@@ -123,28 +128,23 @@ end
 
 
 """
-    set_interconnector_flow_limits!(sys, db, date_range; kwargs...)
+    attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
 
-Attaches the per-interval flow limits of [`read_interconnector_limits`](@ref) to every
-`PSY.AreaInterchange` in `sys` as a [`NEMInterconnectorLimits`](@ref) whose keys are the
-`SingleTimeSeries` named by [`NEM_INTERCONNECTOR_SERIES`](@ref), in MW: the flow is bounded below by
-`IMPORTLIMIT` and above by `EXPORTLIMIT`. The lower bound is the smaller of the two limits and the upper
-bound the larger, each clamped into the static envelope `[-MAXMWIN, MAXMWOUT]`. An interval with no
-published row or a `missing` limit keeps the static limit, and one `@warn` counts them.
-
-The published limits are computed from NEMDE's solution, so they are a diagnostic and must not be
-used to validate simulated flows. A repeat call replaces the earlier limits.
+Attaches per-interval [`NEMInterconnectorLimits`](@ref) in MW from
+[`read_interconnector_limits`](@ref) (clamped to static limits, falling back to static limits on
+missing intervals) to each `PSY.AreaInterchange` in `sys`. These published limits are diagnostic
+outputs from NEMDE; a repeat call replaces earlier limits.
 
 # Arguments
-- `sys`: the `System` to add to.
+- `sys`: the `PowerSystems.System`.
 - `db`: an `AEMDB` connection.
-- `date_range`: the dispatch intervals to run.
-- `kwargs`: passed to [`read_interconnector_limits`](@ref) (e.g. `intervention`).
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `kwargs`: keyword arguments passed to [`read_interconnector_limits`](@ref) (e.g. `intervention`).
 
 # Returns
 `nothing`.
 """
-function set_interconnector_flow_limits!(sys, db, date_range; kwargs...)
+function attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
     grid = DataFrame(SETTLEMENTDATE = collect(date_range)[1:(end - 1)])
     published = read_interconnector_limits(db, date_range; kwargs...)
     isempty(get_components(AreaInterchange, sys)) && return
@@ -172,7 +172,7 @@ function set_interconnector_flow_limits!(sys, db, date_range; kwargs...)
     end
     fallbacks = @. string(limits.INTERCONNECTORID[limits.fallback], "@", limits.SETTLEMENTDATE[limits.fallback])
     isempty(fallbacks) ||
-        @warn "set_interconnector_flow_limits!: $(length(fallbacks)) interconnector interval(s) kept the static flow limit (no usable published limits)" first_fallbacks = first(fallbacks, 5)
+        @warn "attach_interconnector_flow_limits!: $(length(fallbacks)) interconnector interval(s) kept the static flow limit (no usable published limits)" first_fallbacks = first(fallbacks, 5)
 
     for g in groupby(limits, :INTERCONNECTORID)
         d = first(g.device)

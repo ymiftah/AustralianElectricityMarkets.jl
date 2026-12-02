@@ -18,21 +18,13 @@ end
 
 
 """
-    _table_schema(db, table) -> Vector{String}
-
-The column names of `table`, a `FROM` source such as the fragment [`read_hive`](@ref) returns.
-"""
-_table_schema(db, table::AbstractString) = names(_query(db, "SELECT * FROM $table LIMIT 0"))
-
-
-"""
     _table_is_cached(db, table_name) -> Bool
 
 Whether `table_name` has at least one parquet file in the cache. A glob matching no file is
 `false`; a failure to check (credentials, network, corrupt parquet) raises DuckDB's exception.
 """
 function _table_is_cached(db, table_name::Symbol)
-    hive_root = _parse_hive_root(db.config)
+    hive_root = parse_hive_root(db.config)
     df = _query(db, "SELECT COUNT(*) AS n FROM glob('$hive_root/$table_name/**/*.parquet')")
     return df.n[1] > 0
 end
@@ -52,26 +44,6 @@ function _require_cached(db, table_name::Symbol; context::AbstractString = "")
             "$table_name is not cached: run `populate(db, :$table_name, <from>, <to>)` first.$suffix",
         ),
     )
-    return
-end
-
-
-"""
-    _require_columns(table_name, schema, columns)
-
-Throws an `ArgumentError` when a name in `columns` is absent from `schema`, the columns of the
-cached `table_name`.
-"""
-function _require_columns(table_name::Symbol, schema, columns)
-    for col in columns
-        col in schema || throw(
-            ArgumentError(
-                "$table_name's cached partitions have no $col column at all: they predate " *
-                    "AEMO publishing it. Run `populate(db, :$table_name, <from>, <to>; force_new = true)` " *
-                    "to re-download.",
-            ),
-        )
-    end
     return
 end
 

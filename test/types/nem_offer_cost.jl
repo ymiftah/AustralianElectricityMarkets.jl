@@ -90,5 +90,20 @@ end
     @test priced != bid && hash(priced) != hash(bid)
     restored = _IS.deserialize(typeof(priced), _IS.serialize(priced))
     @test restored == priced
+    @test hash(restored) == hash(priced)
     @test restored.band_prices isa NTuple{10, Float64}
+end
+
+@testset "keyed NEM parameters satisfy equality-implies-hash with distinct Dict features" begin
+    k1 = _IS.StaticTimeSeriesKey(SingleTimeSeries, "max_avail", DateTime(2025, 1, 1), Minute(5), 2, Dict{String, Any}("a" => 1))
+    k2 = _IS.StaticTimeSeriesKey(SingleTimeSeries, "max_avail", DateTime(2025, 1, 1), Minute(5), 2, Dict{String, Any}("a" => 1))
+    @test k1.features !== k2.features
+    b1 = AEM.NEMEnergyBid(; direction = AEM.BidDirection.GEN, offer_curves = k1, max_avail = k1, roc_up = 1.0, roc_down = 1.0)
+    b2 = AEM.NEMEnergyBid(; direction = AEM.BidDirection.GEN, offer_curves = k2, max_avail = k2, roc_up = 1.0, roc_down = 1.0)
+    @test b1 == b2
+    @test hash(b1) == hash(b2)
+    s1 = AEM.NEMObservedState(; initial_mw = k1, dispatch_mode = 0)
+    s2 = AEM.NEMObservedState(; initial_mw = k2, dispatch_mode = 0)
+    @test s1 == s2
+    @test hash(s1) == hash(s2)
 end

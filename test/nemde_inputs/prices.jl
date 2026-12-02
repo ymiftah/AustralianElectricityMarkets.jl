@@ -23,10 +23,10 @@ end
     checked = Dict(AEM.OfferSide.GEN => 0, AEM.OfferSide.LOAD => 0)
     wrong = String[]
     for device in AEM._bidding_devices(sys)
-        cost = AEM._nem_offer_cost(device)
+        cost = AEM.nem_offer_cost(device)
         isnothing(cost) && continue
         for side in AEM.energy_offer_sides(device)
-            bid = AEM._energy_bid(cost, side)
+            bid = AEM.energy_bid(cost, side)
             isnothing(bid) && continue
             direction = side == AEM.OfferSide.LOAD ? AEM.BidDirection.LOAD : AEM.BidDirection.GEN
             raw = PowerSystems.get_time_series_values(
@@ -77,7 +77,7 @@ function _prices_fcas_bids(sys)
     AEM = AustralianElectricityMarkets
     found = Tuple{Any, Any}[]
     for device in AEM._bidding_devices(sys)
-        cost = AEM._nem_offer_cost(device)
+        cost = AEM.nem_offer_cost(device)
         isnothing(cost) && continue
         for bid in AEM.get_fcas_bids(cost)
             isnothing(AEM._fcas_bid_side(device, bid)) && continue
@@ -121,7 +121,7 @@ end
         service = bid.service, direction = bid.direction, offer_curves = _prices_curve([20.0, 40.0]),
         max_avail = bid.max_avail, trapezium = bid.trapezium,
     )
-    AEM._set_fcas_bid!(AEM._nem_offer_cost(device), static)
+    AEM._set_fcas_bid!(AEM.nem_offer_cost(device), static)
     @test_throws Regex("\\\"$(PowerSystems.get_name(device))\\\" has a static `offer_curves` field") AEM._set_band_prices!(sys)
 end
 

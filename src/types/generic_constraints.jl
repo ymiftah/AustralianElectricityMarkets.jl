@@ -4,8 +4,16 @@
 # '=').
 IS.@scoped_enum(ConstraintSense, LE = 1, GE = 2, EQ = 3)
 
+@doc """
+    ConstraintSense
+
+The sense of a [`GenericConstraint`](@ref), AEMO's `CONSTRAINTTYPE`: `LE` (`<=`), `GE` (`>=`) or `EQ` (`=`).
+""" ConstraintSense
+
 
 """
+    ConstraintTerm
+
 Abstract supertype for one linear term on a [`GenericConstraint`](@ref)'s LHS. Concrete subtypes
 hold component names, and factors are AEMO's `FACTOR` values, not per-unitized.
 """
@@ -47,6 +55,8 @@ get_interconnector(t::InterconnectorTerm) = t.interconnector
 
 
 """
+    RegionTerm(region, bid_type, factor, devices = String[])
+
 A `FACTOR * <region's BidType aggregate>` term, from `SPDREGIONCONSTRAINT`. `devices` holds the
 names of the region's contributing devices.
 """
@@ -76,12 +86,14 @@ get_bid_type(t::RegionTerm) = t.bid_type
 """
     get_devices(t::RegionTerm) -> Vector{String}
 
-The region's contributing `Generator`/`Storage` names. Possibly empty.
+The names of the region's contributing devices. Possibly empty.
 """
 get_devices(t::RegionTerm) = t.devices
 
 
 """
+    FCASRequirement(region, service)
+
 Tags a [`GenericConstraint`](@ref) as governing a `(region, service)` FCAS price. Its shadow
 price sums into that regional FCAS price, from `DISPATCH_FCAS_REQ`.
 """
@@ -113,6 +125,12 @@ IS.deserialize(::Type{Vector{FCASRequirement}}, data::Vector) =
 
 
 """
+    GenericConstraint(; name, available = true, sense, rhs, invoked = true,
+        constraint_weight = 1.0, description = "", gencon_id = missing, limit_type = nothing,
+        source = nothing, effective_date = nothing, version_no = nothing,
+        terms = ConstraintTerm[], fcas_requirements = FCASRequirement[],
+        ext = Dict{String, Any}(), internal = InfrastructureSystemsInternal())
+
 A NEM generic constraint, `LHS <sense> RHS`, for a network limit or an FCAS requirement. Attached to
 its contributing devices as a `PSY.Service`.
 
@@ -124,9 +142,9 @@ its contributing devices as a `PSY.Service`.
   series in MW; read it with [`get_rhs`](@ref).
 - `invoked`: whether the constraint is enforced, or a key of the per-interval invoked series; read it
   with [`get_invoked`](@ref).
-- `constraint_weight`: `GENCONDATA.GENERICCONSTRAINTWEIGHT` verbatim; 1.0 for a constraint whose
-  `source` is `"built-in"`, which has no `GENCONDATA` row.
-- `description`: human-readable, defaults to `""`.
+- `constraint_weight`: `GENCONDATA.GENERICCONSTRAINTWEIGHT` verbatim; `1.0` for a constraint whose
+  `source` is `"built-in"`.
+- `description`: human-readable description, defaults to `""`.
 - `gencon_id`: `GENCONDATA.GENCONID` without the version suffix; defaults to the part of `name`
   before `@`.
 - `limit_type`: `GENCONDATA.LIMITTYPE`, or `nothing` if absent.
@@ -135,7 +153,7 @@ its contributing devices as a `PSY.Service`.
 - `version_no`: `GENCONDATA.VERSIONNO`, or `nothing` if absent.
 - `terms`: the LHS algebra, from the `SPD*` tables.
 - `fcas_requirements`: the `(region, service)` prices this constraint governs.
-- `ext`: free-form annotations; a NEMDE build leaves it empty.
+- `ext`: free-form annotations.
 - `internal`: `InfrastructureSystems` bookkeeping.
 """
 mutable struct GenericConstraint <: PSY.Service

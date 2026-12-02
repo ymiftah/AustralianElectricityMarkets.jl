@@ -25,7 +25,7 @@ continues after its first `|`:
 - `"loss|lb"` and `"loss|ub"`: bound one link's [`MNSPLinkLossVariable`](@ref) to zero when the link is inactive,
   `loss >= lower * on` and `loss <= upper * on`, indexed as `"band"`.
 - `"loss_split"`: `forward loss + reverse loss == interconnector loss`, indexed `(interconnector name, t)`.
-- `"ramp|up"` and `"ramp|down"`: the signed net-flow ramp limit about metered starting flow, indexed
+- `"ramp|up"` and `"ramp|down"`: the signed net-flow ramp limit about initial flow, indexed
   `(interconnector name, t)`.
 - `"fixed_load|<link>_upper"` and `"fixed_load|<link>_lower"`: the link's fixed-loading limit, with the
   [`MNSPSlack`](@ref) surplus or deficit it relaxes, indexed `(interconnector name, t)`.
@@ -36,8 +36,8 @@ struct MNSPLinkConstraint <: PSI.ConstraintType end
 """
     MNSPLinkDirectionVariable
 
-Binary per interconnector and timestep, `1` when only the forward link may flow and `0` when only
-the reverse link may, so the two links never flow at once.
+Binary per interconnector and timestep: `1` when only the forward link may flow, `0` when only
+the reverse link may flow.
 """
 struct MNSPLinkDirectionVariable <: PSI.VariableType end
 

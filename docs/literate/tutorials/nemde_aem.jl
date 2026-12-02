@@ -14,6 +14,7 @@ import PowerSystems as PSY
 import PowerSimulations as PSI
 import AustralianElectricityMarketsSimulations as AEMSim
 import AustralianElectricityMarkets as AEM
+using AustralianElectricityMarkets: single_series, bid_series_name, NEM_TELEMETRY_SERIES, NEM_OBSERVED_SERIES, NEM_CONSTRAINT_SERIES #hide
 
 include(joinpath(@__DIR__, "..", "..", "literate", "shared", "toy_market.jl")) #hide
 include(joinpath(@__DIR__, "..", "..", "literate", "shared", "toy_jump.jl")); #hide
@@ -86,7 +87,7 @@ function attach_energy_data!(sys, market) #hide
         offer = PSY.PiecewiseStepData([0.0; cumsum(quantity.(u.bids))], price.(u.bids)) #hide
         bid(field, value) = attach_series!(sys, device, bid_series_name(BidType.ENERGY, field, BidDirection.GEN), value) #hide
         push!( #hide
-            get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device)), #hide
+            get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device)), #hide
             NEMEnergyBid( #hide
                 direction = BidDirection.GEN, offer_curves = bid(:offer_curves, offer), max_avail = bid(:max_avail, u.max_avail), #hide
                 roc_up = bid(:roc_up, NaN), roc_down = bid(:roc_down, NaN), #hide
@@ -145,7 +146,7 @@ function attach_fcas_data!(sys, market) #hide
         ) #hide
         PSY.add_service!(sys, service, [device]) #hide
         push!( #hide
-            get_fcas_bids(AustralianElectricityMarkets._nem_offer_cost(device)), #hide
+            get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(device)), #hide
             NEMFCASBid( #hide
                 service = BidType.RAISE6SEC, direction = BidDirection.GEN, #hide
                 offer_curves = offer_curves, max_avail = max_avail_key, trapezium = trapezium_key, #hide
@@ -250,7 +251,7 @@ solve_status = PSI.solve!(model_psi)
 #
 # Variables are in MW. Duals are per unit of the system base and per interval, so
 # `dual / (BASE_POWER * INTERVAL_H)` is \$/MWh. FCAS prices come from
-# `read_fcas_prices`, which sums the duals of the generic constraints that carry an
+# `read_solved_fcas_prices`, which sums the duals of the generic constraints that carry an
 # FCAS requirement.
 
 results = PSI.OptimizationProblemResults(model_psi)
@@ -266,7 +267,7 @@ psi_price = Dict(
 )
 psi_flow = only(read_variable(results, "FlowActivePowerVariable__AreaInterchange").value)
 psi_loss = only(read_variable(results, "InterconnectorLossVariable__AreaInterchange").value)
-psi_fcas_price = read_fcas_prices(results, sys; resolution = RESOLUTION)
+psi_fcas_price = read_solved_fcas_prices(results, sys; resolution = RESOLUTION)
 constraint_duals = read_dual(results, "NEMConstraintLimit__GenericConstraint")
 psi_limit_dual = to_dollars_per_mwh(only(constraint_duals[constraint_duals.name .== "N_COAL_LIMIT", :value]))
 psi_objective = only(values(PSI.get_objective_value(results)))

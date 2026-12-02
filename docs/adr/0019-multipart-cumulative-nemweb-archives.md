@@ -7,7 +7,7 @@ Accepted
 ## What
 
 - When the primary `PUBLIC_DVD` URL 404s, `_get_archive` fetches `FILE01`, `FILE02`, ... under `NEMWEB_URL_ALT` (a `{part:02d}` placeholder) and keeps every part, stopping when a part after the first 404s. A 404 on `FILE01` is the existing "not published under either pattern" error; a transient failure on any part propagates. It returns `Vector{String}`.
-- AEMO's monthly archive of `DISPATCH_FCAS_REQ_CONSTRAINT` is cumulative (every row since 2024-12-09), so its `_TABLE_SPECS` entry sets `month_filter_column = "INTERVAL_DATETIME"` to scope each partition to its own month.
+- AEMO's monthly archive of `DISPATCH_FCAS_REQ_CONSTRAINT` is cumulative (every row since 2024-12-09), so its `TABLE_SPECS` entry sets `month_filter_column = "INTERVAL_DATETIME"` to scope each partition to its own month.
 
 ## How
 

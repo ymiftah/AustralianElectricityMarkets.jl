@@ -1,4 +1,5 @@
 [deps]
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 AustralianElectricityMarkets = "1bf50fc4-d6fd-47c1-85ec-4976c2b5cc58"
 AustralianElectricityMarketsSimulations = "262ca99f-a0b8-4426-9e4f-bb8b4568790b"
 Chain = "8be319e6-bccf-4806-a6f7-6fae938471bc"
@@ -24,5 +25,6 @@ HDF5 = {rev = "4c4592a397a4e4f6045a56003ca4d038c8eb3a78", url = "https://github.
 PowerSimulations = {rev = "6224cea6a03d56847cb705044609168e3a911cac", url = "https://github.com/ymiftah/PowerSimulations.jl.git"}
 
 [compat]
+Aqua = "0.8"
 HDF5 = "0.17.5"
 PowerSystemCaseBuilder = "2.6"

@@ -32,6 +32,19 @@ _ud_telemetry(; uigf = nothing) = AEM.NEMTelemetry(;
     raise_reg_max_avail = 30, lower_reg_max_avail = 40,
 )
 
+@testset "NEM unit data with NaN fields equals and hashes as itself" begin
+    nan_telemetry() = AEM.NEMTelemetry(;
+        agc_status = true, ramp_up_limit = 2, ramp_down_limit = 3,
+        raise_reg_enablement = (NaN, NaN), lower_reg_enablement = (NaN, 40),
+        raise_reg_max_avail = 30, lower_reg_max_avail = 40,
+    )
+    a, b = nan_telemetry(), nan_telemetry()
+    @test a == b && hash(a) == hash(b)
+    @test length(Set([a, b])) == 1
+    @test AEM.NEMObservedState(; initial_mw = 0.0, dispatch_mode = 0) !=
+        AEM.NEMObservedState(; initial_mw = -0.0, dispatch_mode = 0)
+end
+
 @testset "Stock devices carry NEM unit data as an attribute" begin
     sys = System(100.0)
     bus = _ud_bus()
@@ -40,7 +53,7 @@ _ud_telemetry(; uigf = nothing) = AEM.NEMTelemetry(;
     add_component!(sys, stock)
 
     @test !AEM.has_nem_unit_data(stock)
-    @test isnothing(AEM._nem_offer_cost(stock))
+    @test isnothing(AEM.nem_offer_cost(stock))
     @test !AEM.has_registration(stock)
     @test_throws ArgumentError AEM.get_telemetry(stock)
     @test_throws ArgumentError AEM.get_observed_state(stock)
@@ -52,7 +65,7 @@ _ud_telemetry(; uigf = nothing) = AEM.NEMTelemetry(;
 
     unit = AEM.attach_nem_unit_data!(sys, stock)
     @test AEM.has_nem_unit_data(stock)
-    @test AEM._nem_offer_cost(stock) == unit.offer
+    @test AEM.nem_offer_cost(stock) == unit.offer
     @test isnothing(unit.registration) && isnothing(unit.telemetry) && isnothing(unit.observed_state)
     @test_throws ArgumentError AEM.attach_nem_unit_data!(sys, stock)
     @test AEM.has_nem_unit_data(stock)
@@ -127,7 +140,7 @@ end
         restored = System(path)
         back = get_component(ThermalStandard, restored, "stock_json")
 
-        @test AEM._nem_offer_cost(back) == offer
+        @test AEM.nem_offer_cost(back) == offer
         @test AEM.get_registration(back) == AEM.get_registration(stock)
         @test AEM.get_telemetry(back) == AEM.get_telemetry(stock)
         @test AEM.get_observed_state(back) == AEM.get_observed_state(stock)

@@ -54,7 +54,7 @@ function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _g
             # Clearing only here keeps the existing partition if the download or extraction fails.
             _clear_local_partition(source, partition_dir)
             @info "Writing Hive-partitioned parquet" path = source.path
-            conn = _new_duckdb_connection(get_filesystem(source))
+            conn = new_duckdb_connection(get_filesystem(source))
             try
                 _csv_to_parquet(
                     conn, d_only_path, available_cols, source.table_columns, source.path,
@@ -85,7 +85,7 @@ end
 
 
 """
-    populate(source::DataSource, date_range::StepRange{Date}; force_new::Bool=false, fetch_archive=_get_archive)
+    populate(source::DataSource, date_range::StepRange{Date}; force_new::Bool=false)
 
 Populate one table's cache with each month of `date_range`, skipping months already cached
 unless `force_new` is set.
@@ -95,7 +95,6 @@ unless `force_new` is set.
 - `date_range::StepRange{Date}`: Dates whose months are populated; only the first and last
   dates matter.
 - `force_new::Bool`: Refetch months that are already cached.
-- `fetch_archive`: `fetch_archive(table_name, year, month)` returns the downloaded ZIP path(s).
 
 # Returns
 - `Nothing`.
@@ -107,12 +106,12 @@ function populate(
     start = first(date_range)
     stop = last(date_range)
     @info "Populating table" table = source.table_name start = start stop = stop
-    date_range = start:Month(1):stop
+    months = Dates.firstdayofmonth(start):Month(1):Dates.firstdayofmonth(stop)
     # One partition listing replaces a per-month existence check (a connection each on a remote filesystem).
-    cached = force_new ? Date[] : _cached_months(source)
-    for date in date_range
+    cached = force_new ? Date[] : cached_months(source)
+    for date in months
         year, month = Dates.year(date), Dates.month(date)
-        if Date(year, month, 1) in cached
+        if date in cached
             @info "Data already exists, skipping" table = source.table_name year month
         else
             _add_data(source, year, month; fetch_archive)
@@ -149,7 +148,8 @@ function populate(
     )
     @info "Processing table" table = table_name
     source = get_table(db, table_name)
-    return populate(source, start_date:Month(1):end_date; force_new)
+    months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
+    return populate(source, months; force_new)
 end
 
 

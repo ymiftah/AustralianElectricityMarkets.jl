@@ -1,19 +1,22 @@
 """
-    read_fcas_requirements(db, date_range; intervention = 0)
+    read_fcas_requirements(db, date_range; intervention = 0) -> DataFrame
 
-Reads the FCAS requirement constraints enforced in dispatch, one row per
-`(SETTLEMENTDATE, REGIONID, BIDTYPE::BidType, GENCONID)`, with `REQUIREMENT` and `LHS` from
-`DISPATCHCONSTRAINT`, `MARGINALVALUE`, and `DESCRIPTION`/`CONSTRAINTTYPE` from `GENCONDATA`
-(`missing` when the defining archive month is not cached).
+Reads the FCAS requirement constraints enforced in dispatch over `date_range`, joined to
+`DISPATCHCONSTRAINT` and `GENCONDATA`. Throws an `ArgumentError` when neither `DISPATCH_FCAS_REQ`
+nor `DISPATCH_FCAS_REQ_CONSTRAINT` is cached.
 
-Each row is the constraint `LHS CONSTRAINTTYPE REQUIREMENT`. A disarmed variant has a
-`REQUIREMENT` offset by a large negative multiple of 10,000 and a `MARGINALVALUE` of `0.0`.
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+
+# Returns
+A `DataFrame` with one row per `(SETTLEMENTDATE, REGIONID, BIDTYPE, GENCONID)` containing
+`REQUIREMENT`, `LHS`, `MARGINALVALUE`, `DESCRIPTION`, and `CONSTRAINTTYPE` (`missing` when the
+defining `GENCONDATA` archive month is not cached), where `BIDTYPE` is a [`BidType`](@ref).
 Summing `MARGINALVALUE` per `(REGIONID, BIDTYPE)` gives the regional FCAS price
 ([`read_fcas_prices`](@ref)).
-
-`intervention` is `0` for the pricing run, or `1` for the physical run where the interval has one,
-else the pricing run. Throws an `ArgumentError` when neither `DISPATCH_FCAS_REQ` nor
-`DISPATCH_FCAS_REQ_CONSTRAINT` is cached.
 """
 function read_fcas_requirements(db, date_range; intervention::Integer = 0)
     start_date, end_date = first(date_range), last(date_range)
@@ -131,14 +134,23 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
 end
 
 """
-    read_fcas_bids(db, date_range, bid_type::BidType; resolution = nothing)
-    read_fcas_bids(db, date_range, bid_types::AbstractVector{BidType}; resolution = nothing)
+    read_fcas_bids(db, date_range, bid_type::BidType; resolution = nothing) -> DataFrame
+    read_fcas_bids(db, date_range, bid_types::AbstractVector{BidType}; resolution = nothing) -> DataFrame
 
-Like [`read_bids`](@ref), for the FCAS markets in `FCAS_BID_TYPES`, adding the trapezium columns
-`ENABLEMENTMIN`, `ENABLEMENTMAX`, `LOWBREAKPOINT`, `HIGHBREAKPOINT`, `ROCUP` and `ROCDOWN` from
-`BIDPEROFFER_D`. With a vector of `bid_types` the result carries a `BIDTYPE` column (`BidType`).
-With a `resolution` above five minutes, each bucket's trapezium is that of its last interval and its
-`ROCUP` and `ROCDOWN` are averaged.
+Reads FCAS offers for one or more markets in `FCAS_BID_TYPES`, returning the offer columns of
+[`read_bids`](@ref) plus `ENABLEMENTMIN`, `ENABLEMENTMAX`, `LOWBREAKPOINT`, `HIGHBREAKPOINT`,
+`ROCUP`, and `ROCDOWN`. With a `resolution` above five minutes, each bucket takes the trapezium of
+its last interval and averages `ROCUP` and `ROCDOWN`.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= INTERVAL_DATETIME < last`).
+- `bid_type` / `bid_types`: one [`BidType`](@ref) or a vector of [`BidType`](@ref)s.
+- `resolution`: optional `Dates.Period` to aggregate onto; defaults to five minutes.
+
+# Returns
+A `DataFrame` of FCAS offers; includes a `BIDTYPE::BidType` column when given a vector of
+`bid_types`.
 """
 function read_fcas_bids(db, date_range, bid_type::BidType; resolution::Union{Nothing, Dates.Period} = nothing)
     return select!(read_fcas_bids(db, date_range, [bid_type]; resolution), Not(:BIDTYPE))
@@ -168,15 +180,19 @@ const _FCAS_DISPATCH_COLUMNS = "(SELECT " *
 
 
 """
-    read_fcas_dispatch(db, date_range; intervention = 0)
+    read_fcas_dispatch(db, date_range; intervention = 0) -> DataFrame
 
-Reads per-unit FCAS dispatch outcomes from `DISPATCHLOAD`: one row per
-`(SETTLEMENTDATE, DUID, BIDTYPE::BidType)` with `TARGET` and `ACTUALAVAILABILITY`, plus
-`INITIALMW`, `TOTALCLEARED`, `AVAILABILITY` and `AGCSTATUS`, sorted by `SETTLEMENTDATE`, `DUID` and
-`BIDTYPE`.
+Reads per-unit FCAS dispatch outcomes from `DISPATCHLOAD` over `date_range`.
 
-`intervention` selects the dispatch run: `0` for the pricing run. `1` for the physical run where the
-interval has one, else the pricing run.
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= SETTLEMENTDATE < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
+
+# Returns
+A `DataFrame` sorted by `SETTLEMENTDATE`, `DUID`, and `BIDTYPE` (`BidType`) with `INITIALMW`,
+`TOTALCLEARED`, `AVAILABILITY`, `AGCSTATUS`, `TARGET`, and `ACTUALAVAILABILITY`.
 """
 function read_fcas_dispatch(db, date_range; intervention::Integer = 0)
     _check_intervention(intervention)

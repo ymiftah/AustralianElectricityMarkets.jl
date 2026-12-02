@@ -4,20 +4,18 @@
 """
     _set_loss_demand_coefficients!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds to each `PowerSystems.AreaInterchange` carrying exactly one [`InterconnectorLossModel`](@ref) the
-`SingleTimeSeries` [`NEM_SERIES`](@ref)`.loss_demand_coefficient`: at each interval, the demand term of its
-loss factor, [`loss_demand_coefficient`](@ref) of the region demands. A region's demand is the summed demand
-of the available `PowerLoad`s in it, per unit of the system base, from each load's `"loss_demand"` series.
-The series sits on `grid`. A system whose interchanges carry no
-[`InterconnectorLossModel`](@ref) is left unchanged.
+Attaches the [`NEM_SERIES`](@ref)`.loss_demand_coefficient` time series on `grid` to each
+`PowerSystems.AreaInterchange` carrying a single [`InterconnectorLossModel`](@ref), evaluated
+with [`loss_demand_coefficient`](@ref) from summed available `PowerLoad` `"loss_demand"` series
+per area in system-base per-unit. Systems with no loss-modelled interchange are left unchanged.
 
 # Arguments
-- `sys`: the `System` to add to, with its `"loss_demand"` load series already written.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the `System` to update.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
-`nothing`. Throws `ArgumentError` when the system has no available load, when an available load is
-on a bus with no area or has no `"loss_demand"` series.
+`nothing`. Throws `ArgumentError` when a loss-modelled interchange exists and `sys` has no
+available `PowerLoad`, or an available load lacks an area or `"loss_demand"` series.
 """
 function _set_loss_demand_coefficients!(sys::PSY.System, grid = _nemde_grid(sys))
     modelled = [

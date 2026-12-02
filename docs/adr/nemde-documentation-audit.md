@@ -13,7 +13,7 @@ Sources for CVP factors: AEMO *Schedule of Constraint Violation Penalty Factors*
 | AEMO requirement | Implemented in | Status |
 | --- | --- | --- |
 | Unit ramp rate, item 3, 1155 | [0030](0030-elastic-unit-ramp-rows.md), [0068](0068-device-rows-always-elastic.md) | Follows |
-| Total band MW offer, item 8, 1135 | [0064](0064-elastic-energy-offer-totals.md) | Follows; over-constrained pricing rerun not reproduced |
+| Total band MW offer, item 8, 1135 | [0064](0064-elastic-energy-offer-totals.md) | Follows |
 | Unit MaxAvail 370 (item 14) and UIGF 385 (item 12) are soft | [0062](0062-elastic-energy-limits.md), [0063](0063-elastic-storage-availability.md) | Follows; no hard availability ceiling |
 | Interconnector capacity, item 5, 1150; loss breakpoint range has no penalty item | [0037](0037-elastic-rows-remaining-families.md) | Follows; the breakpoint range stays a hard bound |
 | FCAS MaxAvail 155 (19), joint ramping 155 (20), BDU ramping 155 (21), enablement 70 (24) | [0023](0023-elastic-fcas-rows-and-area-balance-cvp.md), [0037](0037-elastic-rows-remaining-families.md) | Follows when the `FCASMarket` model has `use_slacks = true`; otherwise MaxAvail is a variable bound |
@@ -69,4 +69,8 @@ Sources for CVP factors: AEMO *Schedule of Constraint Violation Penalty Factors*
 | Topic | Implemented in | Status |
 | --- | --- | --- |
 | Tied optima resolved by AEMO's solver path | [0094](0094-highs-root-heuristics-and-tied-vertices.md), [0101](0101-aem-writes-aemsim-reads.md) | Not reproducible; prices at degenerate vertices can differ, so comparison gates use invariants |
-| Administered price adjustments (`RRP` against `ROP`) | none | Not modelled (`unverified`); run compares unadjusted prices |
+| Over-constrained dispatch (OCD) re-run, SO_OP_3705 section 5.1 | [0113](0113-ocd-rerun-and-administered-pricing-not-modelled.md) | Not modelled; prices come from the original run, so an OCD interval differs from the published re-run prices |
+| Administered price adjustments (`RRP` against `ROP`) | [0113](0113-ocd-rerun-and-administered-pricing-not-modelled.md) | Not modelled; run compares unadjusted `ROP` |
+| Fast-start mode pre-processing (slow-start to fast-start, re-offered unavailable) | [0117](0117-fast-start-mode-preprocessing.md) | Implemented |
+| AGC enablement limits of zero on a bidirectional unit (FCAS Model in NEMDE section 4.1) | [0118](0118-zero-agc-enablement-limits-on-batteries.md) | Applied, as NEMDE does; the document says zero means absent |
+| Benchmark differences not explained by ties | [0114](0114-diagnosis-of-remaining-benchmark-differences.md), [0115](0115-non-scheduled-generator-fcas-offers.md), [0116](0116-wholesale-demand-response-as-generation.md) | Non-scheduled generators with FCAS bids are dispatched for FCAS (0115); wholesale demand response is dispatched as load reduction (0116); battery differences are ties or degenerate duals |

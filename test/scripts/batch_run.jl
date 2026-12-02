@@ -270,14 +270,13 @@ end
         write(joinpath(root, "Project.toml"), "name = \"fixture\"\n")
         source = joinpath(root, "src", "fixture.jl")
         write(source, "value() = 1\n")
-        first = BatchRunSupport.package_source_hashes(root)
+        first = BatchRunSupport.snapshot_package_sources(root, joinpath(root, "snap1"))
         @test haskey(first, "src/fixture.jl")
         @test haskey(first, "Project.toml")
         write(source, "value() = 2\n")
-        @test BatchRunSupport.package_source_hashes(root) != first
-        snapshot = joinpath(root, "snapshot")
+        snapshot = joinpath(root, "snap2")
         copied = BatchRunSupport.snapshot_package_sources(root, snapshot)
-        @test copied == BatchRunSupport.package_source_hashes(root)
+        @test copied != first
         @test read(joinpath(snapshot, "src", "fixture.jl"), String) == "value() = 2\n"
     end
 end

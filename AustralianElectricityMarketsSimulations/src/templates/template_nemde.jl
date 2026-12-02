@@ -4,31 +4,24 @@
         exclude_constraints = Dict{String, Symbol}(), loss_breakpoints = nothing,
     ) -> PSI.ProblemTemplate
 
-The keyword builder of the dispatch templates. The default builds the `PSI.ProblemTemplate` that models NEMDE dispatch:
-[`NEMDispatch`](@ref) for each type of [`NEM_DISPATCH_DEVICE_TYPES`](@ref), including the batteries,
-`PSI.StaticPowerLoad` demand, [`NEMInterconnectorLoss`](@ref) on each `PSY.AreaInterchange`, an [`FCASMarket`](@ref)
-per `FCASService`, a [`LinearFactorLimit`](@ref) per `GenericConstraint` and the [`TieBreakMarket`](@ref) service
-model, over `PSI.AreaBalancePowerModel` regions. The build replaces PSI's balance slacks by
-[`AreaBalanceSlack`](@ref), priced at the Market Price Cap.
-
-Each keyword removes or swaps one part. The presets [`template_energy_only`](@ref), [`template_interconnected`](@ref),
-[`template_losses`](@ref), [`template_fcas`](@ref) and [`template_constraints`](@ref) are calls to this builder with
-fixed keywords. [`check_template_against_sys`](@ref), [`check_fcas_services`](@ref) and [`template_skipped_constraints`](@ref)
-read what is modeled from the template they are given.
+Builds a `PSI.ProblemTemplate` for NEMDE dispatch over `PSI.AreaBalancePowerModel` regions with
+[`NEMDispatch`](@ref) for [`NEM_DISPATCH_DEVICE_TYPES`](@ref), `PSI.StaticPowerLoad` demand, and
+configurable interconnector, FCAS, generic-constraint and tie-break models. Presets
+[`template_energy_only`](@ref), [`template_interconnected`](@ref), [`template_losses`](@ref),
+[`template_fcas`](@ref) and [`template_constraints`](@ref) call this builder with fixed options.
 
 # Arguments
-- `interconnectors`: `:losses` models each `PSY.AreaInterchange` under [`NEMInterconnectorLoss`](@ref), `:lossless`
-  under [`NEMInterconnectorLossless`](@ref) and `:none` leaves the interchanges out.
-- `fcas`: whether the [`FCASMarket`](@ref) service model of each `FCASService` is included.
-- `constraints`: `true` models every `GenericConstraint`, `:fcas_requirements` only those carrying FCAS requirements
-  (requires `fcas = true`), and `false` none.
-- `tie_break`: whether the [`TieBreakMarket`](@ref) service model is included.
-- `exclude_constraints`: a `Dict` from the names of `GenericConstraint`s to the reason each is recorded with.
-  The run leaves these constraints out without changing the system; an unknown name fails the model's
-  template validation. Needs `constraints` other than `false`. Default empty.
-- `loss_breakpoints`: `nothing` reads every breakpoint of each interchange's loss model. An integer `N >= 2` keeps at
-  most `N` of them, always the first and last and the interior thinned evenly by index, and applies to the interchange
-  model at build without changing the system. Needs `interconnectors = :losses`.
+- `interconnectors`: `:losses` ([`NEMInterconnectorLoss`](@ref)), `:lossless`
+  ([`NEMInterconnectorLossless`](@ref)), or `:none`.
+- `fcas`: whether to include [`FCASMarket`](@ref) for `FCASService`.
+- `constraints`: `true` for all `GenericConstraint`s, `:fcas_requirements` for FCAS requirement
+  constraints only (requires `fcas = true`), or `false` for none.
+- `tie_break`: whether to include [`TieBreakMarket`](@ref) for `EnergyTieBreak`.
+- `exclude_constraints`: mapping from `GenericConstraint` names to skip reasons excluded without
+  modifying the system (requires `constraints !== false`).
+- `loss_breakpoints`: `nothing` to keep all loss-model breakpoints, or an integer `N >= 2`
+  keeping at most `N` evenly thinned breakpoints including endpoints (requires
+  `interconnectors = :losses`).
 
 # Returns
 A `PSI.ProblemTemplate`.
@@ -103,10 +96,8 @@ end
 """
     template_energy_only() -> PSI.ProblemTemplate
 
-The energy-only run: the dispatch participants and `PSI.StaticPowerLoad` demand of [`template_nemde`](@ref), with
-no interchange, FCAS, generic constraint or tie-break model. It corresponds to nempy examples 1 and 2 (bid stack and
-ramps). Those examples have no fast-start, so run them with `fast_start = false`, as in
-`nem_dispatch_sequence(NEMDispatchProblem, template_energy_only(), sys; fast_start = false)`.
+Builds an energy-only dispatch template with [`NEMDispatch`](@ref) participants and
+`PSI.StaticPowerLoad` demand, without interconnectors, FCAS, generic constraints or tie-break.
 
 # Returns
 A `PSI.ProblemTemplate`.
@@ -119,11 +110,8 @@ end
 """
     template_interconnected() -> PSI.ProblemTemplate
 
-The energy run with the interchanges lossless: [`template_energy_only`](@ref) plus each `PSY.AreaInterchange` under
-[`NEMInterconnectorLossless`](@ref), so its flow limits apply and no loss is taken. It leaves out losses, FCAS, generic
-constraints and tie-break, and an MNSP is a regulated flow within its limits. It is the lossless counterpart of nempy
-example 3, whose constant percentage loss is not modelled here. Run it with `fast_start = false`, as in
-`nem_dispatch_sequence(NEMDispatchProblem, template_interconnected(), sys; fast_start = false)`.
+Builds an energy dispatch template with lossless `PSY.AreaInterchange` flow limits
+([`NEMInterconnectorLossless`](@ref)), without losses, FCAS, generic constraints or tie-break.
 
 # Returns
 A `PSI.ProblemTemplate`.
@@ -136,13 +124,11 @@ end
 """
     template_losses(; loss_breakpoints = nothing) -> PSI.ProblemTemplate
 
-The energy run with the interchanges under [`NEMInterconnectorLoss`](@ref): [`template_energy_only`](@ref) plus the
-dynamic loss model of each interchange. It leaves out FCAS, generic constraints and tie-break. It corresponds to
-nempy example 4. Run it with `fast_start = false`, as in
-`nem_dispatch_sequence(NEMDispatchProblem, template_losses(), sys; fast_start = false)`.
+Builds an energy dispatch template with dynamic interconnector losses
+([`NEMInterconnectorLoss`](@ref)), without FCAS, generic constraints or tie-break.
 
 # Arguments
-- `loss_breakpoints`: `nothing`, or an integer `N >= 2` keeping at most `N` breakpoints of each loss model, as in
+- `loss_breakpoints`: `nothing`, or an integer `N >= 2` capping breakpoints per loss model, as in
   [`template_nemde`](@ref).
 
 # Returns
@@ -158,13 +144,12 @@ end
 """
     template_fcas(; loss_breakpoints = nothing) -> PSI.ProblemTemplate
 
-[`template_losses`](@ref) plus the FCAS market, with the generic constraints restricted to those carrying FCAS
-requirements (`constraints = :fcas_requirements`): FCAS clears only against its requirements. It leaves out the other
-generic constraints and tie-break. It corresponds to nempy example 5. Run it with `fast_start = false`, as in
-`nem_dispatch_sequence(NEMDispatchProblem, template_fcas(), sys; fast_start = false)`.
+Builds an energy and FCAS dispatch template with [`NEMInterconnectorLoss`](@ref),
+[`FCASMarket`](@ref) and FCAS-requirement `GenericConstraint`s (`constraints = :fcas_requirements`),
+without other generic constraints or tie-break.
 
 # Arguments
-- `loss_breakpoints`: `nothing`, or an integer `N >= 2` keeping at most `N` breakpoints of each loss model, as in
+- `loss_breakpoints`: `nothing`, or an integer `N >= 2` capping breakpoints per loss model, as in
   [`template_nemde`](@ref).
 
 # Returns
@@ -180,14 +165,13 @@ end
 """
     template_constraints(; exclude_constraints = Dict{String, Symbol}(), loss_breakpoints = nothing) -> PSI.ProblemTemplate
 
-[`template_losses`](@ref) plus every `GenericConstraint`, without the FCAS market or tie-break. Constraints with FCAS
-terms are left out and reported by [`template_skipped_constraints`](@ref) as `:unmodeled_fcas_service`. It has no
-nempy counterpart. Run it with `fast_start = false`, as in
-`nem_dispatch_sequence(NEMDispatchProblem, template_constraints(), sys; fast_start = false)`.
+Builds an energy dispatch template with [`NEMInterconnectorLoss`](@ref) and all
+`GenericConstraint`s, without FCAS or tie-break. Constraints containing FCAS terms are reported by
+[`template_skipped_constraints`](@ref) as `:unmodeled_fcas_service`.
 
 # Arguments
 - `exclude_constraints`: as in [`template_nemde`](@ref).
-- `loss_breakpoints`: `nothing`, or an integer `N >= 2` keeping at most `N` breakpoints of each loss model, as in
+- `loss_breakpoints`: `nothing`, or an integer `N >= 2` capping breakpoints per loss model, as in
   [`template_nemde`](@ref).
 
 # Returns
@@ -257,8 +241,7 @@ end
 """
     _has_interconnector_loss_model(template) -> Bool
 
-Whether `template` models a `PSY.AreaInterchange` under [`NEMInterconnectorLoss`](@ref), the only
-interchange formulation that carries MNSP link offers.
+Whether `template` models a `PSY.AreaInterchange` under [`NEMInterconnectorLoss`](@ref).
 
 # Returns
 `Bool`.

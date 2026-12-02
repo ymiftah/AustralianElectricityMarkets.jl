@@ -255,13 +255,13 @@ end
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
     ext = PSI.get_ext(PSI.get_settings(model))
     PSI.validate_template(model)
-    @test ext["market_price_cap"] == AEMS._financial_year_mpc(TOY_START)
+    @test ext["market_price_cap"] == AEMS.financial_year_mpc(TOY_START)
     @test !haskey(ext, "market_price_cap_override")
     # 1 August 2025 falls in the 2025-26 financial year, which has a different cap.
     next_year = DateTime(2025, 8, 1)
     PSI.set_initial_time!(model, next_year)
     PSI.validate_template(model)
-    @test ext["market_price_cap"] == AEMS._financial_year_mpc(next_year)
+    @test ext["market_price_cap"] == AEMS.financial_year_mpc(next_year)
 end
 
 @testset "NEMDispatchProblem in a Simulation" begin

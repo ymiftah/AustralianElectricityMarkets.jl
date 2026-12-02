@@ -145,7 +145,7 @@ end
         raw_mode = _rs_raw(device, observed.dispatch_mode, stamps)
 
         # Unobserved when the unit is not registered at the stamp, or is a pinned non-scheduled load.
-        unit = AustralianElectricityMarkets._nem_unit_data(device)
+        unit = AustralianElectricityMarkets.nem_unit_data(device)
         registration = unit.registration
         observed_at = [
             !AustralianElectricityMarkets.is_non_scheduled_load(device) &&
@@ -158,11 +158,11 @@ end
 
         # The target nets the generation side and the load side, each applying when it is published, positive
         # and not in fast-start profile modes 1 or 2 (a NaN mode is not in them).
-        if AustralianElectricityMarkets._has_fixed_load_bid(device)
+        if AustralianElectricityMarkets.has_fixed_load_bid(device)
             fixed_checked += 1
-            cost = AustralianElectricityMarkets._nem_offer_cost(device)
+            cost = AustralianElectricityMarkets.nem_offer_cost(device)
             side_loading(side) = begin
-                bid = AustralianElectricityMarkets._energy_bid(cost, side)
+                bid = AustralianElectricityMarkets.energy_bid(cost, side)
                 isnothing(bid) || isnothing(bid.fixed_load) ? fill(NaN, length(stamps)) : _rs_raw(device, bid.fixed_load, stamps)
             end
             gen_fl = side_loading(AustralianElectricityMarkets.OfferSide.GEN)

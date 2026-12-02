@@ -1,7 +1,6 @@
 # The NEMDE input stage: each family's writer is called from `_set_nemde_inputs!` in a fixed order.
 include("nemde_inputs/common.jl")
 include("nemde_inputs/energy_offers.jl")
-include("nemde_inputs/mnsp_fixed_loads.jl")
 include("nemde_inputs/dispatch_limits.jl")
 include("nemde_inputs/state_inputs.jl")
 include("nemde_inputs/fast_start.jl")
@@ -10,31 +9,84 @@ include("nemde_inputs/tie_break.jl")
 include("nemde_inputs/loss_demand.jl")
 include("nemde_inputs/constraints.jl")
 include("nemde_inputs/prices.jl")
-include("nemde_inputs/forecasts.jl")
 include("nemde_inputs/availability.jl")
 include("nemde_inputs/closed_loop.jl")
 
 
 """
+    _set_mnsp_fixed_loads!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
+
+Adds, for each MNSP link direction of `sys` with a bid, the four series named by
+[`NEM_MNSP_FIXED_LOAD_SERIES`](@ref): the loading in MW given by [`mnsp_fixed_load`](@ref) and its
+invocation flag, on `grid`. A bid without a fixed loading writes zeros.
+
+# Arguments
+- `sys`: the system whose MNSP bids [`nem_system`](@ref) attached.
+- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+
+# Returns
+`nothing`.
+"""
+function _set_mnsp_fixed_loads!(sys::PSY.System, grid = _nemde_grid(sys))
+    for device in PSY.get_components(PSY.AreaInterchange, sys)
+        for dir in MNSP_DIRECTIONS
+            bid = mnsp_bid(device, dir)
+            isnothing(bid) && continue
+            loads = mnsp_fixed_load.(_values_on_grid(device, bid.fixed_load, grid))
+            for (kind, data) in ((:value, first.(loads)), (:invoked, last.(loads)))
+                name = getproperty(NEM_MNSP_FIXED_LOAD_SERIES, Symbol(dir, "_", kind))
+                PSY.add_time_series!(sys, device, single_series(name, first(grid), data, step(grid)))
+            end
+        end
+    end
+    return
+end
+
+
+"""
+    _set_nemde_forecasts!(sys::PSY.System) -> Nothing
+
+Transforms the single time series of `sys` into single-interval five-minute forecast windows at
+[`DISPATCH_INTERVAL`](@ref) resolution.
+
+# Arguments
+- `sys`: the `System` to transform, whose single time series hold every stamp of its half-open
+  `date_range` (excluding the exclusive end stamp).
+
+# Returns
+`nothing`.
+"""
+function _set_nemde_forecasts!(sys::PSY.System)
+    PSY.transform_single_time_series!(sys, DISPATCH_INTERVAL, DISPATCH_INTERVAL)
+    return
+end
+
+
+"""
+    dispatch_intervals(sys::PSY.System) -> Vector{DateTime}
+
+The interval-ending stamps of the dispatch intervals of `sys`: the initial times of its forecast windows
+without the last one, five minutes apart.
+
+# Arguments
+- `sys`: the system built by [`nem_system`](@ref).
+
+# Returns
+A `Vector{DateTime}` of the dispatch intervals. Throws `ArgumentError` when `sys` has no forecasts.
+"""
+function dispatch_intervals(sys::PSY.System)
+    PSY.get_time_series_counts(sys).forecast_count > 0 || throw(
+        ArgumentError("dispatch_intervals: the system has no forecasts; build it with nem_system(db, NEMDEConfiguration(); date_range)."),
+    )
+    return collect(PSY.get_forecast_initial_times(sys)[1:(end - 1)])
+end
+
+
+"""
     _set_nemde_inputs!(sys::PSY.System) -> Nothing
 
-Writes the NEMDE input series derived from the built inputs of `sys`, once and in a fixed order, after checking
-that its single time series are at the five-minute dispatch interval. Every series sits on one grid, which the
-writers read each bid and telemetry field on. Called by [`nem_system`](@ref) before its input
-checks. The writers, in order:
-
-- `_set_referred_energy_offers!`: energy offer curves, band prices referred by the side's loss factor.
-- `_set_mnsp_fixed_loads!`: MNSP fixed-loading value and invocation series ([`NEM_MNSP_FIXED_LOAD_SERIES`](@ref)).
-- `_set_dispatch_limits!`: dispatch and AGC ramp rates ([`NEM_SERIES`](@ref)).
-- `_set_observed_state_inputs!`: observed starting output and fixed-loading targets ([`NEM_STATE_INPUT_SERIES`](@ref)).
-- `_set_fast_start_inputs!`: fast-start flag, starting mode and time in mode ([`NEM_FAST_START_SERIES`](@ref)).
-- `_set_fcas_effective_offers!`: effective FCAS offers and regulation ramping limits.
-- `_set_tie_break!`: tie-break scales ([`tie_break_series_name`](@ref)) and the [`EnergyTieBreak`](@ref) service.
-- `_set_loss_demand_coefficients!`: loss-factor demand terms of the loss-modelled interchanges.
-- `_set_constraint_availability!`: marks constraints that cannot bind unavailable.
-- `_set_band_prices!`: band prices of each energy, FCAS and MNSP bid.
-- `_set_nemde_forecasts!`: transforms the single series into five-minute forecast windows; no series may be added after.
-- `_set_nemde_availability!`: records the unavailable devices and services the inputs were derived for.
+Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
+bid band prices and five-minute forecast windows on `sys`.
 
 # Arguments
 - `sys`: the system built by [`nem_system`](@ref).
@@ -44,16 +96,18 @@ checks. The writers, in order:
 """
 function _set_nemde_inputs!(sys::PSY.System)
     _check_nemde_resolution(sys)
+    _check_fcas_bid_sides(sys)
     grid = _nemde_grid(sys)
     _set_referred_energy_offers!(sys, grid)
     _set_mnsp_fixed_loads!(sys, grid)
     _set_dispatch_limits!(sys, grid)
     _set_observed_state_inputs!(sys, grid)
     _set_fast_start_inputs!(sys, grid)
-    _set_fcas_effective_offers!(sys, grid)
-    _set_tie_break!(sys)
-    _set_loss_demand_coefficients!(sys)
-    _set_constraint_availability!(sys)
+    index = _contributing_device_index(sys)
+    _set_fcas_effective_offers!(sys, grid; index)
+    _set_tie_break!(sys, grid)
+    _set_loss_demand_coefficients!(sys, grid)
+    _set_constraint_availability!(sys; index)
     _set_band_prices!(sys, grid)
     _set_nemde_forecasts!(sys)
     _set_nemde_availability!(sys)

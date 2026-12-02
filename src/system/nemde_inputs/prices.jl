@@ -33,16 +33,15 @@ end
 """
     _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Sets `band_prices` of each energy, FCAS and MNSP bid of `sys` through [`_day_band_prices`](@ref). An energy bid takes
-the prices of its side's `energy_offer` series (loss-factor referred) over the dispatch intervals; an FCAS bid of a
-modelled side those of its `offer_curves` series, and an MNSP link bid those of its `offer_curves` (a static curve
-is its own prices), both unreferred and unrounded. Replaces each bid; repeat calls recompute the same values.
-Throws `ArgumentError` when a bid's prices vary within the dispatch range, or an FCAS bid's `offer_curves` is static.
-Requires the energy offer series.
+Populates `band_prices` on each energy, FCAS and MNSP bid of `sys` via
+[`_day_band_prices`](@ref), reading loss-factor-referred `energy_offer` curves for energy bids
+and raw `offer_curves` for FCAS and MNSP bids. Repeat calls replace each bid with the same
+prices; throws `ArgumentError` if prices vary across dispatch intervals or an FCAS bid's
+`offer_curves` is static.
 
 # Arguments
 - `sys`: the `System` whose bids are updated.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.
@@ -51,7 +50,7 @@ function _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys))
     # The final stamp of the grid is not a dispatch interval.
     dispatch(curves) = curves[1:(end - 1)]
     for device in _bidding_devices(sys)
-        cost = _nem_offer_cost(device)
+        cost = nem_offer_cost(device)
         isnothing(cost) && continue
         for bid in copy(get_energy_bids(cost))
             side = _energy_offer_side(bid.direction)

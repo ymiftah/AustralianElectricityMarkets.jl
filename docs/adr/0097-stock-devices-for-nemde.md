@@ -15,7 +15,7 @@ Accepted. Supersedes the device-type decision of [0093](0093-nem-device-types-an
 
 - `RegionalNetworkConfiguration` and `NEMDEConfiguration` share the device builders, which take a `run` keyword. The regional build records the non-scheduled and commissioned flags on a load's `ext`; the run build records them in `NEMRegistration` (`schedule_type`, `commissioned`).
 - The NEMDE build attaches `NEMUnitData` right after each dispatch device is added, before registration, bids or unit conditions are written.
-- Code reaches unit data through accessors (`get_registration`, `get_telemetry`, `get_observed_state`, their setters, `_nem_offer_cost`). They annotate the `get_supplemental_attributes` result, which InfrastructureSystems infers as `Any`.
+- Code reaches unit data through accessors (`get_registration`, `get_telemetry`, `get_observed_state`, their setters, `nem_offer_cost`). They annotate the `get_supplemental_attributes` result, which InfrastructureSystems infers as `Any`.
 - `template_nemde` assigns `NEMDispatch` to each type in `NEM_DISPATCH_DEVICE_TYPES`. `check_template_against_sys` refuses a device with `NEMUnitData` under a formulation that is not an `AbstractNEMDispatch`. A stock device without unit data passes, is modelled by `NEMDispatch` and is skipped by `nem_dispatch_devices`; no run build creates one.
 
 ## Why

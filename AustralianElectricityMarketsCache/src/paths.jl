@@ -18,14 +18,14 @@ end
 
 
 """
-    _parse_hive_root(config::HiveConfiguration)
+    parse_hive_root(config::HiveConfiguration)
 
 Construct the correct path to the Hive dataset based on the specified filesystem.
 
 # Arguments
 - `config::HiveConfiguration`: The configuration object containing filesystem and location details.
 """
-function _parse_hive_root(config::HiveConfiguration)
+function parse_hive_root(config::HiveConfiguration)
     if islocal(config)
         return config.hive_location
     else

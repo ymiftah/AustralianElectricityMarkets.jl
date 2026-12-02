@@ -19,11 +19,11 @@ end
 """
     _set_nemde_availability!(sys::PSY.System) -> Nothing
 
-Records the unavailable devices and services of `sys` in its `ext`, as plain data, for
-[`_check_nemde_availability`](@ref).
+Records the unavailable devices and services of `sys` for later verification by
+[`check_nemde_availability`](@ref).
 
 # Arguments
-- `sys`: the system whose NEMDE inputs were just written.
+- `sys`: the system to record availability for.
 
 # Returns
 `nothing`.
@@ -35,7 +35,7 @@ end
 
 
 """
-    _check_nemde_availability(sys::PSY.System) -> Nothing
+    check_nemde_availability(sys::PSY.System) -> Nothing
 
 Throws when the availability of a device or service of `sys` differs from the one its NEMDE inputs were
 derived for, naming every changed component.
@@ -46,7 +46,7 @@ derived for, naming every changed component.
 # Returns
 `nothing`. Throws `ArgumentError` when `sys` carries no recorded availability or when it changed.
 """
-function _check_nemde_availability(sys::PSY.System)
+function check_nemde_availability(sys::PSY.System)
     recorded = get(get_ext(sys), _NEMDE_AVAILABILITY_KEY, nothing)
     isnothing(recorded) && throw(
         ArgumentError(

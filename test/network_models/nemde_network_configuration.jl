@@ -296,7 +296,7 @@ end
     @test all(has_nem_unit_data, nem_devices)
     @test !any(d -> get_operation_cost(d) isa MarketBidCost, Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys))))
     # Every recorded bid key resolves to a series on its device.
-    bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(d))]
+    bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))]
     @test !isempty(bids)
     @test all(((d, b),) -> has_time_series(d, SingleTimeSeries, b.offer_curves.name) && has_time_series(d, SingleTimeSeries, b.max_avail.name), bids)
 end
@@ -309,21 +309,6 @@ end
     series(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true) .* get_base_power(full)
     # Natural-unit telemetry and observed-state series, as published.
     raw(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true)
-    # A unit first registered at `stamp`: its summary and loss-factor rows start there, and its
-    # bids and dispatch rows before it are removed, as NEMWEB has them.
-    function registered_from(source, duid, stamp)
-        t = "TIMESTAMP '$stamp'"
-        steps = [
-            (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = '$duid'"),
-            (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = '$duid'"),
-            (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = '$duid' AND INTERVAL_DATETIME <= $t"),
-            (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = '$duid' AND SETTLEMENTDATE <= $t"),
-        ]
-        for (table, query) in steps
-            source = damaged_cache(source, table, query).config.hive_location
-        end
-        return source
-    end
     connect(source) = aem_connect(HiveConfiguration(hive_location = source, filesystem = "file"))
     late_hive = registered_from(hive, "BW02", "2025-01-01 00:10:00")
     late = nem_system(connect(late_hive), NEMDEConfiguration(); date_range = interval)
@@ -373,7 +358,7 @@ end
         bidders = Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys)))
         @test all(
             length(get_time_series_values(SingleTimeSeries, device, bid.offer_curves.name; ignore_scaling_factors = true)) == length(grid)
-                for device in bidders for bid in AustralianElectricityMarkets.get_fcas_bids(AustralianElectricityMarkets._nem_offer_cost(device))
+                for device in bidders for bid in AustralianElectricityMarkets.get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(device))
         )
     end
 

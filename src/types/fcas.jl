@@ -1,8 +1,19 @@
 """
-AEMO FCAS trapezium parameters for one device's offer into one FCAS market. Zero below
-`enablement_min`, ramping to `max_avail` at `low_breakpoint`, flat until `high_breakpoint`,
-ramping back to zero at `enablement_max` (AEMO, *FCAS Model in NEMDE*, §2). MW and MW/min fields
-are in MW, or per-unit of the system base when read under `SYSTEM_BASE`.
+    FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail,
+        ramp_up_rate = nothing, ramp_down_rate = nothing)
+
+AEMO FCAS trapezium parameters for one device's offer into one FCAS market (AEMO, *FCAS Model
+in NEMDE*, §2). Power and ramp-rate fields are in MW and MW/min, or per-unit of the system base
+when read under `SYSTEM_BASE`.
+
+# Fields
+- `enablement_min::Float64`: minimum energy output for FCAS enablement.
+- `low_breakpoint::Float64`: energy output at which FCAS availability reaches `max_avail`.
+- `high_breakpoint::Float64`: energy output at which FCAS availability begins ramping down.
+- `enablement_max::Float64`: maximum energy output for FCAS enablement.
+- `max_avail::Float64`: maximum FCAS availability.
+- `ramp_up_rate::Union{Nothing, Float64}`: `ROCUP` for regulation FCAS, or `nothing`.
+- `ramp_down_rate::Union{Nothing, Float64}`: `ROCDOWN` for regulation FCAS, or `nothing`.
 """
 struct FCASTrapezium <: PSY.DeviceParameter
     enablement_min::Float64
@@ -10,9 +21,7 @@ struct FCASTrapezium <: PSY.DeviceParameter
     high_breakpoint::Float64
     enablement_max::Float64
     max_avail::Float64
-    "ROCUP, regulation FCAS only"
     ramp_up_rate::Union{Nothing, Float64}
-    "ROCDOWN, regulation FCAS only"
     ramp_down_rate::Union{Nothing, Float64}
 end
 
@@ -107,25 +116,23 @@ end
 
 """
     scale_fcas_trapezium(trapezium; agc_enablement_min = nothing, agc_enablement_max = nothing,
-        agc_max_avail = nothing, uigf = nothing, is_regulation) -> FCASTrapezium
+        agc_max_avail = nothing, uigf = nothing, is_regulation, zero_enablement_limits = false) -> FCASTrapezium
 
-Applies AEMO *FCAS Model in NEMDE* §4's trapezium scaling to the offered `trapezium`: the AGC
-enablement limits (§4.1) and AGC ramping capability (§4.2) for a regulation trapezium
-(`is_regulation`), and the UIGF ceiling (§4.3) for a semi-scheduled unit. A bound is replaced only
-when the input is more restrictive, and its paired breakpoint moves to keep the bid's slope. The
-result is not clamped, so it can have `high_breakpoint < low_breakpoint` or
-`enablement_max < enablement_min`. A `nothing` or `0.0` AGC input is ignored; a `0.0` `uigf`
-clamps `enablement_max` to zero.
+Applies AEMO *FCAS Model in NEMDE* §4 trapezium scaling to `trapezium` using regulation AGC
+limits and ramping capability (§4.1, §4.2) and the semi-scheduled UIGF ceiling (§4.3). More
+restrictive inputs tighten the corresponding bounds and shift breakpoints along the bid slopes
+without clamping the result.
 
 # Arguments
 - `trapezium`: the offered `FCASTrapezium`.
-- `agc_enablement_min`, `agc_enablement_max`: telemetered AGC enablement limits, in `trapezium`'s
-  units. Regulation only.
-- `agc_max_avail`: telemetered AGC ramping capability (ramp rate × dispatch interval), in
-  `trapezium`'s units. Regulation only.
-- `uigf`: the semi-scheduled unit's weather ceiling, in `trapezium`'s units, or `nothing` for a
-  scheduled unit.
-- `is_regulation`: whether `trapezium` is a `RAISEREG`/`LOWERREG` trapezium.
+- `agc_enablement_min`, `agc_enablement_max`: telemetered AGC enablement limits in `trapezium`'s
+  units (regulation only; `nothing` or `0.0` is ignored unless `zero_enablement_limits` is `true`).
+- `agc_max_avail`: telemetered AGC ramping capability (ramp rate × dispatch interval) in
+  `trapezium`'s units (regulation only; `nothing` or `0.0` is ignored).
+- `uigf`: semi-scheduled weather ceiling in `trapezium`'s units, or `nothing` for a scheduled
+  unit (`0.0` clamps `enablement_max` to zero).
+- `is_regulation`: whether `trapezium` is a `RAISEREG` or `LOWERREG` trapezium.
+- `zero_enablement_limits`: whether to apply a `0.0` AGC enablement limit.
 
 # Returns
 An `FCASTrapezium`.
@@ -137,8 +144,10 @@ function scale_fcas_trapezium(
         agc_max_avail::Union{Nothing, Float64} = nothing,
         uigf::Union{Nothing, Float64} = nothing,
         is_regulation::Bool,
+        zero_enablement_limits::Bool = false,
     )
     lower_slope = get_lower_slope_coeff(trapezium)
+    applies(limit) = !isnothing(limit) && (zero_enablement_limits || !iszero(limit))
     upper_slope = get_upper_slope_coeff(trapezium)
 
     new_enablement_min = get_enablement_min(trapezium)
@@ -146,12 +155,8 @@ function scale_fcas_trapezium(
     new_max_avail = get_max_avail(trapezium)
 
     if is_regulation
-        if !isnothing(agc_enablement_min) && !iszero(agc_enablement_min)
-            new_enablement_min = max(new_enablement_min, agc_enablement_min)
-        end
-        if !isnothing(agc_enablement_max) && !iszero(agc_enablement_max)
-            new_enablement_max = min(new_enablement_max, agc_enablement_max)
-        end
+        applies(agc_enablement_min) && (new_enablement_min = max(new_enablement_min, agc_enablement_min))
+        applies(agc_enablement_max) && (new_enablement_max = min(new_enablement_max, agc_enablement_max))
         if !isnothing(agc_max_avail) && !iszero(agc_max_avail)
             new_max_avail = min(new_max_avail, agc_max_avail)
         end
@@ -169,15 +174,17 @@ function scale_fcas_trapezium(
 end
 
 """
-A `(REGIONID, BIDTYPE)` FCAS market anchor. Carries no requirement or time series of its own;
-the regional RHS lives on the governing [`GenericConstraint`](@ref)'s own right-hand side series.
+    FCASService(; name, available = true, region, bid_type, ext = Dict{String, Any}(),
+        internal = InfrastructureSystemsInternal())
+
+A `(REGIONID, BIDTYPE)` FCAS market service component attached to participating devices.
 
 # Fields
 - `name`: `"<REGIONID>_<BIDTYPE>"`.
-- `available`: whether it is enforced.
+- `available`: whether the service is active.
 - `region`: the NEM region.
 - `bid_type`: the FCAS market.
-- `ext`: unused, reserved.
+- `ext`: free-form metadata dictionary.
 - `internal`: `InfrastructureSystems` bookkeeping.
 """
 mutable struct FCASService <: PSY.Service
@@ -221,11 +228,12 @@ get_bid_type(value::FCASService) = value.bid_type
     fcas_service_name(region, bid_type) -> String
     fcas_service_name(device, bid_type) -> String
 
-The name `"<REGIONID>_<BIDTYPE>"` of the [`FCASService`](@ref) for `bid_type` in `region`, or in the
-area of `device`'s own bus.
+The name `"<REGIONID>_<BIDTYPE>"` of the [`FCASService`](@ref) for `bid_type` in `region`, or in
+the area of `device`'s bus.
 
 # Arguments
 - `region`: an `Area` name.
+- `device`: a `PowerSystems.Device` whose bus belongs to a region `Area`.
 - `bid_type`: the FCAS market.
 
 # Returns

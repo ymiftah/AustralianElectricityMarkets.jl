@@ -9,7 +9,7 @@
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     grid = collect(interval)[1:(end - 1)]
     series(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true)
-    energy_bid(device, direction) = only(b for b in AEM.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device)) if b.direction == direction)
+    energy_bid(device, direction) = only(b for b in AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device)) if b.direction == direction)
     # The `read_offers` rows of one unit, bid type and direction, keyed by interval stamp.
     function rows_by_stamp(offers, duid, bidtype::BidType, direction::AEM.BidDirection)
         keep = (offers.DUID .== duid) .& (offers.BIDTYPE .== Ref(bidtype)) .& (offers.DIRECTION .== string(direction))
@@ -50,7 +50,7 @@
         check(ok, device, bid, field) = (ok || push!(mismatches, "$(get_name(device)) $(bid.direction) $field"); return)
         for device in get_components(Device, bid_sys)
             name = get_name(device)
-            cost = AEM._nem_offer_cost(device)
+            cost = AEM.nem_offer_cost(device)
             isnothing(cost) && continue
             for bid in AEM.get_energy_bids(cost)
                 by = rows_by_stamp(offers, name, BidType.ENERGY, bid.direction)
@@ -106,12 +106,12 @@
     @testset "each bid's series keys are the keys the series were stored under" begin
         keys_checked = Tuple{Any, Any}[]
         for device in get_components(Generator, bid_sys)
-            cost = AEM._nem_offer_cost(device)
+            cost = AEM.nem_offer_cost(device)
             isnothing(cost) && continue
             for bid in AEM.get_energy_bids(cost), field in fieldnames(typeof(bid))
                 key = getfield(bid, field)
                 key isa PowerSystems.IS.StaticTimeSeriesKey || continue
-                push!(keys_checked, (key, AEM._series_key(device, PowerSystems.IS.get_name(key))))
+                push!(keys_checked, (key, _series_key(device, PowerSystems.IS.get_name(key))))
             end
         end
         @test !isempty(keys_checked)
@@ -172,10 +172,61 @@
     @testset "a non-scheduled load with an FCAS bid ends available with a zero LOAD MAXAVAIL and no energy bid" begin
         asload = get_component(InterruptiblePowerLoad, bid_sys, "ASLOAD1")
         @test get_available(asload)
-        @test !isempty(AEM.get_fcas_bids(AustralianElectricityMarkets._nem_offer_cost(asload)))
-        @test isempty(AEM.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(asload)))
+        @test !isempty(AEM.get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
+        @test isempty(AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
         max_avail = series(asload, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.LOAD))
         @test !isempty(max_avail) && all(==(0.0), max_avail)
+    end
+
+    @testset "a non-scheduled generator is available only when it offers FCAS, with a zero GEN MAXAVAIL" begin
+        # ER01, ER02 and the battery BW01 are re-registered as non-scheduled, and ER02's FCAS rows are dropped:
+        # only ER01 offers FCAS on its single energy side.
+        sys, _ = nem_network(db; date_range = interval)
+        for name in ("ER01", "ER02", "BW01")
+            device = get_component(Device, sys, name)
+            r = AEM.get_registration(device)
+            AEM.set_registration!(
+                device,
+                AEM.NEMRegistration(;
+                    schedule_type = AEM.ScheduleType.NON_SCHEDULED, r.gen_loss_factor, r.load_loss_factor,
+                    r.registered_from, r.registered_until, r.commissioned,
+                ),
+            )
+        end
+        offers = subset(read_offers(db, interval), [:DUID, :BIDTYPE] => ByRow((d, b) -> d != "ER02" || b == BidType.ENERGY))
+        AEM._set_market_bids!(sys, offers, interval)
+        er01 = get_component(Device, sys, "ER01")
+        @test AEM.is_non_scheduled(er01) && !AEM.is_non_scheduled_load(er01)
+        @test get_available(er01)
+        @test isempty(AEM.get_energy_bids(AEM.nem_offer_cost(er01)))
+        @test !isempty(AEM.get_fcas_bids(AEM.nem_offer_cost(er01)))
+        max_avail = series(er01, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.GEN))
+        @test !isempty(max_avail) && all(==(0.0), max_avail)
+        @test !get_available(get_component(Device, sys, "ER02"))
+        @test !get_available(get_component(Device, sys, "BW01"))
+    end
+
+    @testset "a wholesale demand response unit is a generator dispatched on its GEN bid" begin
+        # WDR1 is a LOAD that bids GEN; with DISPATCHSUBTYPE = WDR it is built as a generator.
+        wdr_db = damaged_cache(
+            AEM_TEST_HIVE_DIR, :DUDETAILSUMMARY,
+            [
+                "ALTER TABLE input ADD COLUMN DISPATCHSUBTYPE VARCHAR",
+                "UPDATE input SET DISPATCHSUBTYPE = 'WDR' WHERE DUID = 'WDR1'",
+            ],
+        )
+        sys, _ = nem_network(wdr_db; date_range = interval)
+        @test isnothing(get_component(ControllableLoad, sys, "WDR1"))
+        wdr = get_component(ThermalStandard, sys, "WDR1")
+        @test get_prime_mover_type(wdr) == PrimeMovers.OT
+        @test !isnothing(get_component(InterruptiblePowerLoad, sys, "PUMP1"))
+        @test_logs (:warn, r"PUMP2") match_mode = :any set_market_bids!(sys, wdr_db, interval)
+        @test get_available(wdr)
+        bid = energy_bid(wdr, AEM.BidDirection.GEN)
+        @test bid.direction == AEM.BidDirection.GEN
+        @test AEM.is_wholesale_demand_response("LOAD", "WDR")
+        @test !AEM.is_wholesale_demand_response("LOAD", missing)
+        @test !AEM.is_wholesale_demand_response("GENERATOR", "WDR")
     end
 
     @testset "a regional system gets MarketBidCost curves referred by the loss factor and capped at MAXAVAIL" begin

@@ -7,16 +7,15 @@ using Chain
 using DataFrames: nrow, DataFrame
 using PowerSystems
 
+# The tests also exercise the public, unexported names of AustralianElectricityMarkets.
+for name in names(AustralianElectricityMarkets)
+    Base.isexported(AustralianElectricityMarkets, name) || @eval using AustralianElectricityMarkets: $name
+end
+
 include("fixtures/mock_data.jl")
 include("fixtures/input_builders.jl")
-# Create mock data in a temporary directory for the duration of the test session
-const AEM_TEST_HIVE_DIR = mktempdir()
-create_mock_data(AEM_TEST_HIVE_DIR)
-
 include("integration/pscb_fixture.jl")
 include("integration/pscb_nemweb_data.jl")
-const AEM_TEST_PSCB_HIVE_DIR = mktempdir()
-create_pscb_nemweb_data(AEM_TEST_PSCB_HIVE_DIR)
 
 # The complete NEMDE mock hive and its NEMDE systems, built on first use and shared read-only:
 # a test that edits a system works on a `deepcopy`, and one that damages the hive on a `damaged_cache`.
@@ -41,7 +40,6 @@ const TEST_GROUPS = [
     "raw_readers" => ("Raw reader tests", ["readers/raw.jl", "readers/intervals.jl"]),
     "intervention" => ("Intervention run selection", ["readers/intervention.jl"]),
     "isp" => ("ISP reader tests", ["readers/isp.jl"]),
-    "datareader" => ("Data reader tests", ["datareader.jl"]),
     "reader_aggregation" => ("Reader aggregation and historical regions", ["readers/aggregation.jl"]),
     "network_models" => (
         "Network models",
@@ -49,7 +47,7 @@ const TEST_GROUPS = [
     ),
     "nemde_network" => ("NEMDE network configuration", ["network_models/nemde_network_configuration.jl"]),
     "hdf5_storage" => ("HDF5 storage resource lifetime", ["hdf5_storage.jl"]),
-    "timeseries_setters" => ("Time series setter tests", ["timeseries_setters.jl", "bid_conversion.jl"]),
+    "timeseries_setters" => ("Time series setter tests", ["timeseries_setters.jl"]),
     "market_bids" => ("Market bids", ["market_bids.jl"]),
     "interval_inputs" => ("Per-interval inputs", ["interval_inputs.jl"]),
     "mnsp" => ("MNSP offers", ["mnsp_offers.jl"]),
@@ -60,7 +58,6 @@ const TEST_GROUPS = [
     "pscb_constraints" => ("PSCB constraints and FCAS", ["integration/pscb_constraints.jl"]),
     "fcas_service" => ("PSCB FCASService", ["fcas/fcas_service.jl"]),
     "system_build_coverage" => ("System build coverage and JSON round-trip", ["integration/system_build_coverage.jl"]),
-    "tie_break_service" => ("Energy tie-break service", ["tie_break_service.jl"]),
     "nem_offer_cost" => ("NEMOfferCost", ["types/nem_offer_cost.jl"]),
     "unit_data" => ("NEM unit data structs", ["types/unit_data.jl"]),
     "network_data" => ("NEM network data structs", ["types/network_data.jl"]),
@@ -87,6 +84,19 @@ const SELECTED_GROUPS = let known = first.(TEST_GROUPS)
     isempty(unknown) || error("Unknown test group(s) $(unknown); choose from $(known).")
     isempty(ARGS) ? known : ARGS
 end
+
+# Populate only the mock hives that `SELECTED_GROUPS` actually read.
+const _HIVE_FREE_GROUPS = Set(
+    [
+        "package_boundaries", "fcas_scaling", "nem_offer_cost", "unit_data", "network_data",
+        "nemde_inputs_fcas_kernels", "fast_start", "aqua",
+    ]
+)
+const _PSCB_HIVE_GROUPS = Set(["pscb_constraints", "fcas_service", "system_build_coverage"])
+const AEM_TEST_HIVE_DIR = mktempdir()
+any(!in(_HIVE_FREE_GROUPS), SELECTED_GROUPS) && create_mock_data(AEM_TEST_HIVE_DIR)
+const AEM_TEST_PSCB_HIVE_DIR = mktempdir()
+any(in(_PSCB_HIVE_GROUPS), SELECTED_GROUPS) && create_pscb_nemweb_data(AEM_TEST_PSCB_HIVE_DIR)
 
 for (name, (title, files)) in TEST_GROUPS
     name in SELECTED_GROUPS || continue

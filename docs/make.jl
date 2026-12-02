@@ -74,7 +74,7 @@ makedocs(;
             "API" => "95-reference.md",
         ],
     ],
-    checkdocs = :none,
+    checkdocs = :exports,
     # clean = false, # for local test
 )
 

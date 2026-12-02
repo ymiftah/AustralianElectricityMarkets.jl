@@ -36,22 +36,8 @@ end
     @test_throws r"incomplete dispatch inputs for .*; build sys with nem_system" problem_template(sys)
 end
 
-# One regional system: read by the fixed-load test, then made unavailable by the MNSP test.
-const _RI_REGIONAL = nem_system(aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR)), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-
-@testset "fixed loads retain the dispatch variable's direction" begin
-    sys = _RI_REGIONAL
-    t = DateTime(2025, 1, 1, 0, 5)
-    rows = DataFrame(INTERVAL_DATETIME = [t, t], DUID = ["PUMP1", "BW01"], DIRECTION = ["LOAD", "LOAD"], FIXEDLOAD = [30.0, 5.0])
-    targets = AustralianElectricityMarkets._fixed_load_series(sys, rows)
-    by_key = Dict((r.DUID, r.INTERVAL_DATETIME) => r.TARGET for r in eachrow(targets))
-    @test by_key[("PUMP1", t)] == 30.0
-    @test by_key[("BW01", t)] == -5.0
-    @test !haskey(by_key, ("PUMP1", t + Minute(5)))
-end
-
 @testset "an MNSP cannot enter the regulated formulation without its offers" begin
-    sys = _RI_REGIONAL
+    sys = nem_system(aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR)), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     # With every dispatch device unavailable, the template reaches the MNSP check.
     foreach(d -> set_available!(d, false), AustralianElectricityMarkets.nem_dispatch_devices(sys))
     @test_throws r"IC2.*MNSP" problem_template(sys)
@@ -65,16 +51,7 @@ end
 
 @testset "a unit registered mid-chunk passes the problem template" begin
     # BW02 is registered from 00:10 of the NEMDE hive, so it is built for the whole chunk.
-    t = "TIMESTAMP '2025-01-01 00:10:00'"
-    hive = AEM_TEST_NEMDE_HIVE_DIR
-    for (table, query) in [
-            (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = 'BW02'"),
-            (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = 'BW02'"),
-            (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = 'BW02' AND INTERVAL_DATETIME <= $t"),
-            (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = 'BW02' AND SETTLEMENTDATE <= $t"),
-        ]
-        hive = damaged_cache(hive, table, query).config.hive_location
-    end
+    hive = registered_from(AEM_TEST_NEMDE_HIVE_DIR, "BW02", "2025-01-01 00:10:00")
     db = aem_connect(HiveConfiguration(hive_location = hive))
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     sys = nem_system(db, NEMDEConfiguration(); date_range = interval)

@@ -25,7 +25,7 @@ an interval and bands empty throughout the unit's offer series are left out.
 `Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}`.
 """
 function _tie_break_bands(container::PSI.OptimizationContainer, sys::PSY.System)
-    active = _tie_break_active_bands(sys)
+    active = tie_break_active_bands(sys)
     groups = Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}()
     for (key, variables) in PSI.get_variables(container)
         PSI.IS.Optimization.get_entry_type(key) === EnergyOfferBandVariable || continue
@@ -148,8 +148,8 @@ end
 """
     PSI.construct_service!(container, sys, ::PSI.ArgumentConstructStage, model::PSI.ServiceModel{EnergyTieBreak, TieBreakMarket}, devices_template, incompatible_device_types, network_model)
 
-Argument stage for [`TieBreakMarket`](@ref): adds nothing, as the rows read the [`EnergyOfferBandVariable`](@ref)s that the device models create at their model stage. Throws an `ArgumentError` when
-`model` requests duals, which [`TieBreakMarket`](@ref) does not register.
+Argument stage for [`TieBreakMarket`](@ref). Ensures area-balance slacks are added and throws
+`ArgumentError` if `model` requests duals.
 
 # Returns
 `nothing`.
@@ -178,16 +178,12 @@ end
 """
     PSI.construct_service!(container, sys, ::PSI.ModelConstructStage, model::PSI.ServiceModel{EnergyTieBreak, TieBreakMarket}, devices_template, incompatible_device_types, network_model)
 
-Model stage for [`TieBreakMarket`](@ref): adds one [`TieBreakConstraint`](@ref) row
-`s_b x_a - s_a x_b + up - down = 0` per pair of bands of different units in a price-tied group, the
-energy offer bands of one region, direction and time step whose prices at the reference node
-are within [`TIE_BREAK_CVP_FACTOR`](@ref) of one another. `x` is a band's cleared MW and `s` its
-[`TieBreakScaleParameter`](@ref); the [`TieBreakSlackUp`](@ref) and [`TieBreakSlackDown`](@ref)
-slacks, in system-base per-unit MW, are priced at [`TIE_BREAK_CVP_FACTOR`](@ref) `\$/MWh`. FCAS
-bands are not tied. Groups are read once at build and held for every step. Containers are keyed by [`EnergyTieBreak`](@ref) with
-the service name as meta and are not added when no band is tied. Throws an `ArgumentError` unless the [`nem_system`](@ref AustralianElectricityMarkets.nem_system) NEMDE inputs covered every
-tied band and every contributor carrying a scale is modelled or excluded by its device model's
-`"filter_function"`.
+Model stage for [`EnergyTieBreak`](@ref) under [`TieBreakMarket`](@ref). Adds
+[`TieBreakScaleParameter`](@ref)s, [`TieBreakConstraint`](@ref) rows pairing price-tied energy offer
+bands of distinct units within each region, direction, and time step, and
+[`TieBreakSlackUp`](@ref)/[`TieBreakSlackDown`](@ref) slacks priced at
+[`TIE_BREAK_CVP_FACTOR`](@ref) `\$/MWh`, omitting containers when no bands are tied. Throws
+`ArgumentError` if required tie-break scale series are missing or unmodelled.
 
 # Returns
 `nothing`.

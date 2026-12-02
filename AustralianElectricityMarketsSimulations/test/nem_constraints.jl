@@ -439,14 +439,14 @@ end
         DateTime(2025, 7, 1, 0, 5) => 20_300.0, DateTime(2026, 7, 1) => 20_300.0,
         DateTime(2026, 7, 1, 0, 5) => 23_200.0, DateTime(2027, 7, 1) => 23_200.0,
     ]
-    @test AustralianElectricityMarkets._financial_year_mpc.(first.(published)) == last.(published)
-    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets._financial_year_mpc(DateTime(2021, 7, 1))
-    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets._financial_year_mpc(DateTime(2027, 7, 1, 0, 5))
+    @test AustralianElectricityMarkets.financial_year_mpc.(first.(published)) == last.(published)
+    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets.financial_year_mpc(DateTime(2021, 7, 1))
+    @test_throws r"No published Market Price Cap" AustralianElectricityMarkets.financial_year_mpc(DateTime(2027, 7, 1, 0, 5))
 end
 
 @testset "area-balance network model: unpublished year throws, a supplied cap prices the slack" begin
     # 2020 is outside AustralianElectricityMarkets.MARKET_PRICE_CAP_BY_FINANCIAL_YEAR.
-    @test PSI.get_use_slacks(AEMS._area_balance_network_model())
+    @test PSI.get_use_slacks(_area_balance_network_model())
     @test_throws r"No published Market Price Cap" AEMS._resolved_market_price_cap(DateTime(2020, 1, 1))
     @test AEMS._resolved_market_price_cap(DateTime(2020, 1, 1), 10_000.0) == 10_000.0
     @test_throws ArgumentError AEMS._resolved_market_price_cap(DateTime(2020, 1, 1), 0.0)
@@ -456,7 +456,7 @@ end
     # 2026-01-06 falls in 2025-26, whose Market Price Cap is 20,300 $/MWh.
     start = DateTime(2026, 1, 6)
     sys = nem_toy_system([TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 0.0, ramp_up = 100.0)], 50.0; start = start)
-    template = PSI.ProblemTemplate(AEMS._area_balance_network_model())
+    template = PSI.ProblemTemplate(_area_balance_network_model())
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = PSI.DecisionModel(

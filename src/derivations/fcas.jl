@@ -1,5 +1,15 @@
-"The other regulation service: `LOWERREG` for `RAISEREG` and `RAISEREG` for `LOWERREG`."
-_other_regulation(bid_type::BidType) = bid_type == BidType.RAISEREG ? BidType.LOWERREG : BidType.RAISEREG
+"""
+    other_regulation(bid_type::BidType) -> BidType
+
+The other regulation market: `LOWERREG` for `RAISEREG` and `RAISEREG` for `LOWERREG`.
+
+# Arguments
+- `bid_type`: a regulation market.
+
+# Returns
+`BidType`.
+"""
+other_regulation(bid_type::BidType) = bid_type == BidType.RAISEREG ? BidType.LOWERREG : BidType.RAISEREG
 
 
 """
@@ -13,10 +23,8 @@ const FCAS_BAND_COUNT = 10
 """
     FCAS_INACTIVE_LIMIT_MW
 
-Right-hand side, in MW, of an FCAS row at an interval where it does not apply (an offer not enabled
-under AEMO *FCAS Model in NEMDE* §5, or a ramping row without a ramp rate or `InitialMW`):
-`+FCAS_INACTIVE_LIMIT_MW` for a `<=` row and `-FCAS_INACTIVE_LIMIT_MW` for a `>=` row. It is two
-orders of magnitude above any one unit's energy plus FCAS, so the row never binds.
+Right-hand side magnitude, in MW, used to relax an inactive FCAS constraint row
+(`+FCAS_INACTIVE_LIMIT_MW` for `<=` rows and `-FCAS_INACTIVE_LIMIT_MW` for `>=` rows).
 """
 const FCAS_INACTIVE_LIMIT_MW = 1.0e5
 
@@ -24,10 +32,9 @@ const FCAS_INACTIVE_LIMIT_MW = 1.0e5
 """
     fcas_upper_regulation_service(device) -> BidType
 
-The regulation service whose target enters `device`'s upper-slope (`<= EnablementMax`) FCAS rows:
-`BidType.RAISEREG` for a generating unit, `BidType.LOWERREG` for a `PSY.ControllableLoad`, whose
-energy axis is consumption so raising consumption lowers frequency (AEMO *FCAS Model in NEMDE*
-§6.1, §6.2). The other regulation service enters the lower-slope rows.
+The regulation service entering `device`'s upper-slope (`<= EnablementMax`) FCAS rows:
+`BidType.RAISEREG` for generators and storage, `BidType.LOWERREG` for `PSY.ControllableLoad`
+(AEMO *FCAS Model in NEMDE* §6.1, §6.2).
 
 # Arguments
 - `device`: the device bidding FCAS.
@@ -61,34 +68,19 @@ end
 """
     fcas_preconditions_ok(trap, total_band_width, energy_max_avail_gen, energy_max_avail_load, agc_status, is_regulation, decremental, storage) -> Bool
 
-The computable subset of AEMO's *FCAS Model in NEMDE* §5 enablement pre-conditions other than the
-"stranded" one ([`fcas_state_stranded_ok`](@ref) or [`fcas_both_sides_stranded_ok`](@ref), which the
-caller ANDs in): `MaxAvail` positive; at least one priced band with positive quantity; `EnablementMax`
-at or above `EnablementMin`; the sign pre-condition; the energy-maximum-availability pre-condition; and,
-for a regulation service, `agc_status` other than `0`. The daily or profiled energy pre-condition is
-not checked.
-
-The sign pre-condition requires `EnablementMax >= 0` for a non-storage device, and for a storage device
-bidding regulation on the generation side. A storage device's load-side regulation requires
-`EnablementMin <= 0`, and its contingency FCAS carries no sign requirement.
-
-The energy pre-condition for a non-storage device is `energy_max_avail_gen >= EnablementMin`. For a
-storage device, load-side regulation requires `-energy_max_avail_load <= EnablementMax`,
-generation-side regulation requires `energy_max_avail_gen >= EnablementMin`, and contingency FCAS
-requires both. An availability of `Inf` is no limit and passes, and a `NaN` availability is data that
-fails its comparison. For a storage device the caller substitutes the static output or input rating
-when no availability is published.
-
-`total_band_width > 0` assumes the band widths are non-negative.
+Checks AEMO *FCAS Model in NEMDE* §5 enablement pre-conditions for one FCAS offer: positive
+`MaxAvail`, positive `total_band_width`, `EnablementMax >= EnablementMin`, enablement sign and
+energy-availability bounds for `storage`/`decremental`, and non-zero `agc_status` for regulation
+markets. An energy availability of `Inf` passes and `NaN` fails.
 
 # Arguments
 - `trap`: the effective FCAS trapezium of the interval.
-- `total_band_width`: the sum of the offer's non-negative band widths, in the unit of `trap`; positive when a band carries quantity.
-- `energy_max_avail_gen`: the energy availability, in the unit of `trap`, `Inf` where there is no limit; for a storage device the generation-side `MAXAVAIL`.
-- `energy_max_avail_load`: the storage device's load-side `MAXAVAIL`, in the unit of `trap`, `Inf` where there is no limit; unused for other devices.
-- `agc_status`: the AGC status of the interval; `-1` where unknown.
+- `total_band_width`: sum of the offer's non-negative band widths, in the units of `trap`.
+- `energy_max_avail_gen`: generation-side energy availability in the units of `trap` (`Inf` for no limit).
+- `energy_max_avail_load`: storage load-side energy availability in the units of `trap` (`Inf` for no limit; unused for non-storage).
+- `agc_status`: AGC status (`0` disables regulation; `-1` when unknown).
 - `is_regulation`: whether the service is a regulation market.
-- `decremental`: whether the offer is the load side of the device.
+- `decremental`: whether the offer is on the load side.
 - `storage`: whether the device is a `PowerSystems.Storage`.
 
 # Returns
@@ -152,22 +144,19 @@ end
 """
     fcas_ramping_limits(capability, bdu_capability, enabled, upper, fast_start, inactive, state::NEMUnitState) -> NTuple{2, Float64}
 
-One interval of a regulation market's ramping limits, in the unit of `inactive`: `(joint, bdu)`.
-`joint` is the AEMO *FCAS Model in NEMDE* §6.1 right-hand side, [`fcas_ramping_limit`](@ref) of the
-AGC ramping `capability` on the upper or lower form, and `±inactive` where the row is inactive: the
-capability is zero or absent, the unit is not `enabled` for the market, or the unit is exempt on a
-fast-start interval ([`fast_start_ramp_exempt`](@ref)). `bdu` is the §6.4 right-hand side of a
-`PSY.Storage` device bidding both sides, its AGC ramping capability on the market, and `inactive`
-where that is zero. A caller with an unknown starting output writes `±inactive` itself.
+Returns `(joint, bdu)` regulation ramping limits for one interval in the units of `inactive`
+(AEMO *FCAS Model in NEMDE* §6.1, §6.4). `joint` is [`fcas_ramping_limit`](@ref) when `enabled`,
+[`fcas_ramping_active`](@ref), and not [`fast_start_ramp_exempt`](@ref), else `±inactive`; `bdu`
+is `bdu_capability`, or `inactive` when zero.
 
 # Arguments
-- `capability`: the AGC ramping capability over the interval, in the unit of `inactive`; `0.0` where the ramp rate is absent.
-- `bdu_capability`: the AGC ramping capability of a device bidding both sides, in the unit of `inactive`; `0.0` otherwise. Must not be `NaN`: callers clean a `NaN` capability to `0.0`.
+- `capability`: AGC ramping capability over the interval, in the units of `inactive` (`0.0` when absent).
+- `bdu_capability`: bidirectional AGC ramping capability in the units of `inactive` (`0.0` when absent; must not be `NaN`).
 - `enabled`: whether the unit is enabled for the market in the interval.
-- `upper`: whether the joint limit is the upper form.
+- `upper`: whether `joint` is the upper form (`+`) or lower form (`-`).
 - `fast_start`: whether the unit carries a fast-start inflexibility profile in the interval.
-- `inactive`: the inactive limit (`FCAS_INACTIVE_LIMIT_MW` converted to the unit of the capabilities and of `state`).
-- `state`: the [`NEMUnitState`](@ref) at the start of the interval, its `initial_mw` in the unit of the capabilities.
+- `inactive`: inactive limit magnitude (`FCAS_INACTIVE_LIMIT_MW` in the units of `capability` and `state`).
+- `state`: the [`NEMUnitState`](@ref) at the start of the interval, with `initial_mw` in the same units.
 
 # Returns
 `NTuple{2, Float64}`.
