@@ -59,8 +59,8 @@
                 check(_matches(get_x_coords.(curves), [e.x for e in expected]), device, bid, :x)
                 check(_matches(get_y_coords.(curves), [e.y for e in expected]), device, bid, :y)
                 for (field, column) in (
-                        (:max_avail, :MAXAVAIL), (:roc_up, :ROCUP), (:roc_down, :ROCDOWN), (:fixed_load, :FIXEDLOAD),
-                        (:minimum_load, :MINIMUMLOAD), (:daily_energy_constraint, :DAILYENERGYCONSTRAINT), (:energy_limit, :ENERGYLIMIT),
+                        (:max_avail, :MAXAVAIL), (:roc_up, :ROCUP), (:roc_down, :ROCDOWN),
+                        (:fixed_load, :FIXEDLOAD), (:minimum_load, :MINIMUMLOAD),
                     )
                     ok = if isnothing(getfield(bid, field))
                         # FIXEDLOAD of zero is no fixed load, as set_market_bids! reads it.
@@ -77,12 +77,6 @@
                 else
                     profile = [[_num(get(by, t, (T1 = missing, T2 = missing, T3 = missing, T4 = missing))[c]) for c in (:T1, :T2, :T3, :T4)] for t in grid]
                     check(_matches([collect(p) for p in bid_value(device, bid, :fast_start_profile, first(interval), n)], profile), device, bid, :fast_start_profile)
-                end
-                if isnothing(bid.normal_status)
-                    check(all(r -> ismissing(r.NORMALSTATUS), values(by)), device, bid, :normal_status)
-                else
-                    normal = [haskey(by, t) && isequal(by[t].NORMALSTATUS, "ON") for t in grid]
-                    check(bid_value(device, bid, :normal_status, first(interval), n) == normal, device, bid, :normal_status)
                 end
             end
             for bid in AEM.get_fcas_bids(cost)
@@ -130,7 +124,6 @@
 
     @testset "NULL fields are nothing when NULL throughout, and zero where NULL on some intervals" begin
         er01 = energy_bid(get_component(ThermalStandard, bid_sys, "ER01"), AEM.BidDirection.GEN)
-        @test isnothing(er01.energy_limit)
         @test isnothing(er01.fixed_load)
         # BW02 carries a 50 MW fixed load at 00:10 and 00:15 only.
         @test series(get_component(Device, bid_sys, "BW02"), AEM.bid_series_name(BidType.ENERGY, :fixed_load, AEM.BidDirection.GEN)) == [0.0, 50.0, 50.0]

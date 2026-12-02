@@ -41,8 +41,7 @@ const FCASTrapeziumPoints = NamedTuple{
 
 """
     NEMEnergyBid(; direction, offer_curves, max_avail, roc_up, roc_down, fixed_load = nothing,
-        minimum_load = nothing, fast_start_profile = nothing, daily_energy_constraint = nothing,
-        normal_status = nothing, energy_limit = nothing, band_prices = nothing)
+        minimum_load = nothing, fast_start_profile = nothing, band_prices = nothing)
 
 One side of a unit's energy offer as AEMO bid it: each field is a static value or a key of the
 time series that holds it on the unit, or `nothing` where AEMO publishes no value.
@@ -57,9 +56,6 @@ time series that holds it on the unit, or `nothing` where AEMO publishes no valu
   `nothing` where every interval's value is NULL or zero.
 - `minimum_load`: `MINIMUMLOAD`, MW.
 - `fast_start_profile`: `T1` to `T4`, as a [`FastStartProfile`](@ref), in minutes.
-- `daily_energy_constraint`: `DAILYENERGYCONSTRAINT`, MWh.
-- `normal_status`: `NORMALSTATUS`, `true` for `ON`.
-- `energy_limit`: `ENERGYLIMIT`, MWh.
 - `band_prices`: the ten band prices of the trading day in `\$/MWh` at the reference node, padded with `0.0`,
   or `nothing` when unset.
 """
@@ -72,22 +68,18 @@ struct NEMEnergyBid <: PSY.DeviceParameter
     fixed_load::Union{Nothing, IS.StaticTimeSeriesKey, Float64}
     minimum_load::Union{Nothing, IS.StaticTimeSeriesKey, Float64}
     fast_start_profile::Union{Nothing, IS.StaticTimeSeriesKey, FastStartProfile}
-    daily_energy_constraint::Union{Nothing, IS.StaticTimeSeriesKey, Float64}
-    normal_status::Union{Nothing, IS.StaticTimeSeriesKey, Bool}
-    energy_limit::Union{Nothing, IS.StaticTimeSeriesKey, Float64}
     band_prices::Union{Nothing, NTuple{10, Float64}}
 end
 
 function NEMEnergyBid(;
         direction::BidDirection, offer_curves, max_avail, roc_up, roc_down,
         fixed_load = nothing, minimum_load = nothing, fast_start_profile = nothing,
-        daily_energy_constraint = nothing, normal_status = nothing, energy_limit = nothing,
         band_prices = nothing,
     )
     f = _bid_number
     return NEMEnergyBid(
         direction, offer_curves, f(max_avail), f(roc_up), f(roc_down), f(fixed_load), f(minimum_load),
-        fast_start_profile, f(daily_energy_constraint), normal_status, f(energy_limit), _band_prices(band_prices),
+        fast_start_profile, _band_prices(band_prices),
     )
 end
 
@@ -172,20 +164,6 @@ get_energy_bids(cost::NEMOfferCost) = cost.energy
 The FCAS bids of `cost`, at most one per `(service, direction)`.
 """
 get_fcas_bids(cost::NEMOfferCost) = cost.fcas
-
-get_direction(bid::Union{NEMEnergyBid, NEMFCASBid}) = bid.direction
-get_offer_curves(bid::Union{NEMEnergyBid, NEMFCASBid}) = bid.offer_curves
-get_max_avail(bid::Union{NEMEnergyBid, NEMFCASBid}) = bid.max_avail
-get_roc_up(bid::NEMEnergyBid) = bid.roc_up
-get_roc_down(bid::NEMEnergyBid) = bid.roc_down
-get_fixed_load(bid::NEMEnergyBid) = bid.fixed_load
-get_minimum_load(bid::NEMEnergyBid) = bid.minimum_load
-get_fast_start_profile(bid::NEMEnergyBid) = bid.fast_start_profile
-get_daily_energy_constraint(bid::NEMEnergyBid) = bid.daily_energy_constraint
-get_normal_status(bid::NEMEnergyBid) = bid.normal_status
-get_energy_limit(bid::NEMEnergyBid) = bid.energy_limit
-get_service(bid::NEMFCASBid) = bid.service
-get_trapezium(bid::NEMFCASBid) = bid.trapezium
 
 # The side of the energy offer a bid direction is on: `LOAD` for load, `GEN` otherwise.
 _energy_offer_side(direction::BidDirection) = direction == BidDirection.LOAD ? OfferSide.LOAD : OfferSide.GEN

@@ -25,27 +25,6 @@
         @test get_upper_slope_coeff(zero_avail) == 0.0
     end
 
-    @testset "Tuple/FCASTrapezium round trip" begin
-        # Regulation markets: both ramp rates present.
-        with_ramps = FCASTrapezium(;
-            enablement_min = 1.0, low_breakpoint = 5.0, high_breakpoint = 9.0,
-            enablement_max = 13.0, max_avail = 4.0, ramp_up_rate = 2.0, ramp_down_rate = 3.0,
-        )
-        t = Tuple(with_ramps)
-        @test t == (1.0, 5.0, 9.0, 13.0, 4.0, 2.0, 3.0)
-        @test FCASTrapezium(t) == with_ramps
-
-        # Non-regulation markets: both ramp rates nothing -> NaN -> nothing. NaN != NaN, so
-        # `==` on the tuple is wrong here - use isequal.
-        no_ramps = FCASTrapezium(;
-            enablement_min = 20.0, low_breakpoint = 30.0, high_breakpoint = 90.0,
-            enablement_max = 100.0, max_avail = 10.0,
-        )
-        nt = Tuple(no_ramps)
-        @test isequal(nt, (20.0, 30.0, 90.0, 100.0, 10.0, NaN, NaN))
-        @test isequal(FCASTrapezium(nt), no_ramps)
-    end
-
     @testset "_fcas_trapezium_points accepts well-formed trapeziums and names the unit of a bad one" begin
         base_row = (
             DIRECTION = "GEN", DUID = "BW01", ENABLEMENTMIN = 10.0, LOWBREAKPOINT = 30.0, HIGHBREAKPOINT = 90.0,
@@ -68,16 +47,6 @@
             err = (@test_throws ArgumentError AustralianElectricityMarkets._fcas_trapezium_points(merge(base_row, bad))).value
             @test occursin(message, err.msg) && occursin("BW01", err.msg)
         end
-    end
-
-    @testset "fcas_service throws when a device has two services of one market" begin
-        sys = first(nem_network(db; date_range = MOCK_DATE_RANGE))
-        set_market_bids!(sys, db, date_range)
-        asload1 = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
-        @test fcas_service(asload1, BidType.RAISE6SEC) === get_component(FCASService, sys, "NSW1_RAISE6SEC")
-        extra = FCASService(; name = "NSW1_RAISE6SEC_EXTRA", region = "NSW1", bid_type = BidType.RAISE6SEC)
-        add_service!(sys, extra, [asload1])
-        @test_throws ArgumentError fcas_service(asload1, BidType.RAISE6SEC)
     end
 
     @testset "read_fcas_bids" begin

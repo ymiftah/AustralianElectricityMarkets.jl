@@ -135,7 +135,11 @@ end
         points = get_time_series_values(SingleTimeSeries, device, bid(:trapezium); ignore_scaling_factors = true)
         max_avail = get_time_series_values(SingleTimeSeries, device, bid(:max_avail); ignore_scaling_factors = true)
         @test length(raw) == horizon
-        @test all(i -> collect(Tuple(raw[i]))[1:5] == [Float64.(points[i])...; Float64(max_avail[i])], eachindex(raw))
+        @test all(
+            i -> [raw[i].enablement_min, raw[i].low_breakpoint, raw[i].high_breakpoint, raw[i].enablement_max, raw[i].max_avail] ==
+                [Float64.(points[i])...; Float64(max_avail[i])],
+            eachindex(raw),
+        )
     end
 
     @testset "the scaled FCAS trapezium matches the bid series on load-side and bidirectional bids" begin
@@ -177,7 +181,7 @@ end
                         ) for i in 1:horizon
                     ]
                     scaled = _scaled_pu(device, service, start_date, horizon; decremental, resolution)
-                    all(i -> isequal(Tuple(scaled[i]), Tuple(expected[i])), 1:horizon) || push!(mismatched, "$(get_name(device)) $service $side")
+                    all(i -> isequal(scaled[i], expected[i]), 1:horizon) || push!(mismatched, "$(get_name(device)) $service $side")
                     decremental && (load_side_checks += 1)
                     direction == FCASBidDirection.BOTH && (bidirectional_checks += 1)
                 end

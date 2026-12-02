@@ -176,7 +176,7 @@ end
     AEM._set_dispatch_limits!(sys)
     name = fcas_series_name("fcas_agc_ramp_rate", BidType.RAISEREG)
     both = _ramps_expected_agc(battery, n, base)[1]
-    one = _ramps_expected_agc(battery, n, base; keep = b -> get_direction(b) != BidDirection.LOAD)[1]
+    one = _ramps_expected_agc(battery, n, base; keep = b -> b.direction != BidDirection.LOAD)[1]
     @test isapprox(_ramps_raw(battery, name), both; nans = true)
     # The second side's bid raises the availability, so the sum changes the written rate.
     @test !isapprox(both, one; nans = true)

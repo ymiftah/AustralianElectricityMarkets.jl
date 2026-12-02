@@ -1,10 +1,8 @@
 """
-    FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail,
-        ramp_up_rate = nothing, ramp_down_rate = nothing)
+    FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail)
 
 AEMO FCAS trapezium parameters for one device's offer into one FCAS market (AEMO, *FCAS Model
-in NEMDE*, §2). Power and ramp-rate fields are in MW and MW/min, or per-unit of the system base
-when read under `SYSTEM_BASE`.
+in NEMDE*, §2). Fields are in MW, or per-unit of the system base when read under `SYSTEM_BASE`.
 
 # Fields
 - `enablement_min::Float64`: minimum energy output for FCAS enablement.
@@ -12,8 +10,6 @@ when read under `SYSTEM_BASE`.
 - `high_breakpoint::Float64`: energy output at which FCAS availability begins ramping down.
 - `enablement_max::Float64`: maximum energy output for FCAS enablement.
 - `max_avail::Float64`: maximum FCAS availability.
-- `ramp_up_rate::Union{Nothing, Float64}`: `ROCUP` for regulation FCAS, or `nothing`.
-- `ramp_down_rate::Union{Nothing, Float64}`: `ROCDOWN` for regulation FCAS, or `nothing`.
 """
 struct FCASTrapezium <: PSY.DeviceParameter
     enablement_min::Float64
@@ -21,8 +17,6 @@ struct FCASTrapezium <: PSY.DeviceParameter
     high_breakpoint::Float64
     enablement_max::Float64
     max_avail::Float64
-    ramp_up_rate::Union{Nothing, Float64}
-    ramp_down_rate::Union{Nothing, Float64}
 end
 
 
@@ -32,13 +26,8 @@ function FCASTrapezium(;
         high_breakpoint::Float64,
         enablement_max::Float64,
         max_avail::Float64,
-        ramp_up_rate::Union{Nothing, Float64} = nothing,
-        ramp_down_rate::Union{Nothing, Float64} = nothing,
     )
-    return FCASTrapezium(
-        enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail,
-        ramp_up_rate, ramp_down_rate,
-    )
+    return FCASTrapezium(enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail)
 end
 
 
@@ -47,10 +36,6 @@ get_enablement_min(value::FCASTrapezium) = value.enablement_min
 get_enablement_max(value::FCASTrapezium) = value.enablement_max
 
 get_max_avail(value::FCASTrapezium) = value.max_avail
-
-get_ramp_up_rate(value::FCASTrapezium) = value.ramp_up_rate
-
-get_ramp_down_rate(value::FCASTrapezium) = value.ramp_down_rate
 
 
 "LowerSlopeCoeff, AEMO *FCAS Model in NEMDE* §3: `(low_breakpoint - enablement_min) / max_avail`."
@@ -82,34 +67,6 @@ function _validate_fcas_trapezium(t::FCASTrapezium, context::F) where {F <: Func
                 "$(t.enablement_min), LowBreakpoint = $(t.low_breakpoint), HighBreakpoint = " *
                 "$(t.high_breakpoint), EnablementMax = $(t.enablement_max), MaxAvail = $(t.max_avail).",
         ),
-    )
-end
-
-
-"""
-    Tuple(t::FCASTrapezium) -> NTuple{7, Float64}
-
-Packs `t` as `(enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail,
-ramp_up_rate, ramp_down_rate)`, `NaN` for a `nothing` ramp rate.
-"""
-function Base.Tuple(t::FCASTrapezium)
-    return (
-        t.enablement_min, t.low_breakpoint, t.high_breakpoint, t.enablement_max, t.max_avail,
-        something(t.ramp_up_rate, NaN), something(t.ramp_down_rate, NaN),
-    )
-end
-
-
-"""
-    FCASTrapezium(t::NTuple{7, Float64}) -> FCASTrapezium
-
-Inverse of `Tuple(::FCASTrapezium)`: a `NaN` ramp rate becomes `nothing`.
-"""
-function FCASTrapezium(t::NTuple{7, Float64})
-    return FCASTrapezium(
-        t[1], t[2], t[3], t[4], t[5],
-        isnan(t[6]) ? nothing : t[6],
-        isnan(t[7]) ? nothing : t[7],
     )
 end
 
@@ -169,7 +126,7 @@ function scale_fcas_trapezium(
     return FCASTrapezium(;
         enablement_min = new_enablement_min, low_breakpoint = new_low_breakpoint,
         high_breakpoint = new_high_breakpoint, enablement_max = new_enablement_max,
-        max_avail = new_max_avail, ramp_up_rate = get_ramp_up_rate(trapezium), ramp_down_rate = get_ramp_down_rate(trapezium),
+        max_avail = new_max_avail,
     )
 end
 
@@ -245,33 +202,6 @@ function fcas_service_name(device::Device, bid_type::BidType)
     return fcas_service_name(get_name(get_area(get_bus(device))), bid_type)
 end
 
-
-"""
-    fcas_service(device, bid_type) -> FCASService
-
-The [`FCASService`](@ref) for `bid_type` that `device` contributes to, found among the services
-attached to `device`. A device contributes to exactly one service per FCAS market, its region's.
-
-# Arguments
-- `device`: a `PowerSystems` device, attached to its services by [`add_fcas_services!`](@ref).
-- `bid_type`: the FCAS market.
-
-# Returns
-The `FCASService`. Throws `ArgumentError` if `device` has no such service or more than one.
-"""
-function fcas_service(device::PSY.Device, bid_type::BidType)
-    services = _fcas_services(device, bid_type)
-    isempty(services) && throw(
-        ArgumentError("\"$(get_name(device))\" contributes to no $(string(bid_type)) FCASService."),
-    )
-    length(services) == 1 || throw(
-        ArgumentError(
-            "\"$(get_name(device))\" contributes to $(length(services)) $(string(bid_type)) " *
-                "FCASServices ($(join(sort!(get_name.(services)), ", "))); expected exactly one.",
-        ),
-    )
-    return only(services)
-end
 
 # The FCASServices for `bid_type` attached to `device`: empty when `device` does not bid that market.
 function _fcas_services(device::PSY.Device, bid_type::BidType)

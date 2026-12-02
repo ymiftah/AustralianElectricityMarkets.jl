@@ -26,12 +26,12 @@ export get_skipped_constraints, get_dropped_terms,
     get_missing_constraint_intervals, get_defaulted_constraint_weights, get_unavailable_constraints
 export NEMBuildReport, get_build_report
 export MNSPDirection, InterconnectorKind, NEMInterconnectorRegistration, NEMInterconnectorLimits, NEMMNSPLink, NEMMNSPBid, NEMMNSPObservedState
-export fcas_service_name, fcas_service
+export fcas_service_name
 export FCAS_BID_TYPES, FCAS_CONTINGENCY_MARKETS, FCAS_REGULATION_MARKETS, NEM_MARKETS, BidType
 export InterconnectorLossModel, interconnector_loss_models, loss_factor, interconnector_losses
 export FCASTrapezium,
     get_enablement_min, get_enablement_max,
-    get_max_avail, get_ramp_up_rate, get_ramp_down_rate, get_lower_slope_coeff, get_upper_slope_coeff,
+    get_max_avail, get_lower_slope_coeff, get_upper_slope_coeff,
     scale_fcas_trapezium
 export ConstraintSense, ConstraintTerm, UnitTerm, InterconnectorTerm, RegionTerm, FCASRequirement,
     GenericConstraint,
@@ -42,9 +42,7 @@ export ConstraintSense, ConstraintTerm, UnitTerm, InterconnectorTerm, RegionTerm
 export FCASService, add_fcas_services!, Readers
 export NEMUnitState, is_fast_start, has_fast_start_profile
 export OfferSide, NEMOfferCost, NEMEnergyBid, NEMFCASBid, BidDirection, FastStartProfile, FCASTrapeziumPoints
-export get_energy_bids, get_fcas_bids, get_direction, get_offer_curves, get_roc_up, get_roc_down,
-    get_fixed_load, get_minimum_load, get_fast_start_profile, get_daily_energy_constraint, get_normal_status,
-    get_energy_limit, get_trapezium
+export get_energy_bids, get_fcas_bids
 export NEMRegistration, NEMTelemetry, NEMObservedState, NEMStation, NEMUnitData, ScheduleType, attach_nem_unit_data!, has_nem_unit_data
 export get_registration, get_telemetry, get_observed_state, set_registration!, set_telemetry!, set_observed_state!
 export EnergyTieBreak
