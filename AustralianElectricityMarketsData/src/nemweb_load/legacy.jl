@@ -114,7 +114,7 @@ function populate_legacy_archive(
         db::AEMDB, table_name::Symbol, start_date::Date, end_date::Date;
         force_new::Bool = false,
     )
-    if start_date < LEGACY_ARCHIVE_FIRST_MONTH || end_date > LEGACY_ARCHIVE_LAST_MONTH
+    if start_date < LEGACY_ARCHIVE_FIRST_MONTH || Dates.firstdayofmonth(end_date) > LEGACY_ARCHIVE_LAST_MONTH
         throw(
             ArgumentError(
                 "populate_legacy_archive covers $(LEGACY_ARCHIVE_FIRST_MONTH) to $(LEGACY_ARCHIVE_LAST_MONTH); " *

@@ -31,6 +31,16 @@
         @test get_time_series_values(SingleTimeSeries, load, "max_active_power") ≈ 2 .* first_values
     end
 
+    @testset "demand rows outside date_range are not attached" begin
+        sys = deepcopy(sys_base)
+        date_range = DateTime(2025, 1, 1, 0, 30):Minute(5):DateTime(2025, 1, 1, 1, 0)
+        wider = AustralianElectricityMarkets.read_demand(db, DateTime(2025, 1, 1, 0, 0):Minute(5):DateTime(2025, 1, 1, 2, 0))
+        set_demand!(sys, wider, date_range; resolution = Minute(5))
+        load = first(get_components(PowerLoad, sys))
+        stamps = PowerSystems.get_time_series_timestamps(SingleTimeSeries, load, "max_active_power")
+        @test stamps == collect(first(date_range):Minute(5):(last(date_range) - Minute(5)))
+    end
+
     # Test with different resolutions
     for resolution in [Minute(5), Minute(30)]
         @testset "Resolution: $resolution" begin
@@ -379,6 +389,13 @@
             DuckDB.execute(bad.db, "COPY corrupt_data TO '$folder' (FORMAT PARQUET, PARTITION_BY (archive_month))")
             DuckDB.unregister_table(bad.db, "corrupt_data")
             return bad
+        end
+
+        @testset "the shared conditions frame is left unchanged" begin
+            conditions = read_unit_conditions(db, (first(date_range) - resolution):resolution:last(date_range))
+            before = deepcopy(conditions)
+            AustralianElectricityMarkets._set_unit_conditions!(deepcopy(sys_base), conditions, date_range)
+            @test isequal(conditions, before)
         end
 
         @testset "attaches the operating condition of a scheduled load in natural units, through its keys" begin

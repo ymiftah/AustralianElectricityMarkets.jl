@@ -46,16 +46,12 @@ get_upper_slope_coeff(t::FCASTrapezium) = iszero(t.max_avail) ? 0.0 : (t.enablem
 
 
 """
-    _validate_fcas_trapezium(t::FCASTrapezium, context::AbstractString) -> FCASTrapezium
+    _validate_fcas_trapezium(t::FCASTrapezium, context::Function) -> FCASTrapezium
 
 Returns `t` if it is a well-formed FCAS bid trapezium (AEMO, *FCAS Model in NEMDE*, §2):
 `enablement_min <= low_breakpoint <= high_breakpoint <= enablement_max` and `max_avail >= 0`.
-Throws an `ArgumentError` naming `context` otherwise; a `context` callback is evaluated only on failure.
+Throws an `ArgumentError` naming the description `context()` returns otherwise; `context` is called only on failure.
 """
-function _validate_fcas_trapezium(t::FCASTrapezium, context::AbstractString)
-    return _validate_fcas_trapezium(t, () -> context)
-end
-
 function _validate_fcas_trapezium(t::FCASTrapezium, context::F) where {F <: Function}
     ordered = t.enablement_min <= t.low_breakpoint <= t.high_breakpoint <= t.enablement_max
     (ordered && t.max_avail >= 0.0) && return t

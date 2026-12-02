@@ -8,7 +8,7 @@ Every `<root>/archive_month=*/*.parquet` path, listed with one DuckDB `glob()` q
 """
 function _glob_partition_files(conn, root::String)::Vector{String}
     sql = "SELECT file FROM glob('$root/$(ARCHIVE_MONTH_PARTITION)=*/*.parquet')"
-    return String.(DataFrame(DBInterface.execute(conn, sql)).file)
+    return [String(row.file) for row in DBInterface.execute(conn, sql)]
 end
 
 

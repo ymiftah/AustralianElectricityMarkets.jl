@@ -6,7 +6,6 @@ Configuration, DuckDB connections and metadata of the Hive-partitioned NEMWEB pa
 """
 module AustralianElectricityMarketsCache
 
-using DataFrames
 using Dates
 using DuckDB
 using DBInterface
