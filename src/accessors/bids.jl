@@ -25,8 +25,8 @@ end
 Reads `field` of `bid` (a [`NEMEnergyBid`](@ref), [`NEMFCASBid`](@ref), [`NEMTelemetry`](@ref),
 [`NEMObservedState`](@ref), or other static/series-keyed NEM attribute on `component`) over `len`
 steps from `start_time`. Static values and `nothing` are returned unchanged; series-backed fields
-are read over the window into a `Vector` (or `BitVector` for `:normal_status`), converting
-4-tuples to [`FastStartProfile`](@ref) or [`FCASTrapeziumPoints`](@ref).
+are read over the window into a `Vector`, converting 4-tuples to [`FastStartProfile`](@ref) or
+[`FCASTrapeziumPoints`](@ref).
 
 # Arguments
 - `component`: the component holding `bid`.
@@ -36,7 +36,7 @@ are read over the window into a `Vector` (or `BitVector` for `:normal_status`), 
 - `len`: the number of steps.
 
 # Returns
-`nothing`, the static field value, or a `Vector`/`BitVector` of length `len`.
+`nothing`, the static field value, or a `Vector` of length `len`.
 """
 function bid_value(component, bid, field::Symbol, start_time, len::Integer)
     return bid_value(component, bid, Val(field), start_time, len)
@@ -71,12 +71,6 @@ function bid_value(component, bid, ::Val{:offer_curves}, start_time, len::Intege
     value = bid.offer_curves
     value isa IS.StaticTimeSeriesKey || return value
     return _bid_window_values(PiecewiseStepData, component, value, start_time, len)
-end
-
-function bid_value(component, bid, ::Val{:normal_status}, start_time, len::Integer)
-    value = bid.normal_status
-    value isa IS.StaticTimeSeriesKey || return value
-    return _bid_window_values(Float64, component, value, start_time, len) .!= 0
 end
 
 function bid_value(component, bid, ::Val{:fast_start_profile}, start_time, len::Integer)

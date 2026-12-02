@@ -532,7 +532,7 @@ end
     window = AustralianElectricityMarkets._fcas_window(bat, [TOY_START], TOY_RESOLUTION, get_base_power(sys))
     market = AustralianElectricityMarkets._fcas_market(window, bat, BidType.LOWERREG, fcas_bid_direction(bat, BidType.LOWERREG); offer_curves = false)
     trap = AustralianElectricityMarkets._fcas_scaled_trapezium(market, market.load, 1)
-    @test collect(Tuple(trap)[1:5]) .* get_base_power(sys) ≈ [-10.0, -8.0, -2.0, 0.0, 4.0]
+    @test [trap.enablement_min, trap.low_breakpoint, trap.high_breakpoint, trap.enablement_max, trap.max_avail] .* get_base_power(sys) ≈ [-10.0, -8.0, -2.0, 0.0, 4.0]
 end
 
 @testset "FCASMarket disables a Storage FCAS bid its energy bid availability can't reach" begin

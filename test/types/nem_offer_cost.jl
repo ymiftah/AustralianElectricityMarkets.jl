@@ -17,18 +17,16 @@ function _static_energy_bid(direction)
     return AEM.NEMEnergyBid(;
         direction, offer_curves = _curves(), max_avail = 100.0, roc_up = 1.5, roc_down = 2.5,
         fixed_load = 3.0, minimum_load = 4.0, fast_start_profile = (t1 = 1.0, t2 = 2.0, t3 = 3.0, t4 = 4.0),
-        daily_energy_constraint = 500.0, normal_status = true, energy_limit = 60.0,
     )
 end
 
-# An energy bid with every field held as a time series, and the optional ones unset.
+# An energy bid with every field held as a time series, and an optional one unset.
 function _keyed_energy_bid(direction)
     return AEM.NEMEnergyBid(;
         direction, offer_curves = _offer_key("curves_$direction"), max_avail = _offer_key("max_$direction"),
         roc_up = _offer_key("up_$direction"), roc_down = _offer_key("down_$direction"),
         fixed_load = _offer_key("fixed_$direction"), minimum_load = nothing,
-        fast_start_profile = _offer_key("t_$direction"), daily_energy_constraint = nothing,
-        normal_status = _offer_key("status_$direction"), energy_limit = nothing,
+        fast_start_profile = _offer_key("t_$direction"),
     )
 end
 
@@ -62,7 +60,7 @@ end
 
 @testset "bid_value returns the static value, or the window in the static type" begin
     @test AEM.bid_value(nothing, _static_energy_bid(AEM.BidDirection.GEN), :max_avail, DateTime(2025), 3) == 100.0
-    @test isnothing(AEM.bid_value(nothing, _keyed_energy_bid(AEM.BidDirection.GEN), :energy_limit, DateTime(2025), 3))
+    @test isnothing(AEM.bid_value(nothing, _keyed_energy_bid(AEM.BidDirection.GEN), :minimum_load, DateTime(2025), 3))
 end
 
 @testset "NEMOfferCost serializes static and key-backed bids" begin
@@ -78,7 +76,6 @@ end
         _static_energy_bid(AEM.BidDirection.GEN) => AEM.NEMEnergyBid(;
             direction = AEM.BidDirection.GEN, offer_curves = _curves(), max_avail = 100.0, roc_up = 1.5, roc_down = 2.5,
             fixed_load = 3.0, minimum_load = 4.0, fast_start_profile = (t1 = 1.0, t2 = 2.0, t3 = 3.0, t4 = 4.0),
-            daily_energy_constraint = 500.0, normal_status = true, energy_limit = 60.0,
             band_prices = (5.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         ),
         _static_fcas_bid(BidType.RAISE6SEC, AEM.BidDirection.GEN) => AEM.NEMFCASBid(;

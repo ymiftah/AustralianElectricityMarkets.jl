@@ -141,9 +141,6 @@ function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start
         fixed_load = series(:fixed_load, all_null(:FIXEDLOAD; zero_is_null = true) ? nothing : Float64.(coalesce.(on_grid.FIXEDLOAD, NaN))),
         minimum_load = series(:minimum_load, all_null(:MINIMUMLOAD) ? nothing : zero_filled(:MINIMUMLOAD)),
         fast_start_profile = series(:fast_start_profile, fast_start),
-        daily_energy_constraint = series(:daily_energy_constraint, all_null(:DAILYENERGYCONSTRAINT) ? nothing : zero_filled(:DAILYENERGYCONSTRAINT)),
-        normal_status = series(:normal_status, all_null(:NORMALSTATUS) ? nothing : Float64.(isequal.(on_grid.NORMALSTATUS, "ON"))),
-        energy_limit = series(:energy_limit, all_null(:ENERGYLIMIT) ? nothing : zero_filled(:ENERGYLIMIT)),
     )
     _set_energy_bid!(offer_cost, bid)
     return bid
