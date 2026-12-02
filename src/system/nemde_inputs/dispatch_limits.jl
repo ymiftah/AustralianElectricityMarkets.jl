@@ -28,7 +28,7 @@ function _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys))
         if is_non_scheduled(device)
             effective_up, effective_down = zeros(n), zeros(n)
         elseif device isa PSY.Storage
-            inputs = _storage_ramp_inputs(device, grid, interval_hours)
+            inputs = _storage_ramp_inputs(device, grid, interval_hours; up, down)
             initial = _values_on_grid(device, get_observed_state(device).initial_mw, grid)
             rates = [_storage_ramp_at(inputs, i, initial[i]) for i in 1:n]
             effective_up, effective_down = first.(rates), last.(rates)
@@ -50,16 +50,18 @@ end
 
 # The state-independent inputs of a storage device's composite ramp on `grid`: its bid rates on both sides in
 # MW/min and its telemetered limits in MW/h.
-function _storage_ramp_inputs(device, grid, interval_hours::Real)
-    telemetry = nem_unit_data(device).telemetry
+function _storage_ramp_inputs(
+        device, grid, interval_hours::Real;
+        up = _values_on_grid(device, nem_unit_data(device).telemetry.ramp_up_limit, grid; field = :ramp_up_limit),
+        down = _values_on_grid(device, nem_unit_data(device).telemetry.ramp_down_limit, grid),
+    )
     return (;
         minutes = interval_hours * 60,
         gen_up = _energy_bid_values(device, OfferSide.GEN, :roc_up, grid),
         gen_down = _energy_bid_values(device, OfferSide.GEN, :roc_down, grid),
         load_up = _energy_bid_values(device, OfferSide.LOAD, :roc_up, grid),
         load_down = _energy_bid_values(device, OfferSide.LOAD, :roc_down, grid),
-        up = _values_on_grid(device, telemetry.ramp_up_limit, grid; field = :ramp_up_limit),
-        down = _values_on_grid(device, telemetry.ramp_down_limit, grid),
+        up, down,
     )
 end
 

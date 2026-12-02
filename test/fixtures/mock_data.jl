@@ -1115,3 +1115,21 @@ function damaged_cache(source, table, query)
     DuckDB.close(conn)
     return aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
 end
+
+
+# A unit first registered at `stamp`: its summary and loss-factor rows start there, and its bids and
+# dispatch rows before it are removed (`<` when `keep_boundary`, else `<=`). Returns the hive location.
+function registered_from(source, duid, stamp; keep_boundary::Bool = false)
+    t = "TIMESTAMP '$stamp'"
+    op = keep_boundary ? "<" : "<="
+    steps = [
+        (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = '$duid'"),
+        (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = '$duid'"),
+        (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = '$duid' AND INTERVAL_DATETIME <= $t"),
+        (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = '$duid' AND SETTLEMENTDATE $op $t"),
+    ]
+    for (table, query) in steps
+        source = damaged_cache(source, table, query).config.hive_location
+    end
+    return source
+end

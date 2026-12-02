@@ -309,21 +309,6 @@ end
     series(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true) .* get_base_power(full)
     # Natural-unit telemetry and observed-state series, as published.
     raw(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true)
-    # A unit first registered at `stamp`: its summary and loss-factor rows start there, and its
-    # bids and dispatch rows before it are removed, as NEMWEB has them.
-    function registered_from(source, duid, stamp)
-        t = "TIMESTAMP '$stamp'"
-        steps = [
-            (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = '$duid'"),
-            (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = '$duid'"),
-            (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = '$duid' AND INTERVAL_DATETIME <= $t"),
-            (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = '$duid' AND SETTLEMENTDATE <= $t"),
-        ]
-        for (table, query) in steps
-            source = damaged_cache(source, table, query).config.hive_location
-        end
-        return source
-    end
     connect(source) = aem_connect(HiveConfiguration(hive_location = source, filesystem = "file"))
     late_hive = registered_from(hive, "BW02", "2025-01-01 00:10:00")
     late = nem_system(connect(late_hive), NEMDEConfiguration(); date_range = interval)

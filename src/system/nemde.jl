@@ -70,9 +70,14 @@ function AustralianElectricityMarkets.nem_system(
 
     # 4. Units, bids and services
     offers = read_offers(db, date_range)
-    demand = _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention, resolution)
+    # One interval before date_range for initial fast-start state; slice for in-range coverage checks.
+    conditions = read_unit_conditions(db, (first(date_range) - resolution):resolution:last(date_range); intervention)
+    demand = _nemde_energy_bids_with_coverage(
+        sys, db, date_range, units, offers, conditions[conditions.SETTLEMENTDATE .>= first(date_range), :];
+        intervention, resolution,
+    )
     AustralianElectricityMarkets._set_market_bids!(sys, offers, date_range; resolution)
-    set_unit_conditions!(sys, db, date_range; intervention)
+    AustralianElectricityMarkets._set_unit_conditions!(sys, conditions, date_range)
     add_nem_constraints!(sys, db, date_range; intervention)
     _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
     isempty(unmodelled) || throw(
@@ -141,11 +146,11 @@ _required_bid_directions(device::PSY.ControllableLoad, coverage) =
 
 
 """
-    _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention = 0, resolution = Minute(5))
+    _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention = 0, resolution = Minute(5))
 
-Reads dispatch limits and regional demand over `date_range` and verifies that regional demand and
-energy offers cover every required interval for `sys`. Throws an `ArgumentError` on missing demand
-or incomplete energy offers.
+Reads regional demand over `date_range` and verifies that regional demand and energy offers cover
+every required interval for `sys`. Throws an `ArgumentError` on missing demand or incomplete energy
+offers.
 
 # Arguments
 - `sys`: the `PSY.System` whose scheduled and semi-scheduled units are checked.
@@ -153,6 +158,7 @@ or incomplete energy offers.
 - `date_range`: half-open range of interval-ending stamps.
 - `units`: unit table over `date_range` (from [`nem_network`](@ref)).
 - `offers`: offer rows over `date_range` (from [`read_offers`](@ref)).
+- `dispatch`: `DISPATCHLOAD` rows over `date_range`.
 - `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
   pricing run).
 - `resolution`: dispatch interval spacing; defaults to five minutes.
@@ -160,9 +166,8 @@ or incomplete energy offers.
 # Returns
 The regional demand `DataFrame` over `date_range`.
 """
-function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers; intervention::Integer = 0, resolution = Minute(5))
+function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention::Integer = 0, resolution = Minute(5))
     bids = offers[offers.BIDTYPE .== Ref(BidType.ENERGY), :]
-    dispatch = read_dispatch_limits(db, date_range; intervention, resolution)
     demand = read_demand(db, date_range; resolution, intervention)
     _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
     return demand

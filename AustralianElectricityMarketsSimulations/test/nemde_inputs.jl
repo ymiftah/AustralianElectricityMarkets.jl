@@ -51,16 +51,7 @@ end
 
 @testset "a unit registered mid-chunk passes the problem template" begin
     # BW02 is registered from 00:10 of the NEMDE hive, so it is built for the whole chunk.
-    t = "TIMESTAMP '2025-01-01 00:10:00'"
-    hive = AEM_TEST_NEMDE_HIVE_DIR
-    for (table, query) in [
-            (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = 'BW02'"),
-            (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = 'BW02'"),
-            (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = 'BW02' AND INTERVAL_DATETIME <= $t"),
-            (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = 'BW02' AND SETTLEMENTDATE <= $t"),
-        ]
-        hive = damaged_cache(hive, table, query).config.hive_location
-    end
+    hive = registered_from(AEM_TEST_NEMDE_HIVE_DIR, "BW02", "2025-01-01 00:10:00")
     db = aem_connect(HiveConfiguration(hive_location = hive))
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     sys = nem_system(db, NEMDEConfiguration(); date_range = interval)

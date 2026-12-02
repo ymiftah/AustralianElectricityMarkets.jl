@@ -28,19 +28,6 @@ const MATCH_TYPE_TO_PRIMEMOVER = Dict(
             PrimeMovers.HY,  # Hydraulic Turbine (including turbines associated with delivery of water by pipeline)
         )
     ),
-    :HydroEnergyReservoir => Set(
-        (
-            PrimeMovers.PS,  # Energy Storage, Reversible Hydraulic Turbine (Pumped Storage)
-        )
-    ),
-
-    # PrimeMovers.ES  # Energy Storage, Other (Specify on Schedule 9, Comments)
-    # PrimeMovers.FC,  # Fuel Cell
-    # PrimeMovers.FW,  # Energy Storage, Flywheel
-    # PrimeMovers.CE  # Energy Storage, Compressed Air
-    # PrimeMovers.CP  # Energy Storage, Concentrated Solar Power
-    # PrimeMovers.BA  # Energy Storage, Battery
-
 )
 
 

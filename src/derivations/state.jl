@@ -173,7 +173,7 @@ function composite_ramp_rates(
     elseif !has_gen
         Float64(load_up)
     else
-        _composite_down_ramp(state.initial_mw, gen_down, load_up, period_minutes)
+        _composite_up_ramp(-state.initial_mw, load_up, gen_down, period_minutes)
     end
     return (up, down)
 end
@@ -181,21 +181,12 @@ end
 
 # The composite increase: the generation rate from a non-negative start, zero when the load side
 # cannot ramp down, the load rate when it reaches zero only past the interval, else the blend.
+# Negating `initial_mw` and swapping `(gen_up, load_down)` -> `(load_up, gen_down)` gives the decrease.
 function _composite_up_ramp(initial_mw::Real, gen_up::Real, load_down::Real, period::Real)
     initial_mw >= 0 && return Float64(gen_up)
     iszero(load_down) && return 0.0
     abs(initial_mw / load_down) >= period && return Float64(load_down)
     return ((period - abs(initial_mw / load_down)) * gen_up - initial_mw) / period
-end
-
-
-# The composite decrease: the load rate from a non-positive start, zero when the generation side
-# cannot ramp down, the generation rate when it reaches zero only past the interval, else the blend.
-function _composite_down_ramp(initial_mw::Real, gen_down::Real, load_up::Real, period::Real)
-    initial_mw <= 0 && return Float64(load_up)
-    iszero(gen_down) && return 0.0
-    abs(initial_mw / gen_down) >= period && return Float64(gen_down)
-    return ((period - abs(initial_mw / gen_down)) * load_up + initial_mw) / period
 end
 
 

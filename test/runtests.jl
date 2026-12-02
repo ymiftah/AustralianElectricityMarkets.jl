@@ -14,14 +14,8 @@ end
 
 include("fixtures/mock_data.jl")
 include("fixtures/input_builders.jl")
-# Create mock data in a temporary directory for the duration of the test session
-const AEM_TEST_HIVE_DIR = mktempdir()
-create_mock_data(AEM_TEST_HIVE_DIR)
-
 include("integration/pscb_fixture.jl")
 include("integration/pscb_nemweb_data.jl")
-const AEM_TEST_PSCB_HIVE_DIR = mktempdir()
-create_pscb_nemweb_data(AEM_TEST_PSCB_HIVE_DIR)
 
 # The complete NEMDE mock hive and its NEMDE systems, built on first use and shared read-only:
 # a test that edits a system works on a `deepcopy`, and one that damages the hive on a `damaged_cache`.
@@ -90,6 +84,19 @@ const SELECTED_GROUPS = let known = first.(TEST_GROUPS)
     isempty(unknown) || error("Unknown test group(s) $(unknown); choose from $(known).")
     isempty(ARGS) ? known : ARGS
 end
+
+# Populate only the mock hives that `SELECTED_GROUPS` actually read.
+const _HIVE_FREE_GROUPS = Set(
+    [
+        "package_boundaries", "fcas_scaling", "nem_offer_cost", "unit_data", "network_data",
+        "nemde_inputs_fcas_kernels", "fast_start", "aqua",
+    ]
+)
+const _PSCB_HIVE_GROUPS = Set(["pscb_constraints", "fcas_service", "system_build_coverage"])
+const AEM_TEST_HIVE_DIR = mktempdir()
+any(!in(_HIVE_FREE_GROUPS), SELECTED_GROUPS) && create_mock_data(AEM_TEST_HIVE_DIR)
+const AEM_TEST_PSCB_HIVE_DIR = mktempdir()
+any(in(_PSCB_HIVE_GROUPS), SELECTED_GROUPS) && create_pscb_nemweb_data(AEM_TEST_PSCB_HIVE_DIR)
 
 for (name, (title, files)) in TEST_GROUPS
     name in SELECTED_GROUPS || continue

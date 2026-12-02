@@ -257,9 +257,11 @@ function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decrem
     stamps = window.stamps
     points = _values_on_grid(device, bid.trapezium, stamps; field = :trapezium)
     curves = if offer_curves
-        _read_fcas_series(
-            "curve", device, _fcas_offer_series_name(device, bid_type, decremental), bid_type, decremental, first(stamps), length(stamps),
+        key = bid.offer_curves
+        key isa IS.StaticTimeSeriesKey || throw(
+            ArgumentError("\"$(PSY.get_name(device))\" has a static `offer_curves` field for $(string(bid_type)); FCAS offers need a series-backed bid."),
         )
+        _read_fcas_series("curve", device, IS.get_name(key), bid_type, decremental, first(stamps), length(stamps))
     else
         PiecewiseStepData[]
     end
@@ -460,24 +462,44 @@ function _set_device_fcas_effective_offers!(sys::PSY.System, device::PSY.Device,
 end
 
 
+# Throws when two FCAS bids of one service map to the same side of a unit: only the first is read.
+function _check_fcas_bid_sides(sys::PSY.System)
+    for device in _bidding_devices(sys)
+        cost = nem_offer_cost(device)
+        isnothing(cost) && continue
+        seen = Set{Tuple{BidType, OfferSide}}()
+        for bid in get_fcas_bids(cost)
+            side = _fcas_bid_side(device, bid)
+            isnothing(side) && continue
+            (bid.service, side) in seen && throw(
+                ArgumentError("\"$(PSY.get_name(device))\" has two $(bid.service) bids on the $(side) side; only the first is read."),
+            )
+            push!(seen, (bid.service, side))
+        end
+    end
+    return
+end
+
+
 """
-    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys)) -> Nothing
+    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys); index = _contributing_device_index(sys)) -> Nothing
 
 Attaches per-unit effective FCAS offer series ([`fcas_effective_series_name`](@ref)) and
 regulation ramping limit series ([`fcas_ramping_series_name`](@ref)) on `grid` to every
-available device contributing to an [`FCASService`](@ref).
+available device contributing to an [`FCASService`](@ref). Throws `ArgumentError` when two FCAS
+bids of one service map to the same side of a unit.
 
 # Arguments
 - `sys`: the `System` to add to.
 - `grid`: the shared single-time-series timestamps; read from `sys` by default.
+- `index`: precomputed contributing-device map by service UUID.
 
 # Returns
 `nothing`.
 """
-function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys))
+function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys); index = _contributing_device_index(sys))
     base = PSY.get_base_power(sys)
     stamps = collect(grid)
-    index = _contributing_device_index(sys)
     seen = Set{Base.UUID}()
     for svc in PSY.get_components(FCASService, sys), device in get(index, IS.get_uuid(svc), PSY.Device[])
         uuid = IS.get_uuid(device)

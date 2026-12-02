@@ -118,7 +118,9 @@ function read_constraint_terms(db, gencon_versions, date_range)
             db,
             """
             WITH cp AS (
-                SELECT * FROM $cp_table
+                SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, CONNECTIONPOINTID, BIDTYPE,
+                       TRY_CAST(FACTOR AS DOUBLE) AS FACTOR
+                FROM $cp_table
                 WHERE EFFECTIVEDATE <= $eff_bound
                   AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
                       SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
@@ -129,58 +131,42 @@ function read_constraint_terms(db, gencon_versions, date_range)
                     ORDER BY archive_month DESC
                 ) = 1
             ),
-            cp_matched AS (
-                SELECT cp.GENCONID, cp.EFFECTIVEDATE, cp.VERSIONNO, cp.CONNECTIONPOINTID, cp.BIDTYPE,
-                       TRY_CAST(cp.FACTOR AS DOUBLE) AS FACTOR
-                FROM cp
-                INNER JOIN wanted_gencon_versions w
-                    ON w.GENCONID = cp.GENCONID AND w.GENCONID_EFFECTIVEDATE = cp.EFFECTIVEDATE
-                       AND w.GENCONID_VERSIONNO = cp.VERSIONNO
-            ),
             duids AS (
                 SELECT DISTINCT CONNECTIONPOINTID, DUID
                 FROM $dudetailsummary_table
                 WHERE START_DATE <= ? AND (END_DATE IS NULL OR END_DATE >= ?)
             )
-            SELECT cp_matched.GENCONID, cp_matched.EFFECTIVEDATE, cp_matched.VERSIONNO,
-                   'UNIT' AS TERM_KIND, duids.DUID AS KEY, cp_matched.BIDTYPE, cp_matched.FACTOR
-            FROM cp_matched INNER JOIN duids ON duids.CONNECTIONPOINTID = cp_matched.CONNECTIONPOINTID
+            SELECT cp.GENCONID, cp.EFFECTIVEDATE, cp.VERSIONNO,
+                   'UNIT' AS TERM_KIND, duids.DUID AS KEY, cp.BIDTYPE, cp.FACTOR
+            FROM cp INNER JOIN duids ON duids.CONNECTIONPOINTID = cp.CONNECTIONPOINTID
 
             UNION ALL
 
-            SELECT r.GENCONID, r.EFFECTIVEDATE, r.VERSIONNO, 'REGION' AS TERM_KIND, r.REGIONID AS KEY,
-                   r.BIDTYPE, TRY_CAST(r.FACTOR AS DOUBLE) AS FACTOR
-            FROM (
-                SELECT * FROM $region_table
-                WHERE EFFECTIVEDATE <= $eff_bound
-                  AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
-                      SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
-                      FROM wanted_gencon_versions
-                  )
-                QUALIFY row_number() OVER (
-                    PARTITION BY REGIONID, EFFECTIVEDATE, VERSIONNO, GENCONID, BIDTYPE ORDER BY archive_month DESC
-                ) = 1
-            ) r
-            INNER JOIN wanted_gencon_versions w
-                ON w.GENCONID = r.GENCONID AND w.GENCONID_EFFECTIVEDATE = r.EFFECTIVEDATE AND w.GENCONID_VERSIONNO = r.VERSIONNO
+            SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, 'REGION' AS TERM_KIND, REGIONID AS KEY,
+                   BIDTYPE, TRY_CAST(FACTOR AS DOUBLE) AS FACTOR
+            FROM $region_table
+            WHERE EFFECTIVEDATE <= $eff_bound
+              AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
+                  SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
+                  FROM wanted_gencon_versions
+              )
+            QUALIFY row_number() OVER (
+                PARTITION BY REGIONID, EFFECTIVEDATE, VERSIONNO, GENCONID, BIDTYPE ORDER BY archive_month DESC
+            ) = 1
 
             UNION ALL
 
-            SELECT i.GENCONID, i.EFFECTIVEDATE, i.VERSIONNO, 'INTERCONNECTOR' AS TERM_KIND,
-                   i.INTERCONNECTORID AS KEY, CAST(NULL AS VARCHAR) AS BIDTYPE, TRY_CAST(i.FACTOR AS DOUBLE) AS FACTOR
-            FROM (
-                SELECT * FROM $ic_table
-                WHERE EFFECTIVEDATE <= $eff_bound
-                  AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
-                      SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
-                      FROM wanted_gencon_versions
-                  )
-                QUALIFY row_number() OVER (
-                    PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO, GENCONID ORDER BY archive_month DESC
-                ) = 1
-            ) i
-            INNER JOIN wanted_gencon_versions w
-                ON w.GENCONID = i.GENCONID AND w.GENCONID_EFFECTIVEDATE = i.EFFECTIVEDATE AND w.GENCONID_VERSIONNO = i.VERSIONNO
+            SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, 'INTERCONNECTOR' AS TERM_KIND,
+                   INTERCONNECTORID AS KEY, CAST(NULL AS VARCHAR) AS BIDTYPE, TRY_CAST(FACTOR AS DOUBLE) AS FACTOR
+            FROM $ic_table
+            WHERE EFFECTIVEDATE <= $eff_bound
+              AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
+                  SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
+                  FROM wanted_gencon_versions
+              )
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO, GENCONID ORDER BY archive_month DESC
+            ) = 1
             """,
             [end_date, start_date],
         )

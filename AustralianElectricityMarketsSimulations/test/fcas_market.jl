@@ -1068,7 +1068,7 @@ end
 end
 
 @testset "a bidirectional Storage regulation unit enters a constraint through its net gen + load target" begin
-    service_name = fcas_service_name(get_component(EnergyReservoirStorage, augmented_pscb_system(), "BAT1"), BidType.RAISEREG)
+    service_name = "1_RAISEREG"
     # Each side holds at most 10 MW; the cheaper load side (12) takes 10 and the generation side (15) the last MW.
     model = _build_bdu_regulation(service_name, 15.0, 15.0; scaling = (; agc_max_avail = 12.0), solve = false, requirement_mw = 11.0)
     sys = PSI.get_system(model)

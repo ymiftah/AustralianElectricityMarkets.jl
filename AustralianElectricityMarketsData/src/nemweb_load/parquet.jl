@@ -150,17 +150,7 @@ function _extract_d_lines(
         month_filter_column::Union{Nothing, String} = nothing,
         lo::Union{Nothing, String} = nothing, hi::Union{Nothing, String} = nothing,
     )::Tuple{String, Vector{String}}
-    d_path = tempname(local_tmp_dir()) * ".csv"
-    available_cols = String[]
-    try
-        open(d_path, "w") do out
-            available_cols = _write_d_lines(out, zip_path; month_filter_column, lo, hi)
-        end
-    catch
-        rm(d_path; force = true)
-        rethrow()
-    end
-    return d_path, available_cols
+    return _extract_d_lines([zip_path]; month_filter_column, lo, hi)
 end
 
 

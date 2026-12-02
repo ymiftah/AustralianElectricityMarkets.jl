@@ -20,16 +20,6 @@ include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "input_builders.jl"))
 include(joinpath(@__DIR__, "template_helpers.jl"))
 include(joinpath(@__DIR__, "toy_fixture.jl"))
 
-const AEM_TEST_HIVE_DIR = mktempdir()
-create_mock_data(AEM_TEST_HIVE_DIR)
-
-write_mock_interconnector_results(AEM_TEST_HIVE_DIR)
-
-# A second hive whose invoked constraints and dispatch rows are all complete, for strict run.
-const AEM_TEST_NEMDE_HIVE_DIR = mktempdir()
-create_mock_data(AEM_TEST_NEMDE_HIVE_DIR; complete_inputs = true)
-write_mock_interconnector_results(AEM_TEST_NEMDE_HIVE_DIR)
-
 # Test groups, in run order: name => (testset title, file). Pass group names as arguments to run
 # only those, e.g. `julia --project=test test/runtests.jl fcas_market pipeline`.
 const TEST_GROUPS = [
@@ -62,6 +52,18 @@ const SELECTED_GROUPS = let known = first.(TEST_GROUPS)
     unknown = setdiff(ARGS, known)
     isempty(unknown) || error("Unknown test group(s) $(unknown); choose from $(known).")
     isempty(ARGS) ? known : ARGS
+end
+
+# Populate only the mock hives that `SELECTED_GROUPS` actually read.
+const AEM_TEST_HIVE_DIR = mktempdir()
+if any(in(("nem_dispatch", "effective_offers", "nemde_inputs", "energy_limits")), SELECTED_GROUPS)
+    create_mock_data(AEM_TEST_HIVE_DIR)
+    write_mock_interconnector_results(AEM_TEST_HIVE_DIR)
+end
+const AEM_TEST_NEMDE_HIVE_DIR = mktempdir()
+if any(in(("effective_offers", "nemde_inputs", "problem_workflow", "problem_scripts")), SELECTED_GROUPS)
+    create_mock_data(AEM_TEST_NEMDE_HIVE_DIR; complete_inputs = true)
+    write_mock_interconnector_results(AEM_TEST_NEMDE_HIVE_DIR)
 end
 
 @testset "AustralianElectricityMarketsSimulations" begin

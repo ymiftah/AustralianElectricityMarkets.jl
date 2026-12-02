@@ -8,7 +8,7 @@ end
 # A mock hive with the Basslink flow rows of the MNSP tests, so `attach_mnsp_offers!` reads its metered flow.
 function _mnsp_mock_hive()
     hive = joinpath(mktempdir(), "hive")
-    create_mock_data(hive)
+    cp(AEM_TEST_HIVE_DIR, hive)
     rows = DataFrame(
         SETTLEMENTDATE = repeat([DateTime(2025, 1, 1, 11, 55), DateTime(2025, 1, 1, 12)], 2),
         INTERCONNECTORID = fill("IC2", 4), METEREDMWFLOW = [125.0, -75.0, -125.0, 75.0],

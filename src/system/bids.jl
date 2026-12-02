@@ -395,20 +395,18 @@ end
 function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MARKETS, resolution::Dates.Period = Minute(5))
     start_date = first(date_range)
     grid = _dispatch_grid(date_range, resolution)
-    sys_units = Set(get_name(c) for T in (Generator, ControllableLoad, Storage) for c in get_components(T, sys))
+    devices = Device[d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)]
+    device_by_name = Dict{String, Device}(get_name(d) => d for d in devices)
     offers = @chain offers begin
         _aggregate_offers(resolution, date_range)
         _with_has_row
-        subset(:DUID => ByRow(in(sys_units)); view = true)
+        subset(:DUID => ByRow(d -> haskey(device_by_name, d)); view = true)
     end
     _check_stamps_on_grid(offers, grid)
 
     groups = groupby(offers, [:DUID, :BIDTYPE, :DIRECTION])
     energy_rows(name, direction) = get(groups, (name, BidType.ENERGY, string(direction)), nothing)
 
-    device_by_name = Dict{String, Device}(
-        get_name(d) => d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)
-    )
     fcas_types = filter(in(markets), FCAS_BID_TYPES)
     fcas_only = Set{String}()
     for (key, rows) in pairs(groups)
@@ -424,7 +422,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
             push!(fcas_only, get_name(device))
         end
     end
-    for device in values(device_by_name)
+    for device in devices
         is_non_scheduled(device) && set_available!(device, get_name(device) in fcas_only)
     end
     # Services must exist before energy availability is set, so a unit unavailable for energy keeps them.
@@ -432,7 +430,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
 
     unbid = String[]
     gen_bid_loads = String[]
-    for device in (d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys))
+    for device in devices
         is_non_scheduled(device) && continue
         _bid_device_energy!(sys, device, groups, grid, start_date, resolution) && continue
         bids_gen = device isa ControllableLoad && !isnothing(energy_rows(get_name(device), BidDirection.GEN))
@@ -440,7 +438,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     end
 
     # A non-scheduled unit has no energy bid; its energy availability is held at zero MW on the bid grid.
-    for device in values(device_by_name)
+    for device in devices
         is_non_scheduled(device) && get_available(device) || continue
         side = BidDirection(string(only(energy_offer_sides(device))))
         _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), start_date, resolution)

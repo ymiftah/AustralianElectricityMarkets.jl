@@ -75,10 +75,8 @@ regulation market on a `Storage`.
 """
 function _fcas_bid_modeled(device, bid_type::BidType)
     direction = fcas_bid_direction(device, bid_type)
-    direction == FCASBidDirection.INCREMENTAL && return !(device isa ControllableLoad)
-    direction == FCASBidDirection.DECREMENTAL && return device isa Storage || device isa ControllableLoad
-    direction == FCASBidDirection.BOTH && return device isa Storage && bid_type in FCAS_REGULATION_MARKETS
-    return false
+    return direction == FCASBidDirection.INCREMENTAL || direction == FCASBidDirection.DECREMENTAL ||
+        (direction == FCASBidDirection.BOTH && bid_type in FCAS_REGULATION_MARKETS)
 end
 
 

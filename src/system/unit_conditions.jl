@@ -19,10 +19,16 @@ written series and structs.
 """
 function set_unit_conditions!(sys, db, date_range; intervention::Integer = 0)
     step(date_range) == Minute(5) || throw(ArgumentError("unit conditions require five-minute intervals"))
-    grid = collect(date_range)[1:(end - 1)]
-    isempty(grid) && throw(ArgumentError("unit conditions require at least one interval"))
+    length(date_range) > 1 || throw(ArgumentError("unit conditions require at least one interval"))
     # One interval before the grid, for the dispatch mode at the first stamp.
     conditions = read_unit_conditions(db, (first(date_range) - Minute(5)):Minute(5):last(date_range); intervention)
+    return _set_unit_conditions!(sys, conditions, date_range)
+end
+
+function _set_unit_conditions!(sys, conditions::DataFrame, date_range)
+    step(date_range) == Minute(5) || throw(ArgumentError("unit conditions require five-minute intervals"))
+    grid = collect(date_range)[1:(end - 1)]
+    isempty(grid) && throw(ArgumentError("unit conditions require at least one interval"))
     devices = DataFrame(
         order = Int[], device = Any[], DUID = String[], pinned = Bool[], storage = Bool[], semi = Bool[],
         registration = NEMRegistration[],

@@ -65,6 +65,7 @@ end
 @testset "MNSP input completeness" begin
     range = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
     good_db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_MNSP_HIVE_DIR, filesystem = "file"))
+    base_sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
 
     for table in (:MNSP_DAYOFFER, :MNSP_BIDOFFERPERIOD, :DISPATCH_MNSPBIDTRK, :MNSP_INTERCONNECTOR, :DISPATCHINTERCONNECTORRES)
         @testset "missing $table" begin
@@ -72,7 +73,7 @@ end
             cp(AEM_TEST_MNSP_HIVE_DIR, hive)
             rm(joinpath(hive, string(table)); recursive = true)
             db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
-            sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
+            sys = deepcopy(base_sys)
             @test_throws r"not cached" attach_mnsp_offers!(sys, db, range)
             @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
         end
@@ -104,14 +105,14 @@ end
     for (table, query, message) in cases
         @testset "$query" begin
             db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, table, query)
-            sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
+            sys = deepcopy(base_sys)
             @test_throws message attach_mnsp_offers!(sys, db, range)
             @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
         end
     end
 
     @testset "a failed refresh preserves existing offers" begin
-        sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
+        sys = deepcopy(base_sys)
         attach_mnsp_offers!(sys, good_db, range)
         db = damaged_cache(AEM_TEST_MNSP_HIVE_DIR, :DISPATCH_MNSPBIDTRK, "DELETE FROM input WHERE LINKID = 'BLNKVIC'")
         @test_throws r"requires exactly one offer for every interval" attach_mnsp_offers!(sys, db, range)

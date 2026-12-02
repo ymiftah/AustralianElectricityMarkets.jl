@@ -12,15 +12,15 @@ end
     _energy_offer_view(device, side::OfferSide) -> Union{Nothing, NamedTuple}
 
 The energy offer of `device` on `side`, read from the `"energy_offer"` series of that side: its `side`, the
-`timestamps` and `resolution` of the series and its `curves` (`PiecewiseStepData`, natural units). Returns
-`nothing` when `device` has no NEM offer, no energy bid on `side`, or no offer series on `side`.
+`timestamps` of the series and its `curves` (`PiecewiseStepData`, natural units). Returns `nothing` when
+`device` has no NEM offer, no energy bid on `side`, or no offer series on `side`.
 
 # Arguments
 - `device`: the bidding device.
 - `side`: the `OfferSide` to read.
 
 # Returns
-A `NamedTuple` with fields `side`, `timestamps`, `resolution` and `curves`, or `nothing`.
+A `NamedTuple` with fields `side`, `timestamps` and `curves`, or `nothing`.
 """
 function _energy_offer_view(device::PSY.Component, side::OfferSide)
     cost = nem_offer_cost(device)
@@ -28,12 +28,8 @@ function _energy_offer_view(device::PSY.Component, side::OfferSide)
     isnothing(energy_bid(cost, side)) && return nothing
     name = energy_offer_series_name(side)
     PSY.has_time_series(device, PSY.SingleTimeSeries, name) || return nothing
-    ts = PSY.get_time_series(PSY.SingleTimeSeries, device, name)
     series = PSY.get_time_series_array(PSY.SingleTimeSeries, device, name)
-    return (;
-        side, timestamps = PSY.TimeSeries.timestamp(series), resolution = IS.get_resolution(ts),
-        curves = collect(values(series)),
-    )
+    return (; side, timestamps = PSY.TimeSeries.timestamp(series), curves = collect(values(series)))
 end
 
 

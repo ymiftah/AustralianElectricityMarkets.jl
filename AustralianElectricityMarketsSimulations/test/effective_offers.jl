@@ -1,29 +1,11 @@
 # The run-unit offers and limits that AustralianElectricityMarketsSimulations reads, with the
 # `_set_nemde_inputs!` series they are derived from.
 
-# A unit first registered at `stamp`: its summary and loss-factor rows start there, and its bids and
-# dispatch rows before it are removed, as NEMWEB has them. Returns the hive location.
-function registered_from(source, duid, stamp)
-    t = "TIMESTAMP '$stamp'"
-    steps = [
-        (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = '$duid'"),
-        (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = '$duid'"),
-        (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = '$duid' AND INTERVAL_DATETIME <= $t"),
-        # Keeps the row at the registration stamp: it is the previous row of the first registered interval.
-        (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = '$duid' AND SETTLEMENTDATE < $t"),
-    ]
-    for (table, query) in steps
-        source = damaged_cache(source, table, query).config.hive_location
-    end
-    return source
-end
-
-
 @testset "a device with no dispatch rows before its registration does not abort the run" begin
     # BW02 registers after 00:10, so both steps precede its registration and must read the zero seed state
     # (zero output, no fixed loading) instead of throwing on the absent dispatch mode.
     steps = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 10)
-    late_hive = registered_from(AEM_TEST_NEMDE_HIVE_DIR, "BW02", "2025-01-01 00:10:00")
+    late_hive = registered_from(AEM_TEST_NEMDE_HIVE_DIR, "BW02", "2025-01-01 00:10:00"; keep_boundary = true)
     late = nem_system(
         aem_connect(HiveConfiguration(hive_location = late_hive, filesystem = "file")), NEMDEConfiguration();
         date_range = first(steps):Minute(5):(last(steps) + 2Minute(5)),
