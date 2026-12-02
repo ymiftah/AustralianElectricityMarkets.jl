@@ -36,9 +36,9 @@ The `REGIONID` of `x`: a [`RegionTerm`](@ref), [`FCASRequirement`](@ref) or [`FC
 get_region
 
 """
-    get_service(x) -> BidType
+    get_service(req::FCASRequirement) -> BidType
 
-The FCAS market of `x`: an [`FCASRequirement`](@ref) or a [`NEMFCASBid`](@ref).
+The FCAS market of an [`FCASRequirement`](@ref).
 """
 get_service
 
@@ -67,96 +67,8 @@ get_enablement_min
 @doc (@doc get_enablement_min) get_enablement_max
 
 """
-    get_max_avail(x)
+    get_max_avail(trapezium::FCASTrapezium) -> Float64
 
-The maximum availability of `x`: a `Float64` for an [`FCASTrapezium`](@ref), or the `MAXAVAIL`
-static value or series key of a [`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref).
+The maximum availability of an [`FCASTrapezium`](@ref).
 """
 get_max_avail
-
-"""
-    get_ramp_up_rate(trapezium::FCASTrapezium) -> Union{Nothing, Float64}
-    get_ramp_down_rate(trapezium::FCASTrapezium) -> Union{Nothing, Float64}
-
-The bid `ROCUP` and `ROCDOWN` ramp rates of an [`FCASTrapezium`](@ref), or `nothing` when unset.
-"""
-get_ramp_up_rate
-
-@doc (@doc get_ramp_up_rate) get_ramp_down_rate
-
-"""
-    get_direction(bid) -> BidDirection
-
-The [`BidDirection`](@ref) of a [`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref).
-"""
-get_direction
-
-"""
-    get_offer_curves(bid)
-
-The offer-curve static `PiecewiseStepData` or series key of a [`NEMEnergyBid`](@ref) or
-[`NEMFCASBid`](@ref).
-"""
-get_offer_curves
-
-"""
-    get_roc_up(bid::NEMEnergyBid)
-    get_roc_down(bid::NEMEnergyBid)
-
-The `ROCUP` and `ROCDOWN` ramp-rate static values or series keys of a [`NEMEnergyBid`](@ref), in
-MW/min.
-"""
-get_roc_up
-
-@doc (@doc get_roc_up) get_roc_down
-
-"""
-    get_fixed_load(bid::NEMEnergyBid)
-
-The `FIXEDLOAD` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MW (`NaN`
-where unpublished).
-"""
-get_fixed_load
-
-"""
-    get_minimum_load(bid::NEMEnergyBid)
-
-The `MINIMUMLOAD` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MW.
-"""
-get_minimum_load
-
-"""
-    get_fast_start_profile(bid::NEMEnergyBid)
-
-The [`FastStartProfile`](@ref) static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref).
-"""
-get_fast_start_profile
-
-"""
-    get_daily_energy_constraint(bid::NEMEnergyBid)
-
-The `DAILYENERGYCONSTRAINT` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in
-MWh.
-"""
-get_daily_energy_constraint
-
-"""
-    get_normal_status(bid::NEMEnergyBid)
-
-The `NORMALSTATUS` static `Bool`, series key, or `nothing` of a [`NEMEnergyBid`](@ref).
-"""
-get_normal_status
-
-"""
-    get_energy_limit(bid::NEMEnergyBid)
-
-The `ENERGYLIMIT` static value, series key, or `nothing` of a [`NEMEnergyBid`](@ref), in MWh.
-"""
-get_energy_limit
-
-"""
-    get_trapezium(bid::NEMFCASBid) -> Union{IS.StaticTimeSeriesKey, FCASTrapeziumPoints}
-
-The offered [`FCASTrapeziumPoints`](@ref) static value or series key of a [`NEMFCASBid`](@ref).
-"""
-get_trapezium

@@ -8,12 +8,12 @@
         round(t.high_breakpoint; digits = digits), round(get_enablement_max(t); digits = digits),
         round(get_max_avail(t); digits = digits),
     )
-    trap(emin, low, high, emax, avail; kwargs...) = FCASTrapezium(;
-        enablement_min = emin, low_breakpoint = low, high_breakpoint = high, enablement_max = emax, max_avail = avail, kwargs...,
+    trap(emin, low, high, emax, avail) = FCASTrapezium(;
+        enablement_min = emin, low_breakpoint = low, high_breakpoint = high, enablement_max = emax, max_avail = avail,
     )
 
     agc_bid = trap(20.0, 50.0, 70.0, 100.0, 30.0)
-    ramp_bid = trap(20.0, 40.0, 80.0, 100.0, 20.0; ramp_up_rate = 60.0, ramp_down_rate = 30.0)
+    ramp_bid = trap(20.0, 40.0, 80.0, 100.0, 20.0)
     uigf_bid = trap(0.0, 0.0, 80.0, 100.0, 20.0)
     load_bid = trap(-100.0, -70.0, -10.0, 0.0, 30.0)
     gen_bid = trap(0.0, 20.0, 80.0, 100.0, 20.0)
@@ -61,8 +61,7 @@
     for (bid, inputs, expected) in cases
         eff = scale_fcas_trapezium(bid; inputs...)
         @test trap_tuple(eff) == something(expected, trap_tuple(bid))
-        # Every scaling keeps both slopes and carries the ramp rates through unscaled.
+        # Every scaling keeps both slopes.
         @test get_lower_slope_coeff(eff) ≈ get_lower_slope_coeff(bid) && get_upper_slope_coeff(eff) ≈ get_upper_slope_coeff(bid)
-        @test isequal((get_ramp_up_rate(eff), get_ramp_down_rate(eff)), (get_ramp_up_rate(bid), get_ramp_down_rate(bid)))
     end
 end

@@ -108,7 +108,7 @@ end
             AEM.NEMEnergyBid(;
                 direction = AEM.BidDirection.GEN, offer_curves = PowerSystems.PiecewiseStepData([0.0, 10.0], [25.0]),
                 max_avail = key("max_avail"), roc_up = 1.0, roc_down = 2.0,
-                fast_start_profile = (t1 = 1.0, t2 = 2.0, t3 = 3.0, t4 = 4.0), normal_status = true,
+                fast_start_profile = (t1 = 1.0, t2 = 2.0, t3 = 3.0, t4 = 4.0),
             ),
             AEM.NEMEnergyBid(;
                 direction = AEM.BidDirection.LOAD, offer_curves = PowerSystems.PiecewiseStepData([0.0, 5.0], [10.0]),
