@@ -46,8 +46,8 @@ A `PowerSystems.System` populated according to `network_configuration`.
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2))
 ```
 """
-function nem_system(db, network_configuration::T) where {T <: NetworkConfiguration}
-    error("Not implemented for $(typeof(network_configuration))")
+function nem_system(db, network_configuration::T; kwargs...) where {T <: NetworkConfiguration}
+    return error("Not implemented for $(typeof(network_configuration))")
 end
 
 

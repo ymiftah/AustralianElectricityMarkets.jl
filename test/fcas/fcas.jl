@@ -114,6 +114,15 @@
         @test all(!ismissing, req.DESCRIPTION)
     end
 
+    @testset "read_fcas_requirements keeps the latest archive of a row cached twice" begin
+        # Every DISPATCH_FCAS_REQ row is also cached in an older archive, with a stale marginal value.
+        twice_db = damaged_cache(
+            AEM_TEST_HIVE_DIR, :DISPATCH_FCAS_REQ,
+            "INSERT INTO input SELECT * REPLACE (-1.0 AS MARGINALVALUE, '2024-12' AS archive_month) FROM input",
+        )
+        @test isequal(read_fcas_requirements(twice_db, date_range), read_fcas_requirements(db, date_range))
+    end
+
     @testset "the 1-second markets are read as FCAS markets" begin
         req = read_fcas_requirements(db, date_range)
         for bid_type in (BidType.RAISE1SEC, BidType.LOWER1SEC)

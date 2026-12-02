@@ -37,8 +37,11 @@ area lacks a row in `date_range` or has a non-finite value; a repeat call replac
 `nothing`.
 """
 function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
-    demand = transform(demand, :REGIONID => ByRow(x -> x * " Load") => :name)
     grid = DateTime(first(date_range)):resolution:(DateTime(last(date_range)) - resolution)
+    demand = @chain demand begin
+        subset(:SETTLEMENTDATE => ByRow(in(Set(grid))))
+        transform(:REGIONID => ByRow(x -> x * " Load") => :name)
+    end
     present = Set(zip(demand.SETTLEMENTDATE, demand.name))
     required_names::Set{String} = union(
         Set(get_name(load) for load in get_components(get_available, PowerLoad, sys)),
@@ -53,7 +56,7 @@ function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
     all(isfinite, demand.TOTALDEMAND) && all(isfinite, demand.LOSSDEMAND) ||
         throw(ArgumentError("regional demand inputs must be finite"))
     # One series pair per load; a load with no demand rows gets zeros.
-    stamps = sort(unique(demand.SETTLEMENTDATE))
+    stamps = collect(grid)
     by_load = Dict(only(unique(g.name)) => g for g in groupby(demand, :name))
     for load in get_components(PowerLoad, sys)
         rows = get(by_load, get_name(load), nothing)

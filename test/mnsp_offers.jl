@@ -33,6 +33,7 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
         @test get_name(get_from_area(ic)) == "NSW1"
         # Interval 11:55 carries the first offer (MAXAVAIL 594), 12:00 the rebid (400).
         forward = mnsp_bid(ic, "forward")
+        @test_throws ArgumentError mnsp_bid(ic, "backward")
         avail = _key_values(ic, forward.max_avail)
         @test avail == [594.0, 400.0]
         curves = _key_values(ic, forward.offer_curves)

@@ -134,17 +134,15 @@ end
 
 """
     _problem_day(db, steps::StepRange{DateTime}, folder; optimizer, time_series_in_memory, cache_size_mib, on_phase = _no_phase, problem = NEMDispatchProblem) -> NamedTuple
-    _problem_day(db, day::Date, folder; kwargs...) -> NamedTuple
 
-Runs the intervals `steps`, or the trading day `day`, in consecutive [`dispatch_chunks`](@ref) written to
+Runs the intervals `steps` in consecutive [`dispatch_chunks`](@ref) written to
 `folder/chunk_<k>`. Each chunk is built on a one-chunk `nem_system`, executed and compared with the
 published outcome. `on_phase` receives `:system_build`, `:model_build`, `:execute` and `:compare` for each
 chunk.
 
 # Arguments
 - `db`: the `AEMDB` connection to the cache.
-- `steps`, `day`: the interval-ending timestamps, or the trading day whose intervals
-  [`trading_day_steps`](@ref) gives.
+- `steps`: the interval-ending timestamps.
 - `folder`: the output folder of the chunks.
 - `optimizer`: the JuMP optimizer, e.g. from [`nemde_optimizer`](@ref).
 - `time_series_in_memory`: whether time series are held in memory rather than written per chunk.
@@ -295,10 +293,6 @@ function _stack_chunks(outs, chunks, folders, n_steps)
         ramp_violations = stacked(:ramp_violations), constraint_violations = stacked(:constraint_violations),
         solver_stats = stacked(:solver_stats),
     )
-end
-
-function _problem_day(db, day::Date, folder::AbstractString; kwargs...)
-    return _problem_day(db, trading_day_steps(day), folder; kwargs...)
 end
 
 function _write_frame(path, frame)

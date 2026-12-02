@@ -93,14 +93,20 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
         rows = _query(
             db,
             """
+            WITH run AS (
+                SELECT * FROM $(read_hive(db, :DISPATCH_FCAS_REQ, window))
+                WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ? AND BIDTYPE IN ($fcas_bid_types)
+                QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            )
             SELECT SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE,
                    TRY_CAST(MARGINALVALUE AS DOUBLE) AS MARGINALVALUE,
                    CAST(GENCONEFFECTIVEDATE AS TIMESTAMP) AS GENCONEFFECTIVEDATE,
                    CAST(GENCONVERSIONNO AS INTEGER) AS GENCONVERSIONNO
-            FROM $(read_hive(db, :DISPATCH_FCAS_REQ, window))
-            WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ? AND BIDTYPE IN ($fcas_bid_types)
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            FROM run
+            QUALIFY row_number() OVER (
+                PARTITION BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE ORDER BY archive_month DESC
+            ) = 1
             ORDER BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE
             """,
             [start_date, end_date, intervention],
@@ -117,6 +123,9 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
                    CAST(NULL AS INTEGER) AS GENCONVERSIONNO
             FROM $(read_hive(db, :DISPATCH_FCAS_REQ_CONSTRAINT, window))
             WHERE INTERVAL_DATETIME >= ? AND INTERVAL_DATETIME < ? AND BIDTYPE IN ($fcas_bid_types)
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERVAL_DATETIME, CONSTRAINTID, REGIONID, BIDTYPE ORDER BY archive_month DESC
+            ) = 1
             ORDER BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE
             """,
             [start_date, end_date],

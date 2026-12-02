@@ -8,29 +8,27 @@ end
 
 
 """
-    _add_mpc_penalty!(container, V, T, names, cvp_factor; meta, rate = nothing)
+    _add_mpc_penalty!(container, V, T, names, cvp_factor; meta)
 
 Prices the slack variables of the container keyed `(V, T, meta)` for `names` at `cvp_factor` times
 the Market Price Cap per MW of one dispatch interval, as a constant of the invariant objective. The
-cap is `rate` when given, else [`_container_market_price_cap`](@ref) at the container's initial time.
+cap is [`_container_market_price_cap`](@ref) at the container's initial time.
 
 # Arguments
 - `container`: the `PSI.OptimizationContainer` being built.
 - `V`, `T`, `meta`: the key of the slack variable container, indexed `[name, t]`, in system-base per-unit.
 - `names`: the names of the slack container to price.
 - `cvp_factor`: the AEMO CVP factor of the constraint the slack relaxes.
-- `rate`: a Market Price Cap that replaces the dated one, or `nothing`.
 
 # Returns
 `nothing`.
 """
 function _add_mpc_penalty!(
         container::PSI.OptimizationContainer, ::Type{V}, ::Type{T}, names, cvp_factor::Real;
-        meta::String = IS.Optimization.CONTAINER_KEY_EMPTY_META, rate = nothing,
+        meta::String = IS.Optimization.CONTAINER_KEY_EMPTY_META,
     ) where {V <: PSI.VariableType, T <: PSY.Component}
-    fixed_rate = isnothing(rate) ? nothing : _checked_market_price_cap(rate)
     isempty(names) && return
-    cap = isnothing(fixed_rate) ? _container_market_price_cap(container, PSI.get_initial_time(container)) : fixed_rate
+    cap = _container_market_price_cap(container, PSI.get_initial_time(container))
     slack = PSI.get_variable(container, V(), T, meta)
     cost = PSI.get_base_power(container) * interval_cost_coefficient(cvp_factor, PSI.get_resolution(container)) * cap
     invariant = _invariant_objective(container)

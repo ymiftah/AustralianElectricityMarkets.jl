@@ -210,6 +210,12 @@ end
 _is_commitment_target(ff::PSI.FixValueFeedforward) =
     all(k -> IS.Optimization.get_entry_type(k) === FastStartCommitmentTargetParameter, PSI.get_affected_values(ff))
 
+# Whether `key` is the commitment-target parameter `nem_dispatch_sequence` adds to its dispatch run.
+function _is_commitment_target(model::PSI.DecisionModel, key::PSI.ParameterKey{PSI.FixValueParameter})
+    sequenced = get(PSI.get_ext(PSI.get_settings(model)), "fast_start_feedforward", false)::Bool
+    return sequenced && key.meta == _fix_value_meta(PSI.ActivePowerVariable)
+end
+
 
 # --- Per-step updates -------------------------------------------------------------------------------
 
@@ -227,7 +233,8 @@ end
     PSI.update_parameter_values!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state)
 
 Updates the `PowerSimulations.FixValueParameter` for component type `T` from the commitment run's
-energy targets in `state` without fixing decision variables.
+energy targets in `state` without fixing decision variables. Any other `FixValueParameter` gets PowerSimulations'
+own update.
 
 # Returns
 `nothing`.
@@ -236,6 +243,12 @@ function PSI.update_parameter_values!(
         model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{PSI.FixValueParameter, T},
         state::PSI.SimulationState,
     ) where {T <: PSY.StaticInjection}
+    if !_is_commitment_target(model, key)
+        @invoke PSI.update_parameter_values!(
+            model::PSI.OperationModel, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state::PSI.SimulationState,
+        )
+        return
+    end
     param_container = _read_commitment_targets!(model, key, state)
     PSI.IS.@record :execution PSI.ParameterUpdateEvent(
         PSI.FixValueParameter, T, PSI.get_attributes(param_container), PSI.get_current_timestamp(model), PSI.get_name(model),

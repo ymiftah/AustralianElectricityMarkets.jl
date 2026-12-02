@@ -113,12 +113,30 @@ function ldc_sample(options)
     return ldc, sort(ldc[picks, :], :interval)
 end
 
+# A CSV field, quoted when it holds a comma, quote or newline.
+function _csv_field(x)
+    ismissing(x) && return ""
+    text = string(x)
+    any(in((',', '"', '\n')), text) || return text
+    return "\"" * replace(text, "\"" => "\"\"") * "\""
+end
+
 function write_table(path, df)
     open(path, "w") do io
-        println(io, join(names(df), ','))
-        foreach(r -> println(io, join((ismissing(x) ? "" : x for x in r), ',')), eachrow(df))
+        println(io, join(_csv_field.(names(df)), ','))
+        foreach(r -> println(io, join((_csv_field(x) for x in r), ',')), eachrow(df))
     end
     return path
+end
+
+# Reads the CSV at `path` through a DuckDB connection that is closed afterwards.
+function read_table(path; columns = "*")
+    db = DuckDB.DB()
+    try
+        return DataFrame(DuckDB.execute(db, "SELECT $columns FROM read_csv('$path', header = true)"))
+    finally
+        DBInterface.close!(db)
+    end
 end
 
 # Splits the sampled intervals into `workers` shards of whole trading days, balanced by interval count.
@@ -137,8 +155,7 @@ end
 function completed_intervals(output)
     done = Set{DateTime}()
     for f in glob_files(output, "chunks.csv")
-        df = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT start FROM read_csv('$f', header = true)"))
-        union!(done, df.start)
+        union!(done, read_table(f; columns = "start").start)
     end
     return done
 end
@@ -154,8 +171,8 @@ end
 # on a trading day that lost an interval (those days fail on the same source gap).
 function resample_missing(options)
     output = options["output"]
-    ldc = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(joinpath(output, "load_duration_curve.csv"))', header = true)"))
-    sample = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(joinpath(output, "ldc_sample.csv"))', header = true)"))
+    ldc = read_table(joinpath(output, "load_duration_curve.csv"))
+    sample = read_table(joinpath(output, "ldc_sample.csv"))
     missing_rows = sample[.!in.(sample.interval, Ref(completed_intervals(output))), :]
     isempty(missing_rows) && return nothing
     bad_days = Set(_trading_day.(missing_rows.interval))
@@ -198,7 +215,7 @@ end
 # Reads one CSV kind from every trading-day folder, adding the folder's trading day.
 function read_days(output, name)
     pattern = joinpath(output, "shard_*", "*", name)
-    isempty(filter(isfile, [joinpath(output, s, d, name) for s in readdir(output) if startswith(s, "shard_") && isdir(joinpath(output, s)) for d in readdir(joinpath(output, s)) if isdir(joinpath(output, s, d))])) && return nothing
+    isempty(glob_files(output, name)) && return nothing
     db = DuckDB.DB()
     df = DataFrame(
         DuckDB.execute(
@@ -220,9 +237,9 @@ function analyse(options)
     mkpath(analysis)
     files = String[]
     write_csv(name, df) = (write_table(joinpath(analysis, name), df); push!(files, name))
-    sample = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(joinpath(output, "ldc_sample.csv"))', header = true)"))
+    sample = read_table(joinpath(output, "ldc_sample.csv"))
     if isfile(joinpath(output, "ldc_resample.csv"))
-        extra = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(joinpath(output, "ldc_resample.csv"))', header = true)"))
+        extra = read_table(joinpath(output, "ldc_resample.csv"))
         sample = vcat(filter(r -> !(r.interval in extra.replaces), sample), select(extra, Not(:replaces)))
         sort!(sample, :interval)
     end
@@ -310,7 +327,6 @@ function main(args = ARGS)
         ispath(joinpath(options["output"], "ldc_sample.csv")) && error("output folder already holds a run: $(options["output"])")
         year = parse(Int, options["year"])
         if options["populate"] == "true"
-            populate_cache(year, [:DISPATCHREGIONSUM])
             populate_cache(year)
         end
         options["populate-only"] == "true" && return

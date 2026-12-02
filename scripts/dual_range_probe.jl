@@ -27,7 +27,11 @@ const H_MW = (1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0)
 # Tolerance, in the price's unit ($/MWh for energy, $/MW for FCAS), for matching a re-run price to a dual range.
 const MATCH_TOL = 1.0e-6
 # Commit of the checkout that ran the probe, recorded in every row.
-const GIT_COMMIT = readchomp(`git -C $(@__DIR__) rev-parse HEAD`)
+const GIT_COMMIT = try
+    readchomp(`git -C $(@__DIR__) rev-parse HEAD`)
+catch
+    "unknown"
+end
 function price_columns()
     return ["p_$(side)_$(h)" for h in H_MW for side in ("up", "down")]
 end
@@ -222,4 +226,6 @@ function main(args = ARGS)
     return
 end
 
-main()
+if abspath(PROGRAM_FILE) == @__FILE__
+    main()
+end

@@ -113,7 +113,9 @@ The [`NEMMNSPBid`](@ref) of the MNSP `device` for `direction`, or `nothing` when
 `Union{Nothing, NEMMNSPBid}`.
 """
 function mnsp_bid(device::PSY.AreaInterchange, direction::AbstractString)
-    dir = direction == "forward" ? MNSPDirection.FORWARD : MNSPDirection.REVERSE
+    dir = direction == "forward" ? MNSPDirection.FORWARD :
+        direction == "reverse" ? MNSPDirection.REVERSE :
+        throw(ArgumentError("MNSP direction must be \"forward\" or \"reverse\", got \"$direction\""))
     bids = [b for b in (PSY.get_supplemental_attributes(NEMMNSPBid, device)::Vector{NEMMNSPBid}) if b.direction == dir]
     isempty(bids) && return nothing
     length(bids) == 1 || throw(

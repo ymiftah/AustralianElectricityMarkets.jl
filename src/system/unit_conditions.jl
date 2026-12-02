@@ -30,7 +30,7 @@ function _set_unit_conditions!(sys, conditions::DataFrame, date_range)
     grid = collect(date_range)[1:(end - 1)]
     isempty(grid) && throw(ArgumentError("unit conditions require at least one interval"))
     devices = DataFrame(
-        order = Int[], device = Any[], DUID = String[], pinned = Bool[], storage = Bool[], semi = Bool[],
+        order = Int[], device = Any[], DUID = String[], pinned = Bool[], semi = Bool[],
         registration = NEMRegistration[],
     )
     _foreach_nem_dispatch_device(sys) do device
@@ -38,12 +38,12 @@ function _set_unit_conditions!(sys, conditions::DataFrame, date_range)
         storage = device isa PSY.Storage
         pinned = is_non_scheduled(device)
         semi = !pinned && !storage && registration.schedule_type == ScheduleType.SEMI_SCHEDULED
-        push!(devices, (; order = nrow(devices) + 1, device, DUID = get_name(device), pinned, storage, semi, registration))
+        push!(devices, (; order = nrow(devices) + 1, device, DUID = get_name(device), pinned, semi, registration))
         return
     end
 
     # One row per device and interval: the metered conditions, and the previous interval's dispatch mode.
-    metered = transform!(conditions, :DUID => ByRow(String) => :DUID, :DUID => ByRow(_ -> true) => :HAS_ROW)
+    metered = transform(conditions, :DUID => ByRow(String) => :DUID, :DUID => ByRow(_ -> true) => :HAS_ROW)
     previous = select(
         metered, :DUID, :SETTLEMENTDATE => ByRow(t -> t + Minute(5)) => :SETTLEMENTDATE,
         :DISPATCHMODE => :PREV_MODE, :DISPATCHMODETIME => :PREV_MODE_TIME, :TOTALCLEARED => :PREV_TOTALCLEARED,
