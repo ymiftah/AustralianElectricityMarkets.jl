@@ -8,9 +8,9 @@ abstract type NetworkConfiguration end
 """
     RegionalNetworkConfiguration()
 
-Each Australian state (an AEMO region) is a load node and a generator node, and the load nodes are
-connected between states by interconnectors. Suitable for standard ED/UC studies with "standard" PSI
-templates. Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
+Configures an energy-only regional system with one load node and one generator node per AEMO
+region, connected by interconnectors, without NEMDE inputs. Pass `date_range` to
+[`nem_system`](@ref AustralianElectricityMarkets.nem_system).
 """
 struct RegionalNetworkConfiguration <: NetworkConfiguration end
 

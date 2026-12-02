@@ -1,6 +1,6 @@
 "Whether `load` holds a load-side FCAS bid for any FCAS market."
 function _offers_fcas(load)
-    cost = _nem_offer_cost(load)
+    cost = nem_offer_cost(load)
     return !isnothing(cost) && any(b -> _fcas_bid_side(load, b) == OfferSide.LOAD, get_fcas_bids(cost))
 end
 
@@ -8,17 +8,16 @@ end
 """
     _region_devices(sys, region; loads = false) -> Vector{Device}
 
-A [`RegionTerm`](@ref)'s contributing devices.
+Returns the devices in `region` contributing to a [`RegionTerm`](@ref).
 
 # Arguments
-- `sys`: the `System` to search.
-- `region`: an `Area` name.
-- `loads`: also include the region's `ControllableLoad`s that carry a load-side FCAS bid
-  ([`set_market_bids!`](@ref) must have run); loads are not part of a region's energy aggregate.
+- `sys`: the `PowerSystems.System`.
+- `region`: `Area` name.
+- `loads`: when `true`, also include `ControllableLoad`s carrying a load-side FCAS bid.
 
 # Returns
-`Vector{Device}` of every `Generator`/`Storage` (and, with `loads`, `ControllableLoad`) in
-`sys` whose bus's area is named `region`.
+`Vector{Device}` of `Generator` and `Storage` components (and qualifying `ControllableLoad`s when
+`loads` is `true`) in `region`.
 """
 function _region_devices(sys, region::AbstractString; loads::Bool = false)
     devices = Device[]
@@ -34,17 +33,17 @@ end
 """
     resolve_term_devices(sys, term::ConstraintTerm) -> Union{Vector{String}, Nothing}
 
-Resolves a [`ConstraintTerm`](@ref) to the names of the devices it contributes in `sys`. Never
-throws or warns.
+Resolves a [`ConstraintTerm`](@ref) to the names of its contributing devices in `sys`.
 
 # Arguments
-- `sys`: the `System` to resolve against.
-- `term`: a `UnitTerm`, `InterconnectorTerm`, or `RegionTerm`.
+- `sys`: the `PowerSystems.System`.
+- `term`: a [`UnitTerm`](@ref), [`InterconnectorTerm`](@ref), or [`RegionTerm`](@ref).
 
 # Returns
-`nothing` if `term` references something `sys` does not have. Otherwise a `Vector{String}`: a
-`UnitTerm`/`InterconnectorTerm` resolves to its own name, a `RegionTerm` to every
-`Generator`/`Storage` in that region (possibly empty), plus every `ControllableLoad` for an FCAS term.
+`nothing` if the referenced unit, interconnector, or region is absent from `sys`. Otherwise a
+`Vector{String}`: the unit or interconnector name for a `UnitTerm`/`InterconnectorTerm`, or all
+`Generator` and `Storage` devices in the region (plus `ControllableLoad`s with a load-side FCAS bid
+for FCAS terms) for a `RegionTerm`.
 """
 function resolve_term_devices(sys, term::UnitTerm)
     device = get_component(Device, sys, get_duid(term))
@@ -88,19 +87,17 @@ const _ZERO_FLOW_VERSIONNO = 1
 """
     _zero_flow_constraint_definitions(gencon_versions) -> (definitions, terms)
 
-Definition and term rows of the Interconnector Zero constraints (`SVML_ZERO`, `VSML_ZERO`,
-`VT_ZERO`, `TV_ZERO`) for the versions in `gencon_versions`, shaped like the results of
-[`read_constraint_definitions`](@ref) and [`read_constraint_terms`](@ref). Each constrains
-one interconnector flow, `factor * flow <= 0` with factor `-1` or `1`. Only version
-`2013-08-21 #1` is recognised; another version of these identifiers warns and gets no rows.
+Builds definition and term tables for recognised Interconnector Zero constraints (`SVML_ZERO`,
+`VSML_ZERO`, `VT_ZERO`, `TV_ZERO`, version `2013-08-21 #1`) in `gencon_versions`. Warns and omits
+rows for unrecognised versions of those identifiers.
 
 # Arguments
-- `gencon_versions`: `DataFrame` with `GENCONID`, `GENCONID_EFFECTIVEDATE`, `GENCONID_VERSIONNO`
-  (see [`read_invoked_constraints`](@ref)).
+- `gencon_versions`: `DataFrame` with `GENCONID`, `GENCONID_EFFECTIVEDATE`, and
+  `GENCONID_VERSIONNO`.
 
 # Returns
-`(definitions, terms)`: one definition row and one `INTERCONNECTOR` term row per recognised
-version.
+`(definitions, terms)` shaped like [`read_constraint_definitions`](@ref) and
+[`read_constraint_terms`](@ref).
 """
 function _zero_flow_constraint_definitions(gencon_versions)
     known = filter(r -> haskey(_ZERO_FLOW_CONSTRAINTS, r.GENCONID), unique(gencon_versions))
@@ -128,22 +125,6 @@ function _zero_flow_constraint_definitions(gencon_versions)
         select(:GENCONID, :EFFECTIVEDATE, :VERSIONNO, :TERM_KIND, :INTERCONNECTOR => :KEY, :BIDTYPE, :FACTOR)
     end
     return definitions, terms
-end
-
-function _empty_definitions()
-    return DataFrame(
-        GENCONID = String[], EFFECTIVEDATE = DateTime[], VERSIONNO = Int[], CONSTRAINTTYPE = String[],
-        GENERICCONSTRAINTWEIGHT = Float64[], CONSTRAINTVALUE = Float64[], DESCRIPTION = String[],
-        LIMITTYPE = String[], SOURCE = String[],
-    )
-end
-
-
-function _empty_terms()
-    return DataFrame(
-        GENCONID = String[], EFFECTIVEDATE = DateTime[], VERSIONNO = Int[], TERM_KIND = String[],
-        KEY = String[], BIDTYPE = Union{Missing, String}[], FACTOR = Float64[],
-    )
 end
 
 
@@ -204,59 +185,48 @@ end
 """
     add_nem_constraints!(sys, db, date_range; intervention::Integer = 0) -> (added, skipped)
 
-Reads the invoked constraints and participant fixed loadings over `date_range` from `db` and attaches
-them to `sys`: one [`GenericConstraint`](@ref) per exact `(GENCONID, EFFECTIVEDATE, VERSIONNO)` invoked,
-named `GENCONID@EFFECTIVEDATE#VERSIONNO` and attached via `add_service!` to its contributing devices.
+Reads invoked constraints over `date_range` and attaches one [`GenericConstraint`](@ref) per
+`(GENCONID, EFFECTIVEDATE, VERSIONNO)` version to `sys`, recording skipped constraints, dropped unit
+terms, missing intervals, and defaulted weights in the system's [`NEMBuildReport`](@ref). Throws an
+`ArgumentError` without modifying `sys` on misaligned timestamps or empty region terms; a repeat
+call on the same system throws when a constraint is already attached.
 
 # Arguments
-- `sys`: the `System` to add to.
+- `sys`: the `PowerSystems.System`.
 - `db`: an `AEMDB` connection.
-- `date_range`: the dispatch intervals to run; its last timestamp ends the final interval.
-- `intervention`: the `DISPATCHCONSTRAINT.INTERVENTION` run to read: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-`(added, skipped)`: `added::Vector{String}` of component names, `skipped::Dict{String, Symbol}`
-mapping a skipped name to `:no_definition`, `:no_terms`, `:unknown_duid`, `:vacuous_unknown_duid`,
-`:unknown_region`, or `:unknown_interconnector` (the kind of the first unresolved term). Dropped unit
-terms are read back with [`get_dropped_terms`](@ref). A second call on the same system throws an
-`ArgumentError` at the first constraint already attached.
-
-A participant fixed-loading row (`\$<DUID>`) is not added nor reported as skipped at intervals with a
-fixed-loading row for an available device in `sys`; for an unavailable or absent device it is skipped.
-Skipped versions ([`get_skipped_constraints`](@ref)), intervals with no invoked constraint
-([`get_missing_constraint_intervals`](@ref)) and constraints given the default weight 1.0
-([`get_defaulted_constraint_weights`](@ref)) are recorded on `sys`.
-
-A unit term whose DUID is absent from `sys` is dropped and recorded ([`get_dropped_terms`](@ref)). An
-unresolved region or interconnector term, or no resolvable term, skips the constraint. A constraint whose
-every term was dropped is skipped as `:vacuous_unknown_duid` when `0 sense RHS` holds at every invoked
-interval, else as `:unknown_duid`.
-
-Throws `ArgumentError` when a `RegionTerm` resolves to a region with no Generator/Storage in `sys`, or
-when an invoked `SETTLEMENTDATE` falls outside `date_range`'s grid; the throw leaves `sys` unmodified.
+`(added, skipped)`: `added::Vector{String}` of attached constraint names, and
+`skipped::Dict{String, Symbol}` mapping skipped constraint names to `:no_definition`, `:no_terms`,
+`:unknown_duid`, `:vacuous_unknown_duid`, `:unknown_region`, or `:unknown_interconnector`.
 """
 function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
     _require_cached(db, :DISPATCHCONSTRAINT)
-    for table in (:BIDPEROFFER_D, :BIDDAYOFFER_D)
-        _require_cached(db, table; context = "the constraint build reads FIXEDLOAD and T1 from it.")
-    end
+    _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
     invoked_all = read_invoked_constraints(db, date_range; intervention)
     fixed = read_fixed_loads(db, date_range)
     start_date = first(date_range)
     missing_intervals = setdiff(collect(date_range)[1:(end - 1)], invoked_all.SETTLEMENTDATE)
     # Fixed loadings are unit offer data, so their `$DUID` rows are not generic constraints.
-    targets = _fixed_load_series(sys, fixed)
-    if DataFrames.isempty(invoked_all) && DataFrames.isempty(targets)
+    available_duids = Set(get_name(d) for d in get_components(Device, sys) if get_available(d))
+    modelled = @chain fixed begin
+        subset(:DUID => ByRow(in(available_duids)))
+        select(:DUID => ByRow(duid -> "\$" * duid) => :GENCONID, :INTERVAL_DATETIME => :SETTLEMENTDATE)
+        unique
+    end
+    if DataFrames.isempty(invoked_all) && DataFrames.isempty(modelled)
         set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
         @warn "No constraints invoked over $date_range; nothing added."
         return String[], Dict{String, Symbol}()
     end
-    modelled = transform(
-        targets,
-        :DUID => ByRow(duid -> "\$" * duid) => :GENCONID,
-        :INTERVAL_DATETIME => :SETTLEMENTDATE,
-    )
-    invoked = antijoin(invoked_all, select(modelled, :GENCONID, :SETTLEMENTDATE); on = [:GENCONID, :SETTLEMENTDATE])
+    invoked = antijoin(invoked_all, modelled; on = [:GENCONID, :SETTLEMENTDATE])
+    if DataFrames.isempty(invoked)
+        set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
+        return String[], Dict{String, Symbol}()
+    end
     # Grouped by the full (GENCONID, EFFECTIVEDATE, VERSIONNO) triple, not GENCONID alone: two
     # versions must never be merged into one constraint's invoked or rhs series.
     invoked_by_version = groupby(invoked, [:GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO])
@@ -279,11 +249,8 @@ function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
     end
 
     gencon_versions = unique(select(invoked, :GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO))
-    # Only fixed-load constraints were invoked: there is nothing to look up in the definition tables.
-    only_fixed = DataFrames.isempty(gencon_versions)
-    definitions = only_fixed ? _empty_definitions() : read_constraint_definitions(db, gencon_versions)
-
-    terms_long = only_fixed ? _empty_terms() : read_constraint_terms(db, gencon_versions, date_range)
+    definitions = read_constraint_definitions(db, gencon_versions)
+    terms_long = read_constraint_terms(db, gencon_versions, date_range)
 
     # Only versions GENCONDATA does not define: a published definition always wins.
     undefined = antijoin(

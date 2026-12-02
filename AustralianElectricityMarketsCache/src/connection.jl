@@ -14,12 +14,12 @@ function aem_connect(config::HiveConfiguration = HiveConfiguration())
 end
 
 """
-    _local_tmp_dir() -> String
+    local_tmp_dir() -> String
 
 Shared scratch directory, under the system tempdir, for DuckDB's spill files
 and the pipeline's own downloaded/extracted files.
 """
-function _local_tmp_dir()
+function local_tmp_dir()
     dir = joinpath(tempdir(), "aem_nemweb")
     mkpath(dir)
     return dir
@@ -27,21 +27,21 @@ end
 
 
 """
-    _new_duckdb_connection(filesystem::String = "file") -> DuckDB.DB
+    new_duckdb_connection(filesystem::String = "file") -> DuckDB.DB
 
 Open a DuckDB connection with a memory limit that spills to disk. Loads the `httpfs`
 extension when `filesystem` is remote (`"s3"`/`"gs"`).
 """
-function _new_duckdb_connection(filesystem::String = "file")
+function new_duckdb_connection(filesystem::String = "file")
     conn = DuckDB.DB()
     if !islocal(filesystem)
-        # Two separate calls, not one "INSTALL httpfs; LOAD httpfs;" string —
+        # Two separate calls, not one "INSTALL httpfs; LOAD httpfs;" string:
         # DuckDB.jl 1.5.2 raises "Cannot prepare multiple statements at once!"
         # on a semicolon-joined multi-statement string (confirmed directly).
         DuckDB.execute(conn, "INSTALL httpfs;")
         DuckDB.execute(conn, "LOAD httpfs;")
     end
     DBInterface.execute(conn, "SET memory_limit='4GB'")
-    DBInterface.execute(conn, "SET temp_directory='$(_local_tmp_dir())'")
+    DBInterface.execute(conn, "SET temp_directory='$(local_tmp_dir())'")
     return conn
 end

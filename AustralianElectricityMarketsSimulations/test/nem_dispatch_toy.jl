@@ -1,4 +1,4 @@
-const NDT_MPC = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+const NDT_MPC = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 const NDT_HOURS = interval_hours(DISPATCH_INTERVAL)
 ndt_alta(; initial = 60.0, ramp_up = 100.0, bands = [(100.0, 20.0)], kwargs...) =
     TOY_CHEAP => toy_unit(100.0, bands; initial, ramp_up, kwargs...)
@@ -169,7 +169,7 @@ end
         0.0,
     )
     out = solve_toy(sys)
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @test out.dispatch_mw[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
     @test out.ramp_slack_mw.up ≈ 1.0 atol = TOY_TOLERANCE
@@ -200,7 +200,7 @@ end
         end,
     )
     out = solve_toy(sys)
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @test out.battery_in_mw[TOY_BATTERY] ≈ 50.0 atol = TOY_TOLERANCE
     # Static ratings impose no bound on either direction's variable.
@@ -244,7 +244,7 @@ end
 end
 
 @testset "penalty ordering: a lower CVP row breaks before a higher one" begin
-    mpc = AustralianElectricityMarkets._financial_year_mpc(TOY_START)
+    mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @testset "the area balance (150) breaks before the unit ramp (1155)" begin
         # A 100 MW load against a unit that can climb 5 MW from 0: the 95 MW shortfall is cheaper
@@ -452,7 +452,7 @@ end
         ],
         100.0,
     )
-    AustralianElectricityMarkets._nem_unit_data(PSY.get_component(ThermalStandard, sys, TOY_CHEAP)).offer = NEMOfferCost()
+    AustralianElectricityMarkets.nem_unit_data(PSY.get_component(ThermalStandard, sys, TOY_CHEAP)).offer = NEMOfferCost()
     template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
@@ -530,6 +530,28 @@ end
     @test !PSI.has_container_key(container, TieBreakConstraint, EnergyTieBreak, TIE_BREAK_SERVICE_NAME)
     jm = PSI.get_jump_model(container)
     @test !any(v -> occursin("TieBreakSlack", PSI.JuMP.name(v)), PSI.JuMP.all_variables(jm))
+end
+
+@testset "tie-break LP row: two units tied at one band price" begin
+    sys = nem_toy_system(
+        [
+            TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
+            TOY_EXPENSIVE => toy_unit(100.0, [(40.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
+        ],
+        50.0,
+    )
+    out = solve_toy(sys)
+    container = out.container
+    bands = PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen")
+    objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
+    # One row `s_b x_a - s_a x_b + up - down = 0`, its slacks priced at TIE_BREAK_CVP_FACTOR $/MWh.
+    row = only(values(PSI.get_constraint(container, TieBreakConstraint(), EnergyTieBreak, TIE_BREAK_SERVICE_NAME).data))
+    terms = PSI.JuMP.constraint_object(row).func.terms
+    @test length(terms) == 4
+    @test terms[bands[TOY_CHEAP, "1", 1]] ≈ 2 / 3 atol = 1.0e-9
+    @test terms[bands[TOY_EXPENSIVE, "1", 1]] ≈ -1.0 atol = 1.0e-9
+    slacks = [v for v in keys(terms) if !(v in (bands[TOY_CHEAP, "1", 1], bands[TOY_EXPENSIVE, "1", 1]))]
+    @test PSI.JuMP.coefficient.(objective, slacks) ≈ fill(TIE_BREAK_CVP_FACTOR * 100.0 / 12.0, 2) atol = 1.0e-12
 end
 
 @testset "duals requested on the tie-break service model fail the build" begin

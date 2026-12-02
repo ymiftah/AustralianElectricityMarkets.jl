@@ -1,5 +1,3 @@
-# TODO rename this is a check against the nemde configuration, it should be named nemde_checks.jl
-
 # The typed records every NEM dispatch device must carry, with the name each is reported by.
 const _NEM_DEVICE_RECORDS = (
     (get_registration, "registration"), (get_telemetry, "telemetry"), (get_observed_state, "observed state"),
@@ -23,7 +21,7 @@ them.
 """
 function _check_nemde_inputs(sys::PSY.System)
     _check_nemde_device_records(sys)
-    _check_nemde_constraint_report(sys)
+    check_nemde_constraint_report(sys)
     _check_nemde_mnsp_structure(sys)
     return
 end
@@ -53,8 +51,23 @@ function _check_nemde_device_records(sys)
 end
 
 
-# The constraint build report holds every invoked constraint, weight and term it read.
-function _check_nemde_constraint_report(sys)
+"""
+    check_nemde_constraint_report(sys::PSY.System; caller = "nem_system", in_scope = _ -> true) -> Nothing
+
+Verifies that `sys`'s constraint build report has no missing `DISPATCHCONSTRAINT` intervals,
+non-vacuous skipped constraints, defaulted constraint weights matching `in_scope`, or dropped
+registered-unit terms matching `in_scope`.
+
+# Arguments
+- `sys`: the `PowerSystems.System` to check.
+- `caller`: prefix included in thrown `ArgumentError` messages.
+- `in_scope`: predicate on constraint names selecting which defaulted-weight and dropped-term
+  records are checked.
+
+# Returns
+`nothing`. Throws `ArgumentError` on the first failing check.
+"""
+function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString = "nem_system", in_scope = _ -> true)
     missing_stamps = get_missing_constraint_intervals(sys)
     if !isempty(missing_stamps)
         # A long gap lists its first five stamps and counts the rest.
@@ -63,16 +76,16 @@ function _check_nemde_constraint_report(sys)
             (length(missing_stamps) > length(shown) ? " and $(length(missing_stamps) - length(shown)) more" : "")
         throw(
             ArgumentError(
-                "nem_system: $(length(missing_stamps)) dispatch interval(s) have no DISPATCHCONSTRAINT rows, " *
+                "$caller: $(length(missing_stamps)) dispatch interval(s) have no DISPATCHCONSTRAINT rows, " *
                     "at $detail; repopulate DISPATCHCONSTRAINT with populate(...; force_new = true)",
             ),
         )
     end
-    defaulted = get_defaulted_constraint_weights(sys)
+    defaulted = filter(in_scope, get_defaulted_constraint_weights(sys))
     isempty(defaulted) || throw(
         ArgumentError(
-            "nem_system: $(length(defaulted)) invoked constraint(s) have a NULL GENERICCONSTRAINTWEIGHT in GENCONDATA " *
-                "and were built with the default 1.0: $(join(defaulted, ", ")); " *
+            "$caller: $(length(defaulted)) invoked constraint(s) were built with the default 1.0 because of a " *
+                "NULL GENERICCONSTRAINTWEIGHT: $(join(defaulted, ", ")); " *
                 "repopulate GENCONDATA with populate(...; force_new = true)",
         ),
     )
@@ -80,19 +93,20 @@ function _check_nemde_constraint_report(sys)
     skipped = filter(:reason => !=(:vacuous_unknown_duid), get_skipped_constraints(sys))
     isempty(skipped.constraint) || throw(
         ArgumentError(
-            "nem_system: $(nrow(skipped)) invoked GENCONID version(s) could not be built: " *
+            "$caller: incomplete constraint inputs: $(nrow(skipped)) invoked GENCONID version(s) could not be built: " *
                 join(("$(row.constraint) ($(row.reason))" for row in eachrow(skipped)), ", ") *
                 "; repopulate GENCONDATA and the SPD*CONSTRAINT tables with populate(...; force_new = true), " *
                 "or build with every unit, region and interconnector the constraints name",
         ),
     )
     # A dropped term of a unit not registered over the range (retired or not yet registered) contributes zero.
-    dropped = filter(:registered => identity, get_dropped_terms(sys))
+    dropped = filter(r -> r.registered && in_scope(r.constraint), get_dropped_terms(sys))
     isempty(dropped.constraint) || throw(
         ArgumentError(
-            "nem_system: $(nrow(dropped)) term(s) of units registered over the range were dropped from built constraints: " *
+            "$caller: incomplete constraint terms: " *
                 join(("$(row.constraint): $(row.key)" for row in eachrow(dropped)), ", ") *
-                "; build with every registered unit the constraints name",
+                "; $(nrow(dropped)) term(s) of registered units were dropped from built constraints; " *
+                "build with every registered unit the constraints name",
         ),
     )
     return

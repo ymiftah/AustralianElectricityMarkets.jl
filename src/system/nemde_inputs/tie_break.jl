@@ -3,7 +3,7 @@
 
 # Whether `device` has an energy bid on either side.
 function _has_energy_offer(device::PSY.Component)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     return !isnothing(cost) && !isempty(get_energy_bids(cost))
 end
 
@@ -12,42 +12,37 @@ end
     _energy_offer_view(device, side::OfferSide) -> Union{Nothing, NamedTuple}
 
 The energy offer of `device` on `side`, read from the `"energy_offer"` series of that side: its `side`, the
-`timestamps` and `resolution` of the series and its `curves` (`PiecewiseStepData`, natural units). Returns
-`nothing` when `device` has no NEM offer, no energy bid on `side`, or no offer series on `side`.
+`timestamps` of the series and its `curves` (`PiecewiseStepData`, natural units). Returns `nothing` when
+`device` has no NEM offer, no energy bid on `side`, or no offer series on `side`.
 
 # Arguments
 - `device`: the bidding device.
 - `side`: the `OfferSide` to read.
 
 # Returns
-A `NamedTuple` with fields `side`, `timestamps`, `resolution` and `curves`, or `nothing`.
+A `NamedTuple` with fields `side`, `timestamps` and `curves`, or `nothing`.
 """
 function _energy_offer_view(device::PSY.Component, side::OfferSide)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return nothing
-    isnothing(_energy_bid(cost, side)) && return nothing
+    isnothing(energy_bid(cost, side)) && return nothing
     name = energy_offer_series_name(side)
     PSY.has_time_series(device, PSY.SingleTimeSeries, name) || return nothing
-    ts = PSY.get_time_series(PSY.SingleTimeSeries, device, name)
     series = PSY.get_time_series_array(PSY.SingleTimeSeries, device, name)
-    return (;
-        side, timestamps = PSY.TimeSeries.timestamp(series), resolution = IS.get_resolution(ts),
-        curves = collect(values(series)),
-    )
+    return (; side, timestamps = PSY.TimeSeries.timestamp(series), curves = collect(values(series)))
 end
 
 
 """
     _tie_break_band_table(sys, grid) -> DataFrame
 
-The energy offer bands of every available unit on `grid`, one row per (side, unit, interval, segment): the `side`
-(an [`OfferSide`](@ref)), the unit's `region` (area name), `device` and `name`, the `stamp`, the offer segment `band`, and
-its `price` and `width` (MW). Only the segments of a unit and side with a positive width at some interval are kept,
-so a band empty throughout the offer series is left out.
+Collects energy offer bands of every available unit on `grid` with columns `side`, `region`,
+`device`, `name`, `stamp`, `band`, `price` and `width` (MW), keeping only segments that have
+positive width in at least one interval.
 
 # Arguments
-- `sys`: the system whose energy offer series [`_set_referred_energy_offers!`](@ref) wrote.
-- `grid`: the timestamps the single time series of `sys` share.
+- `sys`: the `System` to read energy offers from.
+- `grid`: the shared single-time-series timestamps.
 
 # Returns
 A `DataFrame`.
@@ -83,7 +78,7 @@ end
 
 
 """
-    _tie_break_active_bands(sys) -> Set{Tuple{Bool, String, Int}}
+    tie_break_active_bands(sys) -> Set{Tuple{Bool, String, Int}}
 
 The `(decremental, unit name, segment)` of each segment of a unit's offer curves with a positive width at some interval.
 
@@ -93,7 +88,7 @@ The `(decremental, unit name, segment)` of each segment of a unit's offer curves
 # Returns
 A `Set`.
 """
-function _tie_break_active_bands(sys::PSY.System)
+function tie_break_active_bands(sys::PSY.System)
     active = unique(_tie_break_band_table(sys, _nemde_grid(sys)), [:side, :name, :band])
     return Set((row.side == OfferSide.LOAD, row.name, row.band) for row in eachrow(active))
 end
@@ -120,16 +115,14 @@ end
 """
     _set_tie_break!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds each price-tied energy band's tie-break scale `w / w_ref` (its width over the widest band of its
-tie group at that interval, 0 when the band is untied or the group has no width) as the `SingleTimeSeries`
-[`tie_break_series_name`](@ref) of its unit, where the segment index is the band's offer segment, on `grid`. Adds the
-[`EnergyTieBreak`](@ref) named [`TIE_BREAK_SERVICE_NAME`](@ref), with the available units that carry an energy
-bid as its contributing devices, once. Throws `ArgumentError` when a tied group is not valid. Requires
-the energy offer series written before it in the NEMDE input stage.
+Attaches per-interval tie-break scale series ([`tie_break_series_name`](@ref)) on `grid` for each
+price-tied energy offer band and adds the [`EnergyTieBreak`](@ref) service
+([`TIE_BREAK_SERVICE_NAME`](@ref)) across available units with energy bids. Throws
+`ArgumentError` if a tied group is invalid.
 
 # Arguments
-- `sys`: the `System` to add to.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the `System` to update.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
 
 # Returns
 `nothing`.

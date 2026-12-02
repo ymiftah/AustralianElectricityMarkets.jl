@@ -55,7 +55,7 @@ end
 
 
 """
-    read_mnsp_links(db, as_of)
+    read_mnsp_links(db; as_of)
 
 Reads the latest `MNSP_INTERCONNECTOR` version of each `LINKID` effective on or before `as_of`.
 The result includes links that no longer offer; [`read_mnsp_offers`](@ref) names those that do.
@@ -72,10 +72,10 @@ A `DataFrame` with one row per link: `LINKID`, `INTERCONNECTORID`, `FROMREGION`,
 # Example
 ```julia
 db = aem_connect()
-links = read_mnsp_links(db, DateTime(2026, 6, 15))
+links = read_mnsp_links(db; as_of = DateTime(2026, 6, 15))
 ```
 """
-function read_mnsp_links(db, as_of::Union{Date, DateTime})
+function read_mnsp_links(db; as_of::Union{Date, DateTime})
     return _query(
         db,
         """

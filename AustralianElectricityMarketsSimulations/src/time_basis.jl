@@ -58,17 +58,15 @@ end
 """
     dispatch_chunks(steps::StepRange{DateTime}; chunk::Union{Symbol, Dates.Period} = :trading_day) -> Vector{StepRange{DateTime}}
 
-Splits `steps` into consecutive chunks. Each chunk is one financial year and at most one trading day, so it
-can be one `PSI.Simulation`.
+Splits `steps` into consecutive chunks that do not cross a NEM trading-day or financial-year boundary.
 
 # Arguments
 - `steps`: the interval-ending timestamps to split.
-- `chunk`: `:trading_day`, or a `Dates.Period` that is a positive multiple of [`DISPATCH_INTERVAL`](@ref); a
-  chunk also starts every `chunk` after its own start.
+- `chunk`: `:trading_day`, or a `Dates.Period` that is a positive multiple of [`DISPATCH_INTERVAL`](@ref)
+  setting the maximum span of each chunk.
 
 # Returns
-A `Vector` of `StepRange{DateTime}`, one per chunk, that partition `steps`. Throws `ArgumentError` for any
-other `chunk`.
+A `Vector` of `StepRange{DateTime}` partitioning `steps`. Throws `ArgumentError` for an invalid `chunk`.
 """
 function dispatch_chunks(steps::StepRange{DateTime}; chunk::Union{Symbol, Dates.Period} = :trading_day)
     _check_chunk(chunk)

@@ -6,7 +6,7 @@ Accepted. The device-type half of the original decision is superseded by [0097](
 
 ## What
 
-- A NEMDE unit's bids live in a `NEMOfferCost <: PSY.OperationalCost`, held in the `offer` field of its `NEMUnitData` attribute. It holds `energy::Vector{NEMEnergyBid}` and `fcas::Vector{NEMFCASBid}`; each bid field is a static value or a key of a series on the device.
+- A NEMDE unit's bids live in a `NEMOfferCost <: PSY.DeviceParameter`, held in the `offer` field of its `NEMUnitData` attribute. It holds `energy::Vector{NEMEnergyBid}` and `fcas::Vector{NEMFCASBid}`; each bid field is a static value or a key of a series on the device.
 - AEMSim prices energy bands itself in `AbstractNEMDispatch` (`EnergyOfferBandVariable`, band width and price parameters, the band constraint with its CVP slacks). Nothing reads `operation_cost` on a run device.
 - The PowerSystems fork pin is dropped: the registered PowerSystems (`5.12.4`) is used.
 

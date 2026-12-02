@@ -29,7 +29,7 @@ end
 # An FCAS term needs its device's service modelled; an absent, unavailable or deviceless service
 # contributes zero at build, so it is not a failure.
 function _fcas_failures(
-        sys::Union{PSY.System, _ConstraintComponentLookup}, device::PSY.Device, bid_type::BidType, fcas_modeled::Set{String}, modeled_types::Vector{DataType},
+        sys::_ConstraintComponentLookup, device::PSY.Device, bid_type::BidType, fcas_modeled::Set{String}, modeled_types::Vector{DataType},
     )
     name = fcas_service_name(device, bid_type)
     svc = bid_type == BidType.ENERGY ? nothing : _constraint_component(FCASService, sys, name)
@@ -54,7 +54,7 @@ end
 
 
 function _term_failures(
-        sys::Union{PSY.System, _ConstraintComponentLookup}, term::UnitTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
+        sys::_ConstraintComponentLookup, term::UnitTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
     )
     device = _constraint_component(PSY.Device, sys, get_duid(term))
     isnothing(device) &&
@@ -66,7 +66,7 @@ end
 
 
 function _term_failures(
-        sys::Union{PSY.System, _ConstraintComponentLookup}, term::RegionTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
+        sys::_ConstraintComponentLookup, term::RegionTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
     )
     failures = _TermFailures()
     for dname in get_devices(term)
@@ -84,7 +84,7 @@ end
 
 
 function _term_failures(
-        sys::Union{PSY.System, _ConstraintComponentLookup}, term::InterconnectorTerm, ::Vector{DataType}, interconnector_modeled::Bool, ::Set{String},
+        sys::_ConstraintComponentLookup, term::InterconnectorTerm, ::Vector{DataType}, interconnector_modeled::Bool, ::Set{String},
     )
     device = _constraint_component(PSY.AreaInterchange, sys, get_interconnector(term))
     isnothing(device) &&
@@ -95,15 +95,15 @@ end
 
 
 """
-    _constraint_diagnosis(sys, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[]) -> Union{Nothing, Tuple{Symbol, Vector{DataType}, Int, Bool}}
+    _constraint_diagnosis(sys, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[]) -> Union{Nothing, Tuple{Symbol, Int, Bool}}
 
-The first failure that is not tolerated, or the first failure when all are tolerated, with its
-device types, failure count and whether it is blocking. A failure is tolerated when its reason is
-in `tolerated_reasons`, or, for `:unmodeled_device_type`, when its device type is a subtype of one
-of `tolerated_types`. Returns `nothing` when every term is buildable.
+Returns `(reason, count, blocking)` for the first non-tolerated term failure of `gc` (or the first
+tolerated failure if all are tolerated), or `nothing` when every term is buildable. A failure is
+tolerated when its reason is in `tolerated_reasons`, or for `:unmodeled_device_type` when its
+device type is a subtype of an entry in `tolerated_types`.
 """
 function _constraint_diagnosis(
-        sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint, modeled_types::Vector{DataType},
+        sys::_ConstraintComponentLookup, gc::GenericConstraint, modeled_types::Vector{DataType},
         interconnector_modeled::Bool, fcas_modeled::Set{String};
         tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[],
     )
@@ -116,8 +116,7 @@ function _constraint_diagnosis(
         (!isnothing(f[2]) && any(t -> f[2] <: t, tolerated_types)) : f[1] in tolerated_reasons
     blocking = findfirst(!tolerated, failures)
     reason = failures[something(blocking, 1)][1]
-    types = unique(DataType[t for (r, t) in failures if r == reason && !isnothing(t)])
-    return (reason, types, count(f -> f[1] == reason, failures), !isnothing(blocking))
+    return (reason, count(f -> f[1] == reason, failures), !isnothing(blocking))
 end
 
 
@@ -176,7 +175,7 @@ function _diagnose_constraints(
             lookup, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons, tolerated_types,
         )
         isnothing(diagnosis) && continue
-        reason, _, n_failed, blocking = diagnosis
+        reason, n_failed, blocking = diagnosis
         push!(rows, (constraint = PSY.get_name(gc), reason = reason, n_missing = n_failed, blocking = blocking))
     end
     return rows
@@ -211,9 +210,9 @@ end
 """
     _blocked_constraints(sys, template; facts = _template_fact_rows(sys, template)) -> Vector{@NamedTuple{constraint::String, reason::Symbol}}
 
-The available constraints of `sys` that `template` cannot build for a reason it does not tolerate: a missing
-component, an unmodeled device type other than the interchanger of a template without interchangers,
-or an FCAS service left unmodeled while the template models FCAS.
+Returns the available constraints of `sys` that `template` cannot build for a non-tolerated
+reason: a missing component, an unmodeled device type other than interchanges in a template
+without interchanges, or an unmodeled FCAS service when the template models FCAS.
 """
 function _blocked_constraints(sys::PSY.System, template::PSI.ProblemTemplate; facts = _template_fact_rows(sys, template))
     return @NamedTuple{constraint::String, reason::Symbol}[(constraint = r.constraint, reason = r.reason) for r in facts if r.blocking]
@@ -223,17 +222,16 @@ end
 """
     template_skipped_constraints(sys, template) -> DataFrame
 
-The `GenericConstraint`s of `sys` that a run of `template` leaves out, without changing `sys` or
-`template`. The rows are the constraints unavailable from the build ([`get_unavailable_constraints`](@ref), with
-`n_missing = 0`), the available constraints the template excludes by name, with `n_missing = 0`, and
-every other available constraint the template cannot build, with the number of failing terms.
-A template with no `GenericConstraint` service model reports the unavailable constraints only. Available
-constraints outside the template's constraint scope (with `constraints = :fcas_requirements`, those without
-FCAS requirements) are not reported. Accepts the caller's template or the expanded template of a built model.
+Reports the `GenericConstraint`s of `sys` omitted by a run of `template`, without mutating either
+argument: build-unavailable constraints ([`get_unavailable_constraints`](@ref)), template-excluded
+constraints (both with `n_missing = 0`), and available in-scope constraints that `template`
+cannot build (with their failing-term count). Accepts either an unexpanded template or a built
+model's expanded template; templates without a `GenericConstraint` model report only
+build-unavailable constraints.
 
 # Arguments
-- `sys`: the NEMDE system built by [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
-- `template`: the `PSI.ProblemTemplate` the run builds, e.g. [`template_nemde`](@ref)().
+- `sys`: NEMDE system built by [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
+- `template`: `PSI.ProblemTemplate` to inspect, e.g. [`template_nemde`](@ref)`()`.
 
 # Returns
 A `DataFrame` with columns `constraint`, `reason` and `n_missing`, sorted by constraint name.

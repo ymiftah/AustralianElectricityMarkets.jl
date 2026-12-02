@@ -66,13 +66,24 @@ end
 
 # `field` of `device`'s energy bid on `side` on `grid`; `NaN` where the device has no bid on that side or the bid has no field.
 function _energy_bid_values(device, side::OfferSide, field::Symbol, grid)
-    cost = _nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : _energy_bid(cost, side)
+    cost = nem_offer_cost(device)
+    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
     return _values_on_grid(device, isnothing(bid) ? nothing : getproperty(bid, field), grid)
 end
 
-# The energy bid of `cost` on `side`, or `nothing`.
-function _energy_bid(cost, side::OfferSide)
+"""
+    energy_bid(cost::NEMOfferCost, side::OfferSide) -> Union{Nothing, NEMEnergyBid}
+
+The [`NEMEnergyBid`](@ref) of `cost` on `side`, or `nothing` when it has none.
+
+# Arguments
+- `cost`: the unit's offer, see [`nem_offer_cost`](@ref).
+- `side`: the offer side, `OfferSide.GEN` or `OfferSide.LOAD`.
+
+# Returns
+`Union{Nothing, NEMEnergyBid}`.
+"""
+function energy_bid(cost, side::OfferSide)
     i = findfirst(b -> _energy_offer_side(b.direction) == side, get_energy_bids(cost))
     return isnothing(i) ? nothing : get_energy_bids(cost)[i]
 end
@@ -84,12 +95,24 @@ function _loss_factor(device, side::OfferSide)
 end
 
 
-# The directions of an MNSP link, as `set_mnsp_offers!` names them.
-const _MNSP_DIRECTIONS = ("forward", "reverse")
+"The directions of an MNSP link, `(\"forward\", \"reverse\")`, as [`attach_mnsp_offers!`](@ref) names them."
+const MNSP_DIRECTIONS = ("forward", "reverse")
 
 
-# The `NEMMNSPBid` of `device` for `direction` (`"forward"` or `"reverse"`), or `nothing` when it has none.
-function _mnsp_bid(device::PSY.AreaInterchange, direction::AbstractString)
+"""
+    mnsp_bid(device::PSY.AreaInterchange, direction::AbstractString) -> Union{Nothing, NEMMNSPBid}
+
+The [`NEMMNSPBid`](@ref) of the MNSP `device` for `direction`, or `nothing` when it has none. Throws
+`ArgumentError` when the device carries more than one bid for that direction.
+
+# Arguments
+- `device`: the MNSP interconnector.
+- `direction`: `"forward"` or `"reverse"`, see [`MNSP_DIRECTIONS`](@ref).
+
+# Returns
+`Union{Nothing, NEMMNSPBid}`.
+"""
+function mnsp_bid(device::PSY.AreaInterchange, direction::AbstractString)
     dir = direction == "forward" ? MNSPDirection.FORWARD : MNSPDirection.REVERSE
     bids = [b for b in (PSY.get_supplemental_attributes(NEMMNSPBid, device)::Vector{NEMMNSPBid}) if b.direction == dir]
     isempty(bids) && return nothing

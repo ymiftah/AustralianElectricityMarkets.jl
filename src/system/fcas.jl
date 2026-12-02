@@ -35,7 +35,7 @@ Which sides of a `bid_type` FCAS bid `device` carries, read from the [`NEMFCASBi
 An [`FCASBidDirection`](@ref).
 """
 function fcas_bid_direction(device, bid_type::BidType)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return FCASBidDirection.NONE
     sides = Set{OfferSide}()
     for bid in get_fcas_bids(cost)
@@ -54,10 +54,9 @@ end
 """
     _fcas_bid_side(device, bid::NEMFCASBid) -> Union{Nothing, OfferSide}
 
-The side of `device`'s FCAS `bid` that the formulation models: a `LOAD` bid is the load side of a
-storage device or a controllable load, and a `GEN` or `BIDIRECTIONAL` bid is the generation side of a
-generator or a storage device. `nothing` for a bid the formulation does not model (a generator's
-`LOAD` bid, a controllable load's `GEN` or `BIDIRECTIONAL` bid).
+Maps `bid.direction` to an [`OfferSide`](@ref) for `device`: `OfferSide.LOAD` for a `LOAD` bid on a
+`Storage` or `ControllableLoad`, `OfferSide.GEN` for a `GEN` or `BIDIRECTIONAL` bid on a
+non-`ControllableLoad`, and `nothing` otherwise.
 """
 function _fcas_bid_side(device, bid::NEMFCASBid)
     if bid.direction == BidDirection.LOAD
@@ -70,38 +69,33 @@ end
 """
     _fcas_bid_modeled(device, bid_type) -> Bool
 
-Whether `device`'s `bid_type` FCAS bid has a direction the FCAS market formulation models: an
-incremental bid on any device but a load, a decremental-only bid on a `Storage` device or an
-`ControllableLoad`, or a `Storage` device's regulation bid on both sides.
+Returns `true` if `device`'s `bid_type` FCAS bid direction is supported: `INCREMENTAL` on a
+non-`ControllableLoad`, `DECREMENTAL` on a `Storage` or `ControllableLoad`, or `BOTH` for a
+regulation market on a `Storage`.
 """
 function _fcas_bid_modeled(device, bid_type::BidType)
     direction = fcas_bid_direction(device, bid_type)
-    direction == FCASBidDirection.INCREMENTAL && return !(device isa ControllableLoad)
-    direction == FCASBidDirection.DECREMENTAL && return device isa Storage || device isa ControllableLoad
-    direction == FCASBidDirection.BOTH && return device isa Storage && bid_type in FCAS_REGULATION_MARKETS
-    return false
+    return direction == FCASBidDirection.INCREMENTAL || direction == FCASBidDirection.DECREMENTAL ||
+        (direction == FCASBidDirection.BOTH && bid_type in FCAS_REGULATION_MARKETS)
 end
 
 
 """
     add_fcas_services!(sys; bid_types = FCAS_BID_TYPES) -> (added, excluded)
 
-Adds one [`FCASService`](@ref) named `"<REGIONID>_<BIDTYPE>"` for every region and FCAS market in
-`bid_types` with at least one available device bidding it, attached via `add_service!` to those devices
-whose bid direction the FCAS market formulation models (an incremental bid, a decremental-only
-bid on a `Storage` device or a load, or a `Storage` device's regulation bid on both sides). The bids
-are the [`NEMFCASBid`](@ref)s stored by [`set_market_bids!`](@ref). A service already in `sys` under
-that name is left as is. Devices bidding a market in a direction the formulation does not model are
-left out and reported.
+Adds one [`FCASService`](@ref) named `"<REGIONID>_<BIDTYPE>"` for each region and market in
+`bid_types` with at least one available device carrying a supported [`NEMFCASBid`](@ref) direction
+(`INCREMENTAL` on a non-load, `DECREMENTAL` on a `Storage` or `ControllableLoad`, or `BOTH` for
+regulation on a `Storage`). Existing services of the same name are left unchanged on repeat calls;
+bidders with unsupported directions are omitted and returned in `excluded`.
 
 # Arguments
-- `sys`: the `System` to add to, holding the FCAS bids of its devices.
-- `bid_types`: the FCAS markets to add services for.
+- `sys`: the `PowerSystems.System` holding device FCAS bids.
+- `bid_types`: FCAS [`BidType`](@ref)s to add services for; defaults to [`FCAS_BID_TYPES`](@ref).
 
 # Returns
-`(added, excluded)`: `added::Vector{String}` of service names created, and
-`excluded::Dict{String, Vector{String}}` mapping a service name to the device names left out of
-it.
+`(added, excluded)`: `added::Vector{String}` of created service names, and
+`excluded::Dict{String, Vector{String}}` mapping service names to omitted device names.
 """
 function add_fcas_services!(sys; bid_types = FCAS_BID_TYPES)
     added = String[]

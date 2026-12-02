@@ -45,7 +45,7 @@ _lossless_flow_slacks_zero(res) = all(
     flow = only(filter(r -> r.DateTime == t1 && r.name == TOY_INTERCHANGE, flow_df)).value
     @test flow ≈ 50.0 atol = TOY_TOLERANCE
 
-    # The balance dual is scaled by base power times the interval length, as in `read_prices`.
+    # The balance dual is scaled by base power times the interval length, as in `read_solved_prices`.
     scale = PSY.get_base_power(sys) * AEMS.interval_hours(AEMS.DISPATCH_INTERVAL)
     prices = PSI.read_dual(res, "CopperPlateBalanceConstraint__Area")
     price_at(area) = only(filter(r -> r.DateTime == t1 && r.name == area, prices)).value / scale

@@ -43,20 +43,17 @@ end
     read_loss_factors(db, date_range) -> DataFrame
 
 Reads each unit's connection-point loss factors from the earliest `DUDETAILSUMMARY` row (latest
-archive) registered at some dispatch interval of `date_range`, the row [`read_units`](@ref) keeps.
-Warns when a unit's factors differ between its rows in the range, since the result holds one
-factor per unit.
+archive) registered during `date_range`. Warns when a unit's factors change within the range.
 
 # Arguments
-- `db`: the database connection.
-- `date_range`: the half-open range of interval-ending stamps; the last interval is
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps; the last interval is
   `last(date_range) - Minute(5)`.
 
 # Returns
 A `DataFrame` with `DUID`, `GEN_LOSS_FACTOR` (`SECONDARY_TLF * DISTRIBUTIONLOSSFACTOR` for a
-`BIDIRECTIONAL` unit that publishes a secondary factor, else `LOAD_LOSS_FACTOR`) and
-`LOAD_LOSS_FACTOR` (`TRANSMISSIONLOSSFACTOR * DISTRIBUTIONLOSSFACTOR`, the factor for a load or a
-battery's charging side).
+`BIDIRECTIONAL` unit with a secondary factor, else `LOAD_LOSS_FACTOR`), and `LOAD_LOSS_FACTOR`
+(`TRANSMISSIONLOSSFACTOR * DISTRIBUTIONLOSSFACTOR`).
 """
 function read_loss_factors(db, date_range)
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
@@ -103,13 +100,21 @@ const BAND_AVAIL_COLUMNS = [Symbol("BANDAVAIL$i") for i in 1:10]
 
 
 """
-    read_bids(db, date_range; resolution = nothing)
+    read_bids(db, date_range; resolution = nothing) -> DataFrame
 
-Reads energy offers from `BIDPEROFFER_D`/`BIDDAYOFFER_D`: one row per
-`(SETTLEMENTDATE, DUID, DIRECTION, INTERVAL_DATETIME)` with `PRICEBAND1` to `PRICEBAND10` (connection-point
-prices, not referred to the reference node), `BANDAVAIL1` to `BANDAVAIL10` (MW), `MAXAVAIL`, `MINIMUMLOAD` and
-`DAILYENERGYCONSTRAINT`. With a `resolution`, the offers of each bucket are averaged
-(`INTERVAL_DATETIME` ceiled onto it). See [`read_fcas_bids`](@ref) for the FCAS markets.
+Reads energy offers from `BIDPEROFFER_D`, `BIDDAYOFFER_D`, and `BIDDAYOFFER` over `date_range`.
+With a `resolution`, offers are averaged onto buckets with `INTERVAL_DATETIME` ceiled onto
+`resolution`. See [`read_fcas_bids`](@ref) for FCAS markets.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= INTERVAL_DATETIME < last`).
+- `resolution`: optional `Dates.Period` to aggregate onto; defaults to five minutes.
+
+# Returns
+A `DataFrame` with one row per `(SETTLEMENTDATE, DUID, DIRECTION, INTERVAL_DATETIME)` containing
+`PRICEBAND1` to `PRICEBAND10` (connection-point prices), `BANDAVAIL1` to `BANDAVAIL10` (MW),
+`MAXAVAIL`, `MINIMUMLOAD`, and `DAILYENERGYCONSTRAINT`.
 """
 function read_bids(db, date_range; resolution::Union{Nothing, Dates.Period} = nothing)
     resolution = something(resolution, Minute(5))
@@ -137,26 +142,22 @@ const _NO_OFFER_VERSIONS = """(
 """
     read_offers(db, date_range; markets = NEM_MARKETS) -> DataFrame
 
-Reads the latest energy and FCAS offers of `markets` in one query: `BIDPEROFFER_D` period offers
-joined to their `BIDDAYOFFER_D` price bands, at native resolution. Each row is one
-`(SETTLEMENTDATE, INTERVAL_DATETIME, DUID, DIRECTION, BIDTYPE)` with
-`first(date_range) <= INTERVAL_DATETIME < last(date_range)`. The `MINIMUMLOAD` and `T1` to `T4` of an
-energy row come from the `BIDDAYOFFER` version in force at the interval: the latest
-`BIDDAYOFFER.OFFERDATE` at or before the period offer's `LASTCHANGED`, NULL fields included. Rows
-without such a version keep the `BIDDAYOFFER_D` values. `BIDDAYOFFER` is read only when `markets`
-includes `BidType.ENERGY`.
+Reads the latest energy and FCAS offers of `markets` at native five-minute resolution by joining
+`BIDPEROFFER_D` to `BIDDAYOFFER_D` (and, when `BidType.ENERGY` is included, to the in-force
+`BIDDAYOFFER` version for `MINIMUMLOAD` and `T1` to `T4`). Throws an `ArgumentError` when a
+unit's period offers have no matching price bands.
 
 # Arguments
 - `db`: an `AEMDB` connection.
-- `date_range`: the intervals to read (half-open).
-- `markets`: the `BidType` values to read, default `NEM_MARKETS`.
+- `date_range`: half-open range of interval-ending stamps (`first <= INTERVAL_DATETIME < last`).
+- `markets`: `BidType` values to read; defaults to [`NEM_MARKETS`](@ref).
 
 # Returns
-A `DataFrame` sorted by `SETTLEMENTDATE`, `INTERVAL_DATETIME`, `DUID`, `DIRECTION` and `BIDTYPE`, with
-those columns, `BIDTYPE` (`BidType`), `PRICEBAND1` to `PRICEBAND10`, `BANDAVAIL1` to `BANDAVAIL10`, `MAXAVAIL`, `MINIMUMLOAD`,
-`DAILYENERGYCONSTRAINT`, `T1`, `T2`, `T3`, `T4`, `NORMALSTATUS`, `FIXEDLOAD`, `ROCUP`, `ROCDOWN`,
-`ENERGYLIMIT`, `ENABLEMENTMIN`, `LOWBREAKPOINT`, `HIGHBREAKPOINT` and `ENABLEMENTMAX`.
-Throws an `ArgumentError` when a unit's period offers have no price bands.
+A `DataFrame` sorted by `SETTLEMENTDATE`, `INTERVAL_DATETIME`, `DUID`, `DIRECTION`, and `BIDTYPE`
+(`BidType`), with `PRICEBAND1` to `PRICEBAND10`, `BANDAVAIL1` to `BANDAVAIL10`, `MAXAVAIL`,
+`MINIMUMLOAD`, `DAILYENERGYCONSTRAINT`, `T1`, `T2`, `T3`, `T4`, `NORMALSTATUS`, `FIXEDLOAD`,
+`ROCUP`, `ROCDOWN`, `ENERGYLIMIT`, `ENABLEMENTMIN`, `LOWBREAKPOINT`, `HIGHBREAKPOINT`, and
+`ENABLEMENTMAX`.
 """
 function read_offers(db, date_range; markets = NEM_MARKETS)
     start_date, end_date = first(date_range), last(date_range)

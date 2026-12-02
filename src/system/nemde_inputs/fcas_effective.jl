@@ -6,10 +6,13 @@
 """
     _fcas_ramp_rate_service(device, bid_type) -> BidType
 
-The regulation service whose AGC ramp-rate series bounds `device`'s joint ramping row for
-`bid_type`: `bid_type` itself for a generating unit (`RAISEREG` reads the ramp-up rate, `LOWERREG`
-the ramp-down rate), and the other service for a `PSY.ControllableLoad`, whose `LowerReg` row is
-bounded by the SCADA ramp-up rate and `RaiseReg` row by the ramp-down rate (§6.1).
+Returns the regulation service whose AGC ramp-rate series bounds `device`'s joint ramping row
+for `bid_type` (AEMO *FCAS Model in NEMDE* §6.1): `bid_type` for generating units, and the
+opposite regulation service for `PSY.ControllableLoad`.
+
+# Arguments
+- `device`: the contributing `PSY.Device`.
+- `bid_type`: regulation `BidType` (`BidType.RAISEREG` or `BidType.LOWERREG`).
 
 # Returns
 `BidType.RAISEREG` or `BidType.LOWERREG`.
@@ -17,7 +20,7 @@ bounded by the SCADA ramp-up rate and `RaiseReg` row by the ramp-down rate (§6.
 _fcas_ramp_rate_service(::PSY.Device, bid_type::BidType) = bid_type
 
 
-_fcas_ramp_rate_service(::PSY.ControllableLoad, bid_type::BidType) = _other_regulation(bid_type)
+_fcas_ramp_rate_service(::PSY.ControllableLoad, bid_type::BidType) = other_regulation(bid_type)
 
 
 """
@@ -124,9 +127,21 @@ struct _FCASMarket
 end
 
 
-# The bid of `device` for `bid_type` on `side`, or `nothing`.
-function _fcas_side_bid(device, bid_type::BidType, side::OfferSide)
-    cost = _nem_offer_cost(device)
+"""
+    fcas_side_bid(device, bid_type::BidType, side::OfferSide) -> Union{Nothing, NEMFCASBid}
+
+The [`NEMFCASBid`](@ref) of `device` in the FCAS market `bid_type` on `side`, or `nothing` when it has none.
+
+# Arguments
+- `device`: a NEM device.
+- `bid_type`: the FCAS market.
+- `side`: the offer side, `OfferSide.GEN` or `OfferSide.LOAD`.
+
+# Returns
+`Union{Nothing, NEMFCASBid}`.
+"""
+function fcas_side_bid(device, bid_type::BidType, side::OfferSide)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return nothing
     bids = get_fcas_bids(cost)
     i = findfirst(b -> b.service == bid_type && _fcas_bid_side(device, b) == side, bids)
@@ -139,7 +154,7 @@ end
 function _fcas_fast_start_flags(device, stamps::Vector{DateTime})
     n = length(stamps)
     flags = fill(false, n)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     isnothing(cost) && return flags
     for bid in get_energy_bids(cost)
         isnothing(bid.fast_start_profile) && continue
@@ -155,8 +170,8 @@ end
 
 # The energy `MAXAVAIL` of `device` on `side` over `stamps` per-unit, or `nothing` without an energy bid on that side.
 function _fcas_energy_max_avail(device, side::OfferSide, stamps::Vector{DateTime}, base::Float64)
-    cost = _nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : _energy_bid(cost, side)
+    cost = nem_offer_cost(device)
+    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
     isnothing(bid) && return nothing
     return _values_on_grid(device, bid.max_avail, stamps; field = :max_avail) ./ base
 end
@@ -165,10 +180,11 @@ end
 """
     _fcas_energy_limits(device, stamps, base, uigf) -> @NamedTuple{gen::Vector{Float64}, load::Vector{Float64}}
 
-The energy limits of `device` per interval per-unit, as `(gen, load)`, that the AEMO *FCAS Model in NEMDE* §5
-energy pre-condition reads. A non-storage device reads its [`effective_energy_availability`](@ref) in `gen`
-(`Inf` without an energy bid, zero for a non-scheduled load without one) and `Inf` in `load`. A storage
-device reads its `MAXAVAIL` on each side, or the static output and input ratings when either side has none.
+Computes per-interval `(gen, load)` per-unit energy limits of `device` for the AEMO *FCAS Model
+in NEMDE* §5 energy pre-condition. Non-storage devices use
+[`effective_energy_availability`](@ref) for `gen` (`0.0` if non-scheduled without an energy bid,
+`Inf` otherwise) and `Inf` for `load`; `PSY.Storage` devices use each side's `MAXAVAIL` or fall
+back to their static power ratings when either side lacks an energy bid.
 
 # Arguments
 - `device`: the bidding device.
@@ -191,7 +207,7 @@ function _fcas_energy_limits(device, stamps::Vector{DateTime}, base::Float64, ui
         input = getproperty(device, :input_active_power_limits).max * scale
         return (; gen = fill(output, n), load = fill(input, n))
     end
-    pinned = is_non_scheduled_load(device)
+    pinned = is_non_scheduled(device)
     max_avail = _fcas_energy_max_avail(device, only(energy_offer_sides(device)), stamps, base)
     gen = if isnothing(max_avail)
         pinned ? zeros(n) : fill(Inf, n)
@@ -234,16 +250,18 @@ end
 # curves unless `offer_curves`. Throws `ArgumentError` naming `device` when it has no bid on that side.
 function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
     side = offer_side(decremental)
-    bid = _fcas_side_bid(device, bid_type, side)
+    bid = fcas_side_bid(device, bid_type, side)
     isnothing(bid) && throw(
         ArgumentError("\"$(PSY.get_name(device))\" has no FCAS bid for $(string(bid_type)) on $(string(side)); call set_market_bids! first."),
     )
     stamps = window.stamps
     points = _values_on_grid(device, bid.trapezium, stamps; field = :trapezium)
     curves = if offer_curves
-        _read_fcas_series(
-            "curve", device, _fcas_offer_series_name(device, bid_type, decremental), bid_type, decremental, first(stamps), length(stamps),
+        key = bid.offer_curves
+        key isa IS.StaticTimeSeriesKey || throw(
+            ArgumentError("\"$(PSY.get_name(device))\" has a static `offer_curves` field for $(string(bid_type)); FCAS offers need a series-backed bid."),
         )
+        _read_fcas_series("curve", device, IS.get_name(key), bid_type, decremental, first(stamps), length(stamps))
     else
         PiecewiseStepData[]
     end
@@ -319,6 +337,8 @@ function _fcas_scaled_trapezium(market::_FCASMarket, side::_FCASBidSeries, t::In
         agc_max_avail = regulation ? _unless_nan(market.capability[t]) : nothing,
         uigf = _unless_nan(market.window.uigf[t]),
         is_regulation = regulation,
+        # On a bidirectional unit's axis 0 MW is a real AGC limit: NEMDE applies it.
+        zero_enablement_limits = market.storage,
     )
 end
 
@@ -327,12 +347,11 @@ end
     _fcas_interval(gen_trap, gen_widths, load_trap, load_widths, energy_gen, energy_load, agc_status, state,
         capability, bdu, fast_start; regulation, storage, direction, upper, inactive)
 
-One interval of one device's offer in one FCAS market: the effective offer of each side
-([`fcas_effective_offer`](@ref)) and, for a regulation market, the ramping limits ([`fcas_ramping_limits`](@ref)).
-A side is enabled by the AEMO *FCAS Model in NEMDE* §5 pre-conditions ([`fcas_preconditions_ok`](@ref)) and its
-stranded rule ([`fcas_state_stranded_ok`](@ref)); a regulation offer on both sides by the combined stranded rule
-([`fcas_both_sides_stranded_ok`](@ref)), whose per-side result a storage device's sides take. All quantities are in one
-unit, per-unit of the system base as written.
+Computes one interval's effective FCAS offers ([`fcas_effective_offer`](@ref)) and, for
+regulation markets, regulation ramping limits ([`fcas_ramping_limits`](@ref)) in consistent
+units (per-unit of the system base). Side enablement follows AEMO *FCAS Model in NEMDE* §5
+pre-conditions ([`fcas_preconditions_ok`](@ref)) and the stranded-unit rules
+([`fcas_state_stranded_ok`](@ref), [`fcas_both_sides_stranded_ok`](@ref)).
 
 # Arguments
 - `gen_trap`, `load_trap`: the scaled trapezium of each side, `nothing` for a side not offered.
@@ -443,24 +462,44 @@ function _set_device_fcas_effective_offers!(sys::PSY.System, device::PSY.Device,
 end
 
 
-"""
-    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys))
+# Throws when two FCAS bids of one service map to the same side of a unit: only the first is read.
+function _check_fcas_bid_sides(sys::PSY.System)
+    for device in _bidding_devices(sys)
+        cost = nem_offer_cost(device)
+        isnothing(cost) && continue
+        seen = Set{Tuple{BidType, OfferSide}}()
+        for bid in get_fcas_bids(cost)
+            side = _fcas_bid_side(device, bid)
+            isnothing(side) && continue
+            (bid.service, side) in seen && throw(
+                ArgumentError("\"$(PSY.get_name(device))\" has two $(bid.service) bids on the $(side) side; only the first is read."),
+            )
+            push!(seen, (bid.service, side))
+        end
+    end
+    return
+end
 
-Adds the effective FCAS offers and regulation ramping limits of every available device contributing to an
-[`FCASService`](@ref), named by [`fcas_effective_series_name`](@ref) and [`fcas_ramping_series_name`](@ref), per-unit
-of the system base. The AGC ramp rates it reads must already be written by [`_set_dispatch_limits!`](@ref).
+
+"""
+    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys); index = _contributing_device_index(sys)) -> Nothing
+
+Attaches per-unit effective FCAS offer series ([`fcas_effective_series_name`](@ref)) and
+regulation ramping limit series ([`fcas_ramping_series_name`](@ref)) on `grid` to every
+available device contributing to an [`FCASService`](@ref). Throws `ArgumentError` when two FCAS
+bids of one service map to the same side of a unit.
 
 # Arguments
 - `sys`: the `System` to add to.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `grid`: the shared single-time-series timestamps; read from `sys` by default.
+- `index`: precomputed contributing-device map by service UUID.
 
 # Returns
 `nothing`.
 """
-function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys))
+function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys); index = _contributing_device_index(sys))
     base = PSY.get_base_power(sys)
     stamps = collect(grid)
-    index = _contributing_device_index(sys)
     seen = Set{Base.UUID}()
     for svc in PSY.get_components(FCASService, sys), device in get(index, IS.get_uuid(svc), PSY.Device[])
         uuid = IS.get_uuid(device)

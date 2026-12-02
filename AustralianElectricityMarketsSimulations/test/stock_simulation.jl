@@ -257,7 +257,7 @@ end
 
 
 const BATTERY_SENTINEL_EXPECTED = [
-    (battery = 15.0, alta = 25.0, price = 50.0, objective = (1325 + 5.0 * AustralianElectricityMarkets.ENERGY_MAX_AVAIL_CVP_FACTOR * AustralianElectricityMarkets._financial_year_mpc(TOY_START)) / 12),
+    (battery = 15.0, alta = 25.0, price = 50.0, objective = (1325 + 5.0 * AustralianElectricityMarkets.ENERGY_MAX_AVAIL_CVP_FACTOR * AustralianElectricityMarkets.financial_year_mpc(TOY_START)) / 12),
     (battery = 10.0, alta = 30.0, price = 50.0, objective = 1550 / 12),
 ]
 
@@ -385,7 +385,7 @@ function stock_fcas_capacities(results, t)
 end
 # FCAS prices of one interval by `(REGIONID, BIDTYPE)`, in $/MWh.
 stock_fcas_prices(results, sys, t) = Dict(
-    (r.REGIONID, r.BIDTYPE) => r.ROP for r in eachrow(read_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)) if r.SETTLEMENTDATE == t
+    (r.REGIONID, r.BIDTYPE) => r.ROP for r in eachrow(read_solved_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)) if r.SETTLEMENTDATE == t
 )
 function stock_fcas_standalone(sys, t)
     template = problem_template(sys)

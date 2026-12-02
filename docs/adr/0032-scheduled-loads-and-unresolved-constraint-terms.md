@@ -13,7 +13,7 @@ Accepted. Unregistered-unit terms and vacuous constraints are refined by [0104](
 ## How
 
 - Loads are read from `DUDETAILSUMMARY`; `get_generators_dataframe` excludes `DISPATCHTYPE = LOAD` so a DUID never names both a generator and a load.
-- A load has a decremental `MarketBidCost` from the `LOAD` direction of the bid tables, band order reversed as for a battery's load side. A load with no bid, or a wholesale demand response unit that bids `GEN` (`DISPATCHSUBTYPE = WDR`), is unavailable with one aggregated warning (WDR dispatch is not modelled).
+- A load has a decremental `MarketBidCost` from the `LOAD` direction of the bid tables, band order reversed as for a battery's load side. A load with no bid is unavailable with one aggregated warning. A wholesale demand response unit (`DISPATCHSUBTYPE = WDR`) is built as a generator ([0116](0116-wholesale-demand-response-as-generation.md)); in a cache without that column it is a load that bids `GEN`, and stays unavailable with a warning.
 - The load reuses the `AbstractNEMDispatch` `ActivePowerVariable`, bounded by `AVAILABILITY`, ramped against `INITIALMW` (consumed MW, positive) and priced like a battery's charge. Only its balance multiplier is -1.
 - Area balance stays at `TOTALDEMAND`, so generation clears at demand plus scheduled load. The load is not a `PowerLoad`, so the demand series and loss demand are unchanged.
 - A load enters a constraint LHS as positive consumed MW with multiplier +1; the constraint's own factor carries the sign. A `RegionTerm` of `ENERGY` still aggregates generators and storage only.

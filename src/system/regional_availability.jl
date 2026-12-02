@@ -1,30 +1,20 @@
 """
-    set_regional_availability!(sys, db, date_range; resolution::Dates.Period = Minute(30), intervention::Integer = 0)
+    set_regional_availability!(sys, db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0)
 
-Attaches a `"max_active_power"` series to every available `RenewableGen` and `HydroGen` in
-`sys`, for the economic studies of a [`RegionalNetworkConfiguration`](@ref). Unlike
-`set_unit_conditions!`, a unit with no `DISPATCHLOAD` rows is not an error: each stamp takes the
-first of these values that exists:
-
-1. a `RenewableGen` with a [`read_uigf`](@ref) row: `UIGF / capacity`;
-2. a [`read_dispatch_limits`](@ref) `AVAILABILITY` row: `AVAILABILITY / capacity`;
-3. a solar (`PVe`) or wind (`WT` or `WS`) `RenewableGen`: the regional semi-scheduled UIGF of its
-   area, the `DISPATCHREGIONSUM` `SS_SOLAR_UIGF` or `SS_WIND_UIGF`, over the summed NATURAL capacity of
-   the region's semi-scheduled units of that fuel, clamped to [0, 1]. The denominator counts every such
-   unit in `sys` that has UIGF rows, available or not;
-4. otherwise `1.0`, the registered capacity.
-
-Every value is clamped to [0, 1]. A device with a capacity of zero or less is 0.0 at every stamp. The
-series is per-unit of each device's own `max_active_power`. A repeat call replaces the series. Thermal, storage and load devices are not touched.
+Attaches a per-unit `"max_active_power"` time series (clamped to `[0, 1]`) to every available
+`RenewableGen` and `HydroGen` in `sys`. Each interval takes the first available value from
+[`read_uigf`](@ref) (renewables only), [`read_dispatch_limits`](@ref) `AVAILABILITY`, regional
+semi-scheduled solar/wind UIGF scaled by the region's semi-scheduled capacity (solar/wind renewables
+only), or `1.0` (`0.0` when capacity is non-positive); a repeat call replaces the series.
 
 # Arguments
-- `sys`: the `System` to add to.
+- `sys`: the `PowerSystems.System`.
 - `db`: an `AEMDB` connection.
-- `date_range`: the intervals to build. Only its first and last values are used, as the half-open
-  `first(date_range) <= t < last(date_range)`. The first value must be a multiple of `resolution` on
-  the epoch grid, or an `ArgumentError` is thrown.
-- `resolution`: the spacing of the stamps. Defaults to 30 minutes.
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`); `first(date_range)`
+  must align with `resolution` on the epoch grid.
+- `resolution`: interval spacing; defaults to five minutes.
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
 `nothing`.
@@ -37,7 +27,7 @@ set_regional_availability!(sys, db, Date(2025, 1, 2):Date(2025, 1, 3))
 ```
 """
 function set_regional_availability!(
-        sys, db, date_range; resolution::Dates.Period = Minute(30), intervention::Integer = 0,
+        sys, db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0,
     )
     start = DateTime(first(date_range))
     floor(start, resolution) == start || throw(

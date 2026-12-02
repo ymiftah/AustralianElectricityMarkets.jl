@@ -271,11 +271,13 @@ end
 """
     _add_loss_variables!(container, devices, loss_models)
 
-Adds the segment, fill-indicator and loss variables, and the `-share * loss` and
-`-(1 - share) * loss` terms in the from and to area balances. Segment widths are those at zero
-demand. Devices carrying directional MNSP offers omit the balance terms: their losses are supplied
-at the sending area. The segment axis is sized to the largest interconnector; unused cells are
-fixed to zero. All quantities are per-unit of the system base.
+Adds [`InterconnectorLossSegmentVariable`](@ref), [`InterconnectorLossSegmentFullVariable`](@ref),
+and [`InterconnectorLossVariable`](@ref) containers in system-base per-unit, with unused segment
+cells bounded to `[0, 0]`. For interconnectors without MNSP offers, adds the loss shares to the from
+and to `ActivePowerBalance` expressions.
+
+# Returns
+`nothing`.
 """
 function _add_loss_variables!(
         container::PSI.OptimizationContainer,
@@ -429,22 +431,17 @@ end
 # PSI builds `FlowLimitConstraint` only for the concrete `StaticBranch` model, so it is repeated here.
 
 """
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
+    _add_flow_limit_constraint!(container, devices)
 
-Bounds `PSI.FlowActivePowerVariable` by the static `flow_limits`, or by the from-to and to-from
-flow-limit parameters when every device carries those time series. Each row carries an
-[`InterconnectorFlowSlack`](@ref) with meta `"surplus"` (upper) or `"deficit"` (lower) priced at
-[`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the Market Price Cap, whatever the device model's
-`use_slacks`. Under [`NEMInterconnectorLoss`](@ref) the loss breakpoint range stays a hard bound.
-Building requires a Market Price Cap for the build's initial interval, from
-`MARKET_PRICE_CAP_BY_FINANCIAL_YEAR` (from FY2021-22) or the model's `"market_price_cap"` setting.
+Adds elastic upper and lower `PSI.FlowLimitConstraint` rows on `PSI.FlowActivePowerVariable`, using
+the flow-limit time-series parameters when all devices carry them or static `flow_limits` otherwise.
+Each row includes an [`InterconnectorFlowSlack`](@ref) priced at
+[`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the container's Market Price Cap.
+
+# Returns
+`nothing`.
 """
-function _add_flow_limit_constraint!(
-        container::PSI.OptimizationContainer,
-        devices,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, <:_NEMInterchangeFormulation},
-        ::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
+function _add_flow_limit_constraint!(container::PSI.OptimizationContainer, devices)
     time_steps = PSI.get_time_steps(container)
     device_names = PSY.get_name.(devices)
 
@@ -461,12 +458,12 @@ function _add_flow_limit_constraint!(
     surplus = _add_cvp_slack!(
         container, InterconnectorFlowSlack, PSY.AreaInterchange, device_names, time_steps,
         INTERCONNECTOR_FLOW_CVP_FACTOR;
-        meta = _interconnector_flow_meta(InterconnectorFlowSurplus()), label = "InterconnectorFlowSurplusSlack",
+        meta = "surplus", label = "InterconnectorFlowSurplusSlack",
     )
     deficit = _add_cvp_slack!(
         container, InterconnectorFlowSlack, PSY.AreaInterchange, device_names, time_steps,
         INTERCONNECTOR_FLOW_CVP_FACTOR;
-        meta = _interconnector_flow_meta(InterconnectorFlowDeficit()), label = "InterconnectorFlowDeficitSlack",
+        meta = "deficit", label = "InterconnectorFlowDeficitSlack",
     )
 
     if !all(_has_flow_limit_series.(devices))
@@ -517,15 +514,17 @@ function PSI.construct_device!(
         container::PSI.OptimizationContainer,
         sys::PSY.System,
         ::PSI.ArgumentConstructStage,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
+        device_model::PSI.DeviceModel{PSY.AreaInterchange, F},
         network_model::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
+    ) where {F <: _NEMInterchangeFormulation, U <: PSI.AreaBalancePowerModel}
     _add_area_balance_slacks!(container, sys, network_model)
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    loss_models = _build_loss_models(devices, device_model)
-    narrow = _narrow_breakpoint_interconnectors(devices, loss_models)
-    _warn_narrow_breakpoints(narrow)
+    if F === NEMInterconnectorLoss
+        loss_models = _build_loss_models(devices, device_model)
+        _build_scratch(container)[:loss_models] = loss_models
+        _warn_narrow_breakpoints(_narrow_breakpoint_interconnectors(devices, loss_models))
+    end
 
     has_ts = _has_flow_limit_series.(devices)
     if any(has_ts) && !all(has_ts)
@@ -535,12 +534,9 @@ function PSI.construct_device!(
             ),
         )
     end
-    PSI.add_variables!(
-        container, PSI.FlowActivePowerVariable, network_model, devices, NEMInterconnectorLoss(),
-    )
+    PSI.add_variables!(container, PSI.FlowActivePowerVariable, network_model, devices, F())
     PSI.add_to_expression!(
-        container, PSI.ActivePowerBalance, PSI.FlowActivePowerVariable, devices, device_model,
-        network_model,
+        container, PSI.ActivePowerBalance, PSI.FlowActivePowerVariable, devices, device_model, network_model,
     )
     if all(has_ts)
         foreach(_flow_limit_keys, devices)
@@ -549,10 +545,12 @@ function PSI.construct_device!(
     end
     PSI.add_feedforward_arguments!(container, device_model, devices)
 
-    _check_loss_demand_coefficients(container, devices, device_model)
-    PSI.add_parameters!(container, LossDemandCoefficientParameter, devices, device_model)
-    _add_loss_variables!(container, devices, loss_models)
-    _add_mnsp_link_variables!(container, devices, device_model)
+    if F === NEMInterconnectorLoss
+        _check_loss_demand_coefficients(container, devices, device_model)
+        PSI.add_parameters!(container, LossDemandCoefficientParameter, devices, device_model)
+        _add_loss_variables!(container, devices, loss_models)
+        _add_mnsp_link_variables!(container, devices, device_model, loss_models)
+    end
     return
 end
 
@@ -561,17 +559,19 @@ function PSI.construct_device!(
         container::PSI.OptimizationContainer,
         sys::PSY.System,
         ::PSI.ModelConstructStage,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
+        device_model::PSI.DeviceModel{PSY.AreaInterchange, F},
         network_model::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
+    ) where {F <: _NEMInterchangeFormulation, U <: PSI.AreaBalancePowerModel}
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    loss_models = _build_loss_models(devices, device_model)
-    _add_loss_constraints!(container, devices, loss_models)
-    _add_mnsp_link_constraints!(container, devices, device_model)
-    _add_mnsp_operating_constraints!(container, devices)
-    _add_mnsp_band_costs!(container, devices, device_model)
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
+    if F === NEMInterconnectorLoss
+        loss_models = _build_scratch(container)[:loss_models]
+        _add_loss_constraints!(container, devices, loss_models)
+        _add_mnsp_link_constraints!(container, devices, loss_models)
+        _add_mnsp_operating_constraints!(container, devices)
+        _add_mnsp_band_costs!(container, devices)
+    end
+    _add_flow_limit_constraint!(container, devices)
     PSI.add_feedforward_constraints!(container, device_model, devices)
     return
 end
@@ -581,71 +581,8 @@ function PSI.construct_device!(
         ::PSI.OptimizationContainer,
         ::PSY.System,
         ::Union{PSI.ArgumentConstructStage, PSI.ModelConstructStage},
-        ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
+        ::PSI.DeviceModel{PSY.AreaInterchange, F},
         ::PSI.NetworkModel{U},
-    ) where {U <: PM.AbstractPowerModel}
-    throw(ArgumentError("NEMInterconnectorLoss supports PSI.AreaBalancePowerModel only, got $U"))
-end
-
-
-# --- lossless `NEMInterconnectorLossless` stage pair: the flow, its limits and the balance terms only ---
-
-function PSI.construct_device!(
-        container::PSI.OptimizationContainer,
-        sys::PSY.System,
-        ::PSI.ArgumentConstructStage,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLossless},
-        network_model::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
-    _add_area_balance_slacks!(container, sys, network_model)
-    devices = PSI.get_available_components(device_model, sys)
-    isempty(devices) && return
-    has_ts = _has_flow_limit_series.(devices)
-    if any(has_ts) && !all(has_ts)
-        throw(
-            ArgumentError(
-                "Not all AreaInterchange devices have time series. Check data to complete (or remove) time series.",
-            ),
-        )
-    end
-    PSI.add_variables!(
-        container, PSI.FlowActivePowerVariable, network_model, devices, NEMInterconnectorLossless(),
-    )
-    PSI.add_to_expression!(
-        container, PSI.ActivePowerBalance, PSI.FlowActivePowerVariable, devices, device_model,
-        network_model,
-    )
-    if all(has_ts)
-        foreach(_flow_limit_keys, devices)
-        PSI.add_parameters!(container, PSI.FromToFlowLimitParameter, devices, device_model)
-        PSI.add_parameters!(container, PSI.ToFromFlowLimitParameter, devices, device_model)
-    end
-    PSI.add_feedforward_arguments!(container, device_model, devices)
-    return
-end
-
-
-function PSI.construct_device!(
-        container::PSI.OptimizationContainer,
-        sys::PSY.System,
-        ::PSI.ModelConstructStage,
-        device_model::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLossless},
-        network_model::PSI.NetworkModel{U},
-    ) where {U <: PSI.AreaBalancePowerModel}
-    devices = PSI.get_available_components(device_model, sys)
-    isempty(devices) && return
-    _add_flow_limit_constraint!(container, devices, device_model, network_model)
-    PSI.add_feedforward_constraints!(container, device_model, devices)
-    return
-end
-
-
-function PSI.construct_device!(
-        ::PSI.OptimizationContainer,
-        ::PSY.System,
-        ::Union{PSI.ArgumentConstructStage, PSI.ModelConstructStage},
-        ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLossless},
-        ::PSI.NetworkModel{U},
-    ) where {U <: PM.AbstractPowerModel}
-    throw(ArgumentError("NEMInterconnectorLossless supports PSI.AreaBalancePowerModel only, got $U"))
+    ) where {F <: _NEMInterchangeFormulation, U <: PM.AbstractPowerModel}
+    throw(ArgumentError("$(nameof(F)) supports PSI.AreaBalancePowerModel only, got $U"))
 end

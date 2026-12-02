@@ -288,26 +288,30 @@ _fcas_unit_meta(row::AbstractString, meta::AbstractString) = string(row, "|", me
 """
     _add_fcas_slack!(container, model, variant, meta, names, time_steps, cvp_factor; label)
 
-When `PSI.get_use_slacks(model)`, builds an [`_add_cvp_slack!`](@ref) [`FCASSlack`](@ref) of `variant` per
-`(name, t)`, keyed by `FCASService` and the variant's composite meta of `meta`, priced at the container's
-Market Price Cap. Its variables are named `label`.
+Allocates and prices an [`FCASSlack`](@ref) container of `variant` over `(names, time_steps)` when
+`PSI.get_use_slacks(model)` is `true`, returning `nothing` otherwise.
 
 # Arguments
-- `variant`: the slack's variant tag, such as `FCASMaxAvailVariant()`.
-- `meta`: the row's own container meta, without the variant.
-- `label`: the prefix of each variable's name.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `model`: the `PSI.ServiceModel` controlling whether slacks are enabled.
+- `variant`: the slack variant head string (e.g. `"max_avail"`).
+- `meta`: the base container meta string before the variant prefix.
+- `names`: component names indexing the first axis.
+- `time_steps`: time steps indexing the second axis.
+- `cvp_factor`: CVP factor multiplying the container's Market Price Cap.
+- `label`: base name prefix for the created JuMP variables.
 
 # Returns
 The slack variable container, or `nothing` when `use_slacks` is `false`.
 """
 function _add_fcas_slack!(
-        container::PSI.OptimizationContainer, model::PSI.ServiceModel, variant, meta::AbstractString,
+        container::PSI.OptimizationContainer, model::PSI.ServiceModel, variant::AbstractString, meta::AbstractString,
         names, time_steps, cvp_factor::Real; label::AbstractString,
     )
     PSI.get_use_slacks(model) || return nothing
     return _add_cvp_slack!(
         container, FCASSlack, FCASService, names, time_steps, cvp_factor;
-        meta = _fcas_slack_meta(variant, meta), label = label,
+        meta = "$variant|$meta", label = label,
     )
 end
 
@@ -315,14 +319,17 @@ end
 """
     _add_fcas_max_avail_row!(jm, variable, slack, con, dname, t, max_avail)
 
-Stores `variable - slack <= max_avail` in `con[dname, t]`, the MaxAvail limit of a capacity
-variable: elastic when `slack` is a slack container, hard when it is `nothing`.
+Stores `variable - slack <= max_avail` in `con[dname, t]`, omitting the slack term when `slack` is
+`nothing`.
 
 # Arguments
 - `jm`: the JuMP model.
-- `variable`, `slack`: the capacity variable and the slack container of [`FCASSlack`](@ref)'s MaxAvail variant, or `nothing`.
-- `con`: the [`FCASUnitConstraint`](@ref) container the row is stored in, at `[dname, t]`.
-- `max_avail`: the effective MaxAvail in per-unit, a number or a parameter.
+- `variable`: the capacity variable at `(dname, t)`.
+- `slack`: the MaxAvail [`FCASSlack`](@ref) container, or `nothing`.
+- `con`: the [`FCASUnitConstraint`](@ref) container receiving the row.
+- `dname`: device name indexing `con` and `slack`.
+- `t`: time-step index.
+- `max_avail`: effective `MaxAvail` bound in system-base per-unit.
 
 # Returns
 `nothing`.
@@ -346,16 +353,21 @@ end
 """
     _add_fcas_capacity_rows!(container, device, meta, capacity, upper_lhs, lower_lhs, slacks, cons, dname, t)
 
-Builds `device`'s MaxAvail row and its two AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint capacity
-rows at `t` for the offer `meta` ([`_fcas_offer_meta`](@ref)) with capacity variable `capacity`:
-`capacity - slack <= MaxAvail`, `upper_lhs + UpperSlopeCoeff × capacity - slack <= EnablementMax` and
-`lower_lhs - LowerSlopeCoeff × capacity + slack >= EnablementMin`. The limits come from
-[`FCASOfferLimitParameter`](@ref) and the slope coefficients from [`FCASUpperSlopeParameter`](@ref)
-and [`FCASLowerSlopeParameter`](@ref).
+Adds `device`'s `MaxAvail` and upper/lower joint-capacity rows at `(dname, t)` using
+[`FCASOfferLimitParameter`](@ref), [`FCASUpperSlopeParameter`](@ref), and
+[`FCASLowerSlopeParameter`](@ref).
 
 # Arguments
-- `slacks`: `(max, upper, lower)` slack containers, each `nothing` without slacks.
-- `cons`: `(max, upper, lower)` constraint containers.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `device`: the contributing `PSY.Device`.
+- `meta`: the offer parameter meta string ([`_fcas_offer_meta`](@ref)).
+- `capacity`: the device's FCAS capacity variable at `t`.
+- `upper_lhs`: upper joint-capacity LHS expression at `(dname, t)`.
+- `lower_lhs`: lower joint-capacity LHS expression at `(dname, t)`.
+- `slacks`: `(max, upper, lower)` slack containers, each `nothing` when slacks are disabled.
+- `cons`: `(max, upper, lower)` constraint containers receiving the rows.
+- `dname`: device name indexing `slacks` and `cons`.
+- `t`: time-step index.
 
 # Returns
 `nothing`.
@@ -387,16 +399,18 @@ end
 """
     _add_fcas_capacity_constraints!(container, model, devices, label, capacity, metas)
 
-Builds the MaxAvail and joint capacity rows ([`_add_fcas_capacity_rows!`](@ref)) of each of
-`devices` at every time step, on its `capacity` variable and the [`FCASJointCapacityLHS`](@ref)
-expressions of meta `"<label>_upper"` and `"<label>_lower"`. The [`FCASUnitConstraint`](@ref) MaxAvail rows take the meta `"max_avail|<label>_maxavail"`, and the
-[`FCASJointCapacityConstraint`](@ref) containers the metas `"<label>_upper"` and `"<label>_lower"`. Their
-[`FCASSlack`](@ref)s take the same metas after the variant prefix.
+Creates the [`FCASUnitConstraint`](@ref) `MaxAvail` container, upper and lower
+[`FCASJointCapacityConstraint`](@ref) containers, and optional [`FCASSlack`](@ref) variables for
+`devices`, populating their rows from [`FCASJointCapacityLHS`](@ref) via
+[`_add_fcas_capacity_rows!`](@ref).
 
 # Arguments
-- `devices`: the devices sharing the capacity variable container `capacity`.
-- `label`: the service name, suffixed with the side for a `PSY.Storage` device bidding both sides.
-- `metas`: each device's offer meta ([`_fcas_offer_meta`](@ref)), in the order of `devices`.
+- `container`: the `PSI.OptimizationContainer` being built.
+- `model`: the `PSI.ServiceModel` for the FCAS service.
+- `devices`: the devices sharing `capacity`.
+- `label`: base meta label (the service name, or side-suffixed for bidirectional storage).
+- `capacity`: capacity variable container indexed `[dname, t]`.
+- `metas`: offer parameter meta strings ([`_fcas_offer_meta`](@ref)), parallel to `devices`.
 
 # Returns
 `nothing`.
@@ -414,15 +428,15 @@ function _add_fcas_capacity_constraints!(
     lower_meta = "$(label)_lower"
     slacks = (
         max = _add_fcas_slack!(
-            container, model, FCASMaxAvailVariant(), max_meta, names, time_steps, FCAS_MAXAVAIL_CVP_FACTOR;
+            container, model, "max_avail", max_meta, names, time_steps, FCAS_MAXAVAIL_CVP_FACTOR;
             label = "FCASMaxAvailSlack_$max_meta",
         ),
         upper = _add_fcas_slack!(
-            container, model, FCASJointCapacityVariant(), upper_meta, names, time_steps, FCAS_CAPACITY_CVP_FACTOR;
+            container, model, "joint_capacity", upper_meta, names, time_steps, FCAS_CAPACITY_CVP_FACTOR;
             label = "FCASJointCapacitySlack_$upper_meta",
         ),
         lower = _add_fcas_slack!(
-            container, model, FCASJointCapacityVariant(), lower_meta, names, time_steps, FCAS_CAPACITY_CVP_FACTOR;
+            container, model, "joint_capacity", lower_meta, names, time_steps, FCAS_CAPACITY_CVP_FACTOR;
             label = "FCASJointCapacitySlack_$lower_meta",
         ),
     )
@@ -469,7 +483,7 @@ function _add_fcas_joint_ramping_constraints!(
     )
     target = PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, name)
     slack = _add_fcas_slack!(
-        container, model, FCASJointRampingVariant(), name, names, time_steps, FCAS_RAMPING_CVP_FACTOR;
+        container, model, "joint_ramping", name, names, time_steps, FCAS_RAMPING_CVP_FACTOR;
         label = "FCASJointRampingSlack_$name",
     )
     for device in devices
@@ -493,19 +507,20 @@ end
 
 
 """
-    _device_regulation_target(container, device, reg_bid_type, t) -> Union{Nothing, JuMP.AbstractJuMPScalar}
+    _device_regulation_target(container, device, reg_bid_type) -> Union{Nothing, Any}
 
-`device`'s [`FCASUnitRegulationTarget`](@ref) at `t` for the `reg_bid_type` regulation market it
-belongs to, found via `PSY.get_services(device)`. `nothing` when `device` carries no such
-service, or that service wasn't built under [`FCASMarket`](@ref) this run. Throws
+`device`'s [`FCASUnitRegulationTarget`](@ref) expression container for the `reg_bid_type` regulation
+market it belongs to, found via `PSY.get_services(device)`. Returns `nothing` when `device` carries
+no such service, or that service was not built under [`FCASMarket`](@ref) this run. Throws
 `ArgumentError` if `device` belongs to more than one such service.
 
 # Returns
-`Union{Nothing, JuMP.AbstractJuMPScalar}`.
+The expression container, or `nothing`.
 """
-function _device_regulation_target(container::PSI.OptimizationContainer, device::PSY.Device, reg_bid_type::BidType, t::Int)
+function _device_regulation_target(container::PSI.OptimizationContainer, device::PSY.Device, reg_bid_type::BidType)
     dname = PSY.get_name(device)
-    targets = JuMP.AffExpr[]
+    found = nothing
+    count = 0
     for svc in PSY.get_services(device)
         svc isa FCASService || continue
         get_bid_type(svc) == reg_bid_type || continue
@@ -513,15 +528,16 @@ function _device_regulation_target(container::PSI.OptimizationContainer, device:
         PSI.has_container_key(container, FCASUnitRegulationTarget, FCASService, name) || continue
         expr = PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, name)
         dname in axes(expr, 1) || continue
-        push!(targets, expr[dname, t])
+        found = expr
+        count += 1
     end
-    length(targets) > 1 && throw(
+    count > 1 && throw(
         ArgumentError(
-            "FCASMarket: \"$dname\" contributes to $(length(targets)) $(string(reg_bid_type)) " *
+            "FCASMarket: \"$dname\" contributes to $count $(string(reg_bid_type)) " *
                 "FCASServices; a device can offer each FCAS market through only one.",
         ),
     )
-    return isempty(targets) ? nothing : only(targets)
+    return found
 end
 
 
@@ -639,7 +655,7 @@ end
     _fcas_band_labels(offers, svc::FCASService) -> Vector{String}
 
 Band labels `"1"` to `"n"`, `n` the most bands any offer in `offers` has over the whole of its
-offer curve series (the `offer_curves` series of its bid, see `_fcas_offer_key`), at least 1.
+offer curve series (the `offer_curves` series of its bid, see `fcas_offer_key`), at least 1.
 
 # Returns
 `Vector{String}`.
@@ -647,7 +663,7 @@ offer curve series (the `offer_curves` series of its bid, see `_fcas_offer_key`)
 function _fcas_band_labels(offers, svc::FCASService)
     n = 1
     for (device, decremental) in offers
-        key = AustralianElectricityMarkets._fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))
+        key = AustralianElectricityMarkets.fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))
         curves::Vector{IS.PiecewiseStepData} = PSY.get_time_series_values(PSY.SingleTimeSeries, device, IS.get_name(key))
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), curves))
     end
@@ -736,7 +752,7 @@ function _add_fcas_band_costs!(container::PSI.OptimizationContainer, group, svc:
     invariant = _invariant_objective(container)
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
-        bid = AustralianElectricityMarkets._fcas_side_bid(device, get_bid_type(svc), offer_side(decremental))
+        bid = AustralianElectricityMarkets.fcas_side_bid(device, get_bid_type(svc), offer_side(decremental))
         prices = isnothing(bid) ? nothing : bid.band_prices
         isnothing(prices) && throw(
             ArgumentError("$dname has no $(get_bid_type(svc)) band prices; run the NEMDE input stage."),
@@ -777,12 +793,12 @@ function PSI.construct_service!(
         for group in groups, (device, _) in group.offers
             dname = PSY.get_name(device)
             upper_service = fcas_upper_regulation_service(device)
-            lower_service = _other_regulation(upper_service)
+            lower_service = other_regulation(upper_service)
+            upper_reg = _device_regulation_target(container, device, upper_service)
+            lower_reg = _device_regulation_target(container, device, lower_service)
             for t in time_steps
-                upper_reg = _device_regulation_target(container, device, upper_service, t)
-                isnothing(upper_reg) || JuMP.add_to_expression!(upper_lhs[dname, t], 1.0, upper_reg)
-                lower_reg = _device_regulation_target(container, device, lower_service, t)
-                isnothing(lower_reg) || JuMP.add_to_expression!(lower_lhs[dname, t], -1.0, lower_reg)
+                isnothing(upper_reg) || JuMP.add_to_expression!(upper_lhs[dname, t], 1.0, upper_reg[dname, t])
+                isnothing(lower_reg) || JuMP.add_to_expression!(lower_lhs[dname, t], -1.0, lower_reg[dname, t])
             end
         end
     end
@@ -802,7 +818,7 @@ function PSI.construct_service!(
             container, FCASUnitConstraint(), FCASService, both_names, time_steps; meta = _fcas_unit_meta("bdu_ramping", name),
         )
         slack_ramp = _add_fcas_slack!(
-            container, model, FCASBDURampingVariant(), name, both_names, time_steps, FCAS_BDU_RAMPING_CVP_FACTOR;
+            container, model, "bdu_ramping", name, both_names, time_steps, FCAS_BDU_RAMPING_CVP_FACTOR;
             label = "FCASBDURampingSlack_$name",
         )
         for device in both_devices

@@ -63,10 +63,6 @@ function _constraint_lookup(container::PSI.OptimizationContainer, sys::PSY.Syste
     return lookup
 end
 
-function _constraint_component(::Type{T}, sys::PSY.System, name::String) where {T <: PSY.Component}
-    return PSY.get_component(T, sys, name)
-end
-
 function _constraint_component(::Type{PSY.Device}, lookup::_ConstraintComponentLookup, name::String)
     name in lookup.ambiguous && return PSY.get_component(PSY.Device, lookup.system, name)
     return get(lookup.devices, name, nothing)
@@ -79,20 +75,18 @@ function _constraint_component(::Type{T}, lookup::_ConstraintComponentLookup, na
     return component::Union{Nothing, T}
 end
 
-function _constraint_system(sys::PSY.System)
-    return sys
-end
-
-function _constraint_system(lookup::_ConstraintComponentLookup)
-    return lookup.system
-end
+_constraint_system(lookup::_ConstraintComponentLookup) = lookup.system
 
 
 # --- Term validation: fail loudly, never a partial LHS ---
 
-"A device's ENERGY variables and each one's multiplier in its net injection. `PSY.Storage` has no
-`ActivePowerVariable`: storage formulations split it into charge/discharge, which PSI's own
-nodal balance nets with variable multipliers of -1.0 and +1.0."
+"""
+    _energy_variables(device::PSY.Device)
+
+Returns the `(VariableType, multiplier)` pairs representing `device`'s net energy injection:
+`(ActivePowerOutVariable, 1.0)` and `(ActivePowerInVariable, -1.0)` for `PSY.Storage`, and
+`(ActivePowerVariable, 1.0)` for all other devices.
+"""
 _energy_variables(::PSY.Storage) =
     ((PSI.ActivePowerOutVariable, 1.0), (PSI.ActivePowerInVariable, -1.0))
 
@@ -116,7 +110,7 @@ available device's energy variables aren't in `container`.
 The resolved `PSY.Device`.
 """
 function _checked_device(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint, term::UnitTerm,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::UnitTerm,
     )
     name = PSY.get_name(gc)
     device = _constraint_component(PSY.Device, sys, get_duid(term))
@@ -148,7 +142,7 @@ when a device is absent from `sys`, or an available device's energy variables ar
 A `Vector{PSY.Device}`.
 """
 function _checked_devices(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint, term::RegionTerm,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::RegionTerm,
     )
     name = PSY.get_name(gc)
     devices = PSY.Device[]
@@ -184,7 +178,7 @@ otherwise.
 The resolved `PSY.AreaInterchange`.
 """
 function _checked_interconnector(
-        container::PSI.OptimizationContainer, sys::Union{PSY.System, _ConstraintComponentLookup}, gc::GenericConstraint,
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint,
         term::InterconnectorTerm,
     )
     name = PSY.get_name(gc)
@@ -225,12 +219,14 @@ end
 """
     _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type, factor)
 
-Adds `factor` times `device`'s enablement of its [`fcas_service_name`](@ref) service into `expr`:
-its [`FCASCapacityVariable`](@ref) for a contingency service, or its
-[`FCASUnitRegulationTarget`](@ref) for a regulation service (the net gen + load target, AEMO
-*FCAS Model in NEMDE* §2.4). Adds nothing when the service is absent, unavailable or has no
-available devices, or `device` has no variable in it. Throws `ArgumentError` when the service has
-devices but the template sets no [`FCASMarket`](@ref) model for it.
+Adds `factor` times `device`'s enablement for its [`fcas_service_name`](@ref) service into `expr`:
+[`FCASCapacityVariable`](@ref) for a contingency service or [`FCASUnitRegulationTarget`](@ref) for
+a regulation service. Does nothing when the service is absent, unavailable, has no available
+devices, or excludes `device`; throws `ArgumentError` when the service has available devices but no
+[`FCASMarket`](@ref) model in `container`.
+
+# Returns
+`nothing`.
 """
 function _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type::BidType, factor)
     svc_name = fcas_service_name(device, bid_type)
@@ -322,9 +318,8 @@ function PSI.add_to_expression!(
         ::Type{UnitTerm},
         gc::GenericConstraint,
         term::UnitTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
-    name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     device = _checked_device(container, sys, gc, term)
     _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
@@ -338,9 +333,8 @@ function PSI.add_to_expression!(
         ::Type{RegionTerm},
         gc::GenericConstraint,
         term::RegionTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
-    name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     for device in _checked_devices(container, sys, gc, term)
         _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
@@ -355,7 +349,7 @@ function PSI.add_to_expression!(
         ::Type{InterconnectorTerm},
         gc::GenericConstraint,
         term::InterconnectorTerm,
-        sys::Union{PSY.System, _ConstraintComponentLookup},
+        sys::_ConstraintComponentLookup,
     )
     name = PSY.get_name(gc)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
@@ -638,11 +632,10 @@ end
 """
     PSI.objective_function!(container, gc, model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit})
 
-Prices `gc`'s elastic slacks (filled by [`_add_gc_slack_variables!`](@ref), a no-op unless
-`PSI.get_use_slacks(model)`) at the system base power times [`constraint_cvp_factor`](@ref) per interval
-times the Market Price Cap of the service model at the build's initial time, as constants of the
-invariant objective.
-`GenericConstraint`s built without slacks carry no cost of their own.
+Prices `gc`'s [`GenericConstraintSlackUp`](@ref) and [`GenericConstraintSlackDown`](@ref) variables in
+the invariant objective when `PSI.get_use_slacks(model)` is `true`, using [`constraint_cvp_factor`](@ref)
+times the container's Market Price Cap at the initial time, scaled by system base power and interval
+duration. A no-op when `use_slacks` is `false`.
 
 # Returns
 `nothing`.

@@ -163,13 +163,17 @@ end
 """
     read_interconnector_loss_parameters(db; as_of) -> DataFrame
 
-`INTERCONNECTORCONSTRAINT`'s loss parameters joined to `INTERCONNECTOR`'s region pair,
-version-resolved as of `as_of`: `INTERCONNECTORID`, `REGIONFROM`, `REGIONTO`,
-`FROMREGIONLOSSSHARE`, `LOSSCONSTANT`, `LOSSFLOWCOEFFICIENT`, `ICTYPE`.
+Reads `INTERCONNECTORCONSTRAINT` loss parameters joined to `INTERCONNECTOR` region pairs for each
+interconnector's latest version effective on or before `as_of`.
 
-Does not filter out interconnectors whose endpoint regions are absent from cached demand.
+# Arguments
+- `db`: an `AEMDB` connection.
+- `as_of`: a `Date` or `DateTime`.
 
-Throws `ArgumentError` when either table isn't cached.
+# Returns
+A `DataFrame` with `INTERCONNECTORID`, `REGIONFROM`, `REGIONTO`, `FROMREGIONLOSSSHARE`,
+`LOSSCONSTANT`, `LOSSFLOWCOEFFICIENT`, and `ICTYPE`. Throws an `ArgumentError` when either table
+is not cached.
 """
 function read_interconnector_loss_parameters(db; as_of::Union{Date, DateTime})
     foreach(table -> _require_cached(db, table), (:INTERCONNECTORCONSTRAINT, :INTERCONNECTOR))
@@ -212,20 +216,20 @@ end
 
 
 """
-    read_interconnector_limits(db, date_range; intervention = 0)
+    read_interconnector_limits(db, date_range; intervention = 0) -> DataFrame
 
-Reads the per-interval interconnector limits and metered flow from `DISPATCHINTERCONNECTORRES`:
-one row per `(SETTLEMENTDATE, INTERCONNECTORID)` with `METEREDMWFLOW` (the SCADA flow, the
-interval's starting flow), `EXPORTLIMIT` and `IMPORTLIMIT` (the energy-only flow limits NEMDE
-applied, signed along the interconnector's from-to direction: `IMPORTLIMIT <= flow <= EXPORTLIMIT`).
+Reads per-interval interconnector limits and metered flow from `DISPATCHINTERCONNECTORRES` over
+`date_range` (`IMPORTLIMIT <= flow <= EXPORTLIMIT`, signed along the interconnector's from-to
+direction).
 
 # Arguments
 - `db`: an `AEMDB` connection.
-- `date_range`: the dispatch intervals to read (half-open: `start <= t < stop`).
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else the pricing run.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
+  pricing run).
 
 # Returns
-A `DataFrame` with `SETTLEMENTDATE`, `INTERCONNECTORID`, `METEREDMWFLOW`, `EXPORTLIMIT`,
+A `DataFrame` with `SETTLEMENTDATE`, `INTERCONNECTORID`, `METEREDMWFLOW`, `EXPORTLIMIT`, and
 `IMPORTLIMIT`.
 """
 function read_interconnector_limits(db, date_range; intervention::Integer = 0)

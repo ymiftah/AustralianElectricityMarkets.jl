@@ -29,6 +29,12 @@
         (agc_bid, (agc_enablement_min = 30.0, agc_enablement_max = 90.0, is_regulation = false), nothing),
         (agc_bid, (is_regulation = true,), nothing),
         (trap(-10.0, -5.0, 5.0, 10.0, 5.0), (agc_enablement_min = 0.0, is_regulation = true), nothing),
+        # §4.1 on a bidirectional unit: a zero AGC limit is a real limit on an axis that crosses zero. WDBESS1's
+        # (0, 0) window leaves its RAISEREG sides no capacity, and a zero EnablementMin cuts a charging side.
+        (trap(-10.0, -5.0, 5.0, 10.0, 5.0), (agc_enablement_min = 0.0, is_regulation = true, zero_enablement_limits = true), (0.0, 5.0, 5.0, 10.0, 5.0)),
+        (trap(0.0, 0.0, 0.0, 193.0, 193.0), (agc_enablement_min = 0.0, agc_enablement_max = 0.0, is_regulation = true, zero_enablement_limits = true), (0.0, 0.0, -193.0, 0.0, 193.0)),
+        (trap(-193.0, -193.0, -193.0, 0.0, 193.0), (agc_enablement_min = 0.0, agc_enablement_max = 50.0, is_regulation = true, zero_enablement_limits = true), (0.0, 0.0, -193.0, 0.0, 193.0)),
+        (trap(0.0, 0.0, 0.0, 193.0, 193.0), (agc_enablement_min = 0.0, agc_enablement_max = 0.0, is_regulation = false, zero_enablement_limits = true), nothing),
         # §4.2: a smaller AGC ramping capability lowers the plateau; looser, contingency or zero is no impact.
         (ramp_bid, (agc_max_avail = 10.0, is_regulation = true), (20.0, 30.0, 90.0, 100.0, 10.0)),
         (ramp_bid, (agc_max_avail = 100.0, is_regulation = true), nothing),

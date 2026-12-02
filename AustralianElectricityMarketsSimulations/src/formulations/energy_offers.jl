@@ -1,15 +1,15 @@
-function _energy_offer_side(::Union{EnergyOfferSurplusVariant, EnergyOfferDeficitVariant})
-    return OfferSide.GEN
-end
+# The `(meta, side)` pairs whose slacks sit on the energy offer rows, in variable-build order.
+const _ENERGY_OFFER_SLACKS = (
+    ("energy_offer|surplus", OfferSide.GEN),
+    ("energy_offer|deficit", OfferSide.GEN),
+    ("energy_offer|decremental_surplus", OfferSide.LOAD),
+    ("energy_offer|decremental_deficit", OfferSide.LOAD),
+)
 
-function _energy_offer_side(::Union{EnergyOfferDecrementalSurplusVariant, EnergyOfferDecrementalDeficitVariant})
-    return OfferSide.LOAD
-end
-
-# The (above, below) slack variants of an energy offer side.
+# The (above, below) slack metas of an energy offer side.
 function _energy_offer_slacks(side::OfferSide)
-    return side == OfferSide.GEN ? (EnergyOfferSurplusVariant(), EnergyOfferDeficitVariant()) :
-        (EnergyOfferDecrementalSurplusVariant(), EnergyOfferDecrementalDeficitVariant())
+    return side == OfferSide.GEN ? ("energy_offer|surplus", "energy_offer|deficit") :
+        ("energy_offer|decremental_surplus", "energy_offer|decremental_deficit")
 end
 
 # The sides of the energy offer a device type bids: a scheduled load bids only its consumption.
@@ -33,41 +33,41 @@ function _energy_offer_devices(devices::Union{Vector{T}, IS.FlattenIteratorWrapp
     return T[d for d in devices if PSY.has_time_series(d, PSY.SingleTimeSeries, name)]
 end
 
-function _energy_offer_devices(devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}}, variant::_EnergyOfferVariant) where {T}
-    return _energy_offer_devices(devices, _energy_offer_side(variant))
-end
-
 """
-    _add_energy_offer_slack_variables!(container, variant, devices)
+    _add_energy_offer_slack_variables!(container, devices)
 
-Allocates the total-offer violation variables of `variant` only for devices carrying the corresponding
+Allocates the total-offer violation variables for devices in `devices` carrying each corresponding
 energy offer direction.
 
 # Returns
 `nothing`.
 """
 function _add_energy_offer_slack_variables!(
-        container::PSI.OptimizationContainer, variant::_EnergyOfferVariant,
+        container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    _add_device_unit_slacks!(container, variant, _energy_offer_devices(devices, variant))
+    for (meta, side) in _ENERGY_OFFER_SLACKS
+        _add_device_unit_slacks!(container, meta, _energy_offer_devices(devices, side))
+    end
     return
 end
 
 """
-    _add_energy_offer_slack_costs!(container, variant, devices)
+    _add_energy_offer_slack_costs!(container, devices)
 
-Prices each total-offer mismatch of `variant` at CVP1135 times the Market Price Cap of the build's initial interval, with system-base MW
-and interval-hour conversion. Submitted energy prices apply only to cleared band quantities.
+Prices each total-offer mismatch slack for `devices` at [`ENERGY_OFFER_CVP_FACTOR`](@ref) times the
+container's Market Price Cap at the initial interval, scaled by system base power and interval duration.
 
 # Returns
 `nothing`.
 """
 function _add_energy_offer_slack_costs!(
-        container::PSI.OptimizationContainer, variant::_EnergyOfferVariant,
+        container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    _add_device_unit_slack_costs!(container, variant, _energy_offer_devices(devices, variant))
+    for (meta, side) in _ENERGY_OFFER_SLACKS
+        _add_device_unit_slack_costs!(container, meta, _energy_offer_devices(devices, side))
+    end
     return
 end
 
@@ -75,9 +75,9 @@ end
 """
     _check_energy_offer_sides(devices)
 
-Throws `ArgumentError` for a device with an energy offer series on a side its type does not bid
-(`GEN` for a scheduled load, `LOAD` for a generator), or, for storage, on one side only, which would
-price the other side at zero. A device with no energy offer (an FCAS-only unit) passes.
+Validates that each device in `devices` carries energy offer series only on the sides allowed for
+its type, and that `PSY.Storage` devices carry either both sides or neither. Throws `ArgumentError`
+otherwise.
 
 # Returns
 `nothing`.
@@ -136,7 +136,7 @@ end
 
 # The day band prices of `device`'s energy bid on `side`; throws when the NEMDE inputs have not set them.
 function _energy_band_prices(device::PSY.Component, side::OfferSide)
-    bid = _energy_bid(_nem_offer_cost(device), side)
+    bid = energy_bid(nem_offer_cost(device), side)
     isnothing(bid) && throw(ArgumentError("$(PSY.get_name(device)) has an energy offer series but no NEMEnergyBid on the $(side) side."))
     prices = bid.band_prices
     isnothing(prices) && throw(ArgumentError("$(PSY.get_name(device)) has no energy band prices; run the NEMDE input stage."))
@@ -146,18 +146,15 @@ end
 """
     _add_energy_offer_bands!(container, devices, model, side)
 
-Prices the energy offer of the `devices` of `model` that carry the `energy_offer` series of `side`:
-one [`EnergyOfferBandVariable`](@ref) per band (labelled `"1"` to `"n"`), bounded by its [`EnergyBandWidthParameter`](@ref)
-width, summing with the offer's surplus and deficit slacks to the dispatch variable the side prices
-([`NEMUnitConstraint`](@ref) rows under meta `"offer_band|<side>"`), and costed in the invariant objective at the
-band price times the system base power and the interval hours, negative on the `LOAD` side. Band
-prices are the `band_prices` of each device's energy bid, the loss-factor referred day prices. Devices without the series add nothing.
+Adds [`EnergyOfferBandVariable`](@ref)s, [`EnergyBandWidthParameter`](@ref) bounds, offer-balance
+[`NEMUnitConstraint`](@ref) rows, and invariant objective band costs for the devices in `devices`
+carrying an energy offer series on `side`. Devices without that series are skipped.
 
 # Arguments
-- `container`: the optimization container of the model being built.
+- `container`: the `PSI.OptimizationContainer` being built.
 - `devices`: the devices of `model`.
-- `model`: the `PSI.DeviceModel` supplying the device model of the parameters.
-- `side`: the [`OfferSide`](@ref) to price.
+- `model`: the `PSI.DeviceModel` for `devices`.
+- `side`: the [`OfferSide`](@ref) to add.
 
 # Returns
 `nothing`.
@@ -182,9 +179,9 @@ function _add_energy_offer_bands!(
     end
 
     power = PSI.get_variable(container, _energy_offer_power_variable(T, side)(), T)
-    above_variant, below_variant = _energy_offer_slacks(side)
-    above = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(above_variant))
-    below = PSI.get_variable(container, NEMUnitSlack(), T, _nem_unit_slack_meta(below_variant))
+    above_meta, below_meta = _energy_offer_slacks(side)
+    above = PSI.get_variable(container, NEMUnitSlack(), T, above_meta)
+    below = PSI.get_variable(container, NEMUnitSlack(), T, below_meta)
     widths = PSI.get_parameter(container, EnergyBandWidthParameter(), T, meta)
     width_multiplier = PSI.get_multiplier_array(widths)
     rows = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta = "offer_band|" * meta)

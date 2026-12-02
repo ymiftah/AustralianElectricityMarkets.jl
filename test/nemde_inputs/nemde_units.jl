@@ -99,12 +99,12 @@ end
     sys = deepcopy(RU_SYS)
     bw01 = get_component(EnergyReservoirStorage, sys, "BW01")
     bid = only(
-        b for b in AEM.get_fcas_bids(AEM._nem_offer_cost(bw01))
+        b for b in AEM.get_fcas_bids(AEM.nem_offer_cost(bw01))
             if b.service == BidType.RAISEREG && AEM._fcas_bid_side(bw01, b) == OfferSide.GEN
     )
-    @test AEM._fcas_offer_key(bw01, BidType.RAISEREG, OfferSide.GEN) == bid.offer_curves
+    @test AEM.fcas_offer_key(bw01, BidType.RAISEREG, OfferSide.GEN) == bid.offer_curves
     # Removes BW01's RAISEREG service, so its bid is unmodelled and has no offer key.
     raisereg = only(s for s in PowerSystems.get_services(bw01) if s isa FCASService && AEM.get_bid_type(s) == BidType.RAISEREG)
     PowerSystems.remove_service!(bw01, raisereg)
-    @test isnothing(AEM._fcas_offer_key(bw01, BidType.RAISEREG, OfferSide.GEN))
+    @test isnothing(AEM.fcas_offer_key(bw01, BidType.RAISEREG, OfferSide.GEN))
 end

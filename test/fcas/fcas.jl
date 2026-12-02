@@ -184,8 +184,8 @@
         # DISPATCHCONSTRAINT/GENCONDATA must stay cached here (read_fcas_requirements queries
         # their schema before reaching the FCAS_REQ check) - only the FCAS_REQ tables are
         # missing, reproducing the AEMO 2025-05/2025-06 changeover with nothing downloaded yet.
-        partial_hive = mktempdir()
-        create_mock_data(partial_hive)
+        partial_hive = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, partial_hive)
         rm(joinpath(partial_hive, "DISPATCH_FCAS_REQ"); recursive = true)
         rm(joinpath(partial_hive, "DISPATCH_FCAS_REQ_CONSTRAINT"); recursive = true)
         partial_db = aem_connect(HiveConfiguration(hive_location = partial_hive, filesystem = "file"))

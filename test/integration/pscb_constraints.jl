@@ -47,7 +47,7 @@
     @testset "set_market_bids! records FCAS bids with their series on the modelled sides only" begin
         set_market_bids!(sys, db, date_range)
         AEM = AustralianElectricityMarkets
-        bids(device) = AEM.get_fcas_bids(AEM._nem_offer_cost(device))
+        bids(device) = AEM.get_fcas_bids(AEM.nem_offer_cost(device))
         for (type, name, service, direction) in (
                 (ThermalStandard, "Alta", BidType.RAISE6SEC, AEM.BidDirection.GEN),
                 (RenewableDispatch, "SOLAR1", BidType.RAISE6SEC, AEM.BidDirection.GEN),

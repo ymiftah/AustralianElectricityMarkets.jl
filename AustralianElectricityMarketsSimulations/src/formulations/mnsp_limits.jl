@@ -1,41 +1,33 @@
 # The meta of each `MNSPOperatingParameter` to the series it reads.
 const _MNSP_OPERATING_SERIES = (
-    _mnsp_input_meta(MNSPInitialFlowInput()) => NEM_MNSP_SERIES.initial_flow,
-    _mnsp_input_meta(MNSPRampRateInput(), MNSPForwardLink()) => NEM_MNSP_SERIES.forward_ramp_rate,
-    _mnsp_input_meta(MNSPRampRateInput(), MNSPReverseLink()) => NEM_MNSP_SERIES.reverse_ramp_rate,
-    _mnsp_input_meta(MNSPFixedLoadInput(), MNSPForwardLink()) => NEM_MNSP_FIXED_LOAD_SERIES.forward_value,
-    _mnsp_input_meta(MNSPFixedLoadInput(), MNSPReverseLink()) => NEM_MNSP_FIXED_LOAD_SERIES.reverse_value,
-    _mnsp_input_meta(MNSPFixedLoadInvokedInput(), MNSPForwardLink()) => NEM_MNSP_FIXED_LOAD_SERIES.forward_invoked,
-    _mnsp_input_meta(MNSPFixedLoadInvokedInput(), MNSPReverseLink()) => NEM_MNSP_FIXED_LOAD_SERIES.reverse_invoked,
+    "initial_flow" => NEM_MNSP_SERIES.initial_flow,
+    "forward_ramp_rate" => NEM_MNSP_SERIES.forward_ramp_rate,
+    "reverse_ramp_rate" => NEM_MNSP_SERIES.reverse_ramp_rate,
+    "forward_fixed_load" => NEM_MNSP_FIXED_LOAD_SERIES.forward_value,
+    "reverse_fixed_load" => NEM_MNSP_FIXED_LOAD_SERIES.reverse_value,
+    "forward_fixed_load_invoked" => NEM_MNSP_FIXED_LOAD_SERIES.forward_invoked,
+    "reverse_fixed_load_invoked" => NEM_MNSP_FIXED_LOAD_SERIES.reverse_invoked,
 )
 
-const _MNSP_LINKS = (MNSPForwardLink(), MNSPReverseLink())
-const _MNSP_DIRECTIONAL_VARIANTS = (
-    MNSPMaxAvailVariant(), MNSPOfferVariant(), MNSPFixedLoadSurplusVariant(), MNSPFixedLoadDeficitVariant(),
+# Directional `(meta_head, JuMP_label_prefix, cvp_factor)` and net-flow ramp `(meta, JuMP_label, cvp_factor)` specs.
+const _MNSP_DIRECTIONAL_SLACKS = (
+    ("max_avail", "MNSPMaxAvailSlack", MNSP_AVAILABILITY_CVP_FACTOR),
+    ("offer", "MNSPOfferSlack", MNSP_OFFER_CVP_FACTOR),
+    ("fixed_load|surplus", "MNSPFixedLoadSurplusSlack", FIXED_LOADING_CVP_FACTOR),
+    ("fixed_load|deficit", "MNSPFixedLoadDeficitSlack", FIXED_LOADING_CVP_FACTOR),
 )
-const _MNSP_RAMP_VARIANTS = (MNSPRampUpVariant(), MNSPRampDownVariant())
-
-# The name each MNSP slack variant had as its own type, kept as the base name of its variables.
-_mnsp_slack_name(::MNSPMaxAvailVariant) = "MNSPMaxAvailSlack"
-_mnsp_slack_name(::MNSPOfferVariant) = "MNSPOfferSlack"
-_mnsp_slack_name(::MNSPRampUpVariant) = "MNSPRampUpSlack"
-_mnsp_slack_name(::MNSPRampDownVariant) = "MNSPRampDownSlack"
-_mnsp_slack_name(::MNSPFixedLoadSurplusVariant) = "MNSPFixedLoadSurplusSlack"
-_mnsp_slack_name(::MNSPFixedLoadDeficitVariant) = "MNSPFixedLoadDeficitSlack"
-
-# The AEMO CVP factor each MNSP slack variant is priced at.
-_mnsp_slack_cvp(::MNSPMaxAvailVariant) = MNSP_AVAILABILITY_CVP_FACTOR
-_mnsp_slack_cvp(::MNSPOfferVariant) = MNSP_OFFER_CVP_FACTOR
-_mnsp_slack_cvp(::_MNSPRampVariant) = MNSP_RAMP_CVP_FACTOR
-_mnsp_slack_cvp(::_MNSPFixedLoadVariant) = FIXED_LOADING_CVP_FACTOR
+const _MNSP_RAMP_SLACKS = (
+    ("ramp|up", "MNSPRampUpSlack", MNSP_RAMP_CVP_FACTOR),
+    ("ramp|down", "MNSPRampDownSlack", MNSP_RAMP_CVP_FACTOR),
+)
 
 function PSI.get_multiplier_value(::MNSPOperatingParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss)
     return 1.0
 end
 
-# The accessor of the `MNSPOperatingParameter` of the given input kind (and link, for a directional kind).
-function _mnsp_input_accessor(container, kind::_MNSPInputKind, link...)
-    return _ts_parameter_accessor(container, MNSPOperatingParameter, PSY.AreaInterchange, _mnsp_input_meta(kind, link...))
+# The accessor of the `MNSPOperatingParameter` keyed by `meta`.
+function _mnsp_input_accessor(container, meta::AbstractString)
+    return _ts_parameter_accessor(container, MNSPOperatingParameter, PSY.AreaInterchange, String(meta))
 end
 
 """
@@ -54,7 +46,7 @@ The accessor.
 """
 function _mnsp_initial_flow_accessor(container::PSI.OptimizationContainer, closed_loop::Bool)
     closed_loop && return _closed_loop_initial_flow(container)
-    initial, _ = _mnsp_input_accessor(container, MNSPInitialFlowInput())
+    initial, _ = _mnsp_input_accessor(container, "initial_flow")
     accessor(name, t) = convert(JuMP.AffExpr, initial(name, t))
     return accessor
 end
@@ -72,12 +64,11 @@ variants, their link.
 function _add_mnsp_limit_variables!(container, devices)
     names = PSY.get_name.(devices)
     steps = PSI.get_time_steps(container)
-    for link in _MNSP_LINKS, v in _MNSP_DIRECTIONAL_VARIANTS
-        label = "$(_mnsp_slack_name(v))_$(_mnsp_link_prefix(link))"
-        _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta = _mnsp_slack_meta(v, link), label)
+    for dir in MNSP_DIRECTIONS, (head, prefix, _) in _MNSP_DIRECTIONAL_SLACKS
+        _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta = "$head|$dir", label = "$(prefix)_$dir")
     end
-    for v in _MNSP_RAMP_VARIANTS
-        _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta = _mnsp_slack_meta(v), label = _mnsp_slack_name(v))
+    for (meta, label, _) in _MNSP_RAMP_SLACKS
+        _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta, label)
     end
     return
 end
@@ -85,25 +76,25 @@ end
 """
     _add_mnsp_operating_constraints!(container, devices)
 
-Adds signed net-flow ramp limits about metered flow and directional fixed-loading rows for
-MNSPs. Natural MW and MW/min inputs are converted to the container's per-unit interval limits.
+Adds signed net-flow ramp limits about initial flow and directional fixed-loading rows for MNSPs in
+`devices`, converting MW and MW/min inputs to system-base per-unit interval limits.
 
 # Returns
 `nothing`.
 """
 function _add_mnsp_operating_constraints!(container, devices)
-    mnsp = filter(_has_mnsp_offers, collect(devices))
+    mnsp = _modeled_mnsp(container, devices)
     isempty(mnsp) && return
     T = PSY.AreaInterchange
     names, steps = PSY.get_name.(mnsp), PSI.get_time_steps(container)
     base = PSI.get_base_power(container)
     minutes = 60 * interval_hours(PSI.get_resolution(container))
     initial = _mnsp_initial_flow_accessor(container, _closed_loop(container))
-    up_rate, _ = _mnsp_input_accessor(container, MNSPRampRateInput(), MNSPForwardLink())
-    down_rate, _ = _mnsp_input_accessor(container, MNSPRampRateInput(), MNSPReverseLink())
+    up_rate, _ = _mnsp_input_accessor(container, "forward_ramp_rate")
+    down_rate, _ = _mnsp_input_accessor(container, "reverse_ramp_rate")
     flow = PSI.get_variable(container, PSI.FlowActivePowerVariable(), T)
-    up = PSI.get_variable(container, MNSPSlack(), T, _mnsp_slack_meta(MNSPRampUpVariant()))
-    down = PSI.get_variable(container, MNSPSlack(), T, _mnsp_slack_meta(MNSPRampDownVariant()))
+    up = PSI.get_variable(container, MNSPSlack(), T, "ramp|up")
+    down = PSI.get_variable(container, MNSPSlack(), T, "ramp|down")
     jm = PSI.get_jump_model(container)
     upper = PSI.add_constraints_container!(container, MNSPLinkConstraint(), T, names, steps; meta = "ramp|up")
     lower = PSI.add_constraints_container!(container, MNSPLinkConstraint(), T, names, steps; meta = "ramp|down")
@@ -112,11 +103,11 @@ function _add_mnsp_operating_constraints!(container, devices)
         lower[name, t] = JuMP.@constraint(jm, flow[name, t] + down[name, t] >= (initial(name, t) - minutes * down_rate(name, t)) / base)
     end
     links = PSI.get_variable(container, MNSPLinkFlowVariable(), T)
-    for (dir, link) in (("forward", MNSPForwardLink()), ("reverse", MNSPReverseLink()))
-        target, _ = _mnsp_input_accessor(container, MNSPFixedLoadInput(), link)
-        invoked, _ = _mnsp_input_accessor(container, MNSPFixedLoadInvokedInput(), link)
-        surplus = PSI.get_variable(container, MNSPSlack(), T, _mnsp_slack_meta(MNSPFixedLoadSurplusVariant(), link))
-        deficit = PSI.get_variable(container, MNSPSlack(), T, _mnsp_slack_meta(MNSPFixedLoadDeficitVariant(), link))
+    for dir in MNSP_DIRECTIONS
+        target, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load")
+        invoked, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load_invoked")
+        surplus = PSI.get_variable(container, MNSPSlack(), T, "fixed_load|surplus|$dir")
+        deficit = PSI.get_variable(container, MNSPSlack(), T, "fixed_load|deficit|$dir")
         upper = PSI.add_constraints_container!(container, MNSPLinkConstraint(), T, names, steps; meta = "fixed_load|$(dir)_upper")
         lower = PSI.add_constraints_container!(container, MNSPLinkConstraint(), T, names, steps; meta = "fixed_load|$(dir)_lower")
         for device in mnsp, t in steps
@@ -140,11 +131,11 @@ base power and interval duration.
 """
 function _add_mnsp_limit_costs!(container, devices)
     names = PSY.get_name.(devices)
-    for link in _MNSP_LINKS, v in _MNSP_DIRECTIONAL_VARIANTS
-        _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, _mnsp_slack_cvp(v); meta = _mnsp_slack_meta(v, link))
+    for dir in MNSP_DIRECTIONS, (head, _, cvp) in _MNSP_DIRECTIONAL_SLACKS
+        _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, cvp; meta = "$head|$dir")
     end
-    for v in _MNSP_RAMP_VARIANTS
-        _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, _mnsp_slack_cvp(v); meta = _mnsp_slack_meta(v))
+    for (meta, _, cvp) in _MNSP_RAMP_SLACKS
+        _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, cvp; meta)
     end
     return
 end

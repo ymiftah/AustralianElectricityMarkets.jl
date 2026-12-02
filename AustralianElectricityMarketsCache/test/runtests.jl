@@ -12,8 +12,8 @@ const Cache = AustralianElectricityMarketsCache
     db = aem_connect(HiveConfiguration(hive_location = root))
     source = get_table(db, :DISPATCHPRICE)
     @test source.path == joinpath(root, "DISPATCHPRICE")
-    @test Cache._parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3")) == "s3://bucket/prefix"
-    @test Cache._parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
+    @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3")) == "s3://bucket/prefix"
+    @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
 end
 
 # Parquet stubs under `root/<table>/archive_month=<month>/`; an empty month directory holds none.
@@ -33,14 +33,14 @@ end
     root = mktempdir()
     db = aem_connect(HiveConfiguration(hive_location = root))
     source = get_table(db, :DISPATCHPRICE)
-    @test Cache._cached_months(source) == Date[]
+    @test Cache.cached_months(source) == Date[]
     @test Cache.cached_date_range(source) === nothing
 
     make_partitions(
         root, "DISPATCHPRICE", ["2024-01-01", "2024-03-01"]; empty_months = ["2024-05-01"]
     )
     mkpath(joinpath(root, "DISPATCHPRICE", "not_a_partition"))
-    @test Cache._cached_months(source) == [Date(2024, 1, 1), Date(2024, 3, 1)]
+    @test Cache.cached_months(source) == [Date(2024, 1, 1), Date(2024, 3, 1)]
     @test Cache.cached_date_range(source) == (Date(2024, 1, 1), Date(2024, 3, 31))
     @test Cache._partition_has_data(source, joinpath(source.path, "archive_month=2024-03-01"))
     @test !Cache._partition_has_data(source, joinpath(source.path, "archive_month=2024-05-01"))
@@ -52,7 +52,7 @@ end
     write(joinpath(root, "T", "archive_month=2024-02-01", "part-1.parquet"), UInt8[])
     write(joinpath(root, "T", "archive_month=2024-02-01", "notes.txt"), UInt8[])
 
-    conn = Cache._new_duckdb_connection()
+    conn = Cache.new_duckdb_connection()
     try
         files = Cache._glob_partition_files(conn, joinpath(root, "T"))
         @test length(files) == 3  # two parquet files in February, one in December, no .txt
@@ -73,7 +73,7 @@ end
 @testset "partitions: a supplied connection is reused, not closed" begin
     root = mktempdir()
     make_partitions(root, "T", ["2024-01-01"])
-    conn = Cache._new_duckdb_connection()
+    conn = Cache.new_duckdb_connection()
     try
         @test Cache._with_connection(c -> c === conn, conn, get_table(aem_connect(HiveConfiguration(hive_location = root)), :DISPATCHPRICE))
         # Still open: a query on it succeeds.

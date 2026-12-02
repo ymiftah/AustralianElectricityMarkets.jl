@@ -1,4 +1,5 @@
 using SHA
+using TOML
 
 include(joinpath(@__DIR__, "formulation_pages.jl"))
 include(joinpath(@__DIR__, "literate", "shared", "inline_source.jl"))
@@ -19,6 +20,13 @@ const LITERATE_PAGES = [
 ]
 const FROZEN_PAGES = [n for (_, ns) in LITERATE_PAGES for n in ns]
 
+# The versions the frozen pages were rendered with, as one string.
+function _package_versions()
+    root = dirname(@__DIR__)
+    projects = (joinpath(root, "Project.toml"), joinpath(root, "AustralianElectricityMarketsSimulations", "Project.toml"))
+    return join((TOML.parsefile(p)["version"] for p in projects), ",")
+end
+
 _prerender_command(name::AbstractString) = "julia --project=docs docs/prerender.jl $name"
 
 # The `.md` page and its Literate figures (`<name>-<n>.<ext>`) of one page.
@@ -36,10 +44,12 @@ _page_source(name::AbstractString) = joinpath(@__DIR__, "literate", _page_group(
 """
     frozen_stamp(name) -> String
 
-Return the first line of a frozen page: the SHA-256 of its Literate source and of the shared files it uses.
+Return the first line of a frozen page: the SHA-256 of its Literate source, of the shared files it uses and of the
+versions of AustralianElectricityMarkets and AustralianElectricityMarketsSimulations.
 
 A shared file counts as used when its basename appears in the page source. `inline_source.jl` and
-`toy_market.jl` also count when the page contains `#@source`. The files are hashed in sorted path order.
+`toy_market.jl` also count when the page contains `#@source`. The files are hashed in sorted path order. A version
+bump of either package therefore marks every page stale.
 
 # Arguments
 
@@ -55,7 +65,7 @@ function frozen_stamp(name::AbstractString)
     shared = [joinpath(SHARED_DIR, f) for f in readdir(SHARED_DIR) if endswith(f, ".jl") && contains(text, splitext(f)[1])]
     contains(text, "#@source") && append!(shared, joinpath.(SHARED_DIR, ["inline_source.jl", "toy_market.jl"]))
     paths = sort(unique([src; shared]))
-    src_sha = bytes2hex(SHA.sha256(reduce(vcat, read.(paths))))
+    src_sha = bytes2hex(SHA.sha256(vcat(reduce(vcat, read.(paths)), Vector{UInt8}(_package_versions()))))
     return "<!-- frozen source=$src_sha -->"
 end
 

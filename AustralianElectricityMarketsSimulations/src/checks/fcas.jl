@@ -17,21 +17,18 @@ end
 """
     check_fcas_services(template, sys)
 
-Verifies every available [`FCASService`](@ref) that `template` models under
-[`FCASMarket`](@ref) is buildable: each available contributing device's type is modeled by a
-`PSI.DeviceModel` whose formulation dispatches energy (not `PSI.FixedOutput`), the device's FCAS
-bid direction is one [`FCASMarket`](@ref) models (incremental on any device but a load, decremental
-on a `PSY.Storage` device or a load, both only on a `PSY.Storage` device's regulation market), no device
-contributes to more than one such `FCASService` of the same market, and a regulation contributor
-with a positive AGC ramp rate also keys an observed initial MW series, which AEMO *FCAS Model in
-NEMDE* §6.1's joint ramping constraint needs. A per-interval gap in the observed initial MW is not checked.
+Verifies that every available [`FCASService`](@ref) modeled by `template` under
+[`FCASMarket`](@ref) is buildable. Checks that each available contributing device has a
+non-`PSI.FixedOutput` device model, a supported FCAS bid direction, at most one modeled service
+per market, and an observed initial MW series whenever a regulation contributor has a positive
+AGC ramp rate.
 
 # Arguments
-- `template`: `PSI.ProblemTemplate` to check device coverage against.
-- `sys`: system to read services and components from.
+- `template`: `PSI.ProblemTemplate` to check.
+- `sys`: `PSY.System` to read services and components from.
 
 # Returns
-`nothing`. Throws `ArgumentError` naming every problem device otherwise.
+`nothing`. Throws `ArgumentError` listing every offending device otherwise.
 """
 function check_fcas_services(template::PSI.ProblemTemplate, sys::PSY.System)
     device_models = collect(values(PSI.get_device_models(template)))

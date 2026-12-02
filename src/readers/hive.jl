@@ -16,7 +16,7 @@ function read_hive(
         db::AEMDB,
         table_name::Symbol,
     )
-    hive_root = _parse_hive_root(db.config)
+    hive_root = parse_hive_root(db.config)
     return "read_parquet('$hive_root/$table_name/**/*.parquet', hive_partitioning=true, union_by_name=true)"
 end
 
@@ -24,7 +24,7 @@ end
 # The cached parquet files of `table_name` whose `archive_month` is read by `read_hive(db, table_name, date_range)`,
 # with the months and their `yyyy-mm` labels.
 function _hive_range_files(db::AEMDB, table_name::Symbol, date_range)
-    hive_root = _parse_hive_root(db.config)
+    hive_root = parse_hive_root(db.config)
     months = Dates.firstdayofmonth(Date(first(date_range)) - Day(1)):Month(1):Dates.firstdayofmonth(Date(last(date_range)) + Day(1))
     labels = [Dates.format(m, "yyyy-mm") for m in months]
     wanted = Set(labels)

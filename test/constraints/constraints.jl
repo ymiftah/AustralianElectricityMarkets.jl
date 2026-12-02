@@ -166,8 +166,8 @@ end
 
     @testset "read_constraint_fcas_requirements skips a FCAS_REQ table that is cached only for other months" begin
         # A real cache can hold DISPATCH_FCAS_REQ for earlier months only; the range is then served by the new table.
-        other_months = mktempdir()
-        create_mock_data(other_months)
+        other_months = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, other_months)
         table_dir = joinpath(other_months, "DISPATCH_FCAS_REQ")
         for partition in readdir(table_dir)
             mv(joinpath(table_dir, partition), joinpath(table_dir, "archive_month=2024-06-01"))
@@ -321,22 +321,8 @@ end
     @testset "rhs/invoked grid spans date_range, not just invoked SETTLEMENTDATEs" begin
         # Delete every DISPATCHCONSTRAINT row at one interval so no GENCONID is invoked
         # there, creating a genuine gap in unique(invoked.SETTLEMENTDATE).
-        gap_hive = mktempdir()
-        create_mock_data(gap_hive)
         gap_time = start_date + Minute(5 * 6)
-        constraint_dir = joinpath(gap_hive, "DISPATCHCONSTRAINT")
-        gap_conn = DuckDB.connect(DuckDB.DB())
-        DuckDB.execute(gap_conn, "SET preserve_identifier_case=true")
-        new_dir = constraint_dir * "_new"
-        DuckDB.execute(
-            gap_conn,
-            "COPY (SELECT * FROM read_parquet('$(constraint_dir)/**/*.parquet', hive_partitioning=true) " *
-                "WHERE SETTLEMENTDATE != TIMESTAMP '$(gap_time)') TO '$(new_dir)' (FORMAT 'PARQUET', PARTITION_BY (archive_month))",
-        )
-        rm(constraint_dir; recursive = true)
-        mv(new_dir, constraint_dir)
-
-        gap_db = aem_connect(HiveConfiguration(hive_location = gap_hive, filesystem = "file"))
+        gap_db = damaged_cache(AEM_TEST_HIVE_DIR, :DISPATCHCONSTRAINT, "DELETE FROM input WHERE SETTLEMENTDATE = TIMESTAMP '$(gap_time)'")
         invoked_gap = read_invoked_constraints(gap_db, date_range)
         @test gap_time ∉ unique(invoked_gap.SETTLEMENTDATE)
         @test length(unique(invoked_gap.SETTLEMENTDATE)) == length(date_range) - 2
@@ -352,24 +338,11 @@ end
         # Shift one row's SETTLEMENTDATE by 1 second so it can never match date_range's
         # 5-minute grid exactly - reproduces a caller passing a date_range whose step doesn't
         # match the cache's real dispatch cadence.
-        misaligned_hive = mktempdir()
-        create_mock_data(misaligned_hive)
-        constraint_dir = joinpath(misaligned_hive, "DISPATCHCONSTRAINT")
         shift_time = start_date + Minute(5 * 3)
-        misalign_conn = DuckDB.connect(DuckDB.DB())
-        DuckDB.execute(misalign_conn, "SET preserve_identifier_case=true")
-        new_dir = constraint_dir * "_new"
-        DuckDB.execute(
-            misalign_conn,
-            "COPY (SELECT * REPLACE (CASE WHEN SETTLEMENTDATE = TIMESTAMP '$(shift_time)' " *
-                "THEN SETTLEMENTDATE + INTERVAL 1 SECOND ELSE SETTLEMENTDATE END AS SETTLEMENTDATE) " *
-                "FROM read_parquet('$(constraint_dir)/**/*.parquet', hive_partitioning=true)) " *
-                "TO '$(new_dir)' (FORMAT 'PARQUET', PARTITION_BY (archive_month))",
+        misaligned_db = damaged_cache(
+            AEM_TEST_HIVE_DIR, :DISPATCHCONSTRAINT,
+            "UPDATE input SET SETTLEMENTDATE = SETTLEMENTDATE + INTERVAL 1 SECOND WHERE SETTLEMENTDATE = TIMESTAMP '$(shift_time)'",
         )
-        rm(constraint_dir; recursive = true)
-        mv(new_dir, constraint_dir)
-
-        misaligned_db = aem_connect(HiveConfiguration(hive_location = misaligned_hive, filesystem = "file"))
         misaligned_sys = nem_system(misaligned_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         @test_throws r"fall outside date_range's grid" build_constraints!(misaligned_sys, misaligned_db, date_range)
     end
@@ -382,8 +355,8 @@ end
         # and invoke all four zero constraints at 2013-08-21 #1 (no GENCONDATA or SPD* row),
         # TV_ZERO also at an unrecognised version, in every interval. VSML_ZERO additionally gets
         # a published GENCONDATA and SPDINTERCONNECTORCONSTRAINT row, which must win.
-        zero_hive = mktempdir()
-        create_mock_data(zero_hive)
+        zero_hive = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, zero_hive)
         zero_conn = DuckDB.connect(DuckDB.DB())
         DuckDB.execute(zero_conn, "SET preserve_identifier_case=true")
         append_rows(table, select_sql) = begin
@@ -476,8 +449,8 @@ end
         # BW01 (GEN) is fixed at 30 MW for 00:10 to 00:20. BW02 is fast-start (T1 > 0) at 40 MW for 00:10 to 00:20,
         # in DISPATCHMODE 2 at 00:10 and 00:15 (in profile) and 4 at 00:20 (attached). BW03 has a zero fixed load.
         # DISPATCHCONSTRAINT carries `$` rows without a version for BW01, BW02 and an unknown unit; none is built.
-        fixed_hive = mktempdir()
-        create_mock_data(fixed_hive)
+        fixed_hive = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, fixed_hive)
         fixed_conn = DuckDB.connect(DuckDB.DB())
         DuckDB.execute(fixed_conn, "SET preserve_identifier_case=true")
         rewrite(table, select_sql) = begin
@@ -543,9 +516,9 @@ end
         # A missing bid table fails with the documented error.
         missing_bids_hive = mktempdir()
         cp(fixed_hive, missing_bids_hive; force = true)
-        rm(joinpath(missing_bids_hive, "BIDDAYOFFER_D"); recursive = true)
+        rm(joinpath(missing_bids_hive, "BIDPEROFFER_D"); recursive = true)
         missing_bids_db = aem_connect(HiveConfiguration(hive_location = missing_bids_hive, filesystem = "file"))
-        @test_throws r"BIDDAYOFFER_D is not cached" build_constraints!(
+        @test_throws r"BIDPEROFFER_D is not cached" build_constraints!(
             nem_system(missing_bids_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE), missing_bids_db, fixed_range,
         )
 
@@ -635,7 +608,7 @@ end
     start_date = DateTime(2025, 1, 1, 0, 0)
     date_range = start_date:Minute(5):(start_date + Hour(1))
     vname(gencon_id) = "$gencon_id@2025-01-01#1"
-    check = AustralianElectricityMarkets._check_nemde_constraint_report
+    check = AustralianElectricityMarkets.check_nemde_constraint_report
 
     # Builds from a copy of the hive whose N_PHANTOM_TEST right-hand side is `rhs`.
     function build_with_rhs(rhs)

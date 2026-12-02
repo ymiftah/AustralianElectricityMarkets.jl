@@ -11,7 +11,7 @@ Accepted. Commercial limits, ramps and fixed loading are amended by [0076](0076-
 
 ## How
 
-- `set_mnsp_offers!` attaches per direction a `NEMMNSPLink` and a `NEMMNSPBid` (bands, `MAXAVAIL`, ramp, fixed load); the forward link runs from the interconnector's `from_area`. An MNSP missing a link or an interval input throws. A repeat call replaces earlier data.
+- `attach_mnsp_offers!` attaches per direction a `NEMMNSPLink` and a `NEMMNSPBid` (bands, `MAXAVAIL`, ramp, fixed load); the forward link runs from the interconnector's `from_area`. An MNSP missing a link or an interval input throws. A repeat call replaces earlier data.
 - Under `NEMInterconnectorLoss`, per direction and timestep: non-negative `MNSPLinkFlowVariable`, band variables, and `MNSPLinkLossVariable`; `flow = forward - reverse`. Band prices enter the objective unreferred.
 - A link flow `q` adds `-(from_tlf - 1) q` to its sending area balance and `(to_tlf - 1) q` to its receiving area balance. Each directional loss, zero on the inactive link and summing to the interconnector loss (`loss_split`), enters the sending area at `from_tlf`.
 - `MNSPLinkDirectionVariable` is a binary per interconnector and timestep, always imposed. A zero net flow (a zero-flow constraint) would otherwise allow `forward = reverse > 0`, and each link injects `(tlf - 1) q` at both ends, so the circulation could create or destroy energy.

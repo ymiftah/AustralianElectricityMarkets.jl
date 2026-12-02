@@ -19,6 +19,18 @@
         @test occursin("missing regional demand inputs", err.msg)
     end
 
+    @testset "a repeat demand call replaces the series" begin
+        sys = deepcopy(sys_base)
+        date_range = DateTime(2025, 1, 1, 0, 0):Minute(5):DateTime(2025, 1, 1, 1, 0)
+        demand = AustralianElectricityMarkets.read_demand(db, date_range; resolution = Minute(5))
+        set_demand!(sys, demand, date_range; resolution = Minute(5))
+        load = first(get_components(PowerLoad, sys))
+        first_values = get_time_series_values(SingleTimeSeries, load, "max_active_power")
+        doubled = transform(demand, :TOTALDEMAND => ByRow(x -> 2x) => :TOTALDEMAND)
+        set_demand!(sys, doubled, date_range; resolution = Minute(5))
+        @test get_time_series_values(SingleTimeSeries, load, "max_active_power") ≈ 2 .* first_values
+    end
+
     # Test with different resolutions
     for resolution in [Minute(5), Minute(30)]
         @testset "Resolution: $resolution" begin
@@ -86,7 +98,7 @@
         @test !isempty(devices)
         # One bid per direction, each over the second call's window.
         @test all(devices) do device
-            directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets._nem_offer_cost(device))]
+            directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device))]
             return !isempty(directions) && allunique(directions) && all(directions) do direction
                 name = AustralianElectricityMarkets.bid_series_name(AustralianElectricityMarkets.BidType.ENERGY, :offer_curves, direction)
                 return get_time_series_timestamps(SingleTimeSeries, device, name)[1] == second_range[1]
@@ -387,6 +399,11 @@
                 rows.RAISEREGAVAILABILITY, rows.LOWERREGAVAILABILITY, rows.LOWERREGENABLEMENTMIN, rows.RAISEREGENABLEMENTMAX,
             ]
             @test isnothing(telemetry.uigf)
+            for field in (:raise_reg_enablement, :lower_reg_enablement)
+                key = getproperty(telemetry, field)
+                @test AustralianElectricityMarkets.bid_value(pump, telemetry, field, key.initial_timestamp, key.length) ==
+                    unit_values(pump, key)
+            end
             # Ramps, the upper limit and AGC ramp rates are derived in AEMSim, not here.
             @test !has_time_series(pump, SingleTimeSeries, "ramp_up_rate")
             @test !has_time_series(pump, SingleTimeSeries, "max_active_power")
@@ -476,13 +493,11 @@
             schedule_type = registration.schedule_type, gen_loss_factor = registration.gen_loss_factor,
             load_loss_factor = registration.load_loss_factor, registered_from = from, registered_until = until,
         )
-        dispatch_rows(frame) = frame.DUID .== "ER01"
-
         # Sets `column` to `value` on `duid`'s row at 00:05.
         set_at(column, duid, value) = frame -> (frame[!, column] = Union{Float64, Missing}[r.DUID == duid && r.SETTLEMENTDATE == at(5) ? value : r[column] for r in eachrow(frame)])
         @testset "a corrupt DISPATCHLOAD throws ($message) and leaves sys untouched" for (transform!, message) in (
-                set_at(:RAMPUPRATE, "ER01", missing) => "ER01: missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE/AVAILABILITY at $(at(5))",
-                set_at(:AVAILABILITY, "ER01", -1.0) => "ER01: negative AVAILABILITY",
+                set_at(:RAMPUPRATE, "ER01", missing) => "ER01: missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE at $(at(5))",
+                set_at(:RAMPUPRATE, "ER01", -1.0) => "ER01: negative RAMPUPRATE/RAMPDOWNRATE",
                 (frame -> filter!(r -> r.DUID != "ER01", frame)) => "ER01: no DISPATCHLOAD rows",
                 set_at(:UIGF, "BW03", -1.0) => "BW03 at $(at(5)): missing or invalid UIGF",
             )
@@ -498,8 +513,8 @@
             @test untouched(sys)
         end
 
-        @testset "zero AVAILABILITY and zero ramp rates are carried through, not rejected" begin
-            sys = corrupt_and_build(:DISPATCHLOAD, frame -> (set_at(:AVAILABILITY, "ER01", 0.0)(frame); set_at(:RAMPUPRATE, "ER01", 0.0)(frame)))
+        @testset "zero ramp rates are carried through, not rejected" begin
+            sys = corrupt_and_build(:DISPATCHLOAD, set_at(:RAMPUPRATE, "ER01", 0.0))
             er01 = get_component(ThermalStandard, sys, "ER01")
             @test unit_values(er01, get_telemetry(er01).ramp_up_limit)[2] == 0.0
         end
@@ -546,30 +561,11 @@
             @test !isnothing(get_component(ThermalStandard, regional, "ER01"))
         end
 
-        @testset "a zero static max_active_power throws, naming the DUID" begin
-            sys = deepcopy(sys_base)
-            set_active_power_limits!(get_component(ThermalStandard, sys, "ER01"), (min = 0.0, max = 0.0))
-            @test_throws ArgumentError corrupt_and_build(:DISPATCHLOAD, identity; sys)
-            @test occursin("ER01: static max_active_power is 0.0", last_error[].msg)
-            @test untouched(sys)
-        end
-
-        @testset "a negative UIGF on a semi-scheduled unit throws, naming the DUID" begin
-            sys = deepcopy(sys_base)
-            @test_throws ArgumentError corrupt_and_build(
-                :DISPATCHLOAD, frame -> begin
-                    frame.UIGF = Union{Float64, Missing}[r.DUID == "BW03" && r.SETTLEMENTDATE == at(5) ? -1.0 : r.UIGF for r in eachrow(frame)]
-                end; sys
-            )
-            @test occursin("BW03 at $(at(5)): missing or invalid UIGF", last_error[].msg)
-            @test untouched(sys)
-        end
-
         @testset "an unavailable unit is excluded from the strict checks" begin
             sys = deepcopy(sys_base)
             set_available!(get_component(ThermalStandard, sys, "ER02"), false)
             set_unit_conditions!(sys, corrupt_cache(:DISPATCHLOAD, frame -> filter!(r -> r.DUID != "ER02", frame)), check_range)
-            @test isnothing(AustralianElectricityMarkets._nem_unit_data(get_component(ThermalStandard, sys, "ER02")).observed_state)
+            @test isnothing(AustralianElectricityMarkets.nem_unit_data(get_component(ThermalStandard, sys, "ER02")).observed_state)
         end
     end
 

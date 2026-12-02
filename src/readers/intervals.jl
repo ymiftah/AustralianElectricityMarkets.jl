@@ -9,9 +9,9 @@ query per table.
 - `db`: an `AEMDB` connection.
 - `settlement_date`: the `SETTLEMENTDATE` of the interval (`DateTime`).
 - `steps`: the `SETTLEMENTDATE`s of consecutive intervals, stepping by 5 minutes.
-- `intervention`: `0` for the pricing run. `1` for the physical run where the interval has one, else
-  the pricing run. Dispatch and interconnector flows follow this run; prices always come from the
-  pricing run (run 0), since AEMO sets prices there.
+- `intervention`: `0` for the pricing run, or `1` for the physical run where an interval has one
+  (falling back to the pricing run). Applies to dispatch and interconnector flows; prices always
+  come from the pricing run (run 0).
 
 # Returns
 A `NamedTuple` of `DataFrame`s: `dispatch` (`DUID`, `TOTALCLEARED`), `interconnectors`

@@ -1,17 +1,16 @@
 """
     set_demand!(sys, db, date_range; kwargs...)
 
-Reads [`read_demand`](@ref) over `date_range` and attaches it to the `PowerLoad` components of `sys`:
-`TOTALDEMAND` as the `"max_active_power"` series and `LOSSDEMAND` as the `"loss_demand"`
-series. Throws an `ArgumentError` if any available load or area has no demand row for an
-interval of `date_range`, or if a demand value is not finite. A second call on the same system throws
-an `ArgumentError` for the series already attached.
+Reads [`read_demand`](@ref) over `date_range` and attaches `TOTALDEMAND` (`"max_active_power"`)
+and `LOSSDEMAND` (`"loss_demand"`) to each `PowerLoad` in `sys`. Throws an `ArgumentError` if any
+available load or area lacks a demand row in `date_range` or has a non-finite value; a repeat call
+replaces both series.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `db`: The database connection.
-- `date_range`: A range of dates for which to fetch demand data.
-- `kwargs`: Additional keyword arguments passed to `read_demand`.
+- `sys`: the `PowerSystems.System`.
+- `db`: an `AEMDB` connection.
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `kwargs`: additional keyword arguments passed to [`read_demand`](@ref).
 
 # Returns
 `nothing`.
@@ -24,14 +23,15 @@ end
 """
     set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
 
-Adds load time series to the `PowerLoad` components of `sys` from `demand` rows already read with
-[`read_demand`](@ref), with the same series, errors and repeat-call behaviour as the database form.
+Attaches `TOTALDEMAND` (`"max_active_power"`) and `LOSSDEMAND` (`"loss_demand"`) time series from
+`demand` to the `PowerLoad` components of `sys`. Throws an `ArgumentError` if any available load or
+area lacks a row in `date_range` or has a non-finite value; a repeat call replaces both series.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `demand`: The demand rows over `date_range`, as [`read_demand`](@ref) returns them.
-- `date_range`: The dispatch intervals to run; its last timestamp ends the final interval.
-- `resolution`: The spacing of the intervals (default five minutes).
+- `sys`: the `PowerSystems.System`.
+- `demand`: demand rows over `date_range`, as returned by [`read_demand`](@ref).
+- `date_range`: half-open range of interval-ending stamps (`first <= t < last`).
+- `resolution`: interval spacing; defaults to five minutes.
 
 # Returns
 `nothing`.
@@ -60,7 +60,7 @@ function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
         max_active_power = with_units_base(() -> get_max_active_power(load), sys, "NATURAL_UNITS")
         for (name, column) in (("loss_demand", :LOSSDEMAND), (NEM_SERIES.max_active_power, :TOTALDEMAND))
             values = isnothing(rows) ? zeros(length(stamps)) : Float64.(sort(rows, :SETTLEMENTDATE)[!, column])
-            add_time_series!(
+            replace_single_series!(
                 sys, load,
                 SingleTimeSeries(;
                     name, data = TimeArray(stamps, values ./ max_active_power),

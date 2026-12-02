@@ -1,16 +1,14 @@
 """
     _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
-Adds the ramp rates and AGC ramp rates of each NEMDE unit of `sys` that carries telemetry: the
-`NEM_SERIES.ramp_up_rate` and `NEM_SERIES.ramp_down_rate` series in system-base per-unit per minute, and
-one `fcas_series_name("fcas_agc_ramp_rate", service)` series per regulation service the unit's availability
-supports. The ramps are the lesser of the bid and telemetered rates, a unit bid on both sides of the energy
-market takes its composite cross-zero rate, and a non-scheduled load is zero. A unit without telemetry
-gets no series.
+Attaches effective energy ramp-rate series (`NEM_SERIES.ramp_up_rate`, `NEM_SERIES.ramp_down_rate`)
+in system-base per-unit per minute and per-service regulation AGC ramp-rate series to every NEMDE
+unit of `sys` with telemetry. Uses the lesser of bid and telemetered rates (composite cross-zero
+rates for two-sided storage, zero for non-scheduled units); units without telemetry are skipped.
 
 # Arguments
-- `sys`: the system whose telemetry [`set_unit_conditions!`](@ref) attached.
-- `grid`: the timestamps the single time series of `sys` share; read from `sys` by default.
+- `sys`: the system with telemetry attached.
+- `grid`: the shared timestamp grid of `sys`; inferred from `sys` by default.
 
 # Returns
 `nothing`.
@@ -20,17 +18,17 @@ function _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys))
     n = length(grid)
     interval_hours = Dates.value(Millisecond(step(grid))) / 3_600_000
     _foreach_nem_dispatch_device(sys) do device
-        telemetry = _nem_unit_data(device).telemetry
+        telemetry = nem_unit_data(device).telemetry
         # A unit without telemetry gets no limit series; the NEMDE input check names it.
         isnothing(telemetry) && return
         up = _values_on_grid(device, telemetry.ramp_up_limit, grid; field = :ramp_up_limit)
         down = _values_on_grid(device, telemetry.ramp_down_limit, grid; field = :ramp_down_limit)
         # The per-interval ramp limits in MW/h: a device bid on both sides of the energy market takes the composite
         # cross-zero rate of both its bids, every other device its per-side rate, each capped by the telemetered limit.
-        if is_non_scheduled_load(device)
+        if is_non_scheduled(device)
             effective_up, effective_down = zeros(n), zeros(n)
         elseif device isa PSY.Storage
-            inputs = _storage_ramp_inputs(device, grid, interval_hours)
+            inputs = _storage_ramp_inputs(device, grid, interval_hours; up, down)
             initial = _values_on_grid(device, get_observed_state(device).initial_mw, grid)
             rates = [_storage_ramp_at(inputs, i, initial[i]) for i in 1:n]
             effective_up, effective_down = first.(rates), last.(rates)
@@ -52,16 +50,18 @@ end
 
 # The state-independent inputs of a storage device's composite ramp on `grid`: its bid rates on both sides in
 # MW/min and its telemetered limits in MW/h.
-function _storage_ramp_inputs(device, grid, interval_hours::Real)
-    telemetry = _nem_unit_data(device).telemetry
+function _storage_ramp_inputs(
+        device, grid, interval_hours::Real;
+        up = _values_on_grid(device, nem_unit_data(device).telemetry.ramp_up_limit, grid; field = :ramp_up_limit),
+        down = _values_on_grid(device, nem_unit_data(device).telemetry.ramp_down_limit, grid),
+    )
     return (;
         minutes = interval_hours * 60,
         gen_up = _energy_bid_values(device, OfferSide.GEN, :roc_up, grid),
         gen_down = _energy_bid_values(device, OfferSide.GEN, :roc_down, grid),
         load_up = _energy_bid_values(device, OfferSide.LOAD, :roc_up, grid),
         load_down = _energy_bid_values(device, OfferSide.LOAD, :roc_down, grid),
-        up = _values_on_grid(device, telemetry.ramp_up_limit, grid; field = :ramp_up_limit),
-        down = _values_on_grid(device, telemetry.ramp_down_limit, grid),
+        up, down,
     )
 end
 
@@ -82,7 +82,7 @@ end
 # ramp-up rate, and its lower regulation from the ramp-down rate and the raise availability.
 function _set_agc_ramp_rates!(sys::PSY.System, device, telemetry, up, down, base::Real, interval_hours::Real, grid)
     n = length(grid)
-    cost = _nem_offer_cost(device)
+    cost = nem_offer_cost(device)
     fcas_bids = isnothing(cost) ? NEMFCASBid[] : get_fcas_bids(cost)
     # The regulation MAXAVAIL of a service is the sum of its bids, NaN without one, and caps the telemetered availability.
     function regulation_availability(service, telemetry_key)

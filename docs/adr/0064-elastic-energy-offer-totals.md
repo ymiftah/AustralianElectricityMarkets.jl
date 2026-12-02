@@ -14,7 +14,7 @@ dispatch = sum(cleared_band_MW) + above_offer_slack - below_offer_slack
 
 - Each slack costs `ENERGY_OFFER_CVP_FACTOR` (1135) times the Market Price Cap, base power and interval hours; a violation has no offer price beyond the submitted bands, and band costs apply to cleared offered quantity only.
 - Source: AEMO *Schedule of Constraint Violation Penalty Factors* v8.0 Table 1 item 8 (Total Band MW Offer, DeficitOfferMW and SurplusOfferMW, 1135). Non-conformance (item 2) and unit ramp (item 3) outrank it, MaxAvail (item 14, 370) is below it.
-- Not reproduced: AEMO's over-constrained pricing rerun procedure.
+- Not reproduced: AEMO's over-constrained pricing rerun procedure, see [0113](0113-ocd-rerun-and-administered-pricing-not-modelled.md).
 
 ## How
 

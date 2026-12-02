@@ -1,18 +1,10 @@
 """
     AbstractNEMDispatch
 
-Supertype for the NEM dispatch device formulations: a per-band bid stack, a per-interval ramp
-limit, and separately priced energy availability limits, applied to one active power variable per device. A scheduled
-load (`PowerSystems.ControllableLoad`) uses the same variable as consumed MW, priced on its
-decremental offer and withdrawn from the area balance.
-
-Methods are defined over `PowerSystems.StaticInjection`; a `PowerSimulations.ProblemTemplate`
-selects the component types they apply to. Subtypes differ only in what the ramp constraint
-measures against; [`NEMDispatch`](@ref) is the one subtype. Ramp,
-availability, offer-total and fixed-loading rows always carry priced slacks; the device model's
-`use_slacks` does not apply to them. The energy offer cost and the slack penalties are objective terms
-only; no `PowerSimulations` cost expression is built, and slack penalties are reported as violation
-rows of a run's results rather than as device cost.
+Supertype for NEM dispatch device formulations over `PowerSystems.StaticInjection`, modeling a
+per-band energy bid stack, per-interval ramp limits, availability limits and fixed loading on
+one active power variable per device (consumed MW for `PowerSystems.ControllableLoad`). Offer
+costs and slack penalties are added directly to the objective, with violations reported in results.
 """
 abstract type AbstractNEMDispatch <: PSI.AbstractDeviceFormulation end
 
@@ -20,8 +12,9 @@ abstract type AbstractNEMDispatch <: PSI.AbstractDeviceFormulation end
 """
     NEMDispatch
 
-[`AbstractNEMDispatch`](@ref) whose ramp constraint measures against the device's initial MW at every
-interval, read from the observed state series `NEM_STATE_INPUT_SERIES`. Intervals are decoupled.
+[`AbstractNEMDispatch`](@ref) whose ramp constraint measures against each interval's initial MW
+(from `NEM_STATE_INPUT_SERIES` in open-loop runs, or the prior interval's solved output in
+closed-loop runs).
 """
 struct NEMDispatch <: AbstractNEMDispatch end
 
@@ -34,21 +27,6 @@ meta names the direction: `"up"` reads the `"ramp_up_rate"` series, `"down"` the
 """
 struct RampRateTimeSeriesParameter <: PSI.TimeSeriesParameter end
 
-"Direction tag of the `\"up\"` [`RampRateTimeSeriesParameter`](@ref)."
-struct RampUp end
-
-"Direction tag of the `\"down\"` [`RampRateTimeSeriesParameter`](@ref)."
-struct RampDown end
-
-# The key meta of each ramp direction.
-_ramp_meta(::RampUp) = "up"
-_ramp_meta(::RampDown) = "down"
-
-
-# The series each direction reads on a device.
-_ramp_series_name(::RampUp) = NEM_SERIES.ramp_up_rate
-_ramp_series_name(::RampDown) = NEM_SERIES.ramp_down_rate
-
 
 """
     InitialPowerTimeSeriesParameter
@@ -57,3 +35,135 @@ Time-series parameter for a device's `"initial_mw_seed"` series, in MW; the para
 converts it to system-base per unit.
 """
 struct InitialPowerTimeSeriesParameter <: PSI.TimeSeriesParameter end
+
+
+"""
+    NEMUnitConstraint
+
+Constraint type of the unit rows of an [`AbstractNEMDispatch`](@ref) formulation, one container per
+device type and row. The key meta names the row, composed with the row's own container meta after a
+`|`:
+
+- `"offer_band|gen"` and `"offer_band|load"`: `dispatch == Σ bands + surplus - deficit` for one device and
+  interval, over its [`EnergyOfferBandVariable`](@ref)s. The part after `|` is the offer's side, `"gen"` or `"load"`.
+- `"max_avail"`, `"uigf"`, `"max_avail_out"` and `"max_avail_in"`: the energy availability rows, the
+  dispatch less its surplus at most the live limit. `"max_avail_in"` is the charging side of a battery.
+- `"fixed_load|upper"` and `"fixed_load|lower"`: AEMO's Energy Inflexible Offer rows (*Schedule of
+  Constraint Violation Penalty Factors* v8.0, item 13, "Unit = X MW") holding a unit's net energy at its
+  fixed loading.
+- `"fast_start|lower"`, `"fast_start|upper"` and `"fast_start|ramp_up"`: a fast-start unit's rows in the dispatch
+  run of [`nem_dispatch_sequence`](@ref), the energy target at least the profile's lower bound, at most its upper
+  bound, and at most the minimum loading plus the ramp-up since the unit left mode 2.
+"""
+struct NEMUnitConstraint <: PSI.ConstraintType end
+
+
+"""
+    EnergyLimitTimeSeriesParameter
+
+Time-series parameter of an energy limit in system-base per-unit: the raw bid MAXAVAIL, with key meta
+`"max_avail"`, or a semi-scheduled unit's UIGF, with key meta `"uigf"`.
+"""
+struct EnergyLimitTimeSeriesParameter <: PSI.TimeSeriesParameter end
+
+
+"""
+    FixedLoadTimeSeriesParameter
+
+Time-series parameter for a unit's participant fixed loading, as net injection in system-base
+per-unit.
+"""
+struct FixedLoadTimeSeriesParameter <: PSI.TimeSeriesParameter end
+
+
+"""
+    FixedLoadInvokedTimeSeriesParameter
+
+Time-series parameter that is `1.0` at intervals where a unit's fixed loading applies and `0.0`
+elsewhere.
+"""
+struct FixedLoadInvokedTimeSeriesParameter <: PSI.TimeSeriesParameter end
+
+
+"""
+    EnergyOfferBandVariable
+
+Variable type of a device's cleared MW in each band of its energy offer, in system-base per-unit,
+keyed `(name, label, t)` with band labels `"1"` to `"n"`. Meta `"gen"` for a generation-side offer and `"load"` for a
+consumption-side offer; a band beyond an interval's offer has zero width.
+"""
+struct EnergyOfferBandVariable <: PSI.VariableType end
+
+
+"""
+    EnergyBandWidthParameter
+
+Time-series parameter of an energy offer's band widths in MW, read from the device's
+`energy_offer` series (`energy_offer_decremental` for meta `"load"`), with bands beyond an interval's
+offer at width `0.0`. Meta `"gen"` or `"load"`.
+"""
+struct EnergyBandWidthParameter <: PSI.TimeSeriesParameter end
+
+
+# The telemetry of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
+function _unit_telemetry(device)
+    unit = AustralianElectricityMarkets.nem_unit_data(device)
+    return isnothing(unit) ? nothing : unit.telemetry
+end
+
+# The observed state of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
+function _unit_observed(device)
+    unit = AustralianElectricityMarkets.nem_unit_data(device)
+    return isnothing(unit) ? nothing : unit.observed_state
+end
+
+
+"""
+    NEMInitialPower <: PSI.InitialConditionType
+
+The starting output of a NEMDE unit in a closed-loop run, in system-base per-unit (net of charging for a
+battery): AEMO's observed output at the first interval, then the previous interval's solved output.
+"""
+struct NEMInitialPower <: PSI.InitialConditionType end
+
+
+"""
+    NEMInitialFlow <: PSI.InitialConditionType
+
+The starting flow of an MNSP in a closed-loop run, in MW: the metered flow at the first interval, then the
+previous interval's solved flow.
+"""
+struct NEMInitialFlow <: PSI.InitialConditionType end
+
+
+"""
+    FastStartModeTimeSeriesParameter
+
+Time-series parameter of the starting fast-start dispatch mode of each unit with a fast-start profile
+(`has_fast_start_profile`), read from the `"fast_start_start_mode"` series of `NEM_FAST_START_SERIES`. A
+model of a fast-start run ([`nem_dispatch_sequence`](@ref)) adds it, and its per-step update sets the unit's
+fast-start rows for the interval.
+"""
+struct FastStartModeTimeSeriesParameter <: PSI.TimeSeriesParameter end
+
+
+"""
+    FastStartCommitmentTargetParameter
+
+The affected value of the dispatch run's `PSI.FixValueFeedforward` in [`nem_dispatch_sequence`](@ref): the
+`FixValueParameter` the feedforward adds carries the commitment run's energy targets, which set the fast-start
+rows, and fixes no variable.
+"""
+struct FastStartCommitmentTargetParameter <: PSI.ParameterType end
+
+
+"""
+    FAST_START_COMMITMENT_NAME
+
+The name of the commitment run's decision model in [`nem_dispatch_sequence`](@ref): `"fast_start_commitment"`.
+"""
+const FAST_START_COMMITMENT_NAME = "fast_start_commitment"
+
+
+# The two runs of NEMDE's fast-start dispatch, as the `"fast_start_run"` setting of a model holds them.
+const _FAST_START_RUNS = ("commitment", "dispatch")

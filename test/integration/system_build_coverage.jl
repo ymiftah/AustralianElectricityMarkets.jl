@@ -6,7 +6,7 @@
     sys = nem_pscb_system()
     set_market_bids!(sys, db, date_range)
     build_constraints!(sys, db, date_range)
-    attach_interconnector_losses!(sys, db, first(date_range))
+    attach_interconnector_losses!(sys, db; as_of = first(date_range))
     # One station shared by two generators, attached after the build.
     station = NEMStation(; station_id = "STN1", station_name = "Station One", postcode = "3000")
     for name in ("Alta", "Brighton")

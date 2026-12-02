@@ -29,11 +29,8 @@ struct NEMConstraintRHSParameter <: PSI.TimeSeriesParameter end
     LinearFactorLimit
 
 Formulation for a [`GenericConstraint`](@ref): assembles [`NEMConstraintLHS`](@ref) from the
-constraint's own stored terms and bounds it against [`NEMConstraintRHSParameter`](@ref) with a
-[`NEMConstraintLimit`](@ref). Slack penalties are objective terms only, not part of any
-PowerSimulations cost expression. Every constraint of a model shares one container per role (expression,
-limit, dual, parameters and each slack direction), with the constraint name as the first axis and an empty
-key meta.
+constraint's terms and bounds it against [`NEMConstraintRHSParameter`](@ref) with a
+[`NEMConstraintLimit`](@ref). Slack penalties are added directly to the objective.
 """
 struct LinearFactorLimit <: PSI.AbstractServiceFormulation end
 
@@ -42,7 +39,7 @@ struct LinearFactorLimit <: PSI.AbstractServiceFormulation end
     FCASMarket
 
 Formulation for an [`FCASService`](@ref), co-optimising FCAS capacity alongside energy. Band costs
-and slack penalties are objective terms only, not part of any PowerSimulations cost expression.
+and slack penalties are added directly to the objective.
 """
 struct FCASMarket <: PSI.AbstractServiceFormulation end
 
@@ -72,11 +69,8 @@ struct FCASSideCapacityVariable <: PSI.VariableType end
     FCASUnitRegulationTarget
 
 Expression type for a device's total regulation FCAS target in one [`FCASService`](@ref), per
-`(device, t)`: [`FCASCapacityVariable`](@ref) for a device bidding one side, or the sum of both
-[`FCASSideCapacityVariable`](@ref)s for a `PSY.Storage` device bidding both sides. This is what
-AEMO *FCAS Model in NEMDE* §6.2's joint capacity constraint, the BDU and joint ramping rows of
-[`FCASUnitConstraint`](@ref) read as "Raise Regulation FCAS Target"/"Lower
-Regulation FCAS Target".
+`(device, t)`: [`FCASCapacityVariable`](@ref) for a one-sided offer, or the sum of both
+[`FCASSideCapacityVariable`](@ref)s for a two-sided `PSY.Storage` offer.
 """
 struct FCASUnitRegulationTarget <: PSI.ExpressionType end
 
@@ -84,13 +78,9 @@ struct FCASUnitRegulationTarget <: PSI.ExpressionType end
 """
     FCASJointCapacityLHS
 
-Expression type for one side (named `"<service>_upper"`/`"<service>_lower"` in its container
-key, or `"<service>_gen_upper"`/`"<service>_gen_lower"`/`"<service>_load_upper"`/
-`"<service>_load_lower"` for a `PSY.Storage` device bidding a regulation market on both sides)
-of the AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint capacity constraint's left-hand side, per
-`(device, t)`: energy dispatch and any matching regulation term. The service's own trapezium slope
-term is added in the [`FCASJointCapacityConstraint`](@ref) row, with its coefficient driven by
-[`FCASUpperSlopeParameter`](@ref) or [`FCASLowerSlopeParameter`](@ref).
+Expression type for one side (`"<service>_upper"`/`"<service>_lower"`, or with `"_gen"`/`"_load"`
+for two-sided `PSY.Storage` regulation) of the AEMO *FCAS Model in NEMDE* §6.2/§6.3 joint
+capacity left-hand side per `(device, t)`: energy dispatch plus any coupled regulation term.
 """
 struct FCASJointCapacityLHS <: PSI.ExpressionType end
 
@@ -99,10 +89,8 @@ struct FCASJointCapacityLHS <: PSI.ExpressionType end
     FCASOfferBandVariable
 
 One band of a contributing device's FCAS offer at one timestep, non-negative and per-unit of the
-system base. Indexed `(device name, band label, t)` with the meta of the capacity variable it sums
-to: the service name, or `"<service>_gen"`/`"<service>_load"` for a `PSY.Storage` device's two
-regulation sides. The band axis is sized to the most bands any of those offers has over the
-system's series; a band an offer does not have at an interval has zero width.
+system base. Indexed `(device name, band label, t)` with the meta of its capacity variable
+(`"<service>"`, or `"<service>_gen"`/`"<service>_load"` for two-sided `PSY.Storage` regulation).
 """
 struct FCASOfferBandVariable <: PSI.VariableType end
 
@@ -201,8 +189,8 @@ struct FCASJointCapacityConstraint <: PSI.ConstraintType end
     GenericConstraintSlackUp
 
 Variable type for the elastic slack absorbing a [`GenericConstraint`](@ref)'s left-hand side
-above its right-hand side limit, built only when [`LinearFactorLimit`](@ref)'s `sense` is `LE`
-or `EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
+above its right-hand side limit, built when the [`GenericConstraint`](@ref)'s `sense` is `LE` or
+`EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
 [`NEMConstraintLHS`](@ref) with multiplier `-1.0`.
 """
 struct GenericConstraintSlackUp <: PSI.VariableType end
@@ -212,8 +200,8 @@ struct GenericConstraintSlackUp <: PSI.VariableType end
     GenericConstraintSlackDown
 
 Variable type for the elastic slack absorbing a [`GenericConstraint`](@ref)'s left-hand side
-below its right-hand side limit, built only when [`LinearFactorLimit`](@ref)'s `sense` is `GE`
-or `EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
+below its right-hand side limit, built when the [`GenericConstraint`](@ref)'s `sense` is `GE` or
+`EQ` and the owning `PSI.ServiceModel` has `use_slacks = true`. Merged into
 [`NEMConstraintLHS`](@ref) with multiplier `+1.0`.
 """
 struct GenericConstraintSlackDown <: PSI.VariableType end
@@ -246,33 +234,6 @@ then the row's own container meta.
 """
 struct FCASSlack <: PSI.VariableType end
 
-struct FCASJointCapacityVariant end
-struct FCASJointRampingVariant end
-struct FCASMaxAvailVariant end
-struct FCASBDURampingVariant end
-
-# The meta head of each FCAS slack variant.
-_fcas_slack_head(::FCASJointCapacityVariant) = "joint_capacity"
-_fcas_slack_head(::FCASJointRampingVariant) = "joint_ramping"
-_fcas_slack_head(::FCASMaxAvailVariant) = "max_avail"
-_fcas_slack_head(::FCASBDURampingVariant) = "bdu_ramping"
-
-# The key meta of an `FCASSlack` variant on a row's container meta.
-_fcas_slack_meta(variant, meta::AbstractString) = string(_fcas_slack_head(variant), "|", meta)
-
-# The variant an `FCASSlack` meta names, its first segment.
-function _fcas_slack_variant(meta::AbstractString)::Union{FCASJointCapacityVariant, FCASJointRampingVariant, FCASMaxAvailVariant, FCASBDURampingVariant}
-    head = first(split(meta, '|'; limit = 2))
-    head == "joint_capacity" && return FCASJointCapacityVariant()
-    head == "joint_ramping" && return FCASJointRampingVariant()
-    head == "max_avail" && return FCASMaxAvailVariant()
-    head == "bdu_ramping" && return FCASBDURampingVariant()
-    throw(ArgumentError("an FCASSlack has no variant named \"$head\""))
-end
-
-# The row's container meta after an `FCASSlack` meta's variant, split at its first `|`.
-_fcas_slack_row_meta(meta::AbstractString) = String(last(split(meta, '|'; limit = 2)))
-
 
 """
     InterconnectorFlowSlack
@@ -283,17 +244,3 @@ per-unit of the system base. The key meta names the variant: `"surplus"` relaxes
 [`INTERCONNECTOR_FLOW_CVP_FACTOR`](@ref) times the Market Price Cap.
 """
 struct InterconnectorFlowSlack <: PSI.VariableType end
-
-struct InterconnectorFlowSurplus end
-struct InterconnectorFlowDeficit end
-
-# The key meta of each interconnector flow slack variant.
-_interconnector_flow_meta(::InterconnectorFlowSurplus) = "surplus"
-_interconnector_flow_meta(::InterconnectorFlowDeficit) = "deficit"
-
-# The variant an `InterconnectorFlowSlack` meta names.
-function _interconnector_flow_variant(meta::AbstractString)::Union{InterconnectorFlowSurplus, InterconnectorFlowDeficit}
-    meta == "surplus" && return InterconnectorFlowSurplus()
-    meta == "deficit" && return InterconnectorFlowDeficit()
-    throw(ArgumentError("an InterconnectorFlowSlack has no variant named \"$meta\""))
-end

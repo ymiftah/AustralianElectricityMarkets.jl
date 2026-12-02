@@ -28,19 +28,6 @@ const MATCH_TYPE_TO_PRIMEMOVER = Dict(
             PrimeMovers.HY,  # Hydraulic Turbine (including turbines associated with delivery of water by pipeline)
         )
     ),
-    :HydroEnergyReservoir => Set(
-        (
-            PrimeMovers.PS,  # Energy Storage, Reversible Hydraulic Turbine (Pumped Storage)
-        )
-    ),
-
-    # PrimeMovers.ES  # Energy Storage, Other (Specify on Schedule 9, Comments)
-    # PrimeMovers.FC,  # Fuel Cell
-    # PrimeMovers.FW,  # Energy Storage, Flywheel
-    # PrimeMovers.CE  # Energy Storage, Compressed Air
-    # PrimeMovers.CP  # Energy Storage, Concentrated Solar Power
-    # PrimeMovers.BA  # Energy Storage, Battery
-
 )
 
 
@@ -216,35 +203,39 @@ function get_branch_dataframe(bus_df, interconnectors)
 end
 
 
+# `units` with a `DISPATCHSUBTYPE` column, all `missing` when the cache predates it.
+_with_dispatch_subtype(units) =
+    hasproperty(units, :DISPATCHSUBTYPE) ? units : insertcols(units, :DISPATCHSUBTYPE => missing)
+
+
 """
     get_generators_dataframe(bus_df, units)
 
-Generates a DataFrame of generator information, one row per non-load unit with a technology. The
-`kind` column is `:renewable`, `:hydro`, `:thermal` or `:other`, from the unit's prime mover, and
-`ramp_limits` is `nothing` or an `(up, down)` tuple per-unitized by `base_power`.
+Builds a DataFrame of generators, one row per non-load unit with a mapped prime mover and per
+wholesale demand response unit ([`is_wholesale_demand_response`](@ref), mapped to `PrimeMovers.OT`
+and `ThermalFuels.OTHER`).
 
 # Arguments
-- `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
-- `units`: A `DataFrame` of unit data, as returned by `read_units` and mapped by `_map_unit_technology`.
+- `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
+- `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` and
+  `FUELTYPE::ThermalFuels` mapped.
 
 # Returns
-A `DataFrame` containing generator details.
-
-# Example
-```julia
-db = aem_connect()
-date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
-bus_df = get_bus_dataframe(read_interconnectors(db, date_range))
-gen_df = get_generators_dataframe(bus_df, _map_unit_technology(read_units(db, date_range)))
-println(gen_df)
-```
+A `DataFrame` of generator attributes including `kind` (`:renewable`, `:hydro`, `:thermal` or
+`:other`) and per-unitized `ramp_limits`.
 """
 function get_generators_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
     ramp(rate, capacity) = capacity > 0 ? rate / capacity : 0
-    return @chain units begin
+    return @chain _with_dispatch_subtype(units) begin
         # Scheduled loads (some have a GENUNITS row) are built by `get_scheduled_loads_dataframe`.
-        subset(:DISPATCHTYPE => ByRow(!isequal("LOAD")))
+        subset([:DISPATCHTYPE, :DISPATCHSUBTYPE] => ByRow((t, s) -> !isequal(t, "LOAD") || is_wholesale_demand_response(t, s)))
+        transform(
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE, :TECHNOLOGY] =>
+                ByRow((t, s, x) -> is_wholesale_demand_response(t, s) ? PrimeMovers.OT : x) => :TECHNOLOGY,
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE, :FUELTYPE] =>
+                ByRow((t, s, x) -> is_wholesale_demand_response(t, s) ? ThermalFuels.OTHER : x) => :FUELTYPE,
+        )
         select(
             # A battery registered as separate generator and load units: its generator half has no storage data.
             [:TECHNOLOGY, :DISPATCHTYPE] =>
@@ -276,27 +267,18 @@ end
 """
     get_batteries_dataframe(bus_df, units)
 
-Generates a DataFrame of Battery information.
+Builds a DataFrame of battery storage units with mapped technology and storage efficiency.
 
 # Arguments
-- `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
-- `units`: A `DataFrame` of unit data, as returned by `read_units` and mapped by `_map_unit_technology`.
+- `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
+- `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` mapped.
 
 # Returns
-A `DataFrame` containing batteries details.
-
-# Example
-```julia
-db = aem_connect()
-date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
-bus_df = get_bus_dataframe(read_interconnectors(db, date_range))
-branch_df = get_batteries_dataframe(bus_df, _map_unit_technology(read_units(db, date_range)))
-println(branch_df)
-```
+A `DataFrame` containing battery attributes.
 """
 function get_batteries_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
-    # TODO make assumptions when technology or efficiency is missing ?
+    # A battery without a technology or storage efficiency is left out.
     batteries = @chain units begin
         dropmissing([:TECHNOLOGY, :STORAGEIMPORTEFFICIENCYFACTOR])
         subset(:TECHNOLOGY => ByRow(==(PrimeMovers.BA)))
@@ -321,7 +303,7 @@ function get_batteries_dataframe(bus_df, units)
         )
         dropmissing!
     end
-    unique!(batteries) # TODO verify where duplication happens
+    unique!(batteries) # a battery registered more than once in the window keeps one row
     return batteries
 end
 
@@ -329,24 +311,23 @@ end
 """
     get_scheduled_loads_dataframe(bus_df, units)
 
-Generates a DataFrame of loads (`DISPATCHTYPE = LOAD` units, scheduled pumps and the
-non-scheduled ancillary-service and demand-response loads alike), each on its region's generator
-bus. A non-scheduled load starts unavailable: it carries no energy bid, and
-[`set_market_bids!`](@ref) makes it available only when it offers FCAS.
+Generates a DataFrame of `DISPATCHTYPE = LOAD` units (excluding wholesale demand response units)
+on each region's generator bus. Non-scheduled loads have `available = false`.
 
 # Arguments
-- `bus_df`: A `DataFrame` of bus data, as returned by `get_bus_dataframe`.
-- `units`: A `DataFrame` of unit data, as returned by `read_units`.
+- `bus_df`: a `DataFrame` of bus data, as returned by `get_bus_dataframe`.
+- `units`: a `DataFrame` of unit data, as returned by [`read_units`](@ref).
 
 # Returns
 A `DataFrame` with `name`, `bus_id`, `region`, `base_power`, `max_active_power` (per-unit of
-`base_power`), `available`, `scheduled` and `commissioned`.
+`base_power`), `available`, `scheduled`, and `commissioned`.
 """
 function get_scheduled_loads_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
-    loads = @chain units begin
+    loads = @chain _with_dispatch_subtype(units) begin
         subset(
-            :DISPATCHTYPE => ByRow(isequal("LOAD")), :SCHEDULE_TYPE => ByRow(in(("SCHEDULED", "NON-SCHEDULED"))),
+            [:DISPATCHTYPE, :DISPATCHSUBTYPE] => ByRow((t, s) -> isequal(t, "LOAD") && !is_wholesale_demand_response(t, s)),
+            :SCHEDULE_TYPE => ByRow(in(("SCHEDULED", "NON-SCHEDULED"))),
             :REGISTEREDCAPACITY => ByRow(x -> !ismissing(x) && x > 0),
         )
         select(
@@ -383,6 +364,7 @@ A `DataFrame` containing interfaces details.
 # Example
 ```julia
 db = aem_connect()
+date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
 interfaces_df = get_interfaces_dataframe(read_interconnectors(db, date_range))
 println(interfaces_df)
 ```
@@ -407,11 +389,11 @@ end
 """
     _add_buses!(sys, bus_df)
 
-Adds buses to the system.
+Adds one `Area` per region and the `ACBus` components of `bus_df` to `sys`.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `bus_df`: A `DataFrame` of bus data.
+- `sys`: the `PowerSystems.System`.
+- `bus_df`: a `DataFrame` of bus data.
 """
 function _add_buses!(sys, bus_df)
     areas = (Area(; name = row[:region]) for row in eachrow(unique(bus_df, :region)))
@@ -559,15 +541,14 @@ end
 """
     _add_generation!(sys, gen_df; legacy_batteries = false)
 
-Adds the renewable, hydro and thermal generators of `gen_df` to `sys` with zero operation costs,
-each with its station attached as a [`NEMStation`](@ref) shared among the units of one station.
-`_set_isp_generation_costs!` replaces those costs with the ISP operating costs.
+Adds the renewable, hydro, and thermal generators of `gen_df` to `sys` with zero operation costs,
+attaching a shared [`NEMStation`](@ref) per station.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `gen_df`: A `DataFrame` of generator data.
-- `legacy_batteries`: also add the generator unit of each battery registered as separate generator
-  and load units, as a `ThermalStandard` with the battery prime mover.
+- `sys`: the `PowerSystems.System`.
+- `gen_df`: a `DataFrame` of generator data.
+- `legacy_batteries`: when `true`, also adds the generator unit of each legacy split battery as a
+  `ThermalStandard`.
 
 # Returns
 `sys`.
@@ -613,14 +594,13 @@ end
 """
     _set_isp_generation_costs!(sys, gen_df)
 
-Replaces the operation cost of every renewable, hydro and thermal generator of `gen_df` in `sys`
-with its ISP2025 operating cost: per-unit ISP variable and fixed O&M, filled by the
-`_fill_opex!` cascade, and for thermal units the ISP affine heat-rate and fuel-price
-parameters. Generators must already be in `sys`, as added by `_add_generation!`.
+Replaces the operation cost of each renewable, hydro, and thermal generator of `gen_df` in `sys`
+with its ISP 2025 variable/fixed O&M and (for thermal units) affine heat-rate and fuel-price
+parameters.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `gen_df`: A `DataFrame` of generator data, as returned by `get_generators_dataframe`.
+- `sys`: the `PowerSystems.System` containing the generators.
+- `gen_df`: a `DataFrame` of generator data, as returned by `get_generators_dataframe`.
 
 # Returns
 `sys`.
@@ -637,7 +617,7 @@ function _set_isp_generation_costs!(sys, gen_df)
         groupby(fixed_opex_df, :primemover),
         :fixed_opex_aud_kw_year => median ∘ skipmissing => :fixed_opex_aud_kw_year_pm,
     )
-    # TODO scenario and year are hardcoded, work on interface
+    # Thermal costs use the 2025 ISP Step Change scenario.
     affine_heatrates = read_isp_thermal_costs_parameters(2025, "Step Change")
 
     costs = @chain gen_df begin
@@ -681,17 +661,14 @@ end
 """
     _add_scheduled_loads!(sys, scheduled_loads_df; nemde = false)
 
-Adds each load as an `InterruptiblePowerLoad` with a zero `LoadCost`; [`set_market_bids!`](@ref) gives
-a scheduled load its decremental offer, or marks it unavailable when it has no bid. A non-scheduled load
-(`scheduled = false`) starts unavailable; it keeps the zero cost, and the dispatch limits
-([`nem_system`](@ref)) fix its energy at zero. A regional build records `non_scheduled` and
-`commissioned` on the load's `ext`; a NEMDE build records them on its [`NEMRegistration`](@ref).
-Despite the name, this builds every `DISPATCHTYPE = LOAD` unit of the data frame.
+Adds each row of `scheduled_loads_df` to `sys` as an `InterruptiblePowerLoad` with a zero
+`LoadCost`. When `nemde` is `false`, non-scheduled loads record `non_scheduled` and `commissioned`
+in `ext`.
 
 # Arguments
-- `sys`: The `PowerSystems.System` object.
-- `scheduled_loads_df`: A `DataFrame` as returned by `get_scheduled_loads_dataframe`.
-- `nemde`: Record the non-scheduled flags on the registration instead of `ext`.
+- `sys`: the `PowerSystems.System`.
+- `scheduled_loads_df`: a `DataFrame` as returned by `get_scheduled_loads_dataframe`.
+- `nemde`: when `true`, leaves `ext` empty.
 
 # Returns
 The result of `add_components!`.

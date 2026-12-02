@@ -1,20 +1,42 @@
 """
-    bid_value(component, bid, field::Symbol, start_time, len) -> Union{Nothing, Any}
+    nem_offer_cost(device) -> Union{Nothing, NEMOfferCost}
 
-The value of one field of `bid`, the [`NEMEnergyBid`](@ref) or [`NEMFCASBid`](@ref) of `component`,
-over `len` steps from `start_time`. A static field is returned as stored; a field held as a time
-series is read over the window and converted to the static type: a `NTuple{4}` becomes a
-[`FastStartProfile`](@ref) or [`FCASTrapeziumPoints`](@ref), and a `0`/`1` series a `Bool`.
+The [`NEMOfferCost`](@ref) held in the [`NEMUnitData`](@ref) of `device`, or `nothing` for a device without NEM
+unit data.
 
 # Arguments
-- `component`: the device holding the bid.
-- `bid`: the bid.
+- `device`: any value.
+
+# Returns
+`Union{Nothing, NEMOfferCost}`.
+"""
+nem_offer_cost(::Any) = nothing
+
+# A stock device's offer lives in its `NEMUnitData`.
+function nem_offer_cost(device::PSY.Component)
+    unit = nem_unit_data(device)
+    return isnothing(unit) ? nothing : unit.offer
+end
+
+
+"""
+    bid_value(component, bid, field::Symbol, start_time, len)
+
+Reads `field` of `bid` (a [`NEMEnergyBid`](@ref), [`NEMFCASBid`](@ref), [`NEMTelemetry`](@ref),
+[`NEMObservedState`](@ref), or other static/series-keyed NEM attribute on `component`) over `len`
+steps from `start_time`. Static values and `nothing` are returned unchanged; series-backed fields
+are read over the window into a `Vector` (or `BitVector` for `:normal_status`), converting
+4-tuples to [`FastStartProfile`](@ref) or [`FCASTrapeziumPoints`](@ref).
+
+# Arguments
+- `component`: the component holding `bid`.
+- `bid`: the bid or attribute struct.
 - `field`: the field name, such as `:max_avail` or `:fast_start_profile`.
 - `start_time`: the first timestamp of the window.
 - `len`: the number of steps.
 
 # Returns
-`nothing` for a field that is not set, the static value, or the window's values in the static type.
+`nothing`, the static field value, or a `Vector`/`BitVector` of length `len`.
 """
 function bid_value(component, bid, field::Symbol, start_time, len::Integer)
     return bid_value(component, bid, Val(field), start_time, len)

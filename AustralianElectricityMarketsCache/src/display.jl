@@ -10,7 +10,7 @@ function Base.show(io::IO, ::MIME"text/plain", db::AEMDB)
     println(io, "  tables:")
 
     # One connection serves every table's partition listing on a remote filesystem.
-    conn = islocal(db.config) ? nothing : _new_duckdb_connection(get_filesystem(db.config))
+    conn = islocal(db.config) ? nothing : new_duckdb_connection(get_filesystem(db.config))
     rows = try
         map(list_available_tables()) do name
             source = get_table(db, Symbol(name))
