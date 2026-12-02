@@ -399,6 +399,11 @@
                 rows.RAISEREGAVAILABILITY, rows.LOWERREGAVAILABILITY, rows.LOWERREGENABLEMENTMIN, rows.RAISEREGENABLEMENTMAX,
             ]
             @test isnothing(telemetry.uigf)
+            for field in (:raise_reg_enablement, :lower_reg_enablement)
+                key = getproperty(telemetry, field)
+                @test AustralianElectricityMarkets.bid_value(pump, telemetry, field, key.initial_timestamp, key.length) ==
+                    unit_values(pump, key)
+            end
             # Ramps, the upper limit and AGC ramp rates are derived in AEMSim, not here.
             @test !has_time_series(pump, SingleTimeSeries, "ramp_up_rate")
             @test !has_time_series(pump, SingleTimeSeries, "max_active_power")

@@ -32,6 +32,19 @@ _ud_telemetry(; uigf = nothing) = AEM.NEMTelemetry(;
     raise_reg_max_avail = 30, lower_reg_max_avail = 40,
 )
 
+@testset "NEM unit data with NaN fields equals and hashes as itself" begin
+    nan_telemetry() = AEM.NEMTelemetry(;
+        agc_status = true, ramp_up_limit = 2, ramp_down_limit = 3,
+        raise_reg_enablement = (NaN, NaN), lower_reg_enablement = (NaN, 40),
+        raise_reg_max_avail = 30, lower_reg_max_avail = 40,
+    )
+    a, b = nan_telemetry(), nan_telemetry()
+    @test a == b && hash(a) == hash(b)
+    @test length(Set([a, b])) == 1
+    @test AEM.NEMObservedState(; initial_mw = 0.0, dispatch_mode = 0) !=
+        AEM.NEMObservedState(; initial_mw = -0.0, dispatch_mode = 0)
+end
+
 @testset "Stock devices carry NEM unit data as an attribute" begin
     sys = System(100.0)
     bus = _ud_bus()

@@ -6,9 +6,10 @@ function _keys_equal(a, b)
     return all(getfield(a, f) == getfield(b, f) for f in fieldnames(typeof(a)))
 end
 
+# Static fields compare with `isequal`, as `hash` does: a NaN field equals itself, and 0.0 differs from -0.0.
 function _field_equal(a, b)
     (a isa IS.StaticTimeSeriesKey || b isa IS.StaticTimeSeriesKey) && return _keys_equal(a, b)
-    return a == b
+    return isequal(a, b)
 end
 
 function _field_hash(a, h::UInt)
