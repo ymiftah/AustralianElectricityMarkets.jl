@@ -4,10 +4,21 @@ function _grid_query(db::AEMDB, sql::AbstractString, snapshot)
     isfile(path) || throw(ArgumentError("no grid cache database at $path; run populate_grid first."))
     grid = DuckDB.DB(path; readonly = true)
     try
-        return DataFrame(DuckDB.execute(grid, sql))
+        return _widen_integers!(DataFrame(DuckDB.execute(grid, sql)))
     finally
         DuckDB.close(grid)
     end
+end
+
+# DuckDB INTEGER columns read back as Int32; PowerSystems looks buses up by Int (Int64).
+function _widen_integers!(df::DataFrame)::DataFrame
+    for name in names(df)
+        column = df[!, name]
+        T = nonmissingtype(eltype(column))
+        (T <: Integer && T !== Bool && T !== Int) || continue
+        df[!, name] = Missing <: eltype(column) ? Vector{Union{Int, Missing}}(column) : Vector{Int}(column)
+    end
+    return df
 end
 
 const _GRID_READER_ARGUMENTS = """
