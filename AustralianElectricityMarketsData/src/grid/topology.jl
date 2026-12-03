@@ -332,7 +332,11 @@ mutable struct _Node
     ring_lats::Vector{Float64}
     state::Union{Missing, String}
     kind::String
+    voltages::Vector{Float64}
 end
+
+_Node(id, name, osm_feature_id, ga_guid, lon, lat, ring_lons, ring_lats, state, kind) =
+    _Node(id, name, osm_feature_id, ga_guid, lon, lat, ring_lons, ring_lats, state, kind, Float64[])
 
 """
     _SubstationIndex(nodes::Vector{_Node}, ids = eachindex(nodes))
@@ -367,7 +371,7 @@ function _SubstationIndex(nodes::Vector{_Node}, ids = eachindex(nodes))
 end
 
 """
-    _nearest_node(index::_SubstationIndex, lon, lat; ring_km, point_km) -> Tuple{Int, Float64}
+    _nearest_node(index::_SubstationIndex, lon, lat; ring_km, point_km, accept = i -> true) -> Tuple{Int, Float64}
 
 Nearest indexed substation to a point. A substation with a ring counts when the point is within
 `ring_km` of the ring (zero inside); one without a ring counts when within `point_km`.
@@ -377,16 +381,19 @@ Nearest indexed substation to a point. A substation with a ring counts when the 
 - `lon`, `lat`: query point in degrees.
 - `ring_km`: tolerance around rings.
 - `point_km`: tolerance around point substations.
+- `accept`: predicate on node positions; others are skipped.
 
 # Returns
 - `Tuple{Int, Float64}` of the node position and its distance in km; `(0, Inf)` when none.
 """
 function _nearest_node(
-        index::_SubstationIndex, lon::Real, lat::Real; ring_km::Real, point_km::Real
+        index::_SubstationIndex, lon::Real, lat::Real; ring_km::Real, point_km::Real,
+        accept = i -> true,
     )::Tuple{Int, Float64}
     best = Inf
     best_i = 0
     for i in _candidates(index.grid, lon, lat, max(ring_km, point_km))
+        accept(i) || continue
         n = index.nodes[i]
         has_ring = length(n.ring_lons) >= 3
         d = has_ring ? _point_ring_distance_km(lon, lat, n.ring_lons, n.ring_lats) :
@@ -399,7 +406,8 @@ end
 """
     _read_substation_nodes(frame::DataFrame) -> Vector{_Node}
 
-Substation nodes from `OSM_SUBSTATION` rows; `substation=converter` gives kind `converter`.
+Substation nodes from `OSM_SUBSTATION` rows, with their tagged voltages; `substation=converter`
+gives kind `converter`.
 
 # Arguments
 - `frame`: the `OSM_SUBSTATION` rows.
@@ -412,7 +420,7 @@ function _read_substation_nodes(frame::DataFrame)::Vector{_Node}
     nrow(frame) == 0 && return nodes
     cols = Dict(
         c => _raw_column(frame, c) for c in
-            ("feature_id", "name", "substation", "lon", "lat", "ring_lons", "ring_lats", "state")
+            ("feature_id", "name", "substation", "voltage", "lon", "lat", "ring_lons", "ring_lats", "state")
     )
     for r in 1:nrow(frame)
         lon = _number(cols["lon"][r])
@@ -424,7 +432,13 @@ function _read_substation_nodes(frame::DataFrame)::Vector{_Node}
         rl = _float_list(cols["ring_lons"][r])
         ra = _float_list(cols["ring_lats"][r])
         length(rl) == length(ra) || (rl = Float64[]; ra = Float64[])
-        push!(nodes, _Node(id, _text(cols["name"][r]), id, missing, lon, lat, rl, ra, _text(cols["state"][r]), kind))
+        push!(
+            nodes,
+            _Node(
+                id, _text(cols["name"][r]), id, missing, lon, lat, rl, ra, _text(cols["state"][r]),
+                kind, _parse_voltages(cols["voltage"][r]),
+            ),
+        )
     end
     return nodes
 end
@@ -583,7 +597,10 @@ end
 
 Assign each way vertex to a node: a substation (within 50 m of its ring, or 100 m of a point
 substation) or a junction (a way end, or an OSM node shared by two ways that ends one of them,
-outside any substation). Junction nodes are appended to `nodes` with id `J<osm node id>`.
+outside any substation). A way end goes to the nearest substation; an interior vertex only to one
+that operates at the way's voltage, by its `voltage` tag or because a way of that voltage ends in
+it, so a line passing over a lower-voltage substation is not cut there. Junction nodes are
+appended to `nodes` with id `J<osm node id>`.
 
 # Arguments
 - `nodes`: node vector, extended with junctions.
@@ -597,16 +614,27 @@ function _label_vertices!(
         nodes::Vector{_Node}, ways::Vector{_Way}, index::_SubstationIndex
     )::Vector{Vector{Int}}
     shared = _shared_node_ids(ways)
+    near(lon, lat; accept = i -> true) = first(
+        _nearest_node(
+            index, lon, lat;
+            ring_km = _GRID_RING_BUFFER_KM, point_km = _GRID_POINT_RADIUS_KM, accept,
+        )
+    )
+    ending = Set{Tuple{Int, Float64}}()
+    for way in ways, i in (1, length(way.lons))
+        s = near(way.lons[i], way.lats[i])
+        s == 0 || push!(ending, (s, way.voltage_kv))
+    end
     junctions = Dict{Int64, Int}()
     labels = Vector{Vector{Int}}(undef, length(ways))
     for (w, way) in enumerate(ways)
         n = length(way.lons)
         lab = zeros(Int, n)
+        kv = way.voltage_kv
+        operates(s) = kv in nodes[s].voltages || (s, kv) in ending
         for i in 1:n
-            s = _nearest_node(
-                index, way.lons[i], way.lats[i];
-                ring_km = _GRID_RING_BUFFER_KM, point_km = _GRID_POINT_RADIUS_KM,
-            )[1]
+            s = i == 1 || i == n ? near(way.lons[i], way.lats[i]) :
+                near(way.lons[i], way.lats[i]; accept = operates)
             if s != 0
                 lab[i] = s
             elseif i == 1 || i == n || way.node_ids[i] in shared

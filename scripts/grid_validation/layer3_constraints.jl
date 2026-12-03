@@ -138,13 +138,17 @@ function load_inputs()
 end
 
 """Bus indices of the substations whose name is within 0.1 of the best match to `name`: in `region` first, then in
-any region, then with direction words dropped from `name`."""
+any region, then with direction words dropped from `name`. A name no substation matches (a wind or solar farm's
+switchyard, or the tee it connects at) falls back to the buses of the placed units of the best-matching station."""
 function buses_named(inputs, name, region)
     subs = inputs.substations
     for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (false, true)
         isempty(query) && continue
+        tokens = Set(AEM._name_tokens(query))
+        # A name holding every word of the query ("Mullumbimby" in a converter's long name) also matches.
+        score(n) = max(AEM._name_similarity(query, n), !isempty(tokens) && tokens ⊆ Set(AEM._name_tokens(n)) ? 0.9 : 0.0)
         scored = [
-            (AEM._name_similarity(query, r.name), r.substation_id) for r in eachrow(subs)
+            (score(r.name), r.substation_id) for r in eachrow(subs)
                 if !ismissing(r.name) && (anywhere || r.region == region)
         ]
         filter!(t -> t[1] >= 0.5, scored)
@@ -152,6 +156,20 @@ function buses_named(inputs, name, region)
         best = maximum(first, scored)
         set = Set(id for (sc, id) in scored if sc >= best - 0.1)
         return [i for (i, s) in enumerate(inputs.buses.substation_id) if s in set]
+    end
+    for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))])
+        isempty(query) && continue
+        tokens = Set(AEM._name_tokens(query))
+        score(n) = max(AEM._name_similarity(query, n), !isempty(tokens) && tokens ⊆ Set(AEM._name_tokens(n)) ? 0.9 : 0.0)
+        scored = [
+            (score(u.STATIONNAME), u.DUID) for u in eachrow(inputs.units)
+                if !ismissing(u.STATIONNAME) && u.REGIONID == region && haskey(inputs.bus_of, u.DUID)
+        ]
+        filter!(t -> t[1] >= 0.5, scored)
+        isempty(scored) && continue
+        best = maximum(first, scored)
+        index_of = Dict(id => i for (i, id) in enumerate(inputs.buses.bus_id))
+        return unique([index_of[inputs.bus_of[d]] for (sc, d) in scored if sc >= best - 0.1])
     end
     return Int[]
 end
@@ -269,8 +287,10 @@ function evaluate(inputs, constraints, factors, v::Variant)
             zk = first(transfer(solvers, n, br[k].f, br[k].t))
             ptdf_mk = (zm[br[k].f] - zm[br[k].t]) / br[m].x
             ptdf_kk = (zk[br[k].f] - zk[br[k].t]) / br[k].x
-            abs(1 - ptdf_kk) < 1.0e-6 && (row(c, "trip islands the network"; m, k); continue)
-            sens = sens .+ (ptdf_mk / (1 - ptdf_kk)) .* (zk ./ br[k].x)
+            # The trip takes out one circuit of the grid branch: a partial outage of a fraction `α` of it.
+            α = 1 / br[k].circuits
+            abs(1 - α * ptdf_kk) < 1.0e-6 && (row(c, "trip islands the network"; m, k); continue)
+            sens = sens .+ (α * ptdf_mk / (1 - α * ptdf_kk)) .* (zk ./ br[k].x)
         end
         model, actual, cps = Float64[], Float64[], String[]
         for f in eachrow(filter(:genconid => ==(c.genconid), factors))

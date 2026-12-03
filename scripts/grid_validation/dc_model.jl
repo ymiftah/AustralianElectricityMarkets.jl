@@ -23,19 +23,19 @@ end
 function branches(inputs, v::Variant)
     idx = Dict(b => i for (i, b) in enumerate(inputs.buses.bus_id))
     region = inputs.buses.region
-    out = NamedTuple{(:f, :t, :x, :kv, :label), Tuple{Int, Int, Float64, Float64, String}}[]
+    out = NamedTuple{(:f, :t, :x, :kv, :label, :circuits), Tuple{Int, Int, Float64, Float64, String, Int}}[]
     for l in eachrow(inputs.lines)
         l.voltage_kv < v.min_line_kv && continue
         l.line_id in v.open_lines && continue
         f, t = idx[l.from_bus], idx[l.to_bus]
         region[f] != region[t] && l.voltage_kv < v.open_border_kv && continue
         x = l.x_pu * get(v.x_scale, l.voltage_kv, 1.0)
-        x > 0 && push!(out, (; f, t, x, kv = l.voltage_kv, label = l.line_id))
+        x > 0 && push!(out, (; f, t, x, kv = l.voltage_kv, label = l.line_id, circuits = Int(l.circuits)))
     end
     for tr in eachrow(inputs.transformers)
         f, t = idx[tr.from_bus], idx[tr.to_bus]
         x = tr.x_pu * v.transformer_scale
-        x > 0 && push!(out, (; f, t, x, kv = tr.primary_kv, label = tr.transformer_id))
+        x > 0 && push!(out, (; f, t, x, kv = tr.primary_kv, label = tr.transformer_id, circuits = 1))
     end
     return out
 end

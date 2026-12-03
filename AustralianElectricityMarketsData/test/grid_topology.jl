@@ -28,10 +28,10 @@ const _GT_STR = Union{Missing, String}
 _gt_ring(lon, lat, h = 0.001) =
     ([lon - h, lon + h, lon + h, lon - h, lon - h], [lat - h, lat - h, lat + h, lat + h, lat - h])
 
-function _gt_substation(id, name, lon, lat, state; ring = true, kind = "transmission")
+function _gt_substation(id, name, lon, lat, state; ring = true, kind = "transmission", voltage = missing)
     rl, ra = ring ? _gt_ring(lon, lat) : (Float64[], Float64[])
     return (
-        feature_id = id, name = name, ref = missing, operator = missing, voltage = missing,
+        feature_id = id, name = name, ref = missing, operator = missing, voltage = voltage,
         substation = kind, lon = lon, lat = lat, ring_lons = rl, ring_lats = ra, state = state,
     )
 end
@@ -489,5 +489,38 @@ end
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
     _G.build_network!(db)
     @test only(_gt_query(db, "SELECT circuits FROM NETWORK_LINE").circuits) == 1
+    DBInterface.close!(db)
+end
+
+@testset "grid line passing over a substation of another voltage" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; voltage = "220000"),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "NSW"; voltage = "220000"),
+        _gt_substation("z1", "Zone", 150.1, -33.0, "NSW"; kind = "distribution", voltage = "66000;22000"),
+        _gt_substation("n3", "Raven", 150.0, -33.5, "NSW"),
+        _gt_substation("u1", "Untagged", 150.1, -33.5, "NSW"),
+        _gt_substation("n4", "Sparrow", 150.2, -33.5, "NSW"),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        # passes over the 66/22 kV zone substation: not cut there
+        _gt_way(1, [101, 102, 103], [150.0, 150.1, 150.2], [-33.0, -33.0, -33.0]; voltage = "220000"),
+        # passes through an untagged substation where another 220 kV way ends: cut there
+        _gt_way(2, [201, 202, 203], [150.0, 150.1, 150.2], [-33.5, -33.5, -33.5]; voltage = "220000"),
+        _gt_way(3, [301, 302], [150.1, 150.2], [-33.5, -33.0]; voltage = "220000"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    line = _gt_query(
+        db, """
+        SELECT fb.substation_id f, tb.substation_id t FROM NETWORK_LINE l
+        JOIN NETWORK_BUS fb ON l.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON l.to_bus = tb.bus_id"""
+    )
+    @test Set(Set((r.f, r.t)) for r in eachrow(line)) ==
+        Set([Set(("n1", "n2")), Set(("n3", "u1")), Set(("u1", "n4")), Set(("u1", "n2"))])
     DBInterface.close!(db)
 end
