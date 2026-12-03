@@ -1,5 +1,5 @@
 # Build the open-data grid cache, reading the OpenElectricity API key from `.env`.
-#   julia --project=test scripts/populate_grid.jl [--hive FOLDER] [--force-new] [--refresh-facilities]
+#   julia --project=test scripts/populate_grid.jl [--hive FOLDER] [--env FILE] [--force-new] [--refresh-facilities]
 using AustralianElectricityMarketsData
 using AustralianElectricityMarkets: HiveConfiguration
 using Dates
@@ -37,7 +37,8 @@ function main(args = ARGS)
     isnothing(i) || (hive = args[i + 1])
     config = HiveConfiguration(; hive_location = hive)
 
-    env_file = joinpath(@__DIR__, "..", ".env")
+    j = findfirst(==("--env"), args)
+    env_file = isnothing(j) ? joinpath(@__DIR__, "..", ".env") : args[j + 1]
     key = get(read_dotenv(env_file), "OPENELECTRICITY_API_KEY", "")
     if isempty(key)
         @warn "No OPENELECTRICITY_API_KEY in $(normpath(env_file)); using the published facility snapshot without plant boundaries"

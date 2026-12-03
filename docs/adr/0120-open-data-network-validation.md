@@ -129,10 +129,18 @@ Murray then took a line tee 2 km from its switching station, so buses at junctio
 score 0.1 lower: matched MW rose from 93.0% to 95.7% and fallback MW fell from 5.0% to 2.3%.
 LUCAS2S2, ROWALLAN and STAPYLTON1 (small, with only a tee candidate) moved to the fallback bus.
 
-## Next
+### OpenElectricity API facilities against the nemdb snapshot (2026-12-03)
 
-- Rebuild with an OpenElectricity API key (`scripts/populate_grid.jl --refresh-facilities`) and
-  rerun layer 1b to measure boundary placement.
+The API returns 1,012 located units in 550 facilities (snapshot: 928 in 528); 391 facilities link
+an OSM plant and 339 have a boundary, 337 of them with buses within 15 km. Of 515 facilities in
+both, 294 moved more than 100 m and 44 more than 5 km. On 2025-01-15 the boundary places 86.4% of
+registered MW, fallback MW falls from 2.3% to 1.4%, and 63 units (10.6 GW) change bus. Most moves
+are corrections (Gangarri, Daydream, Rugby Run, Gunning, Gannawarra, Goyder South leave the
+fallback bus; MacIntyre leaves Warwick for its own substation; thermal stations reach their own
+switchyards). Regressions: Port Augusta Renewable Energy Park and Canunda go to the fallback bus,
+and Traralgon network support station lands at Newport.
+
+## Next
 - Unit placement: connection-point names from AEMO's MLF publication (TNI to substation) would
   place the remaining farms and the Snowy units without coordinates or a usable postcode.
 
