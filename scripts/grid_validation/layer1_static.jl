@@ -15,7 +15,7 @@ active(df) = filter(r -> coalesce(r.VALIDTO, "9999") >= Dates.format(MONTH, date
 
 # AEMO abbreviations expanded before token matching.
 const ABBREVIATIONS = Dict("mt" => "mount", "pt" => "port", "nth" => "north", "sth" => "south", "st" => "saint", "ck" => "creek", "jct" => "junction", "hts" => "heights", "pk" => "park", "is" => "island")
-expand(name) = ismissing(name) ? missing : join((get(ABBREVIATIONS, w, w) for w in split(lowercase(replace(String(name), r"[0-9]+\s*kv"i => " ", r"\bps\b"i => " "))) ), " ")
+expand(name) = ismissing(name) ? missing : join((get(ABBREVIATIONS, w, w) for w in split(lowercase(replace(String(name), r"[0-9]+\s*kv"i => " ", r"\bps\b"i => " ")))), " ")
 
 function aemo_inventory()
     subs = active(mmsdm_table("NETWORK_SUBSTATIONDETAIL", MONTH))
@@ -90,8 +90,8 @@ function main()
         push!(get!(bus_of, (r.substation_id, r.voltage_kv), Int[]), r.bus_id)
     end
     named = Dict(zip(grid_subs.substation_id, .!ismissing.(grid_subs.name)))
-voltages_at = Dict(k => length(unique(g.voltage_kv)) for (k, g) in pairs(groupby(buses, :substation_id)))
-passable = Dict(r.bus_id => r.kind == "junction" || (!named[r.substation_id] && voltages_at[(substation_id = r.substation_id,)] == 1) for r in eachrow(buses))
+    voltages_at = Dict(k => length(unique(g.voltage_kv)) for (k, g) in pairs(groupby(buses, :substation_id)))
+    passable = Dict(r.bus_id => r.kind == "junction" || (!named[r.substation_id] && voltages_at[(substation_id = r.substation_id,)] == 1) for r in eachrow(buses))
     region_of = Dict(zip(buses.bus_id, buses.region))
     adjacency = Dict{Int, Vector{Tuple{Int, NamedTuple}}}()
     for l in eachrow(lines)

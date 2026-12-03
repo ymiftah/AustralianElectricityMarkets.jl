@@ -44,6 +44,35 @@ using Logging
         @test_throws ArgumentError unit_bus_map(db, units; overrides = empty_overrides)
     end
 
+    @testset "unit_bus_map by station postcode" begin
+        @test isempty(read_grid_postcode_buses(db))
+        grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")
+        grid = DuckDB.DB(grid_path)
+        # Postcode 3000 holds the Moorabool (bus 6) and Sydney West (bus 1) 330 kV buses.
+        DuckDB.execute(
+            grid, "CREATE TABLE POSTCODE_BUS AS SELECT * FROM (VALUES ('3000', 6, 0.0), ('3000', 1, 0.0)) t(postcode, bus_id, distance_km)",
+        )
+        DuckDB.close(grid)
+        try
+            @test nrow(read_grid_postcode_buses(db)) == 2
+            units = read_units(db, date_range)
+            units.STATIONNAME = [d == "PUMP1" ? "Moorabool Pumping" : s for (d, s) in zip(units.DUID, units.STATIONNAME)]
+            by_duid = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, units; overrides)))
+            # PUMP1 has no coordinates; its postcode area and name locate it.
+            @test (by_duid["PUMP1"].method, by_duid["PUMP1"].bus_name) == ("postcode", "s4_330kV")
+            # WDR1 shares the postcode but no name with a substation in it, so it stays on the fallback bus.
+            @test by_duid["WDR1"].method == "fallback"
+            # Coordinates take precedence over the postcode.
+            @test by_duid["ER01"].method == "matched"
+            units.POSTCODE = [d == "PUMP1" ? "COOMA" : p for (d, p) in zip(units.DUID, units.POSTCODE)]
+            @test only(filter(:DUID => ==("PUMP1"), unit_bus_map(db, units; overrides))).method == "fallback"
+        finally
+            grid = DuckDB.DB(grid_path)
+            DuckDB.execute(grid, "DROP TABLE POSTCODE_BUS")
+            DuckDB.close(grid)
+        end
+    end
+
     sys = with_logger(NullLogger()) do
         nem_system(db, NodalNetworkConfiguration(; overrides); date_range)
     end

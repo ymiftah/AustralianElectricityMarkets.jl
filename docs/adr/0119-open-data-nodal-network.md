@@ -49,7 +49,10 @@ Accepted. Adds network configurations next to the regional and NEMDE ones; does 
   for all circuits; the configuration applies a security factor of 0.7 by default, as
   PyPSA-Eur does for N-1. HVDC limits come from the NEMWEB interconnector limits.
 - Units are placed by OpenElectricity coordinates, voltage level and name similarity, with a
-  committed override file for the cases the score cannot settle. Demand is regional demand
+  committed override file for the cases the score cannot settle. A unit without coordinates
+  is located by its MMS `STATION` postcode, joined to ABS postcode areas in the grid cache;
+  since many station postcodes are a head-office address, a candidate in the area must also
+  share the station's name (findings in [0120](0120-open-data-network-validation.md)). Demand is regional demand
   times per-bus participation weights; the first weights are a transformer-capacity proxy,
   to be replaced by AEMO's connection point forecasts.
 - Loss factors stay attached to units and are unused: a nodal model computes its own flows.

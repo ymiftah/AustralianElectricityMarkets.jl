@@ -53,7 +53,42 @@ layer is a script under `scripts/grid_validation/` that writes a report to
   275 kV and above and on 87% at 132 kV, but only on 48% at 220 kV. The 220 kV table rating
   and circuit inference (mostly VIC and TAS) are the first parameters to revise.
 
+### Layer 1b: unit placement and the MMS station postcode (`layer1b_units.jl`, 2025-01-15)
+
+- The MMS `STATION` table gives every station an address and `POSTCODE`. 920 of 1,012 DUIDs
+  reach a four-digit postcode through `DUDETAILSUMMARY.STATIONID`; the rest carry a town name
+  (all Snowy Hydro stations, Murray and Tumut, list "COOMA") or nothing.
+- The grid cache joins the 2,221 ABS ASGS 2021 postcode areas (POA, CC BY 4.0) of the NEM states
+  to the network: `POSTCODE_BUS` lists each bus within 15 km of an area, with distance zero
+  inside it (105,109 rows; 6,181 of 6,201 buses lie inside an area). The download is 4.4 MiB of
+  boundaries simplified to about 200 m.
+- The postcode is often not the site. Of 479 units with both OpenElectricity coordinates and a
+  postcode, 86% lie within the area's equivalent radius plus 15 km; the others are head-office
+  addresses (Townsville GT under 4000 Brisbane, Snuggery and Port Lincoln under 5000 Adelaide,
+  Bayswater under 2140 Homebush, Basslink under 3000 Melbourne). In each case checked the
+  coordinates are right, so coordinates stay the primary source and the postcode only locates
+  units without them.
+- Used alone (area and voltage), the postcode placed BLNKTAS on a Melbourne CBD bus and
+  demand-response aggregates on CBD buses. A postcode candidate must therefore also share
+  words or trigrams with the station name. With that rule the postcode places 4 units
+  (Hastings and the Portland smelter, 492 MW), and no CBD placements remain. The smelter then
+  moves to an override (below), leaving the three Hastings units (42 MW).
+- Postcode areas are large (median equivalent radius 17 km, median 6 buses inside), so the
+  distance term earns half its weight for a postcode location.
+- Placement after the change and the overrides: 93.0% of registered MW by coordinates, 1.9% by
+  override, 0.1% by postcode and 5.0% on the fallback bus. 67 of the 96 units with a postcode but no coordinates still fall back,
+  mostly because no substation in the area shares their name. The fallbacks are farms whose
+  private connection runs beyond 15 km (Goyder South, Daydream, Gangarri, Kaban), and the
+  Snowy and Murray units with "COOMA" as postcode.
+- Three overrides are committed: APD01 to the Alcoa Portland 500 kV switchyard (the postcode
+  finds Portland, but the 66 kV zone substation wins on name), and BLNKVIC and BLNKTAS to the
+  Loy Yang and George Town converters. Override bus names are OSM way ids, so a snapshot that
+  splits or renumbers a way makes the override loader throw rather than misplace the unit.
+
 ## Next
+
+- Unit placement: connection-point names from AEMO's MLF publication (TNI to substation) would
+  place the remaining farms and the Snowy units without coordinates or a usable postcode.
 
 - Layer 2: DC flow replay with `DISPATCHLOAD` injections at mapped buses, DC links fixed to
   metered flows, region-boundary flows against `METEREDMWFLOW`.

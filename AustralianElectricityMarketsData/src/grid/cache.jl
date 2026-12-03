@@ -30,18 +30,19 @@ end
 """
     populate_grid(config::HiveConfiguration; states = NEM_STATES, force_new = false,
         fetch = (overpass = _download_overpass, ga = _download_ga_layer,
-                 facilities = _download_facilities)) -> String
+                 facilities = _download_facilities, postcodes = _download_postcodes)) -> String
 
-Download the OpenStreetMap, Geoscience Australia and OpenElectricity inputs into
+Download the OpenStreetMap, Geoscience Australia, OpenElectricity and ABS postcode inputs into
 `<hive_location>/GRID/<snapshot>/raw/` and build the grid cache from them. The snapshot is the
-date of the first Overpass answer's `timestamp_osm_base`. Geoscience Australia and
-OpenElectricity are optional: a failed download is logged and the build continues without it.
+date of the first Overpass answer's `timestamp_osm_base`. Geoscience Australia, OpenElectricity
+and the postcode areas are optional: a failed download is logged and the build continues without it.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
 - `states`: NEM states to query, the first one first.
 - `force_new`: download and rebuild even when the snapshot database exists.
-- `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)` and `facilities(dest)`;
+- `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)`, `facilities(dest)` and
+  `postcodes(dest)`, the last optional;
   injectable for tests.
 
 # Returns
@@ -53,7 +54,7 @@ function populate_grid(
         force_new::Bool = false,
         fetch = (
             overpass = _download_overpass, ga = _download_ga_layer,
-            facilities = _download_facilities,
+            facilities = _download_facilities, postcodes = _download_postcodes,
         ),
     )::String
     root = AustralianElectricityMarketsCache.grid_root(config)
@@ -88,6 +89,15 @@ function populate_grid(
             @warn "OpenElectricity facilities unavailable; building without them" exception = err
             rm(joinpath(staging, "facilities_nem.parquet"); force = true)
         end
+        if hasproperty(fetch, :postcodes)
+            try
+                fetch.postcodes(joinpath(staging, "postcodes.geojson"))
+            catch err
+                err isa InterruptException && rethrow()
+                @warn "ABS postcode areas unavailable; building without them" exception = err
+                rm(joinpath(staging, "postcodes.geojson"); force = true)
+            end
+        end
         raw_dir = joinpath(dirname(target), "raw")
         mkpath(dirname(target))
         rm(raw_dir; recursive = true, force = true)
@@ -120,13 +130,13 @@ end
         min_voltage_kv = 66.0, force_new = false) -> String
 
 Build the grid cache database of `snapshot` from the raw downloads in `raw_dir`
-(`osm_<STATE>.json`, `ga_<layer>.geojson`, `facilities_nem.parquet`): write the raw tables,
-then the network and load participation tables. The database is built beside its target and
-renamed into place.
+(`osm_<STATE>.json`, `ga_<layer>.geojson`, `facilities_nem.parquet`, `postcodes.geojson`): write
+the raw tables, then the network, load participation and postcode tables. The database is built
+beside its target and renamed into place.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
-- `raw_dir`: directory holding the raw downloads; GA and facility files may be absent.
+- `raw_dir`: directory holding the raw downloads; GA, facility and postcode files may be absent.
 - `snapshot`: snapshot date naming the database.
 - `min_voltage_kv`: lines below this voltage are left out of the network.
 - `force_new`: rebuild even when the database exists.
@@ -308,6 +318,7 @@ function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_vo
             _write_oe_facility!(conn, raw_dir)
             build_network!(db; min_voltage_kv)
             build_load_participation!(db)
+            build_postcode_buses!(db, raw_dir)
             _validate_grid_tables(conn, path)
         finally
             DuckDB.disconnect(conn)

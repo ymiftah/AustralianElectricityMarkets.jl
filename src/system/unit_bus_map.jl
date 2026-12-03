@@ -5,6 +5,9 @@ const UNIT_BUS_MAX_DISTANCE_KM = 15.0
 const UNIT_BUS_ACCEPT_SCORE = 0.4
 const _UNIT_BUS_WEIGHTS = (distance = 0.5, name = 0.3, voltage = 0.2)
 
+# Share of the distance weight a candidate earns when the unit is located by its station postcode only.
+const UNIT_BUS_POSTCODE_DISTANCE_CREDIT = 0.5
+
 # Words that carry no identity in a station or substation name.
 const _NAME_STOPWORDS = Set(
     [
@@ -72,20 +75,23 @@ bus. Otherwise the candidates are the buses of any region within $(Int(UNIT_BUS_
 OpenElectricity coordinates (a unit without them takes those of a unit at the same connection point, else
 at the same station), scored as `0.5` distance (linear to zero at the limit) plus `0.3` name
 similarity of the station and substation names (Jaccard index of words or letter trigrams) plus `0.2`
-voltage match with `VOLTLEVEL` (weights renormalised without it). The best candidate wins when its score is
-at least $UNIT_BUS_ACCEPT_SCORE. Any other unit goes to the highest-voltage, best-connected bus of its
-region, and one warning reports how many did.
+voltage match with `VOLTLEVEL` (weights renormalised without it). A unit with no coordinates but a station
+`POSTCODE` takes as candidates the buses within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km of that ABS postcode area
+whose substation name shares words or trigrams with the station name, the distance term (zero inside the area) earning $(UNIT_BUS_POSTCODE_DISTANCE_CREDIT) of its weight and ties
+going to the best-connected bus. The best candidate wins when its score is at least $UNIT_BUS_ACCEPT_SCORE.
+Any other unit goes to the highest-voltage, best-connected bus of its region, and one warning reports how
+many did.
 
 # Arguments
 - `db::AEMDB`: an `AEMDB` connection.
 - `units::DataFrame`: units as returned by [`read_units`](@ref); `DUID` and `REGIONID` are required and
-  `STATIONNAME` and `VOLTLEVEL` are used when present.
+  `STATIONNAME`, `VOLTLEVEL`, `POSTCODE`, `CONNECTIONPOINTID` and `STATIONID` are used when present.
 - `snapshot::Union{Nothing, Date}`: grid cache snapshot; the latest one when `nothing`.
 - `overrides::AbstractString`: path of a `DUID,bus_name,note` CSV; a missing file means no overrides.
 
 # Returns
 A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score` and `method` (`"override"`,
-`"matched"` or `"fallback"`).
+`"matched"`, `"postcode"` or `"fallback"`).
 """
 function unit_bus_map(
         db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing,
@@ -106,12 +112,18 @@ function unit_bus_map(
         get!(facility_at, String(r.unit_code), (Float64(r.lon), Float64(r.lat)))
     end
     _borrow_sibling_coordinates!(facility_at, units)
+    near_postcode = Dict{String, Vector{Tuple{Int, Float64}}}()
+    for r in eachrow(read_grid_postcode_buses(db; snapshot))
+        push!(get!(near_postcode, String(r.postcode), Tuple{Int, Float64}[]), (Int(r.bus_id), Float64(r.distance_km)))
+    end
+    bus_row = Dict(b => i for (i, b) in enumerate(buses.bus_id))
+    postcode = hasproperty(units, :POSTCODE) ? units.POSTCODE : fill(missing, nrow(units))
     by_region = Dict(String(only(unique(g.region))) => g for g in groupby(buses, :region))
     stationname = hasproperty(units, :STATIONNAME) ? units.STATIONNAME : fill(missing, nrow(units))
     voltlevel = hasproperty(units, :VOLTLEVEL) ? units.VOLTLEVEL : fill(missing, nrow(units))
     rows = NamedTuple{(:DUID, :bus_name, :score, :method), Tuple{String, String, Float64, String}}[]
     seen = Set{String}()
-    for (duid, region, station, volt) in zip(units.DUID, units.REGIONID, stationname, voltlevel)
+    for (duid, region, station, volt, code) in zip(units.DUID, units.REGIONID, stationname, voltlevel, postcode)
         duid = String(duid)
         duid in seen && continue
         push!(seen, duid)
@@ -121,6 +133,7 @@ function unit_bus_map(
         end
         regional = get(by_region, String(coalesce(region, "")), buses)
         best_bus, best_score, best_key = "", -Inf, (-Inf, -Inf, 0)
+        method = "matched"
         if haskey(facility_at, duid)
             lon, lat = facility_at[duid]
             # Market regions do not follow state borders (Murray is in NSW but VIC1), so every bus is a candidate.
@@ -132,9 +145,24 @@ function unit_bus_map(
                 key > best_key || continue
                 best_bus, best_score, best_key = b.bus_name, score, key
             end
+        elseif haskey(near_postcode, _postcode_key(code))
+            method = "postcode"
+            for (bus_id, d) in near_postcode[_postcode_key(code)]
+                b = buses[bus_row[bus_id], :]
+                substation = get(substation_names, b.substation_id, missing)
+                # Station postcodes are often a head-office address, so the name must corroborate the area.
+                _name_similarity(station, substation) > 0 || continue
+                score = _unit_bus_score(
+                    d, station, substation, volt, b.voltage_kv;
+                    distance_credit = UNIT_BUS_POSTCODE_DISTANCE_CREDIT,
+                )
+                key = (score, b.voltage_kv, get(degrees, b.bus_id, 0))
+                key > best_key || continue
+                best_bus, best_score, best_key = b.bus_name, score, key
+            end
         end
         if best_score >= UNIT_BUS_ACCEPT_SCORE
-            push!(rows, (; DUID = duid, bus_name = best_bus, score = best_score, method = "matched"))
+            push!(rows, (; DUID = duid, bus_name = best_bus, score = best_score, method))
         else
             push!(rows, (; DUID = duid, bus_name = _main_bus(regional, degrees), score = 0.0, method = "fallback"))
         end
@@ -161,10 +189,18 @@ function _borrow_sibling_coordinates!(facility_at::Dict{String, Tuple{Float64, F
     return
 end
 
+# Four-digit postcode string, or "" for a missing or malformed one (some stations list a town instead).
+function _postcode_key(code)::String
+    ismissing(code) && return ""
+    text = strip(string(code))
+    return occursin(r"^\d{4}$", text) ? String(text) : ""
+end
+
 # Weighted score in [0, 1] of a candidate bus at `distance` km; voltage is left out when either side is unknown.
-function _unit_bus_score(distance, station, substation, unit_kv, bus_kv)::Float64
+function _unit_bus_score(distance, station, substation, unit_kv, bus_kv; distance_credit = 1.0)::Float64
     w = _UNIT_BUS_WEIGHTS
-    total = w.distance * max(0.0, 1 - distance / UNIT_BUS_MAX_DISTANCE_KM) + w.name * _name_similarity(station, substation)
+    total = w.distance * distance_credit * max(0.0, 1 - distance / UNIT_BUS_MAX_DISTANCE_KM) +
+        w.name * _name_similarity(station, substation)
     weight = w.distance + w.name
     kv = unit_kv isa AbstractString ? tryparse(Float64, unit_kv) : unit_kv
     if kv isa Real && kv > 0 && bus_kv > 0

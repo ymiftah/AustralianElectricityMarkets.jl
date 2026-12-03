@@ -256,3 +256,64 @@ end
         @test_skip isdefined(AEMData, :build_network!)
     end
 end
+
+@testset "postcode areas" begin
+    @test AEMData._percent_encode("a b='c'") == "a%20b%3D%27c%27"
+    urls = String[]
+    feature(i) = """{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"properties":{"poa_code_2021":"$(2000 + i)"}}"""
+    fake_get = function (url; kwargs...)
+        push!(urls, url)
+        count = length(urls) == 1 ? AEMData.POSTCODE_PAGE_SIZE : 2
+        body = """{"type":"FeatureCollection","features":[""" * join((feature(i) for i in 1:count), ",") * "]}"
+        return (status = 200, body = Vector{UInt8}(body))
+    end
+    mktempdir() do dir
+        dest = AEMData._download_postcodes(joinpath(dir, "postcodes.geojson"); http_get = fake_get)
+        @test length(AEMData.JSON3.read(read(dest)).features) == AEMData.POSTCODE_PAGE_SIZE + 2
+    end
+    @test length(urls) == 2
+    @test startswith(urls[1], "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/POA/MapServer/0/query?where=")
+    @test occursin("POA_CODE_2021%20%3E%3D%20%272000%27", urls[1])
+    @test occursin("resultOffset=2000", urls[2]) && occursin("f=geojson", urls[1])
+    refused = (url; kwargs...) -> (status = 500, body = UInt8[])
+    mktempdir() do dir
+        @test_throws AEMData.MissingDataError AEMData._download_postcodes(joinpath(dir, "x"); http_get = refused)
+    end
+
+    mktempdir() do dir
+        # 2000: a one-degree square. 3000: a square with a hole, plus a second, distant part.
+        write(
+            joinpath(dir, "postcodes.geojson"),
+            """{"type":"FeatureCollection","features":[
+            {"type":"Feature","properties":{"POA_CODE_2021":"2000"},"geometry":{"type":"Polygon",
+             "coordinates":[[[150,-34],[151,-34],[151,-33],[150,-33],[150,-34]]]}},
+            {"type":"Feature","properties":{"POA_CODE_2021":"3000"},"geometry":{"type":"MultiPolygon",
+             "coordinates":[[[[144,-38],[145,-38],[145,-37],[144,-37],[144,-38]],
+                             [[144.4,-37.6],[144.6,-37.6],[144.6,-37.4],[144.4,-37.4],[144.4,-37.6]]],
+                            [[[140,-38],[140.1,-38],[140.1,-37.9],[140,-38]]]]}}]}""",
+        )
+        db = DuckDB.DB()
+        DuckDB.execute(
+            db, "CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES (1, 150.5, -33.5), (2, 151.05, -33.5), " *
+                "(3, 152.5, -33.5), (4, 144.5, -37.5), (5, 144.2, -37.2)) t(bus_id, lon, lat)",
+        )
+        AEMData.build_postcode_buses!(db, dir)
+        areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
+        @test areas.postcode == ["2000", "3000"]
+        @test isapprox(areas.area_km2[1], 111.2 * 111.2 * cosd(33.5); rtol = 0.02)
+        @test isapprox(areas.lon[1], 150.5; atol = 0.01) && isapprox(areas.lat[1], -33.5; atol = 0.01)
+        links = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_BUS ORDER BY postcode, bus_id"))
+        @test collect(zip(links.postcode, links.bus_id)) == [("2000", 1), ("2000", 2), ("3000", 4), ("3000", 5)]
+        @test links.distance_km[1] == 0.0 && links.distance_km[4] == 0.0
+        @test isapprox(links.distance_km[2], 0.05 * 111.2 * cosd(33.5); rtol = 0.02)
+        # Bus 4 sits in the hole of 3000: its distance is to the hole's edge, not zero.
+        @test isapprox(links.distance_km[3], 0.1 * 111.2 * cosd(37.5); rtol = 0.03)
+
+        empty_dir = mktempdir()
+        AEMData.build_postcode_buses!(db, empty_dir)
+        @test only(DataFrame(DuckDB.execute(db, "SELECT count(*) AS n FROM POSTCODE_BUS")).n) == 0
+        described = DataFrame(DuckDB.execute(db, "DESCRIBE POSTCODE_AREA"))
+        @test String.(described.column_name) == ["postcode", "lon", "lat", "area_km2"]
+        DBInterface.close!(db)
+    end
+end
