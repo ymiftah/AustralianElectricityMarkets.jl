@@ -686,6 +686,58 @@ function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
 end
 
 """
+    _contract_dc_chains!(segs) -> Int
+
+Merge DC segments that meet at a node touched by no AC segment and by exactly two DC segments
+(overhead, submarine and land sections of one link), whatever their voltage, circuits or cable
+flag. The merged segment takes the highest voltage, the highest circuit count, the summed
+length, the concatenated OSM ids and the first name found; it is a cable when any section is.
+
+# Arguments
+- `segs`: segments, modified in place.
+
+# Returns
+- `Int` number of nodes contracted.
+"""
+function _contract_dc_chains!(segs::Vector{_Seg})::Int
+    adj = _incident_segments(segs)
+    ac_nodes = Set{Int}()
+    for seg in segs
+        seg.alive && !seg.is_dc && push!(ac_nodes, seg.a, seg.b)
+    end
+    contracted = 0
+    for n in sort!([n for (n, inc) in adj if !(n in ac_nodes) && length(inc) == 2])
+        inc = get(adj, n, Int[])
+        length(inc) == 2 || continue
+        s1, s2 = inc
+        s1 != s2 || continue
+        seg1 = segs[s1]
+        seg2 = segs[s2]
+        (seg1.is_dc && seg2.is_dc) || continue
+        x = seg1.a == n ? seg1.b : seg1.a
+        y = seg2.a == n ? seg2.b : seg2.a
+        seg1.a = x
+        seg1.b = y
+        seg1.length_km += seg2.length_km
+        seg1.voltage_kv = max(seg1.voltage_kv, seg2.voltage_kv)
+        seg1.circuits = max(seg1.circuits, seg2.circuits)
+        seg1.is_cable |= seg2.is_cable
+        seg1.osm_ids = unique(vcat(seg1.osm_ids, seg2.osm_ids))
+        ismissing(seg1.name) && (seg1.name = seg2.name)
+        seg2.alive = false
+        delete!(adj, n)
+        if x == y
+            seg1.alive = false
+            filter!(!in((s1, s2)), adj[x])
+        else
+            replace!(adj[y], s2 => s1)
+        end
+        contracted += 1
+    end
+    return contracted
+end
+
+"""
     _snap_dangling!(segs, nodes, index) -> Tuple{Int, Int}
 
 Move each degree-one junction onto the nearest substation within 500 m. Segments left with both
@@ -1020,6 +1072,7 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     added, dropped = _add_ga_lines!(segs, nodes, ways, index, ga_lines, ga_only)
     metric!("ga_lines_added", added)
     metric!("ga_lines_dropped", dropped, "GA line with an end more than 1 km from any substation")
+    _contract_dc_chains!(segs)
     _fill_junction_states!(nodes, segs)
 
     _write_network!(con, nodes, filter(s -> s.alive, segs), report, metric!)

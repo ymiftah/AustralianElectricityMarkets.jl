@@ -365,3 +365,38 @@ end
     @test nrow(_gt_query(db, "SELECT * FROM NETWORK_LINE")) == 9
     DBInterface.close!(db)
 end
+
+@testset "grid DC link chain contraction" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; ring = false),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "NSW"; ring = false),
+        _gt_substation("n3", "Raven", 150.5, -33.0, "TAS"; ring = false),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        _gt_way(1, [101, 102], [150.0, 150.2], [-33.0, -33.0]; voltage = "330000"),
+        # overhead (named), then two cables with other voltages, through two DC-only junctions
+        _gt_way(2, [201, 202], [150.2, 150.3], [-33.0, -33.0]; voltage = "400000", frequency = "0", name = "Basslink"),
+        _gt_way(3, [202, 203], [150.3, 150.4], [-33.0, -33.0]; voltage = "350000", frequency = "0", power = "cable"),
+        _gt_way(4, [203, 204], [150.4, 150.5], [-33.0, -33.0]; voltage = "400000", frequency = "0", power = "cable"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    dclink = _gt_query(db, "SELECT * FROM NETWORK_DCLINK")
+    bus = _gt_query(db, "SELECT * FROM NETWORK_BUS ORDER BY bus_id")
+    @test nrow(dclink) == 1
+    d = only(eachrow(dclink))
+    @test d.name == "Basslink" && d.interconnector_id == "T-V-MNSP1"
+    @test d.voltage_kv == 400.0 && d.rating_mw == 400.0
+    @test d.length_km ≈ _G._haversine_km(150.2, -33.0, 150.3, -33.0) +
+        _G._haversine_km(150.3, -33.0, 150.4, -33.0) + _G._haversine_km(150.4, -33.0, 150.5, -33.0)
+    @test sort(d.osm_ids) == [2, 3, 4]
+    # no DC-only junction buses remain
+    @test sort(bus.substation_id) == ["n1", "n2", "n3"]
+    @test nrow(bus) == 3
+    DBInterface.close!(db)
+end
