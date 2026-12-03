@@ -52,6 +52,8 @@ export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled, is_non
 # NEMDE pipeline stages that `nem_system` runs; public for a custom assembly, not part of the user workflow.
 public attach_mnsp_offers!, set_unit_conditions!, add_nem_constraints!, attach_interconnector_flow_limits!,
     attach_interconnector_losses!, set_build_report!, check_nemde_availability
+# The shipped mock cache that the precompile workloads of this package and its siblings run on.
+public PRECOMPILE_HIVE
 # Market-rule constants: constraint violation penalty factors, the market price cap and the dispatch interval.
 public MARKET_PRICE_CAP_BY_FINANCIAL_YEAR, financial_year_mpc, constraint_cvp_factor,
     UNIT_RAMP_CVP_FACTOR, INTERCONNECTOR_FLOW_CVP_FACTOR, ENERGY_OFFER_CVP_FACTOR, ENERGY_UIGF_CVP_FACTOR,
