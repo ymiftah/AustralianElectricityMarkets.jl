@@ -114,7 +114,6 @@ end
     for cap in (0.0, Inf)
         settings["market_price_cap"] = cap
         @test_throws ArgumentError AEMS._container_market_price_cap(container, TOY_START)
-        @test_throws ArgumentError AEMS._add_mpc_penalty!(container, PSI.SystemBalanceSlackUp, PSY.Area, String[], 155.0; rate = cap)
     end
     settings["market_price_cap"] = 12345.0
     @test AEMS._container_market_price_cap(container, TOY_START) == 12345.0

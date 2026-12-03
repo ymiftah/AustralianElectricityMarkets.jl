@@ -8,19 +8,6 @@ const _UD_IS = PowerSystems.IS
 const _UD_STAMPS = collect(DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 1, 1))
 _ud_series(name) = SingleTimeSeries(; name, data = TimeArray(_UD_STAMPS, collect(1.0:length(_UD_STAMPS))))
 
-_ud_bus() = ACBus(;
-    number = 1, name = "bus", available = true, bustype = ACBusTypes.REF, angle = 0.0,
-    magnitude = 1.0, voltage_limits = (min = 0.9, max = 1.1), base_voltage = 230.0,
-)
-
-function _ud_thermal(name, bus)
-    return ThermalStandard(;
-        name, available = true, status = true, bus, active_power = 50.0, reactive_power = 0.0,
-        rating = 120.0, active_power_limits = (min = 10.0, max = 100.0), reactive_power_limits = nothing,
-        ramp_limits = nothing, operation_cost = ThermalGenerationCost(nothing), base_power = 100.0,
-    )
-end
-
 _ud_registration() = AEM.NEMRegistration(;
     schedule_type = AEM.ScheduleType.SEMI_SCHEDULED, gen_loss_factor = 1, load_loss_factor = 0,
     registered_from = DateTime(2025, 1, 1), registered_until = DateTime(2030, 1, 1),
@@ -47,9 +34,9 @@ end
 
 @testset "Stock devices carry NEM unit data as an attribute" begin
     sys = System(100.0)
-    bus = _ud_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    stock = _ud_thermal("attached", bus)
+    stock = test_thermal("attached", bus)
     add_component!(sys, stock)
 
     @test !AEM.has_nem_unit_data(stock)
@@ -94,9 +81,9 @@ end
 
 @testset "Stock device NEM unit data round-trips through JSON" begin
     sys = System(100.0)
-    bus = _ud_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    stock = _ud_thermal("stock_json", bus)
+    stock = test_thermal("stock_json", bus)
     add_component!(sys, stock)
     for name in ("max_avail", "initial_mw", "agc", "raise_enab")
         add_time_series!(sys, stock, _ud_series(name))

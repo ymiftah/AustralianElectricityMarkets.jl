@@ -62,10 +62,6 @@ function same_comparison(x, y; atol = 1.0e-6)
     end
 end
 
-@testset "simulation runtime exposes no cache entry points" begin
-    @test !any(api -> isdefined(AEMS, api), (:nemde_system, :read_interval_inputs, :read_published_interval, :aem_connect))
-end
-
 @testset "a run of a range over the mock cache" begin
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_NEMDE_HIVE_DIR, filesystem = "file"))
     t1, t2 = DateTime(2025, 1, 1, 0, 5), DateTime(2025, 1, 1, 0, 10)

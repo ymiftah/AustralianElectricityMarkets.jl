@@ -1,21 +1,6 @@
 # NEMDE units of a nem_system build: energy offers, MAXAVAIL, FCAS offers and the series the accessors read.
 const RU_NEMDE_HIVE = nemde_test_hive()
 
-# Reads `source` with the unit `duid` first registered at `stamp`, as NEMWEB has it.
-function _ru_registered_from(source, duid, stamp)
-    t = "TIMESTAMP '$stamp'"
-    steps = [
-        (:DUDETAILSUMMARY, "UPDATE input SET START_DATE = $t WHERE DUID = '$duid'"),
-        (:DUDETAIL, "UPDATE input SET EFFECTIVEDATE = $t WHERE DUID = '$duid'"),
-        (:BIDPEROFFER_D, "DELETE FROM input WHERE DUID = '$duid' AND INTERVAL_DATETIME <= $t"),
-        (:DISPATCHLOAD, "DELETE FROM input WHERE DUID = '$duid' AND SETTLEMENTDATE < $t"),
-    ]
-    for (table, query) in steps
-        source = damaged_cache(source, table, query).config.hive_location
-    end
-    return source
-end
-
 const RU_INTERVAL = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
 const RU_SYS = nemde_test_system(RU_INTERVAL)
 
@@ -51,7 +36,7 @@ end
 end
 
 @testset "a unit registered mid-chunk offers no FCAS where its padded stamps are" begin
-    late_hive = _ru_registered_from(RU_NEMDE_HIVE, "BW02", "2025-01-01 00:10:00")
+    late_hive = registered_from(RU_NEMDE_HIVE, "BW02", "2025-01-01 00:10:00"; keep_boundary = true)
     late = nem_system(
         aem_connect(HiveConfiguration(hive_location = late_hive, filesystem = "file")), NEMDEConfiguration(); date_range = RU_INTERVAL,
     )

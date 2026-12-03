@@ -33,6 +33,26 @@ function nemde_test_system(date_range = DateTime(2025, 1, 1, 0, 5):Minute(5):Dat
     return get!(() -> nem_system(nemde_test_db(), NEMDEConfiguration(); date_range), _NEMDE_FIXTURES, date_range)
 end
 
+# The mock hive with metered Basslink (IC2) flows at 11:55 and 12:00, which the MNSP offers read as starting flows.
+function mnsp_test_hive()
+    return get!(_NEMDE_FIXTURES, :mnsp_hive) do
+        hive = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, hive)
+        rows = DataFrame(
+            SETTLEMENTDATE = repeat([DateTime(2025, 1, 1, 11, 55), DateTime(2025, 1, 1, 12)], 2),
+            INTERCONNECTORID = fill("IC2", 4), METEREDMWFLOW = [125.0, -75.0, -125.0, 75.0],
+            INTERVENTION = [0, 0, 1, 1], MWFLOW = fill(999.0, 4), EXPORTLIMIT = fill(500.0, 4), IMPORTLIMIT = fill(-500.0, 4),
+        )
+        db = DuckDB.DB()
+        DuckDB.register_data_frame(db, rows, "mnsp_flow")
+        file = joinpath(hive, "DISPATCHINTERCONNECTORRES", "archive_month=2025-01", "mnsp.parquet")
+        mkpath(dirname(file))
+        DuckDB.execute(db, "COPY mnsp_flow TO '$file' (FORMAT PARQUET)")
+        DuckDB.close(db)
+        return hive
+    end
+end
+
 # Test groups, in run order: name => (testset title, files). Pass group names as test arguments
 # to run only those, e.g. `Pkg.test(; test_args = ["fcas", "timeseries_setters"])`.
 const TEST_GROUPS = [

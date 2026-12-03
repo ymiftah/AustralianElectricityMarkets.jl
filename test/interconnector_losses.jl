@@ -234,9 +234,8 @@ end
     @test only(diff(corrected)) / 34.0 ≈ loss_segments(model, demand)[1].slope atol = 1.0e-12
 
     # The nonzero demand changes the linear term, but cannot move the zero-flow reference.
-    no_demand_model = curve_model(; c = 1.0)
-    @test loss_curve_vertex_values(no_demand_model, Dict{String, Float64}()) .-
-        loss_curve_vertex_values(no_demand_model, demand) ≈ [0.0003 * 23.0 * 17.0, -0.0003 * 23.0 * 17.0] atol = 1.0e-12
+    @test loss_curve_vertex_values(model, Dict{String, Float64}()) .-
+        loss_curve_vertex_values(model, demand) ≈ [0.0003 * 23.0 * 17.0, -0.0003 * 23.0 * 17.0] atol = 1.0e-12
 
     # Attached models use per-unit values but represent the same physical curve.
     base = 100.0

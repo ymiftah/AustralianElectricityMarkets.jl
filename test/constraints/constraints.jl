@@ -1,8 +1,4 @@
 @testset "Constraint types" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-
     @testset "_pad_to_grid carries the last known value forward" begin
         grid = [DateTime(2025, 1, 1, 0, 5 * i) for i in 0:3]
         rows = DataFrame(SETTLEMENTDATE = [grid[1], grid[3]], RHS = [10.0, 30.0])
@@ -30,11 +26,6 @@
 end
 
 @testset "Constraint readers against mock data" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-    using DataFrames
-
     hive_dir = AEM_TEST_HIVE_DIR
     config = HiveConfiguration(hive_location = hive_dir, filesystem = "file")
     db = aem_connect(config)
@@ -49,7 +40,7 @@ end
         sort!(f_raise6sec_nsw1, :SETTLEMENTDATE)
         # RHS = requirement_mw("RAISE6SEC") + 0.1*i = 50.0 + 0.1*i, i = 0..12 over this range
         @test isapprox(first(f_raise6sec_nsw1.RHS), 50.0; atol = 1.0e-9)
-        @test issorted(f_raise6sec_nsw1.RHS)  # confirms the RHS actually varies per interval
+        @test diff(f_raise6sec_nsw1.RHS) ≈ fill(0.1, nrow(f_raise6sec_nsw1) - 1)
         @test all(==(DateTime(2025, 1, 1)), f_raise6sec_nsw1.GENCONID_EFFECTIVEDATE)
         @test all(==(1), f_raise6sec_nsw1.GENCONID_VERSIONNO)
     end
@@ -256,7 +247,7 @@ end
     @test any(t -> t isa InterconnectorTerm && get_interconnector(t) == "IC1", get_terms(nsw1_raise6sec))
 
     rhs_values = _constraint_series(gc, :rhs)
-    @test issorted(rhs_values)  # RHS = 50.0 + 0.1*i
+    @test diff(rhs_values) ≈ fill(0.1, length(rhs_values) - 1)  # RHS = 50.0 + 0.1*i
 
     @testset "GenericConstraint attaches as a Service, not merely a Component" begin
         # UnitTerm: every term's own device carries the service.
@@ -633,6 +624,7 @@ end
 
     # N_PHANTOM_TEST is `>=` with its only term on PHANTOM1: 0 >= -5 holds, so it cannot bind.
     sys, added, skipped = build_with_rhs(-5.0)
+    vacuous_sys, vacuous_report = sys, AustralianElectricityMarkets.get_build_report(sys)
     @test vname("N_PHANTOM_TEST") ∉ added
     @test skipped[vname("N_PHANTOM_TEST")] == :vacuous_unknown_duid
     @test vname("N_PHANTOM_TEST") in get_dropped_terms(sys).constraint
@@ -671,8 +663,7 @@ end
 
     # A vacuous constraint whose only dropped term is one unit: it fails the check when that unit is registered and
     # passes when it is not.
-    sys, _, _ = build_with_rhs(-5.0)
-    report = AustralianElectricityMarkets.get_build_report(sys)
+    sys, report = vacuous_sys, vacuous_report
     phantom = filter(:constraint => ==(vname("N_PHANTOM_TEST")), report.dropped_terms)
     @test nrow(phantom) == 1
     function check_with_registration(registered::Bool)

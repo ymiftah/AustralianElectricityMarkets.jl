@@ -7,13 +7,12 @@ const _NW_IS = PowerSystems.IS
 const _NW_STAMPS = collect(DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 1, 1))
 _nw_series(name) = SingleTimeSeries(; name, data = TimeArray(_NW_STAMPS, collect(1.0:length(_NW_STAMPS))))
 
-_nw_key(name::String) = _NW_IS.StaticTimeSeriesKey(;
+_nw_static_key(name::String) = _NW_IS.StaticTimeSeriesKey(;
     time_series_type = PowerSystems.SingleTimeSeries, name,
     initial_timestamp = first(_NW_STAMPS), resolution = Minute(5), length = length(_NW_STAMPS),
     features = Dict{String, Any}(),
 )
 
-_nw_key(component, name::String) = only(k for k in _NW_IS.get_time_series_keys(component) if k.name == name)
 
 _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
     name, available = true, active_power_flow = 0.0, from_area = from, to_area = to,
@@ -35,14 +34,14 @@ _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
     add_time_series!(sys, mnsp, _nw_series("max_fwd"))
     add_time_series!(sys, mnsp, _nw_series("initial_flow"))
 
-    limits = AEM.NEMInterconnectorLimits(; from_to_limit = _nw_key(ic, "from_to"), to_from_limit = 250.0)
+    limits = AEM.NEMInterconnectorLimits(; from_to_limit = _series_key(ic, "from_to"), to_from_limit = 250.0)
     add_supplemental_attribute!(sys, ic, limits)
     add_supplemental_attribute!(
         sys, mnsp,
         AEM.NEMMNSPBid(;
             direction = AEM.MNSPDirection.FORWARD,
             offer_curves = PowerSystems.PiecewiseStepData([0.0, 10.0, 20.0], [5.0, 50.0]),
-            max_avail = _nw_key(mnsp, "max_fwd"), ramp_up = 1.0, fixed_load = nothing,
+            max_avail = _series_key(mnsp, "max_fwd"), ramp_up = 1.0, fixed_load = nothing,
             band_prices = (5.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
         ),
     )
@@ -55,7 +54,7 @@ _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
     )
     add_supplemental_attribute!(sys, ic, AEM.NEMInterconnectorRegistration(; kind = AEM.InterconnectorKind.REGULATED))
     add_supplemental_attribute!(
-        sys, mnsp, AEM.NEMMNSPObservedState(; initial_flow = _nw_key(mnsp, "initial_flow")),
+        sys, mnsp, AEM.NEMMNSPObservedState(; initial_flow = _series_key(mnsp, "initial_flow")),
     )
 
     mktempdir() do dir
@@ -98,7 +97,7 @@ end
 @testset "GenericConstraint keyed rhs is read in MW with no unit conversion" begin
     # System base is 100 MW, so a per-unit read would return 1.0 and 1.1 instead.
     mw_values = [100.0 + 10.0 * (k - 1) for k in 1:length(_NW_STAMPS)]
-    gc = GenericConstraint(; name = "N_MW", sense = ConstraintSense.LE, rhs = _nw_key("mw_rhs"))
+    gc = GenericConstraint(; name = "N_MW", sense = ConstraintSense.LE, rhs = _nw_static_key("mw_rhs"))
     sys = System(100.0)
     add_component!(sys, gc)
     add_time_series!(sys, gc, AEM.single_series("mw_rhs", first(_NW_STAMPS), mw_values, Minute(5)))
@@ -107,8 +106,8 @@ end
 end
 
 @testset "GenericConstraint keyed rhs and invoked read their series and survive JSON" begin
-    rhs_key = _nw_key("rhs")
-    invoked_key = _nw_key("invoked")
+    rhs_key = _nw_static_key("rhs")
+    invoked_key = _nw_static_key("invoked")
     gc = GenericConstraint(;
         name = "N_KEYED", sense = ConstraintSense.GE, rhs = rhs_key, invoked = invoked_key,
     )
@@ -188,7 +187,7 @@ end
     gc = GenericConstraint(; name = "N_TRANSFORM", sense = ConstraintSense.LE, rhs = 0.0)
     add_component!(sys, gc)
     add_time_series!(sys, gc, AEM.single_series("constraint_rhs", first(_NW_STAMPS), collect(1.0:length(_NW_STAMPS)), Minute(5)))
-    gc.rhs = _nw_key(gc, "constraint_rhs")
+    gc.rhs = _series_key(gc, "constraint_rhs")
     PowerSystems.transform_single_time_series!(sys, Minute(10), Minute(5))
     @test AEM.get_rhs(gc, _NW_STAMPS[1]) == 1.0
     @test AEM.get_rhs(gc, _NW_STAMPS[3]) == 3.0

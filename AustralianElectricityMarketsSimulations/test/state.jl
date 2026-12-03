@@ -1,22 +1,7 @@
 using TimeSeries: TimeArray
 
-const _ST_IS = PowerSystems.IS
 const _ST_STAMPS = collect(DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 1, 0, 30))
 _st_series(name, values) = SingleTimeSeries(; name, data = TimeArray(_ST_STAMPS, values))
-_st_key(component, name::String) = only(k for k in _ST_IS.get_time_series_keys(component) if k.name == name)
-
-_st_bus() = ACBus(;
-    number = 1, name = "bus", available = true, bustype = ACBusTypes.REF, angle = 0.0,
-    magnitude = 1.0, voltage_limits = (min = 0.9, max = 1.1), base_voltage = 230.0,
-)
-
-function _st_thermal(name, bus)
-    return ThermalStandard(;
-        name, available = true, status = true, bus, active_power = 50.0, reactive_power = 0.0,
-        rating = 120.0, active_power_limits = (min = 10.0, max = 100.0), reactive_power_limits = nothing,
-        ramp_limits = nothing, operation_cost = ThermalGenerationCost(nothing), base_power = 100.0,
-    )
-end
 
 
 # Two 5-minute steps, the shortest range a run can run one interval per step.
@@ -93,14 +78,14 @@ end
 @testset "the keyed state series must be dispatch-interval series on the five-minute grid" begin
     check = AustralianElectricityMarketsSimulations._check_state_series_alignment
     sys = System(100.0)
-    bus = _st_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    gen = _st_thermal("aligned", bus)
+    gen = test_thermal("aligned", bus)
     add_component!(sys, gen)
     AustralianElectricityMarkets.attach_nem_unit_data!(sys, gen)
     add_time_series!(sys, gen, _st_series("initial_mw", fill(50.0, 7)))
     observed(gen, name) = AustralianElectricityMarkets.NEMObservedState(;
-        initial_mw = _st_key(gen, name), dispatch_mode = 4,
+        initial_mw = _series_key(gen, name), dispatch_mode = 4,
     )
     AustralianElectricityMarkets.set_observed_state!(gen, observed(gen, "initial_mw"))
     @test isnothing(check(gen))

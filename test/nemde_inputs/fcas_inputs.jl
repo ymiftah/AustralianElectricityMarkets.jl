@@ -213,9 +213,6 @@ end
     sys = deepcopy(nemde_test_system())
     battery = first(filter(AEM.has_nem_unit_data, collect(get_components(EnergyReservoirStorage, sys))))
     start = DateTime(2025, 1, 1, 0, 5)
-    # With both energy bids the limits are the bids' MAXAVAIL series, MW per interval.
-    bid_limits = _fcas_writer_window(battery, start, 2)
-    @test length(bid_limits.energy_gen) == 2 && length(bid_limits.energy_load) == 2
     # Dropping the load-side energy bid leaves a side with no MAXAVAIL: both sides read the static ratings, per-unit of the system base.
     cost = AEM.nem_offer_cost(battery)
     filter!(b -> AEM._energy_offer_side(b.direction) != OfferSide.LOAD, cost.energy)

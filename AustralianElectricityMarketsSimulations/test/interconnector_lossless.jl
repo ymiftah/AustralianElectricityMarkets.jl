@@ -6,18 +6,6 @@ using HiGHS
 import PowerSimulations as PSI
 import PowerSystems as PSY
 
-# Same construction as `loss_curve_sentinel_system` in `stock_simulation.jl`, which this group does not load.
-function _lossless_sentinel_system(; area2_mw = [50.0, 100.0])
-    units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
-    return nem_toy_system(
-        units, 50.0; horizon = TOY_RESOLUTION,
-        interchange = toy_interchange(;
-            load_mw = area2_mw, demand_coefficient = 1.0e-3, share = 1.0,
-            loss_constant = 1.05, loss_flow_coefficient = 1.0e-4,
-        ),
-    )
-end
-
 # `energy_template()` (the `template_nemde` dispatch participants) with `TOY_INTERCHANGE` lossless.
 function _lossless_template()
     template = energy_template()
@@ -32,7 +20,7 @@ _lossless_flow_slacks_zero(res) = all(
 )
 
 @testset "lossless interchange: flow equals area 2 load, no loss terms, area prices equal" begin
-    sys = _lossless_sentinel_system()
+    sys = loss_sentinel_system()
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, _lossless_template(), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
     container = PSI.get_optimization_container(model)
@@ -59,7 +47,7 @@ _lossless_flow_slacks_zero(res) = all(
 end
 
 @testset "lossless interchange rejects network models other than AreaBalancePowerModel" begin
-    sys = _lossless_sentinel_system()
+    sys = loss_sentinel_system()
     template = _lossless_template()
     PSI.set_network_model!(template, PSI.NetworkModel(PSI.CopperPlatePowerModel; use_slacks = false))
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)

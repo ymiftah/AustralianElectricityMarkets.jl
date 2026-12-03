@@ -108,8 +108,8 @@ function _retime_gc_series!(
     transform_single_time_series!(sys, params.horizon, params.interval)
     for name in NEM_CONSTRAINTS_GENCON_IDS
         gc = _gc(sys, name)
-        gc.rhs = _toy_constraint_key(gc, names.rhs)
-        gc.invoked = _toy_constraint_key(gc, names.invoked)
+        gc.rhs = _series_key(gc, names.rhs)
+        gc.invoked = _series_key(gc, names.invoked)
     end
     return
 end

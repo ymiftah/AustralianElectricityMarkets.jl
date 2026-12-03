@@ -3,20 +3,6 @@ using TimeSeries: TimeArray
 const _RS_IS = PowerSystems.IS
 const _RS_STAMPS = collect(DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 1, 0, 30))
 _rs_series(name, values) = SingleTimeSeries(; name, data = TimeArray(_RS_STAMPS, values))
-_rs_key(component, name::String) = only(k for k in _RS_IS.get_time_series_keys(component) if k.name == name)
-
-_rs_bus() = ACBus(;
-    number = 1, name = "bus", available = true, bustype = ACBusTypes.REF, angle = 0.0,
-    magnitude = 1.0, voltage_limits = (min = 0.9, max = 1.1), base_voltage = 230.0,
-)
-
-function _rs_thermal(name, bus)
-    return ThermalStandard(;
-        name, available = true, status = true, bus, active_power = 50.0, reactive_power = 0.0,
-        rating = 120.0, active_power_limits = (min = 10.0, max = 100.0), reactive_power_limits = nothing,
-        ramp_limits = nothing, operation_cost = ThermalGenerationCost(nothing), base_power = 100.0,
-    )
-end
 
 _rs_registration(from) = AustralianElectricityMarkets.NEMRegistration(;
     schedule_type = AustralianElectricityMarkets.ScheduleType.SCHEDULED, gen_loss_factor = 1.0,
@@ -26,9 +12,9 @@ _rs_registration(from) = AustralianElectricityMarkets.NEMRegistration(;
 # A thermal unit whose observed starting output and dispatch mode are keyed series on `_RS_STAMPS`.
 function _rs_observed_unit(name; mw, modes)
     sys = System(100.0)
-    bus = _rs_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    gen = _rs_thermal(name, bus)
+    gen = test_thermal(name, bus)
     add_component!(sys, gen)
     AustralianElectricityMarkets.attach_nem_unit_data!(sys, gen)
     add_time_series!(sys, gen, _rs_series("initial_mw", mw))
@@ -36,7 +22,7 @@ function _rs_observed_unit(name; mw, modes)
     AustralianElectricityMarkets.set_observed_state!(
         gen,
         AustralianElectricityMarkets.NEMObservedState(;
-            initial_mw = _rs_key(gen, "initial_mw"), dispatch_mode = _rs_key(gen, "dispatch_mode"),
+            initial_mw = _series_key(gen, "initial_mw"), dispatch_mode = _series_key(gen, "dispatch_mode"),
         ),
     )
     return sys, gen
@@ -58,9 +44,9 @@ end
 
 @testset "observed_unit_states reads a static observed state" begin
     sys = System(100.0)
-    bus = _rs_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    gen = _rs_thermal("static", bus)
+    gen = test_thermal("static", bus)
     add_component!(sys, gen)
     AustralianElectricityMarkets.attach_nem_unit_data!(sys, gen)
     AustralianElectricityMarkets.set_observed_state!(
@@ -72,13 +58,13 @@ end
 
 @testset "observed_unit_states rejects devices without NEM observed state" begin
     sys = System(100.0)
-    bus = _rs_bus()
+    bus = test_bus()
     add_component!(sys, bus)
-    stock = _rs_thermal("stock_unit", bus)
+    stock = test_thermal("stock_unit", bus)
     add_component!(sys, stock)
     @test_throws ArgumentError AustralianElectricityMarkets.observed_unit_states(stock, _RS_STAMPS[1:1])
 
-    bare = _rs_thermal("bare", bus)
+    bare = test_thermal("bare", bus)
     add_component!(sys, bare)
     AustralianElectricityMarkets.attach_nem_unit_data!(sys, bare)
     @test_throws ArgumentError AustralianElectricityMarkets.observed_unit_states(bare, _RS_STAMPS[1:1])

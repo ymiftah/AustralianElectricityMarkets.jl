@@ -312,20 +312,7 @@ stock_loss_expected(expected) = [[e.flow, e.loss, e.alta, e.price1, e.price2] fo
     @test [band_mw(STOCK_STEPS[2], "1"), band_mw(STOCK_STEPS[2], "2")] ≈ [60.0, 0.0] atol = TOY_TOLERANCE
 end
 
-# Loss constant 1.05 and flow coefficient 1e-4 per MW: the chord over [0, 1000] MW has slope
-# (1.05 - 1 + K) + 500 x 1e-4 = 0.1 + K, with K = 1e-3 x area 2 load (0.05, then 0.1).
-function loss_curve_sentinel_system(; area2_mw = [50.0, 100.0])
-    units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
-    return nem_toy_system(
-        units, 50.0; horizon = TOY_RESOLUTION,
-        interchange = toy_interchange(;
-            load_mw = area2_mw, demand_coefficient = 1.0e-3, share = 1.0,
-            loss_constant = 1.05, loss_flow_coefficient = 1.0e-4,
-        ),
-    )
-end
-
-# The loss curve of `loss_curve_sentinel_system`, with an MNSP forward link (price $10, MAXAVAIL 200)
+# The loss curve of `loss_sentinel_system`, with an MNSP forward link (price $10, MAXAVAIL 200)
 # from area 1 to area 2 whose from-area loss factor is 1.1. Area 2 has no generation, so it imports.
 function mnsp_loss_sentinel_system()
     units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
@@ -345,7 +332,7 @@ end
         (flow = 50.0, loss = 7.5, alta = 107.5, price1 = 20.0, price2 = 23.0, objective = 2150 / 12),
         (flow = 100.0, loss = 20.0, alta = 170.0, price1 = 20.0, price2 = 24.0, objective = 3400 / 12),
     ]
-    sys = loss_curve_sentinel_system()
+    sys = loss_sentinel_system()
     ic = PSY.get_component(PSY.AreaInterchange, sys, TOY_INTERCHANGE)
     @test PSY.get_time_series_values(PSY.SingleTimeSeries, ic, "loss_demand_coefficient") ≈ [0.05, 0.1, 0.1]
     sim = stock_simulate(sys)
@@ -707,7 +694,7 @@ end
 
 @testset "named errors of the run core" begin
     # Losses modeled but no interchange variable in the results.
-    sys = loss_curve_sentinel_system()
+    sys = loss_sentinel_system()
     uncoupled = stock_standalone(sys, TOY_START; template = problem_template(sys; template = energy_template()))
     @test nrow(read_solved_interval(uncoupled.results, sys).interconnectors) == 0
     @test_throws r"non-finite regional price" AEMS._check_prices_finite(
