@@ -1,41 +1,40 @@
 using PrecompileTools: @compile_workload
 
-function _precompile_workload()
-    sys = PSY.System(100.0; time_series_in_memory = true, runchecks = false)
-    bus = PSY.ACBus(;
-        number = 1, name = "precompile_bus", available = true,
-        bustype = PSY.ACBusTypes.REF, angle = 0.0, magnitude = 1.0,
-        voltage_limits = (min = 0.9, max = 1.1), base_voltage = 220.0,
-    )
-    PSY.add_component!(sys, bus)
-    generator = PSY.ThermalStandard(;
-        name = "precompile_generator", available = true, status = true, bus,
-        active_power = 0.0, reactive_power = 0.0, rating = 100.0,
-        active_power_limits = (min = 0.0, max = 100.0), reactive_power_limits = nothing,
-        ramp_limits = nothing, operation_cost = PSY.ThermalGenerationCost(nothing),
-        base_power = 100.0,
-    )
-    PSY.add_component!(sys, generator)
-    attach_nem_unit_data!(sys, generator)
-    stamps = [DateTime(2025, 1, 1, 0, 5), DateTime(2025, 1, 1, 0, 10)]
-    rows = DataFrame(;
-        DUID = fill("precompile_generator", 2), BIDTYPE = fill(BidType.ENERGY, 2), DIRECTION = fill("GEN", 2),
-        INTERVAL_DATETIME = stamps, MAXAVAIL = [100.0, 100.0],
-        ROCUP = [1.0, 1.0], ROCDOWN = [1.0, 1.0], FIXEDLOAD = [missing, missing],
-        MINIMUMLOAD = [0.0, 0.0], DAILYENERGYCONSTRAINT = [missing, missing],
-        T1 = [missing, missing], T2 = [missing, missing], T3 = [missing, missing], T4 = [missing, missing],
-        NORMALSTATUS = ["ON", "ON"], ENERGYLIMIT = [missing, missing],
-    )
-    for i in 1:10
-        rows[!, PRICE_BAND_COLUMNS[i]] = fill(10.0 * i, 2)
-        rows[!, BAND_AVAIL_COLUMNS[i]] = fill(10.0, 2)
-    end
-    grid = [DateTime(2025, 1, 1, 0, 5), DateTime(2025, 1, 1, 0, 10)]
-    _write_energy_bid!(sys, generator, BidDirection.GEN, _bid_on_grid(_with_has_row(rows), grid), first(grid), Minute(5))
-    return nothing
+"""
+    PRECOMPILE_HIVE
+
+Path of the mock NEMWEB cache shipped with the package, which the precompile workloads build their
+systems from. It is read-only and covers 1 January 2025; `scripts/precompile_hive.jl` regenerates it.
+"""
+const PRECOMPILE_HIVE = normpath(joinpath(@__DIR__, "..", "data", "precompile_hive"))
+
+# Tracked by content so that regenerating the snapshot recompiles this package and its dependents.
+for (root, _, files) in walkdir(PRECOMPILE_HIVE), file in files
+    Base.include_dependency(joinpath(root, file); track_content = true)
 end
 
-# Exercise in-memory bid conversion and attachment only while creating the package cache.
+# Builds the regional and NEMDE systems of the shipped mock cache, as the user workflow does.
+function _precompile_workload()
+    isdir(PRECOMPILE_HIVE) || return
+    db = aem_connect(HiveConfiguration(hive_location = PRECOMPILE_HIVE))
+    try
+        start = DateTime(2025, 1, 1, 0, 5)
+        date_range = start:Minute(5):(start + Minute(15))
+        nem_system(db, RegionalNetworkConfiguration(); date_range)
+        nem_system(db, NEMDEConfiguration(); date_range)
+    catch err
+        throw(
+            ErrorException(
+                "the precompile workload failed on $PRECOMPILE_HIVE; regenerate it with " *
+                    "`julia --project=test scripts/precompile_hive.jl`: $(sprint(showerror, err))",
+            ),
+        )
+    finally
+        DuckDB.close(db.db)
+    end
+    return
+end
+
 @compile_workload begin
-    _precompile_workload()
+    Base.CoreLogging.with_logger(_precompile_workload, Base.CoreLogging.NullLogger())
 end

@@ -1,23 +1,5 @@
 using PrecompileTools: @compile_workload
 
-# The mock NEMWEB cache shared with the test suites, with DuckDB reached through
-# AustralianElectricityMarkets because this package does not depend on it directly. The fixture
-# lives in the repository, not in the installed subdirectory package, so the workload is skipped without it.
-module _PrecompileMockData
-    import AustralianElectricityMarkets
-    const DuckDB = AustralianElectricityMarkets.DuckDB
-    const FIXTURE = joinpath(@__DIR__, "..", "..", "test", "fixtures", "mock_data.jl")
-    const AVAILABLE = isfile(FIXTURE)
-    function _drop_duckdb_using(ex)
-        return ex == :(using DuckDB) ? nothing : ex
-    end
-    if AVAILABLE
-        # Tracked so that editing the fixture recompiles this package.
-        Base.include_dependency(FIXTURE)
-        include(_drop_duckdb_using, FIXTURE)
-    end
-end
-
 # Builds and executes a simulation of `problem` over `steps` of `sys` in `folder`, returning it.
 function _precompile_simulation(problem, template, sys, steps, folder)
     model = PSI.DecisionModel(problem, template, sys; optimizer = nemde_optimizer(), initial_time = first(steps), name = "dispatch")
@@ -37,12 +19,9 @@ end
 # Builds, executes and reads back a two-interval run through the public API, with the inputs and
 # steps of the run workflow (`nem_system` followed by a PSI simulation).
 function _precompile_workload()
-    _PrecompileMockData.AVAILABLE || return
+    hive = AustralianElectricityMarkets.PRECOMPILE_HIVE
+    isdir(hive) || return
     mktempdir() do workdir
-        hive = joinpath(workdir, "hive")
-        mkpath(hive)
-        _PrecompileMockData.create_mock_data(hive; complete_inputs = true)
-        _PrecompileMockData.write_mock_interconnector_results(hive)
         start = DateTime(2025, 1, 1, 0, 5)
         steps = start:DISPATCH_INTERVAL:(start + DISPATCH_INTERVAL)
         db = AustralianElectricityMarkets.aem_connect(AustralianElectricityMarkets.HiveConfiguration(hive_location = hive))
@@ -52,7 +31,7 @@ function _precompile_workload()
                 date_range = start:DISPATCH_INTERVAL:(start + 3 * DISPATCH_INTERVAL),
             )
         finally
-            _PrecompileMockData.DuckDB.close(db.db)
+            AustralianElectricityMarkets.DuckDB.close(db.db)
         end
         template = template_nemde()
         sim_dir = mkpath(joinpath(workdir, "sim_open"))
