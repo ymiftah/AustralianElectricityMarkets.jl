@@ -76,6 +76,9 @@ Accepted. Adds network configurations next to the regional and NEMDE ones; does 
   Directlink 61 km, Murraylink 173 km). 1,328 lines without a voltage tag are dropped, which GA
   would partly fill; 55 small components (200 buses) are dropped; 167 dangling ends are snapped
   and 257 stay unresolved.
+- With GA conflated from its geodatabase download (`scripts/ga_geodatabase.py`) and the topology
+  revisions of ADR 0120, the snapshot builds 3,532 buses and 4,198 lines; GA fills 329 voltages and adds
+  the three Sydney 330 kV cables that OSM lacks.
 - Circuit-km by voltage: 500 kV 2,821, 330 kV 8,551, 275 kV 12,600, 220 kV 6,478, 132 kV 23,153,
   110 kV 3,579, 66 kV 21,590.
 - The nodal System for 2025-01-15 12:05 to 13:00 builds in 38 s. Units are placed for 511 of 648

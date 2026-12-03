@@ -174,21 +174,27 @@ substation of that name. Crowlands Terminal Station is 16 km from its farm's poi
 `INITIALMW` at its mapped bus (loads negative), the three DC links carry their metered flow, and each
 region's demand (its injections less its metered net export, so losses and unscheduled output are inside
 it) is spread over its load participation buses. The DC model (`dc_model.jl`) is a per-island B matrix on
-the grid's `x_pu`, with each island's imbalance spread over its own load buses. Three NSW buses whose units
-are all registered in VIC1 (around Buronga and Red Cliffs) are relabelled to VIC1.
+the grid's `x_pu`, with each island's imbalance spread over its own load buses.
+
+A unit counts in its market region, metered at its connection point: a unit whose bus lies in another
+region (Murray and Hume on the NSW side of the border, Murraylink's Red Cliffs end, the Snowy pumps) adds
+its output to the boundary flow between its bus's region and its market region, as AEMO's interconnector
+metering does. The same holds for demand on a bus whose participation row names another region. An earlier
+version relabelled such buses to the unit's region instead; it put the Hume 66 kV bus, which also carries
+0.39% of NSW demand (Albury), into VIC1 and left VIC1-NSW1 32 MW off.
 
 AEMO meters EnergyConnect inside V-SA (South Australia to Victoria) and VIC1-NSW1 (Victoria to New South
-Wales). Compared on that basis, the replay as built matches all three AC interconnectors: NSW1-QLD1 RMSE
-19 MW (r 0.998; QNI plus Terranora, since Directlink's ends share a region), VIC1-NSW1 49.5 MW (r 0.997),
-V-SA 57 MW (r 0.983). Compared against Heywood alone, V-SA is off by 177 MW: the flows split between Heywood
-and EnergyConnect, and AEMO publishes only their sum.
+Wales). Compared on that basis, the replay as built reproduces all three AC interconnectors exactly
+(RMSE 0). Against Heywood alone, V-SA is off by 181 MW: the flows split between Heywood and EnergyConnect,
+and AEMO publishes only their sum.
 
-With every region balanced on its metered exports, the metered quantities depend on topology, not
-impedances. Scaling transformers (x0.5, x2), 66 to 132 kV lines (x0.5, x2) or 275 to 500 kV lines (x1.25)
-leaves every comparison unchanged. Topology does change them: opening the 66 and 110 kV border ties raises
-VIC1-NSW1's RMSE to 92 MW and NSW1-QLD1's to 34 MW, and dropping lines below 110 kV strands 1.1 GW and
-raises VIC1-NSW1's RMSE to 250 MW. As built, about 100 MW of participation-weighted demand sits on buses
-outside the mainland and Tasmanian networks; no dispatched unit does. The low-voltage border ties stay.
+The exact match is an identity, not a fit. With every region balanced on its metered net export, the flow
+across each boundary of a chain of regions is fixed by the data whenever the network is one connected
+island and every injection is counted in the region whose meter sees it. Scaling transformers, 66 to 132 kV
+lines or 275 to 500 kV lines leaves every comparison at RMSE 0. The layer tests connectivity and region
+accounting: opening the 66 and 110 kV border ties strands 178 MW on islands and raises NSW1-QLD1's RMSE to
+27 MW, and dropping lines below 110 kV strands 1.26 GW and raises VIC1-NSW1's (with EnergyConnect) to
+227 MW. Impedances are tested by layer 3. The low-voltage border ties stay.
 
 ### Layer 3: grid sensitivities against NEMDE thermal constraint factors (`layer3_constraints.jl`, June 2026)
 
@@ -296,8 +302,55 @@ and 0.63 at 132. Median grid ratings are then within 7% of AEMO's at 132, 220 an
 whose two circuits AEMO lists between different substations. Merging their parallel ways puts two
 circuits in each corridor where AEMO has one.
 
-Geoscience Australia's services return HTTP 403 from the build machine, so this snapshot has no GA
-conflation: no voltages filled and no lines added.
+Geoscience Australia's map services return HTTP 403 from the build machine. GA's geodatabase download
+does not, and `scripts/ga_geodatabase.py` converts it to the build's GA layers (below).
+
+### Rounds against reference data (2026-12-04)
+
+Three rounds, each checking the grid against a reference other than OSM.
+
+**Geoscience Australia.** The geodatabase (`150022_00_1.zip`) gives 2,450 line features. OSM covers 94 to
+100% of GA's operational line length at 132 to 500 kV in every NEM state, measured as the share of GA
+vertices within 200 m of an OSM line of any voltage; Queensland's 110 kV is the exception at 70%. Where
+both map a line, OSM route length is 0.77 to 1.0 of GA's. Conflation fills 329 OSM voltages and adds 47 GA
+lines, but only lines whose ends both reach an NEM substation survive: Sydney's 330 kV cables (Haymarket
+to Sydney South, Beaconsfield West to Sydney South, Rookwood Road to Holroyd), kept as cables from GA's
+underground class. The others are in Western Australia and the Northern Territory, or end in the open.
+275 kV corridor recall rises from 73.3 to 75.6%.
+
+GA is not ground truth. Matched to OSM lines tagged with one voltage (60% of the OSM way within 200 m of
+one GA line), GA's voltage agrees on 97 to 99.5% of the length at 66, 132, 275, 330 and 500 kV, 88% at
+220 kV and 81% at 110 kV. Where they differ, AEMO's equipment list (`NETWORK_EQUIPMENTDETAIL`) sides with
+OSM on every line checked: Tully to Cardwell is 132 kV (AEMO line 71342, GA 275), Kumbarilla Park to Jordan
+is 132 kV (lines 7378 and 7379, GA 275), and Kurri to Telarah ends at a 33/11 kV zone substation (GA 330).
+GA's "Monash to Red Cliffs" is Murraylink, drawn as a 400 kV AC line, and Basslink is a 400 kV AC line too.
+The build therefore drops GA lines named or located as DC (an end within 1 km of a converter), and GA lines
+with an end at an OSM substation whose voltage tag excludes the line's voltage. Murraylink's OSM ends stop
+at converter stations that the grid maps apart from their AC substations; a DC end at a node with no AC
+line now moves to the nearest AC node within 2 km (`dc_ends_attached`). Before this, Murraylink's Red Cliffs
+end was an island, and its flow was spread over that island's load buses.
+
+**AEMO connection points.** Of the 120 transmission node identities (TNIs) with two or more placed units,
+19 split their units across substations (5.4 of 56.4 GW). Most are AEMO grouping embedded solar farms under
+one virtual TNI (Shepparton, Wellington, Molong, Lilyvale), where each farm's own location is the better
+bus. Two look like placement errors: Snowtown North on the 132 kV Snowtown substation while Snowtown South,
+under the same TNI, sits at 275 kV; and Kiata wind farm away from Horsham, where Diapur, under the same
+TNI, is placed.
+
+**Multi-circuit lines passing a substation.** A double-circuit way that passes through a terminal station
+of its voltage was cut there with both circuits, so the station sat in series on both. Where one circuit
+enters and the other bypasses it (AEMO lists them between different substations), the grid lost the
+bypass. A multi-circuit way that passes a substation now takes one circuit into it and out again, and its
+other circuits run on a bypass branch between the nearest way ends or junctions on either side
+(`substations_bypassed`, 22). 275 kV corridor recall rises from 75.6 to 77.8%; layer 3 is unchanged.
+
+Restricting substation joins to way ends (no interior vertex joins a substation, even at its own voltage)
+was tried and rejected. 220 kV recall rose from 80 to 84%, but layer 3 fell to 32 constraints with a mean
+R² of 0.887 (from 0.92), since terminal stations that real lines pass through left the network.
+
+As built after the three rounds: 3,532 buses and 4,198 lines. Corridor recall is 90% at 500 kV, 93% at
+330, 77.8% at 275, 80% at 220, 83.2% at 132 and 81.8% at 110 kV. Layer 3 resolves 33 constraints with a
+median R² of 0.974 and a mean of 0.920.
 
 ### Report
 
@@ -313,4 +366,6 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
   `NETWORK_STATICRATING` are the other source.
 - Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
 - Line-specific ratings from `NETWORK_STATICRATING` where a grid line matches an AEMO line.
-- Geoscience Australia conflation once its service is reachable.
+- The Tarrone to Macarthur wind farm 500 kV line (GA, 14 km) is missing: OSM does not map the wind farm's
+  substation, and GA lines must end at one.
+- Place units by TNI where AEMO's TNI is a single site (Snowtown North and South; Kiata with Diapur).

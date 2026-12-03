@@ -64,25 +64,22 @@ function load_inputs()
             WHERE CAST(INTERVENTION AS INT) = 0 AND SETTLEMENTDATE IN ($stamps)"""
         )
     )
-    # A bus takes the market region of its units when they all agree and differ from its state's region.
+    # Units trade in their market region wherever their bus lies (Murray and Hume's Victorian unit sit in NSW).
     region_of_unit = Dict(String(r.DUID) => String(r.REGIONID) for r in eachrow(units) if !ismissing(r.REGIONID))
-    unit_regions = Dict{Int, Set{String}}()
-    for (duid, bus) in bus_of
-        haskey(region_of_unit, duid) && push!(get!(unit_regions, bus, Set{String}()), region_of_unit[duid])
-    end
-    relabelled = DataFrame(bus_name = String[], state_region = String[], market_region = String[])
-    buses = copy(buses)
-    for (i, b) in enumerate(buses.bus_id)
-        rs = get(unit_regions, b, Set{String}())
-        if length(rs) == 1 && only(rs) != buses.region[i]
-            push!(relabelled, (buses.bus_name[i], buses.region[i], only(rs)))
-            buses.region[i] = only(rs)
-        end
-    end
-    @info "buses relabelled to their units' market region" nrow(relabelled)
+    name_of = Dict(zip(buses.bus_id, buses.bus_name))
+    region_of_bus = Dict(zip(buses.bus_id, buses.region))
+    relabelled = sort!(
+        DataFrame(
+            [
+                (; DUID = d, bus_name = name_of[b], bus_region = region_of_bus[b], market_region = region_of_unit[d])
+                    for (d, b) in bus_of if haskey(region_of_unit, d) && region_of_unit[d] != region_of_bus[b]
+            ]
+        ), :DUID
+    )
+    @info "units whose market region differs from their bus's region" nrow(relabelled)
     unmapped = setdiff(unique(dispatch.DUID), keys(bus_of))
     isempty(unmapped) || @info "DUIDs dispatched but not placed (ignored)" length(unmapped) first(unmapped, 10)
-    return (; buses, lines, transformers, dclinks, participation, bus_of, kind_of, dispatch, flows, placement, relabelled)
+    return (; buses, lines, transformers, dclinks, participation, bus_of, kind_of, region_of_unit, dispatch, flows, placement, relabelled)
 end
 
 
@@ -99,20 +96,26 @@ function angles(n, solvers, p, sink)
     return θ
 end
 
-"Injections of one interval, and the metered interconnector flows used."
+"""Injections of one interval, the metered interconnector flows used, and the flow each pair of regions exchanges
+at connection points: a unit or a load share whose region differs from its bus's region crosses the boundary there."""
 function injections(inputs, stamp)
     buses = inputs.buses
     n = nrow(buses)
     idx = Dict(b => i for (i, b) in enumerate(buses.bus_id))
     p = zeros(n)
+    generation = Dict(r => 0.0 for r in unique(buses.region))
+    at_connection = Dict{Tuple{String, String}, Float64}()
     units = filter(:SETTLEMENTDATE => ==(stamp), inputs.dispatch)
     for r in eachrow(units)
         haskey(inputs.bus_of, r.DUID) || continue
         sign = get(inputs.kind_of, r.DUID, "GENERATOR") == "LOAD" ? -1.0 : 1.0
-        p[idx[inputs.bus_of[r.DUID]]] += sign * r.mw
+        i = idx[inputs.bus_of[r.DUID]]
+        p[i] += sign * r.mw
+        market = get(inputs.region_of_unit, r.DUID, buses.region[i])
+        generation[market] += sign * r.mw
+        market == buses.region[i] || (at_connection[(market, buses.region[i])] = get(at_connection, (market, buses.region[i]), 0.0) + sign * r.mw)
     end
     metered = Dict(r.INTERCONNECTORID => r.metered for r in eachrow(filter(:SETTLEMENTDATE => ==(stamp), inputs.flows)))
-    generation = Dict(r => sum(p[buses.region .== r]) for r in unique(buses.region))
     export_of = Dict(r => 0.0 for r in keys(generation))
     for (ic, (from, to)) in IC_REGIONS
         f = get(metered, ic, 0.0)
@@ -128,9 +131,12 @@ function injections(inputs, stamp)
         p[b] += f
     end
     for r in eachrow(inputs.participation)
-        p[idx[r.bus_id]] -= (generation[r.region] - export_of[r.region]) * r.weight
+        i = idx[r.bus_id]
+        demand = (generation[r.region] - export_of[r.region]) * r.weight
+        p[i] -= demand
+        r.region == buses.region[i] || (at_connection[(buses.region[i], r.region)] = get(at_connection, (buses.region[i], r.region), 0.0) + demand)
     end
-    return p, metered
+    return p, metered, at_connection
 end
 
 "Flows across region boundaries for every sampled interval under a variant."
@@ -150,11 +156,11 @@ function replay(inputs, v::Variant)
     # Directlink is in series with the Terranora AC lines: where both its ends share a region, the AC lines carry it.
     terranora_ac = any(e[3] == "N-Q-MNSP1" && region[e[1]] == region[e[2]] for e in dc_ends)
     for stamp in SAMPLE
-        p, metered = injections(inputs, stamp)
+        p, metered, at_connection = injections(inputs, stamp)
         isempty(metered) && continue
         θ = angles(n, solvers, p, sink)
         push!(imbalance, sum(abs(sum(p[m])) for m in comps))
-        boundary = Dict{Tuple{String, String}, Float64}()
+        boundary = copy(at_connection)
         for b in br
             region[b.f] == region[b.t] && continue
             flow = (θ[b.f] - θ[b.t]) / b.x
@@ -255,7 +261,7 @@ function main()
         "",
         md_table(stranded_units(inputs, first(variants)))...,
         "",
-        "## Buses relabelled to the market region of their units",
+        "## Units whose market region differs from their bus's region (metered at their connection point)",
         "",
         md_table(inputs.relabelled)...,
     ]

@@ -657,40 +657,62 @@ function _label_vertices!(
 end
 
 """
-    _split_ways(ways, labels) -> Vector{_Seg}
+    _split_ways(ways, labels, nodes) -> Tuple{Vector{_Seg}, Int}
 
 Cut every way at its labelled vertices into segments between nodes. Segments that start and
-end at the same node (inside one substation, or a loop) are removed.
+end at the same node (inside one substation, or a loop) are removed. A substation that a way of
+several circuits passes through, rather than ends at, takes one circuit in and out; the others
+bypass it between the nearest way ends or junctions on either side (a double-circuit line of
+which one circuit enters a terminal station on its route).
 
 # Arguments
 - `ways`: parsed ways.
 - `labels`: vertex labels from [`_label_vertices!`](@ref).
+- `nodes`: node vector, for the kind of each label.
 
 # Returns
-- `Vector{_Seg}` of segments with geodesic lengths.
+- `Tuple` of the segments with geodesic lengths and the number of bypasses added.
 """
-function _split_ways(ways::Vector{_Way}, labels::Vector{Vector{Int}})::Vector{_Seg}
+function _split_ways(ways::Vector{_Way}, labels::Vector{Vector{Int}}, nodes::Vector{_Node})::Tuple{Vector{_Seg}, Int}
     segs = _Seg[]
+    bypasses = 0
+    seg(way, a, b, i, j, circuits) = _Seg(
+        a, b, way.voltage_kv, circuits, way.is_cable, way.is_dc,
+        _polyline_length_km(view(way.lons, i:j), view(way.lats, i:j)), way.name, [way.osm_id],
+        way.ga_guid, "OSM", way.voltage_source, true,
+    )
     for (w, way) in enumerate(ways)
         lab = labels[w]
-        prev = 0
+        # Stops: runs of vertices with one label, as (first vertex, last vertex, label).
+        stops = Tuple{Int, Int, Int}[]
         for i in eachindex(lab)
             lab[i] == 0 && continue
-            if prev != 0 && lab[prev] != lab[i]
-                len = _polyline_length_km(view(way.lons, prev:i), view(way.lats, prev:i))
-                push!(
-                    segs,
-                    _Seg(
-                        lab[prev], lab[i], way.voltage_kv, way.circuits, way.is_cable,
-                        way.is_dc, len, way.name, [way.osm_id], way.ga_guid, "OSM",
-                        way.voltage_source, true,
-                    ),
-                )
+            if !isempty(stops) && last(stops[end]) == lab[i]
+                stops[end] = (stops[end][1], i, lab[i])
+            else
+                push!(stops, (i, i, lab[i]))
             end
-            prev = i
+        end
+        n = length(stops)
+        passes(k) = way.circuits >= 2 && !way.is_dc && 1 < k < n && nodes[stops[k][3]].kind != "junction"
+        for k in 1:(n - 1)
+            circuits = passes(k) || passes(k + 1) ? 1 : way.circuits
+            push!(segs, seg(way, stops[k][3], stops[k + 1][3], stops[k][2], stops[k + 1][1], circuits))
+        end
+        k = 1
+        while k < n
+            m = k + 1
+            while m < n && passes(m)
+                m += 1
+            end
+            if m > k + 1 && stops[k][3] != stops[m][3]
+                push!(segs, seg(way, stops[k][3], stops[m][3], stops[k][2], stops[m][1], way.circuits - 1))
+                bypasses += 1
+            end
+            k = m
         end
     end
-    return segs
+    return (segs, bypasses)
 end
 
 """
@@ -972,7 +994,8 @@ end
 Add GA lines of at least 220 kV that OSM lines cover over less than 40% of their length within
 200 m. Each end snaps to the nearest OSM substation within 1 km, else to an unmatched GA
 substation within 1 km (appended to `nodes`); a line with an unresolved end, or an end at a
-converter station, is dropped. GA's underground class becomes a cable.
+converter station, or an end at an OSM substation whose voltage tag excludes the line's voltage, is
+dropped. GA's underground class becomes a cable.
 
 # Arguments
 - `segs`: segments, extended in place.
@@ -1014,7 +1037,9 @@ function _add_ga_lines!(
                 return length(nodes)
             end
         end
-        if 0 in ends || ends[1] == ends[2] || any(e -> nodes[e].kind == "converter", ends)
+        # An OSM substation whose voltage tag excludes the GA voltage marks a GA voltage error (Kurri to Telarah).
+        tagged_otherwise(e) = !isempty(nodes[e].voltages) && !(kv in nodes[e].voltages)
+        if 0 in ends || ends[1] == ends[2] || any(e -> nodes[e].kind == "converter" || tagged_otherwise(e), ends)
             dropped += 1
             continue
         end
@@ -1260,7 +1285,8 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     )
     metric!("way_ends_joined", _join_way_ends!(ways, index), "way end moved onto a same-voltage way within 50 m")
     labels = _label_vertices!(nodes, ways, index)
-    segs = _split_ways(ways, labels)
+    segs, bypasses = _split_ways(ways, labels, nodes)
+    metric!("substations_bypassed", bypasses, "multi-circuit way passing a substation: one circuit enters, the rest bypass it")
     mismatched = last(_contract_degree2!(segs, nodes))
     merged = 0
     while true
@@ -1278,7 +1304,7 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     metric!("dangling_ends_unresolved", unresolved)
     added, dropped = _add_ga_lines!(segs, nodes, ways, index, ga_lines, ga_only)
     metric!("ga_lines_added", added)
-    metric!("ga_lines_dropped", dropped, "GA line with an end more than 1 km from any substation")
+    metric!("ga_lines_dropped", dropped, "GA line with an end beyond 1 km of a substation, at a converter, or at a substation tagged another voltage")
     _contract_dc_chains!(segs)
     metric!("dc_ends_attached", _attach_dc_ends!(segs, nodes), "DC link end moved to an AC substation within 2 km")
     _fill_junction_states!(nodes, segs)

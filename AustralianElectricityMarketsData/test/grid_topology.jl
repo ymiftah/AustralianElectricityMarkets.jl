@@ -567,3 +567,77 @@ end
     @test Set((d.f, d.t)) == Set(("s1_132kV", "s2_132kV"))
     DBInterface.close!(db)
 end
+
+@testset "grid GA line ending at a substation tagged another voltage" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "NSW"),
+        _gt_substation("z1", "Zone", 150.2, -33.2, "NSW"; kind = "zone", voltage = "33000;11000"),
+        _gt_substation("n3", "Raven", 150.0, -33.2, "NSW"),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        _gt_way(1, [101, 102], [150.0, 150.2], [-33.0, -33.0]; voltage = "330000"),
+        _gt_way(2, [201, 202], [150.0, 150.0], [-33.0, -33.2]; voltage = "330000"),
+        _gt_way(3, [301, 302], [150.2, 150.2], [-33.0, -33.2]; voltage = "33000"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    ga = [
+        (
+            ga_guid = "ga-ok", part = 0, name = "Pine to Raven", capacitykv = 330.0,
+            operationalstatus = "Operational", state = "NSW", class = "Underground",
+            lons = [150.0, 150.0], lats = [-33.0, -33.2],
+        ),
+        (
+            ga_guid = "ga-bad", part = 0, name = "Raven to Zone", capacitykv = 330.0,
+            operationalstatus = "Operational", state = "NSW", class = "Overhead",
+            lons = [150.0, 150.2], lats = [-33.2, -33.2],
+        ),
+    ]
+    _gt_stage!(db, "GA_LINE", _gt_frame(ga), Dict("lons" => "DOUBLE[]", "lats" => "DOUBLE[]"))
+    _G.build_network!(db; min_voltage_kv = 66.0)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    @test _gt_metric(report, "ga_lines_dropped") == 1
+    @test isempty(_gt_query(db, "SELECT * FROM NETWORK_LINE WHERE ga_guid = 'ga-bad'"))
+    DBInterface.close!(db)
+end
+
+@testset "grid double-circuit line passing a substation of its voltage" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "VIC"; voltage = "220000"),
+        _gt_substation("s1", "Middle", 150.1, -33.0, "VIC"; voltage = "220000;66000"),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "VIC"; voltage = "220000"),
+        _gt_substation("n3", "Raven", 150.0, -33.3, "VIC"; voltage = "220000"),
+        _gt_substation("s2", "Tee", 150.1, -33.3, "VIC"; voltage = "220000"),
+        _gt_substation("n4", "Sparrow", 150.2, -33.3, "VIC"; voltage = "220000"),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        _gt_way(1, [101, 102, 103], [150.0, 150.1, 150.2], [-33.0, -33.0, -33.0]; voltage = "220000", circuits = "2", state = "VIC"),
+        _gt_way(2, [201, 202, 203], [150.0, 150.1, 150.2], [-33.3, -33.3, -33.3]; voltage = "220000", circuits = "1", state = "VIC"),
+        _gt_way(3, [301, 302], [150.2, 150.2], [-33.0, -33.3]; voltage = "220000", state = "VIC"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    @test _gt_metric(report, "substations_bypassed") == 1
+    line = _gt_query(
+        db, """
+        SELECT l.circuits, fb.substation_id f, tb.substation_id t FROM NETWORK_LINE l
+        JOIN NETWORK_BUS fb ON l.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON l.to_bus = tb.bus_id"""
+    )
+    ends = Dict(Set((r.f, r.t)) => r.circuits for r in eachrow(line))
+    @test ends == Dict(
+        Set(("n1", "s1")) => 1, Set(("s1", "n2")) => 1, Set(("n1", "n2")) => 1,
+        Set(("n3", "s2")) => 1, Set(("s2", "n4")) => 1, Set(("n2", "n4")) => 1,
+    )
+    DBInterface.close!(db)
+end
