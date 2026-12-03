@@ -44,6 +44,23 @@ using Logging
         @test_throws ArgumentError unit_bus_map(db, units; overrides = empty_overrides)
     end
 
+    @testset "unit_bus_map for DUIDs OpenElectricity codes differently" begin
+        units = read_units(db, date_range)
+        crosswalk = joinpath(mktempdir(), "crosswalk.csv")
+        write(crosswalk, "DUID,facility_code,note\nPUMP1,F4,test\nPUMP2,NOWHERE,absent from the snapshot\n")
+        # WDR1's MMS station id is an OpenElectricity facility code.
+        units.STATIONID = [d == "WDR1" ? "F3" : s for (d, s) in zip(units.DUID, units.STATIONID)]
+        by_duid = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, units; overrides, crosswalk)))
+        @test (by_duid["PUMP1"].method, by_duid["PUMP1"].bus_name) == ("matched", "s6_330kV")
+        @test (by_duid["WDR1"].method, by_duid["WDR1"].bus_name) == ("matched", "s8_220kV")
+        # PUMP2's crosswalk facility is not in the snapshot; it takes PUMP1's through their shared station.
+        @test (by_duid["PUMP2"].method, by_duid["PUMP2"].bus_name) == ("matched", "s6_330kV")
+        # Without a crosswalk, the committed default (real DUIDs only) changes nothing on the mock grid.
+        fresh = read_units(db, date_range)
+        @test unit_bus_map(db, fresh; overrides, crosswalk = joinpath(mktempdir(), "none.csv")) ==
+            unit_bus_map(db, fresh; overrides)
+    end
+
     @testset "unit_bus_map by plant boundary" begin
         @test isempty(read_grid_facility_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")

@@ -30,6 +30,9 @@ struct NEMDEConfiguration <: NetworkConfiguration end
 # Default location of the manual DUID -> bus assignments, in the package root.
 const DEFAULT_UNIT_BUS_OVERRIDES = joinpath(dirname(@__DIR__), "data", "grid", "unit_bus_overrides.csv")
 
+# Default location of the DUID -> OpenElectricity facility crosswalk for DUIDs that OpenElectricity codes differently.
+const DEFAULT_DUID_FACILITY_CROSSWALK = joinpath(dirname(@__DIR__), "data", "grid", "duid_facility_crosswalk.csv")
+
 """
     NodalNetworkConfiguration(; snapshot = nothing, security_factor = 0.7, overrides = DEFAULT_UNIT_BUS_OVERRIDES)
 

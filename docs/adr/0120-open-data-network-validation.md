@@ -103,6 +103,32 @@ layer is a script under `scripts/grid_validation/` that writes a report to
   15 km of the boundary when there is one (`FACILITY_BUS`, distance zero inside). The effect on
   real data is pending an API key.
 
+### Layer 1c: the nemdb OpenElectricity snapshot against MMS (`layer1c_oe_mms.jl`, 2025-01-15)
+
+The nemdb parquet (`data_last_seen` up to 2026-03-07; 677 operating, 138 retired and 123 committed
+units) is the grid's facility source already. Its unit `code` is the MMS `DUID`:
+
+- Every match is exact; normalising case and punctuation adds none. 513 of 562 registered
+  generators (96.1% of MW) and all 30 bidirectional units match. Reserve trader (`RT_`), dummy
+  (`DG_`), wholesale demand response, MNSP units and 57 of 83 loads (aggregated VPP and ancillary
+  loads, `APD01` smelter) are absent by design.
+- The physical generators absent are those OE codes differently: Murray 1 and 2 (14 DUIDs) as
+  one unit `MURRAY`, Tumut 1 and 2 (8) as `UPPTUMUT` of `SNOWY2`, `HASTING1-3` as `HASTINGS1-3`,
+  Bouldercombe before its bidirectional registration, and the 25 MW `*NL1` station-load units.
+- `facility_code` equals `STATIONID` for 80.5% of matched units. 12 OE facilities span several
+  MMS stations (stage 1 and 2 farms, `TUMUT3` over `SNOWY`/`SNOWY1`) and 3 stations split over two
+  OE facilities (a battery or second stage given its own code).
+- Of the OE operating units, 557 were registered on the day and 607 at any time in the cached
+  history; the 70 others are batteries and farms registered after it. Committed units have no
+  MMS history.
+
+`unit_bus_map` therefore attaches an unlisted DUID to the facility named in the committed
+`data/grid/duid_facility_crosswalk.csv` (Murray, Upper Tumut, Guthega, Hastings, Bouldercombe), or
+to the facility whose code is its `STATIONID` (the `*NL1` units), before borrowing from siblings.
+Murray then took a line tee 2 km from its switching station, so buses at junction substations now
+score 0.1 lower: matched MW rose from 93.0% to 95.7% and fallback MW fell from 5.0% to 2.3%.
+LUCAS2S2, ROWALLAN and STAPYLTON1 (small, with only a tee candidate) moved to the fallback bus.
+
 ## Next
 
 - Rebuild with an OpenElectricity API key (`scripts/populate_grid.jl --refresh-facilities`) and

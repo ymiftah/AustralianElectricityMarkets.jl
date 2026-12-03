@@ -1,0 +1,29 @@
+DUID,facility_code,note
+MURR1-1,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-2,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-3,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-4,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-5,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-6,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-7,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-8,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-9,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR1-10,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR2-1,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR2-2,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR2-3,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+MURR2-4,MURRAY,OpenElectricity models Murray 1 and 2 as one unit MURRAY
+TUMUT1-1,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT1-2,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT1-3,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT1-4,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT2-1,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT2-2,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT2-3,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+TUMUT2-4,SNOWY2,Upper Tumut (Tumut 1 and 2) is OpenElectricity unit UPPTUMUT of facility SNOWY2
+GUTHNL1,SNOWY3,Guthega station unit; OpenElectricity facility SNOWY3 is Guthega
+HASTING1,HASTING,OpenElectricity spells the units HASTINGS1 to HASTINGS3
+HASTING2,HASTING,OpenElectricity spells the units HASTINGS1 to HASTINGS3
+HASTING3,HASTING,OpenElectricity spells the units HASTINGS1 to HASTINGS3
+BBATTERY,BBATTERY,Bouldercombe before its bidirectional registration (OpenElectricity BBATTERY1)
+BBATRYL1,BBATTERY,Bouldercombe load before its bidirectional registration (OpenElectricity BBATTERY1)
