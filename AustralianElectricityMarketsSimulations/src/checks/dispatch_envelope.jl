@@ -33,11 +33,16 @@ function _check_energy_limit_series(sys, model::PSI.DeviceModel, initial_time, n
             values = PSY.get_time_series_values(PSY.SingleTimeSeries, d, key; start_time = initial_time, len = n_intervals, ignore_scaling_factors = true)
             _require_valid_input(name, values, key)
         end
-        isnothing(uigf) || _require_valid_input(name, (IS.get_time_series_values(d, uigf; start_time = initial_time, len = n_intervals)::Vector{Float64}), "UIGF")
+        isnothing(uigf) || _require_valid_input(name, _uigf_values(d, uigf, initial_time, n_intervals), "UIGF")
     end
     return
 end
 
+
+# The UIGF of `d` over `n_intervals` from `initial_time`, read from its series or repeated when static.
+_uigf_values(d, uigf::IS.StaticTimeSeriesKey, initial_time, n_intervals) =
+    IS.get_time_series_values(d, uigf; start_time = initial_time, len = n_intervals)::Vector{Float64}
+_uigf_values(_, uigf::Float64, _, n_intervals) = fill(uigf, n_intervals)
 
 # Throws unless every entry of `values` is finite and non-negative.
 function _require_valid_input(name::AbstractString, values, label::AbstractString)
