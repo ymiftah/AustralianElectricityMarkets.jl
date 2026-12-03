@@ -72,15 +72,16 @@ end
 
 Assigns each unit of `units` to a bus of the grid cache. A DUID listed in the `overrides` CSV takes its
 bus. Otherwise the candidates are the buses of any region within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km of its
-OpenElectricity coordinates (a unit without them takes those of a unit at the same connection point, else
-at the same station), scored as `0.5` distance (linear to zero at the limit) plus `0.3` name
+OpenElectricity facility's plant boundary, with distance zero inside it, or, without a boundary, of its
+OpenElectricity coordinates (a unit without a facility takes that of a unit at the same connection point,
+else at the same station). Candidates score `0.5` distance (linear to zero at the limit) plus `0.3` name
 similarity of the station and substation names (Jaccard index of words or letter trigrams) plus `0.2`
 voltage match with `VOLTLEVEL` (weights renormalised without it). A unit with no coordinates but a station
 `POSTCODE` takes as candidates the buses within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km of that ABS postcode area
-whose substation name shares words or trigrams with the station name, the distance term (zero inside the area) earning $(UNIT_BUS_POSTCODE_DISTANCE_CREDIT) of its weight and ties
-going to the best-connected bus. The best candidate wins when its score is at least $UNIT_BUS_ACCEPT_SCORE.
-Any other unit goes to the highest-voltage, best-connected bus of its region, and one warning reports how
-many did.
+whose substation name shares words or trigrams with the station name, the distance term (zero inside the
+area) earning $(UNIT_BUS_POSTCODE_DISTANCE_CREDIT) of its weight and ties going to the best-connected bus. The
+best candidate wins when its score is at least $UNIT_BUS_ACCEPT_SCORE. Any other unit goes to the
+highest-voltage, best-connected bus of its region, and one warning reports how many did.
 
 # Arguments
 - `db::AEMDB`: an `AEMDB` connection.
@@ -91,7 +92,7 @@ many did.
 
 # Returns
 A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score` and `method` (`"override"`,
-`"matched"`, `"postcode"` or `"fallback"`).
+`"boundary"`, `"matched"`, `"postcode"` or `"fallback"`).
 """
 function unit_bus_map(
         db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing,
@@ -112,6 +113,16 @@ function unit_bus_map(
         get!(facility_at, String(r.unit_code), (Float64(r.lon), Float64(r.lat)))
     end
     _borrow_sibling_coordinates!(facility_at, units)
+    facility_of = Dict{String, String}()
+    for r in eachrow(facilities)
+        (ismissing(r.unit_code) || ismissing(r.facility_code)) && continue
+        get!(facility_of, String(r.unit_code), String(r.facility_code))
+    end
+    _borrow_sibling_coordinates!(facility_of, units)
+    near_facility = Dict{String, Vector{Tuple{Int, Float64}}}()
+    for r in eachrow(read_grid_facility_buses(db; snapshot))
+        push!(get!(near_facility, String(r.facility_code), Tuple{Int, Float64}[]), (Int(r.bus_id), Float64(r.distance_km)))
+    end
     near_postcode = Dict{String, Vector{Tuple{Int, Float64}}}()
     for r in eachrow(read_grid_postcode_buses(db; snapshot))
         push!(get!(near_postcode, String(r.postcode), Tuple{Int, Float64}[]), (Int(r.bus_id), Float64(r.distance_km)))
@@ -134,7 +145,17 @@ function unit_bus_map(
         regional = get(by_region, String(coalesce(region, "")), buses)
         best_bus, best_score, best_key = "", -Inf, (-Inf, -Inf, 0)
         method = "matched"
-        if haskey(facility_at, duid)
+        if haskey(near_facility, get(facility_of, duid, ""))
+            # The plant boundary reaches the farm's own switchyard even when its centre is far from it.
+            method = "boundary"
+            for (bus_id, d) in near_facility[facility_of[duid]]
+                b = buses[bus_row[bus_id], :]
+                score = _unit_bus_score(d, station, get(substation_names, b.substation_id, missing), volt, b.voltage_kv)
+                key = (score, b.voltage_kv, -b.bus_id)
+                key > best_key || continue
+                best_bus, best_score, best_key = b.bus_name, score, key
+            end
+        elseif haskey(facility_at, duid)
             lon, lat = facility_at[duid]
             # Market regions do not follow state borders (Murray is in NSW but VIC1), so every bus is a candidate.
             for b in eachrow(buses)
@@ -173,11 +194,11 @@ function unit_bus_map(
     return result
 end
 
-# A unit without coordinates takes those of a unit at the same connection point, else at the same station.
-function _borrow_sibling_coordinates!(facility_at::Dict{String, Tuple{Float64, Float64}}, units::DataFrame)
+# A unit missing from `facility_at` takes the value of a unit at the same connection point, else at the same station.
+function _borrow_sibling_coordinates!(facility_at::Dict{String, T}, units::DataFrame) where {T}
     for key in (:CONNECTIONPOINTID, :STATIONID)
         hasproperty(units, key) || continue
-        located = Dict{String, Tuple{Float64, Float64}}()
+        located = Dict{String, T}()
         for (duid, k) in zip(units.DUID, units[!, key])
             ismissing(k) || !haskey(facility_at, String(duid)) || get!(located, String(k), facility_at[String(duid)])
         end

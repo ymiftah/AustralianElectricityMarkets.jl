@@ -85,8 +85,28 @@ layer is a script under `scripts/grid_validation/` that writes a report to
   Loy Yang and George Town converters. Override bus names are OSM way ids, so a snapshot that
   splits or renumbers a way makes the override loader throw rather than misplace the unit.
 
+### OpenElectricity facility locations (investigation, 2026-12-03)
+
+- OpenElectricity (repositories `opennem/opennem`, `opennem/openelectricity`,
+  `opennem/openelectricity-python`) curates facility locations in its CMS and serves them from
+  `GET https://api.openelectricity.org.au/v4/facilities/` (bearer API key; unauthenticated
+  requests answer 401). Each facility has `location` (`lat`, `lng`), `osm_way_id` and
+  `boundary`, the OpenStreetMap `power=plant` polygon fetched from the OSM API. The website
+  reads the same API with its own key.
+- OE links facilities to OSM plants by name within 8 km, with review; its
+  `osm_candidates.csv` lists 292 facilities not yet linked (231 never linked, 61 whose link
+  gives no polygon).
+- The nemdb `facilities_nem.parquet` used until now is a frozen copy of the API's unit fields
+  plus a facility point (938 units, 928 located), without `osm_way_id` or boundary.
+- The farms that stay on the fallback bus have points more than 15 km from their connection
+  substation. A boundary reaches the farm's own switchyard, so candidates are now taken within
+  15 km of the boundary when there is one (`FACILITY_BUS`, distance zero inside). The effect on
+  real data is pending an API key.
+
 ## Next
 
+- Rebuild with an OpenElectricity API key (`scripts/populate_grid.jl --refresh-facilities`) and
+  rerun layer 1b to measure boundary placement.
 - Unit placement: connection-point names from AEMO's MLF publication (TNI to substation) would
   place the remaining farms and the Snowy units without coordinates or a usable postcode.
 

@@ -118,7 +118,8 @@ Reads `OE_FACILITY` of the grid cache: OpenElectricity units with coordinates.
 $_GRID_READER_ARGUMENTS
 # Returns
 A `DataFrame` with `facility_code`, `unit_code` (the DUID), `facility_name`, `fueltech`, `status`,
-`capacity_mw`, `lon` and `lat`.
+`capacity_mw`, `lon`, `lat`, and, in caches built from the OpenElectricity API, `osm_way_id` and
+`boundary` (GeoJSON text, missing without one).
 """
 function read_grid_facilities(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
     return _grid_query(db, "SELECT * FROM OE_FACILITY ORDER BY unit_code", snapshot)
@@ -136,9 +137,30 @@ $_GRID_READER_ARGUMENTS
 A `DataFrame` with `postcode` (four-digit string), `bus_id` and `distance_km` (zero inside the area).
 """
 function read_grid_postcode_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
-    tables = _grid_query(
-        db, "SELECT table_name FROM information_schema.tables WHERE upper(table_name) = 'POSTCODE_BUS'", snapshot,
-    )
-    isempty(tables) && return DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
+    _has_grid_table(db, "POSTCODE_BUS", snapshot) ||
+        return DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
     return _grid_query(db, "SELECT * FROM POSTCODE_BUS ORDER BY postcode, distance_km, bus_id", snapshot)
+end
+
+"""
+    read_grid_facility_buses(db::AEMDB; snapshot = nothing)::DataFrame
+
+Reads `FACILITY_BUS` of the grid cache: the buses within 15 km of each OpenElectricity facility's
+OpenStreetMap plant boundary, with their distance to it. Facilities without a boundary, and grid
+caches built before boundaries were added, have no rows.
+
+$_GRID_READER_ARGUMENTS
+# Returns
+A `DataFrame` with `facility_code`, `bus_id` and `distance_km` (zero inside the boundary).
+"""
+function read_grid_facility_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
+    _has_grid_table(db, "FACILITY_BUS", snapshot) ||
+        return DataFrame(facility_code = String[], bus_id = Int[], distance_km = Float64[])
+    return _grid_query(db, "SELECT * FROM FACILITY_BUS ORDER BY facility_code, distance_km, bus_id", snapshot)
+end
+
+# Whether the grid cache of `snapshot` holds `table`.
+function _has_grid_table(db::AEMDB, table::AbstractString, snapshot)::Bool
+    sql = "SELECT table_name FROM information_schema.tables WHERE upper(table_name) = '$(uppercase(table))'"
+    return !isempty(_grid_query(db, sql, snapshot))
 end

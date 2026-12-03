@@ -7,6 +7,7 @@ const OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
 const GA_LAYER_URL = "https://services.ga.gov.au/gis/rest/services/National_Electricity_Infrastructure/MapServer"
 const GA_PAGE_SIZE = 1000
 const FACILITIES_URL = "https://github.com/ymiftah/nemdb/releases/download/data-v2/facilities_nem.parquet"
+const OE_FACILITIES_URL = "https://api.openelectricity.org.au/v4/facilities/?network_id=NEM"
 const _GRID_USER_AGENT = "AustralianElectricityMarkets.jl"
 const _OVERPASS_RETRY_STATUSES = (429, 502, 503, 504)
 
@@ -151,5 +152,30 @@ Download the OpenElectricity facility parquet to `dest`.
 function _download_facilities(dest::AbstractString; http_get = HTTP.get)::String
     mkpath(dirname(dest))
     _fetch_with_retry(FACILITIES_URL; dest = String(dest), http_get)
+    return String(dest)
+end
+
+"""
+    _download_oe_facilities(dest, api_key; http_get = HTTP.get)
+
+Download the NEM facilities of the OpenElectricity v4 API, with their units, location point,
+OpenStreetMap plant id and boundary polygon, to `dest` as the API's JSON answer.
+
+# Arguments
+- `dest`: output file path; its directory is created.
+- `api_key`: OpenElectricity API key, sent as a bearer token.
+- `http_get`: request function passed to [`_fetch_with_retry`](@ref).
+
+# Returns
+- `String`: `dest`.
+"""
+function _download_oe_facilities(dest::AbstractString, api_key::AbstractString; http_get = HTTP.get)::String
+    isempty(strip(api_key)) && throw(ArgumentError("the OpenElectricity API key is empty"))
+    mkpath(dirname(dest))
+    headers = ["Authorization" => "Bearer $(strip(api_key))", "Accept" => "application/json", "User-Agent" => _GRID_USER_AGENT]
+    response = _fetch_with_retry(OE_FACILITIES_URL; headers, http_get)
+    document = JSON3.read(response.body)
+    haskey(document, :data) || throw(MissingDataError("OpenElectricity facilities answer has no data field"))
+    write(dest, response.body)
     return String(dest)
 end

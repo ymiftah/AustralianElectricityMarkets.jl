@@ -44,7 +44,7 @@ include("grid/ga.jl")
 include("grid/parameters.jl")
 include("grid/topology.jl")
 include("grid/participation.jl")
-include("grid/postcode.jl")
+include("grid/areas.jl")
 include("grid/cache.jl")
 
 @doc (@doc AustralianElectricityMarketsCache.HiveConfiguration) HiveConfiguration

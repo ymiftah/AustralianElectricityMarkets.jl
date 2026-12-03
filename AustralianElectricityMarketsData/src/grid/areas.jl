@@ -1,4 +1,4 @@
-# ── Postcode areas (ABS ASGS 2021 POA, CC BY 4.0) ─────────────────────────────
+# ── Areas joined to the network: ABS postcode areas (ASGS 2021 POA, CC BY 4.0) and plant boundaries ──
 
 const POSTCODE_LAYER_URL = "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/POA/MapServer/0"
 const POSTCODE_PAGE_SIZE = 2000
@@ -79,6 +79,25 @@ function _download_postcodes(dest::AbstractString; http_get = HTTP.get)::String
 end
 
 """
+    _geojson_parts(geometry) -> Vector{Vector{Tuple{Vector{Float64}, Vector{Float64}}}}
+
+The polygons of a GeoJSON `Polygon` or `MultiPolygon` geometry, each as its rings (outer ring
+first) of `(lons, lats)`; empty for any other geometry type.
+
+# Arguments
+- `geometry`: parsed GeoJSON geometry with `type` and `coordinates`.
+
+# Returns
+- One entry per polygon.
+"""
+function _geojson_parts(geometry)
+    ring(coords) = (Float64[c[1] for c in coords], Float64[c[2] for c in coords])
+    kind = get(geometry, :type, nothing)
+    polygons = kind == "Polygon" ? [geometry.coordinates] : kind == "MultiPolygon" ? collect(geometry.coordinates) : []
+    return Vector{Tuple{Vector{Float64}, Vector{Float64}}}[[ring(r) for r in polygon] for polygon in polygons]
+end
+
+"""
     _postcode_polygons(path::AbstractString) -> Vector{Tuple{String, Vector{Vector{Tuple{Vector{Float64}, Vector{Float64}}}}}}
 
 Read a postcode GeoJSON into `(postcode, parts)` pairs, each part being the rings of one polygon
@@ -91,7 +110,6 @@ Read a postcode GeoJSON into `(postcode, parts)` pairs, each part being the ring
 - One entry per feature with a postcode and a polygon geometry.
 """
 function _postcode_polygons(path::AbstractString)
-    ring(coords) = (Float64[c[1] for c in coords], Float64[c[2] for c in coords])
     out = Tuple{String, Vector{Vector{Tuple{Vector{Float64}, Vector{Float64}}}}}[]
     for feature in JSON3.read(read(path)).features
         properties = get(feature, :properties, nothing)
@@ -99,15 +117,8 @@ function _postcode_polygons(path::AbstractString)
         (isnothing(properties) || isnothing(geometry)) && continue
         code = get(properties, :POA_CODE_2021, get(properties, :poa_code_2021, nothing))
         isnothing(code) && continue
-        polygons = if geometry.type == "Polygon"
-            [geometry.coordinates]
-        elseif geometry.type == "MultiPolygon"
-            collect(geometry.coordinates)
-        else
-            continue
-        end
-        parts = [[ring(r) for r in polygon] for polygon in polygons]
-        push!(out, (String(code), parts))
+        parts = _geojson_parts(geometry)
+        isempty(parts) || push!(out, (String(code), parts))
     end
     return out
 end
@@ -115,8 +126,8 @@ end
 # Even-odd membership over all rings of a part, so holes are excluded.
 _in_part(lon, lat, part) = isodd(count(r -> _point_in_ring(lon, lat, r[1], r[2]), part))
 
-# Distance in km from a point to a postcode area: zero inside, else to the nearest ring edge.
-function _postcode_distance_km(lon, lat, parts)::Float64
+# Distance in km from a point to a polygon set: zero inside, else to the nearest ring edge.
+function _polygon_distance_km(lon, lat, parts)::Float64
     any(p -> _in_part(lon, lat, p), parts) && return 0.0
     best = Inf
     for part in parts, (lons, lats) in part
@@ -129,8 +140,8 @@ function _postcode_distance_km(lon, lat, parts)::Float64
     return best
 end
 
-# Area in km² and area-weighted centroid of a postcode's outer rings, on a local projection.
-function _postcode_area_centroid(parts)
+# Area in km² and area-weighted centroid of a polygon set's outer rings, on a local projection.
+function _polygon_area_centroid(parts)
     lon0, lat0 = parts[1][1][1][1], parts[1][1][2][1]
     area, cx, cy = 0.0, 0.0, 0.0
     for part in parts
@@ -152,6 +163,41 @@ function _postcode_area_centroid(parts)
     return (abs(area), lon, lat)
 end
 
+# `(bus_id, distance_km)` of the buses within `radius_km` of a polygon set, zero inside it.
+function _buses_near(buses::DataFrame, parts, radius_km::Real)::Vector{Tuple{Int, Float64}}
+    all_lats = reduce(vcat, (r[2] for p in parts for r in p))
+    all_lons = reduce(vcat, (r[1] for p in parts for r in p))
+    margin_lat = radius_km / _KM_PER_DEGREE
+    margin_lon = margin_lat / max(cos(deg2rad(sum(extrema(all_lats)) / 2)), 0.01)
+    lon_lo, lon_hi = extrema(all_lons) .+ (-margin_lon, margin_lon)
+    lat_lo, lat_hi = extrema(all_lats) .+ (-margin_lat, margin_lat)
+    found = Tuple{Int, Float64}[]
+    for b in eachrow(buses)
+        (lon_lo <= b.lon <= lon_hi && lat_lo <= b.lat <= lat_hi) || continue
+        d = _polygon_distance_km(b.lon, b.lat, parts)
+        d <= radius_km && push!(found, (Int(b.bus_id), d))
+    end
+    return found
+end
+
+# Replace `table` with `frame`, creating it from the column types when `frame` is empty.
+function _replace_grid_table!(db::DuckDB.DB, table::AbstractString, frame::DataFrame)
+    conn = DuckDB.connect(db)
+    try
+        DuckDB.execute(conn, "DROP TABLE IF EXISTS $(table)")
+        if isempty(frame)
+            sql_type(T) = T <: AbstractString ? "VARCHAR" : T <: Integer ? "BIGINT" : "DOUBLE"
+            columns = join(("$(n) $(sql_type(eltype(frame[!, n])))" for n in names(frame)), ", ")
+            DuckDB.execute(conn, "CREATE TABLE $(table) ($(columns))")
+        else
+            _write_grid_frame!(conn, frame, table)
+        end
+    finally
+        DuckDB.disconnect(conn)
+    end
+    return
+end
+
 """
     build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
 
@@ -170,37 +216,55 @@ function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
     links = DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
     if isfile(path)
         buses = DataFrame(DuckDB.execute(db, "SELECT bus_id, lon, lat FROM NETWORK_BUS"))
-        margin_lat = POSTCODE_BUS_RADIUS_KM / _KM_PER_DEGREE
         for (code, parts) in _postcode_polygons(path)
-            area, clon, clat = _postcode_area_centroid(parts)
+            area, clon, clat = _polygon_area_centroid(parts)
             push!(areas, (code, clon, clat, area))
-            all_lons = reduce(vcat, (r[1] for p in parts for r in p))
-            all_lats = reduce(vcat, (r[2] for p in parts for r in p))
-            margin_lon = margin_lat / max(cos(deg2rad(clat)), 0.01)
-            lon_lo, lon_hi = extrema(all_lons) .+ (-margin_lon, margin_lon)
-            lat_lo, lat_hi = extrema(all_lats) .+ (-margin_lat, margin_lat)
-            for b in eachrow(buses)
-                (lon_lo <= b.lon <= lon_hi && lat_lo <= b.lat <= lat_hi) || continue
-                d = _postcode_distance_km(b.lon, b.lat, parts)
-                d <= POSTCODE_BUS_RADIUS_KM && push!(links, (code, Int(b.bus_id), d))
+            for (bus_id, d) in _buses_near(buses, parts, POSTCODE_BUS_RADIUS_KM)
+                push!(links, (code, bus_id, d))
             end
         end
     end
-    conn = DuckDB.connect(db)
-    try
-        for (table, frame) in (("POSTCODE_AREA", areas), ("POSTCODE_BUS", links))
-            DuckDB.execute(conn, "DROP TABLE IF EXISTS $(table)")
-            if isempty(frame)
-                columns = join(
-                    ("$(n) $(eltype(frame[!, n]) <: AbstractString ? "VARCHAR" : eltype(frame[!, n]) <: Integer ? "BIGINT" : "DOUBLE")" for n in names(frame)), ", ",
-                )
-                DuckDB.execute(conn, "CREATE TABLE $(table) ($(columns))")
-            else
-                _write_grid_frame!(conn, frame, table)
+    _replace_grid_table!(db, "POSTCODE_AREA", areas)
+    _replace_grid_table!(db, "POSTCODE_BUS", links)
+    return
+end
+
+"""
+    FACILITY_BUS_RADIUS_KM
+
+Buses within this distance of a facility's OpenStreetMap plant boundary are listed for it in
+`FACILITY_BUS`.
+"""
+const FACILITY_BUS_RADIUS_KM = 15.0
+
+"""
+    build_facility_buses!(db::DuckDB.DB)
+
+Write `FACILITY_BUS`: each bus of `NETWORK_BUS` within $(Int(FACILITY_BUS_RADIUS_KM)) km of the
+boundary of a facility of `OE_FACILITY`, with its distance (zero inside the boundary). Facilities
+without a boundary have no rows. Replaces an existing table.
+
+# Arguments
+- `db`: grid cache database holding `NETWORK_BUS` and `OE_FACILITY`.
+"""
+function build_facility_buses!(db::DuckDB.DB)
+    links = DataFrame(facility_code = String[], bus_id = Int[], distance_km = Float64[])
+    facilities = DataFrame(
+        DuckDB.execute(
+            db, "SELECT facility_code, any_value(boundary) AS boundary FROM OE_FACILITY " *
+                "WHERE boundary IS NOT NULL GROUP BY facility_code ORDER BY facility_code",
+        ),
+    )
+    if !isempty(facilities)
+        buses = DataFrame(DuckDB.execute(db, "SELECT bus_id, lon, lat FROM NETWORK_BUS"))
+        for r in eachrow(facilities)
+            parts = _geojson_parts(JSON3.read(r.boundary))
+            isempty(parts) && continue
+            for (bus_id, d) in _buses_near(buses, parts, FACILITY_BUS_RADIUS_KM)
+                push!(links, (String(r.facility_code), bus_id, d))
             end
         end
-    finally
-        DuckDB.disconnect(conn)
     end
+    _replace_grid_table!(db, "FACILITY_BUS", links)
     return
 end

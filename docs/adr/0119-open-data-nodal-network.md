@@ -49,7 +49,11 @@ Accepted. Adds network configurations next to the regional and NEMDE ones; does 
   for all circuits; the configuration applies a security factor of 0.7 by default, as
   PyPSA-Eur does for N-1. HVDC limits come from the NEMWEB interconnector limits.
 - Units are placed by OpenElectricity coordinates, voltage level and name similarity, with a
-  committed override file for the cases the score cannot settle. A unit without coordinates
+  committed override file for the cases the score cannot settle. With an API key the facilities
+  come from the OpenElectricity v4 API, which also gives each facility its OpenStreetMap plant
+  id and boundary; distance is then measured to the boundary, not the point. Without a key the
+  published snapshot (points only) is used. The key is passed to `populate_grid`; only
+  `scripts/populate_grid.jl` reads it, from a git-ignored `.env`. A unit without coordinates
   is located by its MMS `STATION` postcode, joined to ABS postcode areas in the grid cache;
   since many station postcodes are a head-office address, a candidate in the area must also
   share the station's name (findings in [0120](0120-open-data-network-validation.md)). Demand is regional demand

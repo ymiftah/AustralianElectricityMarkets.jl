@@ -433,3 +433,18 @@ whole-run coverage.
 ## Dual price range probe
 
 `scripts/dual_range_probe.jl <targets.csv> <out.csv> [hive_location]` brackets the optimal prices of benchmark intervals whose solved price differs from AEMO's, within ±h MW of the operating point; the `targets.csv` columns are `interval,market,region,published,solved`.
+
+## Open-data grid cache
+
+`populate_grid.jl` builds the nodal grid cache under `<hive>/GRID/<snapshot>/`. It reads
+`OPENELECTRICITY_API_KEY` from `.env` at the repository root (copy `.env.example`); with a key,
+unit locations and plant boundaries come from the OpenElectricity API, otherwise from the
+published facility snapshot without boundaries.
+
+```bash
+julia --project=test scripts/populate_grid.jl                       # download everything and build
+julia --project=test scripts/populate_grid.jl --refresh-facilities  # refetch OpenElectricity only, rebuild the latest snapshot
+```
+
+`grid_validation/` holds the layered checks of the grid against AEMO data; each script writes a
+report to `docs/analysis/grid-validation/`.

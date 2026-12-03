@@ -44,6 +44,29 @@ using Logging
         @test_throws ArgumentError unit_bus_map(db, units; overrides = empty_overrides)
     end
 
+    @testset "unit_bus_map by plant boundary" begin
+        @test isempty(read_grid_facility_buses(db))
+        grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")
+        grid = DuckDB.DB(grid_path)
+        # ER01's facility F3 has a boundary around the George Town 220 kV bus (11), far from its point.
+        DuckDB.execute(
+            grid, "CREATE TABLE FACILITY_BUS AS SELECT * FROM (VALUES ('F3', 11, 0.0)) t(facility_code, bus_id, distance_km)",
+        )
+        DuckDB.close(grid)
+        try
+            @test nrow(read_grid_facility_buses(db)) == 1
+            by_duid = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, read_units(db, date_range); overrides)))
+            @test (by_duid["ER01"].method, by_duid["ER01"].bus_name) == ("boundary", "s7_220kV")
+            # ER02 has no facility and takes ER01's through their shared connection point.
+            @test (by_duid["ER02"].method, by_duid["ER02"].bus_name) == ("boundary", "s7_220kV")
+            @test (by_duid["BW02"].method, by_duid["BW02"].bus_name) == ("matched", "s2_330kV")
+        finally
+            grid = DuckDB.DB(grid_path)
+            DuckDB.execute(grid, "DROP TABLE FACILITY_BUS")
+            DuckDB.close(grid)
+        end
+    end
+
     @testset "unit_bus_map by station postcode" begin
         @test isempty(read_grid_postcode_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")

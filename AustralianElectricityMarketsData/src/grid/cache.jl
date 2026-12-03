@@ -29,21 +29,26 @@ end
 
 """
     populate_grid(config::HiveConfiguration; states = NEM_STATES, force_new = false,
+        oe_api_key = nothing,
         fetch = (overpass = _download_overpass, ga = _download_ga_layer,
-                 facilities = _download_facilities, postcodes = _download_postcodes)) -> String
+                 facilities = _download_facilities, postcodes = _download_postcodes,
+                 oe_facilities = _download_oe_facilities)) -> String
 
 Download the OpenStreetMap, Geoscience Australia, OpenElectricity and ABS postcode inputs into
 `<hive_location>/GRID/<snapshot>/raw/` and build the grid cache from them. The snapshot is the
-date of the first Overpass answer's `timestamp_osm_base`. Geoscience Australia, OpenElectricity
-and the postcode areas are optional: a failed download is logged and the build continues without it.
+date of the first Overpass answer's `timestamp_osm_base`. With an `oe_api_key`, the
+OpenElectricity facilities (with plant boundaries) come from its API; without one, or when that
+download fails, from the published facility snapshot. Geoscience Australia, OpenElectricity and
+the postcode areas are optional: a failed download is logged and the build continues without it.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
 - `states`: NEM states to query, the first one first.
 - `force_new`: download and rebuild even when the snapshot database exists.
-- `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)`, `facilities(dest)` and
-  `postcodes(dest)`, the last optional;
-  injectable for tests.
+- `oe_api_key`: OpenElectricity API key, or `nothing` to use the published facility snapshot.
+- `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)`, `facilities(dest)`,
+  `postcodes(dest)` and `oe_facilities(dest, api_key)`, the last two optional; injectable for
+  tests.
 
 # Returns
 - `String`: path of the built database.
@@ -52,9 +57,11 @@ function populate_grid(
         config::HiveConfiguration;
         states = NEM_STATES,
         force_new::Bool = false,
+        oe_api_key::Union{Nothing, AbstractString} = nothing,
         fetch = (
             overpass = _download_overpass, ga = _download_ga_layer,
             facilities = _download_facilities, postcodes = _download_postcodes,
+            oe_facilities = _download_oe_facilities,
         ),
     )::String
     root = AustralianElectricityMarketsCache.grid_root(config)
@@ -82,7 +89,18 @@ function populate_grid(
                 rm(joinpath(staging, "ga_$(layer).geojson"); force = true)
             end
         end
-        try
+        from_api = false
+        if !isnothing(oe_api_key) && hasproperty(fetch, :oe_facilities)
+            try
+                fetch.oe_facilities(joinpath(staging, "oe_facilities.json"), oe_api_key)
+                from_api = true
+            catch err
+                err isa InterruptException && rethrow()
+                @warn "OpenElectricity API facilities unavailable; using the published snapshot" exception = err
+                rm(joinpath(staging, "oe_facilities.json"); force = true)
+            end
+        end
+        from_api || try
             fetch.facilities(joinpath(staging, "facilities_nem.parquet"))
         catch err
             err isa InterruptException && rethrow()
@@ -130,9 +148,9 @@ end
         min_voltage_kv = 66.0, force_new = false) -> String
 
 Build the grid cache database of `snapshot` from the raw downloads in `raw_dir`
-(`osm_<STATE>.json`, `ga_<layer>.geojson`, `facilities_nem.parquet`, `postcodes.geojson`): write
-the raw tables, then the network, load participation and postcode tables. The database is built
-beside its target and renamed into place.
+(`osm_<STATE>.json`, `ga_<layer>.geojson`, `oe_facilities.json` or `facilities_nem.parquet`,
+`postcodes.geojson`): write the raw tables, then the network, load participation, postcode and
+facility boundary tables. The database is built beside its target and renamed into place.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
@@ -229,14 +247,81 @@ function _write_grid_frame!(conn, frame::DataFrame, table::AbstractString)
     return nothing
 end
 
+const _OE_FACILITY_COLUMNS = (
+    facility_code = "VARCHAR", unit_code = "VARCHAR", facility_name = "VARCHAR", fueltech = "VARCHAR",
+    status = "VARCHAR", capacity_mw = "DOUBLE", lon = "DOUBLE", lat = "DOUBLE", osm_way_id = "VARCHAR",
+    boundary = "VARCHAR",
+)
+
+"""
+    _oe_api_facility_rows(path::AbstractString)::DataFrame
+
+One row per unit of the OpenElectricity facilities answer at `path`, with its facility's
+location, OpenStreetMap plant id and boundary (GeoJSON text). A facility without a location
+point takes the centroid of its boundary; facilities with neither are left out.
+
+# Arguments
+- `path`: JSON file written by [`_download_oe_facilities`](@ref).
+
+# Returns
+- `DataFrame` with the columns of `OE_FACILITY`.
+"""
+function _oe_api_facility_rows(path::AbstractString)::DataFrame
+    text(x) = isnothing(x) ? missing : string(x)
+    number(x) = x isa Real ? Float64(x) : missing
+    rows = DataFrame(
+        [name => Vector{Union{Missing, type == "DOUBLE" ? Float64 : String}}() for (name, type) in pairs(_OE_FACILITY_COLUMNS)]
+    )
+    for facility in JSON3.read(read(path)).data
+        location = get(facility, :location, nothing)
+        lon, lat = missing, missing
+        if !isnothing(location) && haskey(location, :lat)
+            lon, lat = number(get(location, :lng, nothing)), number(location.lat)
+        elseif !isnothing(location) && haskey(location, :coordinates)
+            lon, lat = number(location.coordinates[1]), number(location.coordinates[2])
+        end
+        geometry = get(facility, :boundary, nothing)
+        parts = isnothing(geometry) ? nothing : _geojson_parts(geometry)
+        if (ismissing(lon) || ismissing(lat)) && !isnothing(parts) && !isempty(parts)
+            _, lon, lat = _polygon_area_centroid(parts)
+        end
+        (ismissing(lon) || ismissing(lat)) && continue
+        boundary = isnothing(parts) || isempty(parts) ? missing : JSON3.write(geometry)
+        for unit in get(facility, :units, [])
+            push!(
+                rows, (
+                    text(facility.code), text(unit.code), text(get(facility, :name, nothing)),
+                    text(get(unit, :fueltech_id, nothing)), text(get(unit, :status_id, nothing)),
+                    number(get(unit, :capacity_registered, nothing)), lon, lat,
+                    text(get(facility, :osm_way_id, nothing)), boundary,
+                ),
+            )
+        end
+    end
+    return rows
+end
+
 """
     _write_oe_facility!(conn, raw_dir::AbstractString)
 
-Create `OE_FACILITY` from `facilities_nem.parquet` (`code`, `facility_code`, `name`,
-`fueltech_id`, `status_id`, `capacity_registered`, `longitude`, `latitude`), keeping the rows
-with coordinates. The table is empty when the file is absent or lacks one of those columns.
+Create `OE_FACILITY` from the OpenElectricity API answer `oe_facilities.json` when present, else
+from `facilities_nem.parquet` (`code`, `facility_code`, `name`, `fueltech_id`, `status_id`,
+`capacity_registered`, `longitude`, `latitude`), keeping the units with a location. Only the API
+answer carries `osm_way_id` and `boundary`. The table is empty when neither file is usable.
 """
 function _write_oe_facility!(conn, raw_dir::AbstractString)
+    api = joinpath(raw_dir, "oe_facilities.json")
+    if isfile(api)
+        columns = join(("$(n) $(t)" for (n, t) in pairs(_OE_FACILITY_COLUMNS)), ", ")
+        DuckDB.execute(conn, "CREATE TABLE OE_FACILITY ($(columns))")
+        DuckDB.register_data_frame(conn, _oe_api_facility_rows(api), "_oe_stage")
+        try
+            DuckDB.execute(conn, "INSERT INTO OE_FACILITY SELECT * FROM _oe_stage")
+        finally
+            DuckDB.unregister_table(conn, "_oe_stage")
+        end
+        return nothing
+    end
     path = joinpath(raw_dir, "facilities_nem.parquet")
     required = (
         "code", "facility_code", "name", "fueltech_id", "status_id", "capacity_registered",
@@ -257,7 +342,8 @@ function _write_oe_facility!(conn, raw_dir::AbstractString)
             SELECT facility_code::VARCHAR AS facility_code, code::VARCHAR AS unit_code,
                    name::VARCHAR AS facility_name, fueltech_id::VARCHAR AS fueltech,
                    status_id::VARCHAR AS status, capacity_registered::DOUBLE AS capacity_mw,
-                   longitude::DOUBLE AS lon, latitude::DOUBLE AS lat
+                   longitude::DOUBLE AS lon, latitude::DOUBLE AS lat,
+                   NULL::VARCHAR AS osm_way_id, NULL::VARCHAR AS boundary
             FROM read_parquet('$(replace(path, "'" => "''"))')
             WHERE latitude IS NOT NULL AND longitude IS NOT NULL
             """,
@@ -268,7 +354,8 @@ function _write_oe_facility!(conn, raw_dir::AbstractString)
             """
             CREATE TABLE OE_FACILITY (
                 facility_code VARCHAR, unit_code VARCHAR, facility_name VARCHAR, fueltech VARCHAR,
-                status VARCHAR, capacity_mw DOUBLE, lon DOUBLE, lat DOUBLE
+                status VARCHAR, capacity_mw DOUBLE, lon DOUBLE, lat DOUBLE, osm_way_id VARCHAR,
+                boundary VARCHAR
             )
             """,
         )
@@ -319,6 +406,7 @@ function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_vo
             build_network!(db; min_voltage_kv)
             build_load_participation!(db)
             build_postcode_buses!(db, raw_dir)
+            build_facility_buses!(db)
             _validate_grid_tables(conn, path)
         finally
             DuckDB.disconnect(conn)

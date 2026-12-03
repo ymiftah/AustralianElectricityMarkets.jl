@@ -2,6 +2,7 @@
 
 import AustralianElectricityMarketsData as AEMData
 using DataFrames: DataFrame, nrow
+using Logging: NullLogger, with_logger
 
 ingest_fixtures = joinpath(@__DIR__, "fixtures", "grid")
 ingest_osm_paths = Dict("QLD" => joinpath(ingest_fixtures, "osm_QLD.json"), "NSW" => joinpath(ingest_fixtures, "osm_NSW.json"))
@@ -192,7 +193,7 @@ end
         AEMData._write_oe_facility!(conn, dir)
         described = DataFrame(DuckDB.execute(conn, "DESCRIBE OE_FACILITY"))
         @test String.(described.column_name) ==
-            ["facility_code", "unit_code", "facility_name", "fueltech", "status", "capacity_mw", "lon", "lat"]
+            ["facility_code", "unit_code", "facility_name", "fueltech", "status", "capacity_mw", "lon", "lat", "osm_way_id", "boundary"]
         @test only(DataFrame(DuckDB.execute(conn, "SELECT count(*) AS n FROM OE_FACILITY")).n) == 0
 
         parquet = joinpath(dir, "facilities_nem.parquet")
@@ -315,5 +316,80 @@ end
         described = DataFrame(DuckDB.execute(db, "DESCRIBE POSTCODE_AREA"))
         @test String.(described.column_name) == ["postcode", "lon", "lat", "area_km2"]
         DBInterface.close!(db)
+    end
+end
+
+@testset "OpenElectricity API facilities and plant boundaries" begin
+    # F1 has a point and a boundary, F2 a boundary only, F3 neither.
+    answer = """{"version":"4","success":true,"data":[
+    {"code":"F1","name":"Farm One","network_id":"NEM","network_region":"NSW1","osm_way_id":"123",
+     "location":{"lat":-33.5,"lng":150.5},
+     "boundary":{"type":"Polygon","coordinates":[[[150.4,-33.6],[150.6,-33.6],[150.6,-33.4],[150.4,-33.4],[150.4,-33.6]]]},
+     "units":[{"code":"U1","fueltech_id":"wind","status_id":"operating","capacity_registered":100.0,"dispatch_type":"GENERATOR"},
+              {"code":"U2","fueltech_id":"wind","status_id":"operating","capacity_registered":50.0,"dispatch_type":"GENERATOR"}]},
+    {"code":"F2","name":"Farm Two","network_id":"NEM","network_region":"VIC1","osm_way_id":"456",
+     "boundary":{"type":"MultiPolygon","coordinates":[[[[144,-38],[144.2,-38],[144.2,-37.8],[144,-37.8],[144,-38]]]]},
+     "units":[{"code":"U3","fueltech_id":"solar_utility","status_id":"operating","capacity_registered":20.0,"dispatch_type":"GENERATOR"}]},
+    {"code":"F3","name":"Nowhere","network_id":"NEM","network_region":"QLD1",
+     "units":[{"code":"U4","fueltech_id":"gas_ocgt","status_id":"operating","dispatch_type":"GENERATOR"}]}]}"""
+    requests = []
+    fake_get = function (url; headers = [], kwargs...)
+        push!(requests, (url, Dict(headers)))
+        return (status = 200, body = Vector{UInt8}(answer))
+    end
+    @test_throws ArgumentError AEMData._download_oe_facilities(joinpath(mktempdir(), "x.json"), " "; http_get = fake_get)
+    mktempdir() do dir
+        dest = AEMData._download_oe_facilities(joinpath(dir, "oe_facilities.json"), "secret"; http_get = fake_get)
+        @test read(dest, String) == answer
+        @test requests[1][1] == "https://api.openelectricity.org.au/v4/facilities/?network_id=NEM"
+        @test requests[1][2]["Authorization"] == "Bearer secret"
+
+        db = DuckDB.DB()
+        conn = DuckDB.connect(db)
+        AEMData._write_oe_facility!(conn, dir)
+        facilities = DataFrame(DuckDB.execute(conn, "SELECT * FROM OE_FACILITY ORDER BY unit_code"))
+        @test facilities.unit_code == ["U1", "U2", "U3"]
+        @test facilities.facility_code == ["F1", "F1", "F2"] && facilities.osm_way_id == ["123", "123", "456"]
+        @test facilities.lon[1] == 150.5 && facilities.lat[1] == -33.5 && facilities.capacity_mw == [100.0, 50.0, 20.0]
+        # F2 has no point: its boundary centroid stands in.
+        @test isapprox(facilities.lon[3], 144.1; atol = 1.0e-3) && isapprox(facilities.lat[3], -37.9; atol = 1.0e-3)
+        @test occursin("MultiPolygon", facilities.boundary[3])
+
+        DuckDB.execute(
+            conn, "CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES (1, 150.5, -33.5), (2, 150.65, -33.5), " *
+                "(3, 151.5, -33.5), (4, 144.1, -37.9)) t(bus_id, lon, lat)",
+        )
+        DuckDB.disconnect(conn)
+        AEMData.build_facility_buses!(db)
+        links = DataFrame(DuckDB.execute(db, "SELECT * FROM FACILITY_BUS ORDER BY facility_code, bus_id"))
+        @test collect(zip(links.facility_code, links.bus_id)) == [("F1", 1), ("F1", 2), ("F2", 4)]
+        @test links.distance_km[1] == 0.0 && links.distance_km[3] == 0.0
+        @test isapprox(links.distance_km[2], 0.05 * 111.2 * cosd(33.5); rtol = 0.02)
+        DBInterface.close!(db)
+    end
+
+    # populate_grid prefers the API with a key and falls back to the published snapshot.
+    mktempdir() do dir
+        config = HiveConfiguration(; hive_location = dir)
+        published = String[]
+        fetch = (
+            overpass = (state, dest) -> cp(ingest_osm_paths[state], dest),
+            ga = (layer, dest) -> cp(ingest_ga_paths[layer], dest),
+            facilities = dest -> (push!(published, dest); error("offline")),
+            postcodes = dest -> error("offline"),
+            oe_facilities = (dest, key) -> (write(dest, answer); dest),
+        )
+        path = with_logger(NullLogger()) do
+            populate_grid(config; states = ("QLD", "NSW"), fetch, oe_api_key = "secret")
+        end
+        @test isfile(joinpath(dirname(path), "raw", "oe_facilities.json")) && isempty(published)
+        db = grid_cache(config)
+        @test only(DataFrame(DuckDB.execute(db.db, "SELECT count(*) AS n FROM OE_FACILITY")).n) == 3
+        DBInterface.close!(db.db)
+        failing = merge(fetch, (oe_facilities = (dest, key) -> error("401"),))
+        @test_logs (:warn, r"OpenElectricity API facilities unavailable") match_mode = :any populate_grid(
+            config; states = ("QLD", "NSW"), fetch = failing, oe_api_key = "bad", force_new = true
+        )
+        @test length(published) == 1
     end
 end
