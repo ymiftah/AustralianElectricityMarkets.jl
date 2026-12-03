@@ -1,25 +1,129 @@
 {
-  "version": 0.6,
-  "generator": "Overpass API (fixture)",
-  "osm3s": {"timestamp_osm_base": "2026-12-03T03:00:00Z"},
   "elements": [
-    {"type": "way", "id": 1001,
-     "nodes": [11, 12, 13],
-     "geometry": [{"lat": -27.0, "lon": 150.0}, {"lat": -27.1, "lon": 150.1}, {"lat": -27.2, "lon": 150.2}],
-     "tags": {"power": "line", "voltage": "275000;132000", "name": "Duplicate From NSW"}},
-    {"type": "way", "id": 2001,
-     "nodes": [51, 52],
-     "geometry": [{"lat": -33.0, "lon": 150.0}, {"lat": -33.1, "lon": 150.1}],
-     "tags": {"power": "line", "voltage": "330000", "name": "NSW Line"}},
-    {"type": "way", "id": 1003,
-     "nodes": [31, 32, 33, 34, 31],
-     "geometry": [{"lat": -27.0, "lon": 150.0}, {"lat": -27.0, "lon": 150.002}, {"lat": -27.002, "lon": 150.002}, {"lat": -27.002, "lon": 150.0}, {"lat": -27.0, "lon": 150.0}],
-     "tags": {"power": "substation", "name": "Duplicate Ring From NSW"}},
-    {"type": "node", "id": 2004, "lat": -33.5, "lon": 150.5,
-     "tags": {"power": "plant", "name": "Small Plant", "plant:source": "solar", "plant:output:electricity": "500 kW"}},
-    {"type": "node", "id": 2005, "lat": -33.6, "lon": 150.6,
-     "tags": {"power": "plant", "name": "Unknown Output Plant", "plant:output:electricity": "yes"}},
-    {"type": "node", "id": 2006, "lat": -33.7, "lon": 150.7,
-     "tags": {"power": "tower"}}
-  ]
+    {
+      "geometry": [
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.1,
+          "lon": 150.1
+        },
+        {
+          "lat": -27.2,
+          "lon": 150.2
+        }
+      ],
+      "id": 1001,
+      "nodes": [
+        11,
+        12,
+        13
+      ],
+      "tags": {
+        "name": "Duplicate From NSW",
+        "power": "line",
+        "voltage": "275000;132000"
+      },
+      "type": "way"
+    },
+    {
+      "geometry": [
+        {
+          "lat": -33.0,
+          "lon": 150.0
+        },
+        {
+          "lat": -33.1,
+          "lon": 150.1
+        }
+      ],
+      "id": 2001,
+      "nodes": [
+        51,
+        52
+      ],
+      "tags": {
+        "name": "NSW Line",
+        "power": "line",
+        "voltage": "330000"
+      },
+      "type": "way"
+    },
+    {
+      "geometry": [
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.0,
+          "lon": 150.002
+        },
+        {
+          "lat": -27.002,
+          "lon": 150.002
+        },
+        {
+          "lat": -27.002,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        }
+      ],
+      "id": 1003,
+      "nodes": [
+        31,
+        32,
+        33,
+        34,
+        31
+      ],
+      "tags": {
+        "name": "Duplicate Ring From NSW",
+        "power": "substation"
+      },
+      "type": "way"
+    },
+    {
+      "id": 2004,
+      "lat": -33.5,
+      "lon": 150.5,
+      "tags": {
+        "name": "Small Plant",
+        "plant:output:electricity": "500 kW",
+        "plant:source": "solar",
+        "power": "plant"
+      },
+      "type": "node"
+    },
+    {
+      "id": 2005,
+      "lat": -33.6,
+      "lon": 150.6,
+      "tags": {
+        "name": "Unknown Output Plant",
+        "plant:output:electricity": "yes",
+        "power": "plant"
+      },
+      "type": "node"
+    },
+    {
+      "id": 2006,
+      "lat": -33.7,
+      "lon": 150.7,
+      "tags": {
+        "power": "tower"
+      },
+      "type": "node"
+    }
+  ],
+  "generator": "Overpass API (fixture)",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-03T03:00:00Z"
+  },
+  "version": 0.6
 }

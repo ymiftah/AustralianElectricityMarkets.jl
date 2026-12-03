@@ -1,4 +1,46 @@
-{"type": "FeatureCollection", "features": [
-  {"type": "Feature", "geometry": {"type": "MultiLineString", "coordinates": [[[150.0, -27.0], [150.1, -27.1]], [[150.1, -27.1], [150.2, -27.2], [150.3, -27.3, 12.0]]]},
-   "properties": {"ga_guid": "L-1", "name": "GA Line", "capacitykv": 275, "operationalstatus": "Operational", "state": "QLD", "class": "Transmission Line"}}
-]}
+{
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            [
+              150.0,
+              -27.0
+            ],
+            [
+              150.1,
+              -27.1
+            ]
+          ],
+          [
+            [
+              150.1,
+              -27.1
+            ],
+            [
+              150.2,
+              -27.2
+            ],
+            [
+              150.3,
+              -27.3,
+              12.0
+            ]
+          ]
+        ],
+        "type": "MultiLineString"
+      },
+      "properties": {
+        "capacitykv": 275,
+        "class": "Transmission Line",
+        "ga_guid": "L-1",
+        "name": "GA Line",
+        "operationalstatus": "Operational",
+        "state": "QLD"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}
