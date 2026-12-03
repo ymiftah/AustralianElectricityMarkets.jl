@@ -168,12 +168,68 @@ substations OSM lacks, and aggregated demand response). Embedded generators move
 (Morwell, Ballarat, Terang, Lilyvale, Muswellbrook, Tyabb); 90 placements used a TNI name and all land on a
 substation of that name. Crowlands Terminal Station is 16 km from its farm's point and is an override.
 
+### Layer 2: DC flow replay against metered interconnector flows (`layer2_flows.jl`, June 2026)
+
+60 dispatch intervals (03:00, 09:00, 13:00 and 19:00 on every other day). Every unit injects its
+`INITIALMW` at its mapped bus (loads negative), the three DC links carry their metered flow, and each
+region's demand (its injections less its metered net export, so losses and unscheduled output are inside
+it) is spread over its load participation buses. The DC model (`dc_model.jl`) is a per-island B matrix on
+the grid's `x_pu`, with each island's imbalance spread over its own load buses. Three NSW buses whose units
+are all registered in VIC1 (around Buronga and Red Cliffs) are relabelled to VIC1.
+
+AEMO meters EnergyConnect inside V-SA (South Australia to Victoria) and VIC1-NSW1 (Victoria to New South
+Wales). Compared on that basis, the replay as built matches all three AC interconnectors: NSW1-QLD1 RMSE
+19 MW (r 0.998; QNI plus Terranora, since Directlink's ends share a region), VIC1-NSW1 49.5 MW (r 0.997),
+V-SA 57 MW (r 0.983). Compared against Heywood alone, V-SA is off by 177 MW: the flows split between Heywood
+and EnergyConnect, and AEMO publishes only their sum.
+
+With every region balanced on its metered exports, the metered quantities depend on topology, not
+impedances. Scaling transformers (x0.5, x2), 66 to 132 kV lines (x0.5, x2) or 275 to 500 kV lines (x1.25)
+leaves every comparison unchanged. Topology does change them: opening the 66 and 110 kV border ties raises
+VIC1-NSW1's RMSE to 92 MW and NSW1-QLD1's to 34 MW, and dropping lines below 110 kV strands 1.1 GW and
+raises VIC1-NSW1's RMSE to 250 MW. As built, about 100 MW of participation-weighted demand sits on buses
+outside the mainland and Tasmanian networks; no dispatched unit does. The low-voltage border ties stay.
+
+### Layer 3: grid sensitivities against NEMDE thermal constraint factors (`layer3_constraints.jl`, June 2026)
+
+The 50 system-normal ("Out= Nil") thermal constraints binding most often in June 2026. The monitored line
+and the tripped line are named in each constraint's `GENCONDATA` description. They are resolved to the
+least-reactance grid corridor between the two named substations, searching the constraint's region first
+and then the whole NEM, and keeping every substation within 0.1 of the best name score. The grid's
+post-contingency sensitivity of each connection point is `PTDF(m, unit) - PTDF(m, regional reference node)`,
+plus the LODF term for the trip. It is compared scale-free with the `SPDCONNECTIONPOINTCONSTRAINT` energy
+factors: R² of the proportional fit through the origin, and the correlation.
+
+22 constraints resolve. 9 descriptions do not parse (transformer limits, numbered circuits with no
+endpoints), 11 name a substation the grid lacks or cannot join (Bango, Dunoon, Lismore, Orange North,
+Crudine Ridge), and 7 have fewer than three placed units. As built, the median R² is 0.96, the mean 0.865,
+20 of 22 are above 0.8, and the median correlation is 0.94. The exceptions:
+
+- Q>NIL_LCCP_BCCP (R² 0.11): the same monitored line under a Calvale to Wurdong trip fits at 0.84. The
+  Bouldercombe to Calliope River trip resolves to the wrong corridor, or the grid lacks a parallel path
+  around Calliope River.
+- N>NIL_X2 and S>NIL_HUWT_STBG have three units each on radial lines, where the factors are near
+  constant and R² carries no information.
+
+The variants move the fit little:
+
+| variant | median R² | mean R² | median r |
+| --- | --- | --- | --- |
+| as built | 0.959 | 0.865 | 0.939 |
+| transformers x0.5 | 0.963 | 0.871 | 0.958 |
+| transformers x2 | 0.925 | 0.853 | 0.931 |
+| 66 to 132 kV x0.5 | 0.958 | 0.865 | 0.953 |
+| 66 to 132 kV x2 | 0.967 | 0.859 | 0.938 |
+| 66 kV dropped | 0.965 | 0.864 | 0.931 |
+
+Halving transformer reactance is marginally better, by less than the spread between constraints, so the
+defaults stay. The per-voltage line reactances and the generic transformer impedance reproduce the shape of
+AEMO's constraint factors on the corridors that bind most.
+
 ## Next
 
-- Unit placement: connection-point names from AEMO's MLF publication (TNI to substation) would
-  place the remaining farms and the Snowy units without coordinates or a usable postcode.
-
-- Layer 2: DC flow replay with `DISPATCHLOAD` injections at mapped buses, DC links fixed to
-  metered flows, region-boundary flows against `METEREDMWFLOW`.
-- Layer 3: grid PTDF against `SPDCONNECTIONPOINTCONSTRAINT` and `SPDINTERCONNECTORCONSTRAINT`
-  coefficients of thermal constraints, compared scale-free.
+- Layer 3 coverage: transformer constraints (monitor a transformer branch), numbered-circuit descriptions,
+  and the substations OSM lacks (Bango, Dunoon, Orange North, Crudine Ridge, Kaban, Fisher).
+- Q>NIL_LCCP_BCCP: inspect the Calliope River corridor in OSM.
+- Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`), which weigh the AC
+  interconnectors against the units.
