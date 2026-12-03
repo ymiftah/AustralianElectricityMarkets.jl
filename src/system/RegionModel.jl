@@ -13,6 +13,7 @@ include("components.jl")
 include("network.jl")
 include("regional.jl")
 include("nodal.jl")
+include("isp_subregional.jl")
 include("nemde.jl")
 
 end

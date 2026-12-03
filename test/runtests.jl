@@ -67,6 +67,7 @@ const TEST_GROUPS = [
         ["network_models/common.jl"],
     ),
     "grid_nodal" => ("Nodal network configuration", ["network_models/nodal.jl"]),
+    "grid_isp" => ("ISP sub-regional network configuration", ["network_models/isp_subregional.jl"]),
     "nemde_network" => ("NEMDE network configuration", ["network_models/nemde_network_configuration.jl"]),
     "hdf5_storage" => ("HDF5 storage resource lifetime", ["hdf5_storage.jl"]),
     "timeseries_setters" => ("Time series setter tests", ["timeseries_setters.jl"]),

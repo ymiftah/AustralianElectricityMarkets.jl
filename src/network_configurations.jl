@@ -53,3 +53,37 @@ Base.@kwdef struct NodalNetworkConfiguration <: NetworkConfiguration
     security_factor::Float64 = 0.7
     overrides::String = DEFAULT_UNIT_BUS_OVERRIDES
 end
+
+# Default location of the manual substation -> ISP node assignments, in the package root.
+const DEFAULT_ISP_NODE_OVERRIDES = joinpath(dirname(@__DIR__), "data", "grid", "isp_node_overrides.csv")
+
+"""
+    ISPSubregionalConfiguration(; snapshot = nothing, scenario = :step_change, security_factor = 0.7,
+        overrides = DEFAULT_UNIT_BUS_OVERRIDES, node_overrides = DEFAULT_ISP_NODE_OVERRIDES)
+
+Configures an energy-only system on the sub-regional topology of the ISP PLEXOS model: one `ACBus` per ISP
+node and one `Line` per ISP line, whose reactance is the parallel equivalent of the nodal branches of the
+grid cache that cross between its two nodes. Units are placed on nodes through [`unit_bus_map`](@ref) and
+[`isp_node_bus_map`](@ref). Flow limits of the lines are a placeholder rating that the Portfolio package
+overlays. Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
+
+# Fields
+- `snapshot::Union{Nothing, Date}`: grid cache snapshot; the latest one when `nothing`.
+- `scenario::Symbol`: ISP scenario schema of the ISP cache.
+- `security_factor::Float64`: fraction of the summed thermal ratings available to dispatch.
+- `overrides::String`: path of the `DUID,bus_name,note` CSV of [`unit_bus_map`](@ref).
+- `node_overrides::String`: path of the `substation_id,isp_node,note` CSV that assigns the buses of a
+  substation to an ISP node regardless of the seeds.
+
+# Example
+```julia
+sys = nem_system(db, ISPSubregionalConfiguration(); date_range = start:Minute(5):stop)
+```
+"""
+Base.@kwdef struct ISPSubregionalConfiguration <: NetworkConfiguration
+    snapshot::Union{Nothing, Date} = nothing
+    scenario::Symbol = :step_change
+    security_factor::Float64 = 0.7
+    overrides::String = DEFAULT_UNIT_BUS_OVERRIDES
+    node_overrides::String = DEFAULT_ISP_NODE_OVERRIDES
+end

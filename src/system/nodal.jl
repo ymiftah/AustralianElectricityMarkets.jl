@@ -51,19 +51,27 @@ function _add_transformers!(sys, transformers)
     )
 end
 
+# A DC link between two buses with symmetric active power limits `-into`..`out` in MW.
+function _hvdc_line(sys, name, from_bus, to_bus, into, out)
+    flow = (min = -into / BASE_POWER, max = out / BASE_POWER)
+    return TwoTerminalGenericHVDCLine(;
+        name, available = true, active_power_flow = 0.0,
+        arc = Arc(; from = get_bus(sys, from_bus), to = get_bus(sys, to_bus)),
+        active_power_limits_from = flow, active_power_limits_to = flow,
+        reactive_power_limits_from = (min = 0.0, max = 0.0), reactive_power_limits_to = (min = 0.0, max = 0.0),
+        loss = LinearCurve(0.0),
+    )
+end
+
+# MW limits (into, out) of each interconnector from its NEMWEB limits.
+_interconnector_limits(interconnectors) = Dict(r.INTERCONNECTORID => (abs(r.MAXMWIN), abs(r.MAXMWOUT)) for r in eachrow(interconnectors))
+
 # DC links with active power limits from the NEMWEB limits of their interconnector, else the cache rating.
 function _add_dclinks!(sys, dclinks, interconnectors)
-    limits = Dict(r.INTERCONNECTORID => (abs(r.MAXMWIN), abs(r.MAXMWOUT)) for r in eachrow(interconnectors))
+    limits = _interconnector_limits(interconnectors)
     function link(row)
         into, out = get(limits, coalesce(row.interconnector_id, ""), (row.rating_mw, row.rating_mw))
-        flow = (min = -into / BASE_POWER, max = out / BASE_POWER)
-        return TwoTerminalGenericHVDCLine(;
-            name = row.dclink_id, available = true, active_power_flow = 0.0,
-            arc = Arc(; from = get_bus(sys, row.from_bus), to = get_bus(sys, row.to_bus)),
-            active_power_limits_from = flow, active_power_limits_to = flow,
-            reactive_power_limits_from = (min = 0.0, max = 0.0), reactive_power_limits_to = (min = 0.0, max = 0.0),
-            loss = LinearCurve(0.0),
-        )
+        return _hvdc_line(sys, row.dclink_id, row.from_bus, row.to_bus, into, out)
     end
     return add_components!(sys, (link(row) for row in eachrow(dclinks)))
 end

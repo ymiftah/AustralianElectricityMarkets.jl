@@ -5,7 +5,8 @@
 #   QLD1 : 7 Halys 330, 8 Tarong 330 (BW03 has no coordinates)
 #   SA1  : 9 Davenport 330, 10 Davenport 132 (BW04 is overridden onto bus 10)
 #   TAS1 : 11 George Town 220, 12 Palmerston 220, 13 Palmerston 110 (ER01 sits at Palmerston)
-function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3))
+# With `parallel_vic_line`, line L8 runs in parallel with L2 (Melbourne to Moorabool) with twice its reactance.
+function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3), parallel_vic_line::Bool = false)
     dir = joinpath(hive_location, "GRID", Dates.format(snapshot, dateformat"yyyy-mm-dd"))
     mkpath(dir)
     path = joinpath(dir, "grid.duckdb")
@@ -37,6 +38,9 @@ function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(20
         is_cable = fill(false, 7), r_pu = fill(0.001, 7), x_pu = fill(0.01, 7), b_pu = fill(0.02, 7),
         rating_mva = [1000.0, 2000.0, 2000.0, 800.0, 600.0, 700.0, 400.0], source = fill("OSM", 7),
     )
+    if parallel_vic_line
+        push!(lines, ("L8", "line 8", 4, 6, 330.0, 100.0, 2, false, 0.002, 0.02, 0.02, 500.0, "OSM"))
+    end
     transformers = DataFrame(
         transformer_id = ["T$i" for i in 1:4], from_bus = [1, 4, 9, 12], to_bus = [2, 5, 10, 13],
         primary_kv = [330.0, 330.0, 330.0, 220.0], secondary_kv = [132.0, 220.0, 132.0, 110.0],
@@ -65,6 +69,77 @@ function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(20
             DuckDB.register_data_frame(db, df, "grid_df")
             DuckDB.execute(db, "CREATE TABLE $table AS SELECT * FROM grid_df")
             DuckDB.unregister_table(db, "grid_df")
+        end
+    finally
+        DuckDB.close(db)
+    end
+    return path
+end
+
+# An ISP cache whose `step_change` schema matches the mock grid: eight nodes over the five regions, seven
+# lines (six AC and Basslink between Palmerston and Moorabool), and Generator/Battery objects named after
+# DUIDs. Hand-written PLEXOS tables with the columns the topology readers query.
+function write_mock_isp(hive_location::AbstractString)
+    dir = joinpath(hive_location, "ISP", "2026")
+    mkpath(dir)
+    path = joinpath(dir, "isp.duckdb")
+    rm(path; force = true)
+    classes = ["System", "Region", "Node", "Line", "Generator", "Battery"]
+    class_id = Dict(c => i for (i, c) in enumerate(classes))
+    objects = Tuple{String, String}[("System", "NEM")]
+    regions = ["NSW", "VIC", "QLD", "SA", "TAS"]
+    nodes = ["N_SYD" => "NSW", "N_BAY" => "NSW", "V_MEL" => "VIC", "V_MOO" => "VIC", "Q_HAL" => "QLD", "S_DAV" => "SA", "T_GT" => "TAS", "T_PAL" => "TAS"]
+    refs = ["NSW" => "N_SYD", "VIC" => "V_MEL", "QLD" => "Q_HAL", "SA" => "S_DAV", "TAS" => "T_GT"]
+    isp_lines = [
+        "NSW_INT" => ("N_SYD", "N_BAY"), "NSW-VIC" => ("N_SYD", "V_MOO"), "NSW-QLD" => ("N_SYD", "Q_HAL"),
+        "VIC_INT" => ("V_MEL", "V_MOO"), "TAS_INT" => ("T_GT", "T_PAL"), "Basslink" => ("T_PAL", "V_MOO"),
+        "Orphan" => ("N_BAY", "V_MEL"),
+    ]
+    units = [("Generator", "Bw02", "N_BAY"), ("Battery", "BW01", "V_MEL"), ("Generator", "BW04", "S_DAV"), ("Generator", "ER01", "T_PAL"), ("Generator", "NOT_A_DUID", "Q_HAL")]
+    append!(objects, [("Region", r) for r in regions], [("Node", n) for (n, _) in nodes], [("Line", l) for (l, _) in isp_lines], [(c, u) for (c, u, _) in units])
+    object_id = Dict(o => i for (i, o) in enumerate(objects))
+    collections = [
+        ("System", "Nodes", "Node"), ("Node", "Region", "Region"), ("Region", "Reference Node", "Node"),
+        ("Line", "Node From", "Node"), ("Line", "Node To", "Node"), ("Generator", "Nodes", "Node"), ("Battery", "Nodes", "Node"),
+    ]
+    collection_id = Dict(c => i for (i, c) in enumerate(collections))
+    memberships = NamedTuple[]
+    link(parent, collection, child) = push!(
+        memberships, (
+            membership_id = length(memberships) + 1, parent_class_id = class_id[parent[1]], parent_object_id = object_id[parent],
+            collection_id = collection_id[(parent[1], collection, child[1])], child_class_id = class_id[child[1]], child_object_id = object_id[child],
+        )
+    )
+    for (n, r) in nodes
+        link(("System", "NEM"), "Nodes", ("Node", n))
+        link(("Node", n), "Region", ("Region", r))
+    end
+    for (r, n) in refs
+        link(("Region", r), "Reference Node", ("Node", n))
+    end
+    for (l, (a, b)) in isp_lines
+        link(("Line", l), "Node From", ("Node", a))
+        link(("Line", l), "Node To", ("Node", b))
+    end
+    for (c, u, n) in units
+        link((c, u), "Nodes", ("Node", n))
+    end
+    tables = Dict(
+        "t_class" => DataFrame(class_id = 1:length(classes), name = classes),
+        "t_collection" => DataFrame(
+            collection_id = 1:length(collections), parent_class_id = [class_id[c[1]] for c in collections],
+            child_class_id = [class_id[c[3]] for c in collections], name = [c[2] for c in collections],
+        ),
+        "t_object" => DataFrame(object_id = 1:length(objects), class_id = [class_id[o[1]] for o in objects], name = [o[2] for o in objects]),
+        "t_membership" => DataFrame(memberships),
+    )
+    db = DuckDB.DB(path)
+    try
+        DuckDB.execute(db, "CREATE SCHEMA step_change")
+        for (table, df) in tables
+            DuckDB.register_data_frame(db, df, "isp_df")
+            DuckDB.execute(db, "CREATE TABLE step_change.$table AS SELECT * FROM isp_df")
+            DuckDB.unregister_table(db, "isp_df")
         end
     finally
         DuckDB.close(db)
