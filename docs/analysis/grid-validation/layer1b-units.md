@@ -63,7 +63,7 @@ A unit is consistent when its coordinates lie within the postcode area's equival
 
 | stations_postcodes | median_buses_inside | no_bus_inside |
 | --- | --- | --- |
-| 238 | 4.0 | 58 |
+| 238 | 5.0 | 58 |
 
 ## Units placed by postcode
 

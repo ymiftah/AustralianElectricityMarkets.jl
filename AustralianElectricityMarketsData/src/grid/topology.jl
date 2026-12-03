@@ -8,6 +8,7 @@ const _GRID_SNAP_DANGLING_KM = 0.5
 const _GRID_JOIN_END_KM = 0.05
 const _GRID_PARALLEL_LENGTH_RATIO = 1.2
 const _GRID_SNAP_GA_KM = 1.0
+const _GRID_DC_ATTACH_KM = 2.0
 const _GRID_VOLTAGE_FILL_COVER = 0.6
 const _GRID_GA_ADD_MIN_KV = 220.0
 const _GRID_GA_ADD_COVER = 0.4
@@ -807,6 +808,45 @@ function _merge_parallel!(segs::Vector{_Seg})::Int
 end
 
 """
+    _attach_dc_ends!(segs, nodes) -> Int
+
+Move each DC link end at a node that no AC segment touches (a converter station mapped apart from
+the substation it feeds) to the nearest node with AC segments within 2 km, so the link injects
+into the AC network.
+
+# Arguments
+- `segs`: segments, modified in place.
+- `nodes`: node vector.
+
+# Returns
+- `Int` number of DC ends moved.
+"""
+function _attach_dc_ends!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
+    ac = Set{Int}()
+    for s in segs
+        s.alive && !s.is_dc && push!(ac, s.a, s.b)
+    end
+    moved = 0
+    for s in segs
+        (s.alive && s.is_dc) || continue
+        for end_ in (:a, :b)
+            n = getfield(s, end_)
+            n in ac && continue
+            best, best_km = 0, Inf
+            for m in ac
+                d = _haversine_km(nodes[n].lon, nodes[n].lat, nodes[m].lon, nodes[m].lat)
+                d < best_km && ((best, best_km) = (m, d))
+            end
+            if best != 0 && best_km <= _GRID_DC_ATTACH_KM
+                setfield!(s, end_, best)
+                moved += 1
+            end
+        end
+    end
+    return moved
+end
+
+"""
     _contract_dc_chains!(segs) -> Int
 
 Merge DC segments that meet at a node touched by no AC segment and by exactly two DC segments
@@ -897,11 +937,42 @@ function _snap_dangling!(
 end
 
 """
+    _ac_ga_lines(ga_lines::DataFrame, index::_SubstationIndex) -> DataFrame
+
+The GA lines that are not HVDC links: GA tags some links (Murraylink) as AC lines, so a line named
+after a known link, or with an end within 1 km of a converter station, is removed.
+
+# Arguments
+- `ga_lines`: the `GA_LINE` rows.
+- `index`: substation index over the OSM substations.
+
+# Returns
+- `DataFrame` of the remaining rows.
+"""
+function _ac_ga_lines(ga_lines::DataFrame, index::_SubstationIndex)::DataFrame
+    nrow(ga_lines) == 0 && return ga_lines
+    keep = map(1:nrow(ga_lines)) do r
+        _is_dc_way(missing, ga_lines.name[r]) && return false
+        lo = _float_list(ga_lines.lons[r])
+        la = _float_list(ga_lines.lats[r])
+        isempty(lo) && return true
+        return !any(((lo[1], la[1]), (lo[end], la[end]))) do (lon, lat)
+            _nearest_node(
+                index, lon, lat; ring_km = _GRID_SNAP_GA_KM, point_km = _GRID_SNAP_GA_KM,
+                accept = i -> index.nodes[i].kind == "converter",
+            )[1] != 0
+        end
+    end
+    return ga_lines[keep, :]
+end
+
+"""
     _add_ga_lines!(segs, nodes, ways, index, ga_lines, ga_only) -> Tuple{Int, Int}
 
 Add GA lines of at least 220 kV that OSM lines cover over less than 40% of their length within
 200 m. Each end snaps to the nearest OSM substation within 1 km, else to an unmatched GA
-substation within 1 km (appended to `nodes`); a line with an unresolved end is dropped.
+substation within 1 km (appended to `nodes`); a line with an unresolved end, or an end at a
+converter station, is dropped. GA's underground class becomes a cable.
 
 # Arguments
 - `segs`: segments, extended in place.
@@ -943,14 +1014,15 @@ function _add_ga_lines!(
                 return length(nodes)
             end
         end
-        if 0 in ends || ends[1] == ends[2]
+        if 0 in ends || ends[1] == ends[2] || any(e -> nodes[e].kind == "converter", ends)
             dropped += 1
             continue
         end
+        is_cable = lowercase(coalesce(_text(ga_lines.class[r]), "")) == "underground"
         push!(
             segs,
             _Seg(
-                ends[1], ends[2], kv, 1, false, false, _polyline_length_km(lo, la),
+                ends[1], ends[2], kv, 1, is_cable, false, _polyline_length_km(lo, la),
                 _text(ga_lines.name[r]), Int64[], string(ga_lines.ga_guid[r]), "GA", "GA", true,
             ),
         )
@@ -1171,6 +1243,9 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     report = Tuple{String, Float64, String}[]
     metric!(name, value, note = "") = push!(report, (name, Float64(value), note))
 
+    nodes = _read_substation_nodes(_read_raw_table(con, "OSM_SUBSTATION"))
+    index = _SubstationIndex(nodes)
+    ga_lines = _ac_ga_lines(ga_lines, index)
     ways, without_voltage = _parse_osm_lines(osm_lines)
     metric!("osm_lines_read", nrow(osm_lines))
     metric!("lines_without_voltage", without_voltage)
@@ -1180,8 +1255,6 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     filter!(w -> w.voltage_kv >= min_kv, ways)
     metric!("min_voltage_kv", min_kv)
 
-    nodes = _read_substation_nodes(_read_raw_table(con, "OSM_SUBSTATION"))
-    index = _SubstationIndex(nodes)
     ga_only = _conflate_ga_substations!(
         nodes, index, _read_ga_nodes(_read_raw_table(con, "GA_SUBSTATION"))
     )
@@ -1207,6 +1280,7 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     metric!("ga_lines_added", added)
     metric!("ga_lines_dropped", dropped, "GA line with an end more than 1 km from any substation")
     _contract_dc_chains!(segs)
+    metric!("dc_ends_attached", _attach_dc_ends!(segs, nodes), "DC link end moved to an AC substation within 2 km")
     _fill_junction_states!(nodes, segs)
 
     _write_network!(con, nodes, filter(s -> s.alive, segs), report, metric!)

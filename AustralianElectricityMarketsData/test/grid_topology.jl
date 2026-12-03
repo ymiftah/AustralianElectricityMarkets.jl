@@ -106,8 +106,14 @@ function _gt_build_raw!(con)
             ),
             (
                 ga_guid = "ga-only", part = 0, name = "Bravo Charlie", capacitykv = 330.0,
-                operationalstatus = "In Service", state = "NSW", class = "Transmission",
+                operationalstatus = "In Service", state = "NSW", class = "Underground",
                 lons = [150.205, 150.395], lats = [-33.0, -33.0],
+            ),
+            # an HVDC link drawn beside the OSM one: never an AC line
+            (
+                ga_guid = "ga-dc", part = 0, name = "Victor to Tango", capacitykv = 400.0,
+                operationalstatus = "In Service", state = "TAS", class = "Underground",
+                lons = [150.6, 150.8], lats = [-33.004, -33.004],
             ),
         ]
     )
@@ -290,6 +296,7 @@ end
         ga = line[line.source .== "GA", :]
         @test nrow(ga) == 1
         @test only(ga.ga_guid) == "ga-only" && isempty(only(ga.osm_ids))
+        @test only(ga.is_cable)
         @test Set([busname[only(ga.from_bus)], busname[only(ga.to_bus)]]) == Set(["w2_330kV", "w3_330kV"])
         @test only(ga.length_km) ≈ _G._haversine_km(150.205, -33.0, 150.395, -33.0)
 
@@ -522,5 +529,41 @@ end
     )
     @test Set(Set((r.f, r.t)) for r in eachrow(line)) ==
         Set([Set(("n1", "n2")), Set(("n3", "u1")), Set(("u1", "n4")), Set(("u1", "n2"))])
+    DBInterface.close!(db)
+end
+
+@testset "grid DC link ends at converters mapped apart from their substation" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("c1", "West Converter", 150.0, -33.0, "VIC"; kind = "converter"),
+        _gt_substation("s1", "West", 150.003, -33.0, "VIC"),
+        _gt_substation("s0", "Far West", 149.8, -33.0, "VIC"),
+        _gt_substation("c2", "East Converter", 150.5, -33.0, "SA"; kind = "converter"),
+        _gt_substation("s2", "East", 150.503, -33.0, "SA"),
+        _gt_substation("s3", "Far East", 150.7, -33.0, "SA"),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        _gt_way(1, [101, 102], [149.8, 150.003], [-33.0, -33.0]; voltage = "132000", state = "VIC"),
+        _gt_way(2, [201, 202], [150.503, 150.7], [-33.0, -33.0]; voltage = "132000", state = "SA"),
+        _gt_way(3, [301, 302], [150.0, 150.5], [-33.0, -33.0]; voltage = "150000", frequency = "0", name = "Murraylink", power = "cable", state = "VIC"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    @test _gt_metric(report, "dc_ends_attached") == 2
+    d = only(
+        eachrow(
+            _gt_query(
+                db, """
+                SELECT fb.bus_name f, tb.bus_name t FROM NETWORK_DCLINK d
+                JOIN NETWORK_BUS fb ON d.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON d.to_bus = tb.bus_id"""
+            )
+        )
+    )
+    @test Set((d.f, d.t)) == Set(("s1_132kV", "s2_132kV"))
     DBInterface.close!(db)
 end
