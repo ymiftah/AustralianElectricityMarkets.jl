@@ -20,6 +20,11 @@ end
     include("isp2026_release.jl")
 end
 
+@testset "Open-data grid tests" begin
+    include("grid_ingest.jl")
+    include("grid_topology.jl")
+end
+
 @testset "Aqua" begin
     include("aqua.jl")
 end
