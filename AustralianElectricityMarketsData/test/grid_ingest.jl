@@ -235,7 +235,7 @@ end
             @test isempty(filter(contains(".building-"), readdir(dirname(path))))
             db = grid_cache(config; snapshot)
             tables = DataFrame(DuckDB.execute(db.db, "SELECT upper(table_name) AS t FROM information_schema.tables"))
-            @test all(t -> t in tables.t, AustralianElectricityMarketsCache.GRID_TABLES)
+            @test all(t -> t in tables.t, AustralianElectricityMarketsData.AustralianElectricityMarketsCache.GRID_TABLES)
             metadata = Dict(DataFrame(DuckDB.execute(db.db, "SELECT * FROM GRID_METADATA")) |> d -> zip(d.key, d.value))
             @test metadata["osm_snapshot"] == "2026-12-03T03:00:00Z"
             @test metadata["ga_fetched"] == "true" && metadata["min_voltage_kv"] == "66.0"
