@@ -127,7 +127,7 @@ using Logging
         @test node("BW01") == "V_MEL" # battery
         @test node("BW04") == "S_DAV"
         @test node("ER01") == "T_PAL"
-        @test node("BW03") == "Q_HAL" # fallback placement on a reference-labelled bus
+        @test node("BW03") == node("BW01") # takes the coordinates of BW01 at the same connection point
         @test node("PUMP1") == "N_SYD" # scheduled load
     end
 

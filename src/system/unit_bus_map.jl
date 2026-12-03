@@ -68,8 +68,9 @@ end
     unit_bus_map(db::AEMDB, units::DataFrame; snapshot = nothing, overrides = DEFAULT_UNIT_BUS_OVERRIDES)::DataFrame
 
 Assigns each unit of `units` to a bus of the grid cache. A DUID listed in the `overrides` CSV takes its
-bus. Otherwise the candidates are the buses of the unit's region within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km
-of its OpenElectricity coordinates, scored as `0.5` distance (linear to zero at the limit) plus `0.3` name
+bus. Otherwise the candidates are the buses of any region within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km of its
+OpenElectricity coordinates (a unit without them takes those of a unit at the same connection point, else
+at the same station), scored as `0.5` distance (linear to zero at the limit) plus `0.3` name
 similarity of the station and substation names (Jaccard index of words or letter trigrams) plus `0.2`
 voltage match with `VOLTLEVEL` (weights renormalised without it). The best candidate wins when its score is
 at least $UNIT_BUS_ACCEPT_SCORE. Any other unit goes to the highest-voltage, best-connected bus of its
@@ -104,6 +105,7 @@ function unit_bus_map(
         (ismissing(r.lon) || ismissing(r.lat) || ismissing(r.unit_code)) && continue
         get!(facility_at, String(r.unit_code), (Float64(r.lon), Float64(r.lat)))
     end
+    _borrow_sibling_coordinates!(facility_at, units)
     by_region = Dict(String(only(unique(g.region))) => g for g in groupby(buses, :region))
     stationname = hasproperty(units, :STATIONNAME) ? units.STATIONNAME : fill(missing, nrow(units))
     voltlevel = hasproperty(units, :VOLTLEVEL) ? units.VOLTLEVEL : fill(missing, nrow(units))
@@ -121,7 +123,8 @@ function unit_bus_map(
         best_bus, best_score, best_key = "", -Inf, (-Inf, -Inf, 0)
         if haskey(facility_at, duid)
             lon, lat = facility_at[duid]
-            for b in eachrow(regional)
+            # Market regions do not follow state borders (Murray is in NSW but VIC1), so every bus is a candidate.
+            for b in eachrow(buses)
                 d = _haversine_km(lon, lat, b.lon, b.lat)
                 d <= UNIT_BUS_MAX_DISTANCE_KM || continue
                 score = _unit_bus_score(d, station, get(substation_names, b.substation_id, missing), volt, b.voltage_kv)
@@ -140,6 +143,22 @@ function unit_bus_map(
     nfallback = count(==("fallback"), result.method)
     nfallback > 0 && @warn "unit_bus_map: $nfallback of $(nrow(result)) unit(s) have no bus within $(UNIT_BUS_MAX_DISTANCE_KM) km that clears the acceptance score and sit on their region's main bus"
     return result
+end
+
+# A unit without coordinates takes those of a unit at the same connection point, else at the same station.
+function _borrow_sibling_coordinates!(facility_at::Dict{String, Tuple{Float64, Float64}}, units::DataFrame)
+    for key in (:CONNECTIONPOINTID, :STATIONID)
+        hasproperty(units, key) || continue
+        located = Dict{String, Tuple{Float64, Float64}}()
+        for (duid, k) in zip(units.DUID, units[!, key])
+            ismissing(k) || !haskey(facility_at, String(duid)) || get!(located, String(k), facility_at[String(duid)])
+        end
+        for (duid, k) in zip(units.DUID, units[!, key])
+            ismissing(k) || haskey(facility_at, String(duid)) || !haskey(located, String(k)) ||
+                (facility_at[String(duid)] = located[String(k)])
+        end
+    end
+    return
 end
 
 # Weighted score in [0, 1] of a candidate bus at `distance` km; voltage is left out when either side is unknown.

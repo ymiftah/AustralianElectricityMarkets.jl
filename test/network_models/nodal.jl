@@ -30,9 +30,11 @@ using Logging
         @test (by_duid["BW02"].method, by_duid["BW02"].bus_name) == ("matched", "s2_330kV")
         @test (by_duid["BW01"].method, by_duid["BW01"].bus_name) == ("matched", "s3_330kV")
         @test by_duid["ER01"].method == "matched" && by_duid["ER01"].bus_name == "s8_220kV"
-        @test by_duid["BW03"].method == "fallback" && by_duid["BW03"].bus_name == "s5_330kV"
-        # SNOWY1 has no bus, so the best-connected highest-voltage bus of the grid is used.
-        @test by_duid["ER02"].method == "fallback" && by_duid["ER02"].bus_name == "s1_330kV"
+        # BW03 and ER02 have no coordinates and take those of BW01 and ER01 at the same connection point.
+        @test (by_duid["BW03"].method, by_duid["BW03"].bus_name) == ("matched", "s3_330kV")
+        @test (by_duid["ER02"].method, by_duid["ER02"].bus_name) == ("matched", "s8_220kV")
+        # PUMPST units have no located sibling and sit on the best-connected highest-voltage bus.
+        @test by_duid["WDR1"].method == "fallback"
         @test by_duid["PUMP1"].bus_name == "s1_330kV"
         @test by_duid["BW02"].score > by_duid["BW01"].score
         @test_logs (:warn, r"on their region's main bus") match_mode = :any unit_bus_map(db, units; overrides)
@@ -71,7 +73,7 @@ using Logging
         bus_name(name) = get_name(get_bus(get_component(Device, sys, name)))
         @test bus_name("BW01") == "s3_330kV" # battery
         @test bus_name("BW02") == "s2_330kV"
-        @test bus_name("BW03") == "s5_330kV"
+        @test bus_name("BW03") == "s3_330kV"
         @test bus_name("BW04") == "s6_132kV" # override
         @test bus_name("ER01") == "s8_220kV"
         @test bus_name("PUMP1") == "s1_330kV" # scheduled load
