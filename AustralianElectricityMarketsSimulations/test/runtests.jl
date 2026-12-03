@@ -14,6 +14,7 @@ end
 const AEMS = AustralianElectricityMarketsSimulations
 
 include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "mock_data.jl"))
+include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "grid_fixture.jl"))
 include(joinpath(@__DIR__, "..", "..", "test", "integration", "pscb_fixture.jl"))
 include(joinpath(@__DIR__, "..", "..", "test", "integration", "pscb_nemweb_data.jl"))
 include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "input_builders.jl"))
@@ -37,6 +38,7 @@ const TEST_GROUPS = [
     "loss_breakpoints" => ("Loss breakpoint thinning", "loss_breakpoints.jl"),
     "problem_validation" => ("Run validation regressions", "problem_validation.jl"),
     "templates" => ("Template presets", "templates.jl"),
+    "nodal_dispatch" => ("Nodal dispatch on the mock grid", "nodal_dispatch.jl"),
     "nemde_inputs" => ("Required NEMDE inputs", "nemde_inputs.jl"),
     "storage_availability" => ("Elastic storage availability", "storage_availability.jl"),
     "energy_offer_violations" => ("Elastic energy offer totals", "energy_offer_violations.jl"),
@@ -56,7 +58,7 @@ end
 
 # Populate only the mock hives that `SELECTED_GROUPS` actually read.
 const AEM_TEST_HIVE_DIR = mktempdir()
-if any(in(("nem_dispatch", "effective_offers", "nemde_inputs", "energy_limits")), SELECTED_GROUPS)
+if any(in(("nem_dispatch", "effective_offers", "nemde_inputs", "energy_limits", "nodal_dispatch")), SELECTED_GROUPS)
     create_mock_data(AEM_TEST_HIVE_DIR)
     write_mock_interconnector_results(AEM_TEST_HIVE_DIR)
 end
