@@ -113,6 +113,19 @@ end
     invalid = energy_limit_system(; uigf = [45.0, NaN])
     template = problem_template(invalid)
     @test_throws r"interval 2: invalid UIGF" check_dispatch_envelope(template, invalid)
+    # A static UIGF is checked as that value at every interval.
+    static = energy_limit_system()
+    static_cheap = PSY.get_component(ThermalStandard, static, TOY_CHEAP)
+    static_template = problem_template(static)
+    for (uigf, valid) in ((45.0, true), (-5.0, false))
+        fields = merge(_toy_telemetry_fields(static_cheap), (; uigf))
+        AustralianElectricityMarkets.set_telemetry!(static_cheap, AustralianElectricityMarkets.NEMTelemetry(; fields...))
+        if valid
+            @test isnothing(check_dispatch_envelope(static_template, static))
+        else
+            @test_throws r"interval 1: invalid UIGF" check_dispatch_envelope(static_template, static)
+        end
+    end
 end
 
 @testset "a simulation across 1 July is refused, and each side of the boundary prices at its own Market Price Cap" begin

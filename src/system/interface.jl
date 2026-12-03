@@ -127,7 +127,7 @@ The `StaticTimeSeriesKey` of the attached series.
 """
 function replace_single_series!(sys, component, ts::SingleTimeSeries)
     remove_single_series!(sys, component, get_name(ts))
-    return add_time_series!(sys, component, ts)
+    return add_time_series!(sys, component, ts)::IS.StaticTimeSeriesKey
 end
 
 
