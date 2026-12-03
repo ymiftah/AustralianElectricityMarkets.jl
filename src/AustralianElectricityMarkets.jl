@@ -10,6 +10,7 @@ module AustralianElectricityMarkets
 
 using PowerSystems
 import DuckDB
+import CSV
 using Dates
 using DataFrames
 using Chain
@@ -20,7 +21,7 @@ import InfrastructureSystems as IS
 
 export HiveConfiguration, aem_connect
 export NetworkConfiguration, table_requirements, nem_system, dispatch_intervals
-export RegionalNetworkConfiguration, NEMDEConfiguration, DISPATCH_INTERVAL
+export RegionalNetworkConfiguration, NEMDEConfiguration, NodalNetworkConfiguration, DISPATCH_INTERVAL
 export set_demand!, set_market_bids!, set_regional_availability!
 export get_skipped_constraints, get_dropped_terms,
     get_missing_constraint_intervals, get_defaulted_constraint_weights, get_unavailable_constraints
@@ -52,6 +53,8 @@ export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled, is_non
 # NEMDE pipeline stages that `nem_system` runs; public for a custom assembly, not part of the user workflow.
 public attach_mnsp_offers!, set_unit_conditions!, add_nem_constraints!, attach_interconnector_flow_limits!,
     attach_interconnector_losses!, set_build_report!, check_nemde_availability
+# Places each unit on a bus of the nodal grid; public for a custom assembly of a nodal system.
+public unit_bus_map
 # The shipped mock cache that the precompile workloads of this package and its siblings run on.
 public PRECOMPILE_HIVE
 # Market-rule constants: constraint violation penalty factors, the market price cap and the dispatch interval.
@@ -129,6 +132,7 @@ include("system/mnsp.jl")
 include("system/constraints.jl")
 include("system/interconnectors.jl")
 include("system/penalties.jl")
+include("system/unit_bus_map.jl")
 include("system/RegionModel.jl")
 include("system/nemde_checks.jl")
 include("system/nemde_inputs.jl")

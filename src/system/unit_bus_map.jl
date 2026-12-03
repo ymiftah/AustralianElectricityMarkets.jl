@@ -1,0 +1,156 @@
+# Candidate buses lie within this distance of a unit's facility coordinates.
+const UNIT_BUS_MAX_DISTANCE_KM = 15.0
+
+# A match is accepted when its score reaches this value; weights of distance, name and voltage below.
+const UNIT_BUS_ACCEPT_SCORE = 0.4
+const _UNIT_BUS_WEIGHTS = (distance = 0.5, name = 0.3, voltage = 0.2)
+
+# Words that carry no identity in a station or substation name.
+const _NAME_STOPWORDS = Set(
+    [
+        "power", "station", "wind", "farm", "solar", "terminal", "substation", "ss", "ts", "zone", "battery", "bess",
+        "the", "of", "and", "hydro", "park", "energy", "project", "stage",
+    ]
+)
+
+# Great-circle distance in kilometres between two longitude/latitude points in degrees.
+function _haversine_km(lon1, lat1, lon2, lat2)
+    φ1, φ2 = deg2rad(lat1), deg2rad(lat2)
+    a = sin((φ2 - φ1) / 2)^2 + cos(φ1) * cos(φ2) * sin(deg2rad(lon2 - lon1) / 2)^2
+    return 2 * 6371.0088 * asin(min(1.0, sqrt(a)))
+end
+
+_name_tokens(name) = ismissing(name) || isnothing(name) ? String[] :
+    [t for t in split(lowercase(replace(String(name), r"[^A-Za-z0-9]+" => " "))) if !(t in _NAME_STOPWORDS)]
+
+_trigrams(text) = Set(text[i:(i + 2)] for i in 1:(length(text) - 2))
+
+_jaccard(a, b) = isempty(a) || isempty(b) ? 0.0 : length(a ∩ b) / length(a ∪ b)
+
+# Similarity in [0, 1] of two names: the larger of the Jaccard indices of their word sets and of their
+# letter trigrams, ignoring generic words such as "power station".
+function _name_similarity(a, b)::Float64
+    ta, tb = _name_tokens(a), _name_tokens(b)
+    (isempty(ta) || isempty(tb)) && return 0.0
+    ja = _jaccard(Set(ta), Set(tb))
+    ca, cb = join(ta), join(tb)
+    jt = length(ca) < 3 || length(cb) < 3 ? 0.0 : _jaccard(_trigrams(ca), _trigrams(cb))
+    return max(ja, jt)
+end
+
+# Similarity in [0, 1] of two voltages in kV: the ratio of the smaller to the larger.
+_voltage_similarity(a, b) = min(a, b) / max(a, b)
+
+# Number of branches (lines, transformers and DC links) at each bus id.
+function _bus_degrees(lines, transformers, dclinks)::Dict{Int, Int}
+    degrees = Dict{Int, Int}()
+    for df in (lines, transformers, dclinks), column in (:from_bus, :to_bus), b in df[!, column]
+        degrees[b] = get(degrees, b, 0) + 1
+    end
+    return degrees
+end
+
+# The highest-voltage, then best-connected bus among the rows of `buses`.
+function _main_bus(buses, degrees)
+    best = argmax(i -> (buses.voltage_kv[i], get(degrees, buses.bus_id[i], 0), -buses.bus_id[i]), 1:nrow(buses))
+    return buses.bus_name[best]
+end
+
+function _read_unit_bus_overrides(path::AbstractString, bus_names)
+    isfile(path) || return Dict{String, String}()
+    overrides = CSV.read(path, DataFrame; types = Dict(:DUID => String, :bus_name => String), stringtype = String)
+    unknown = [b for b in overrides.bus_name if !(b in bus_names)]
+    isempty(unknown) || throw(ArgumentError("$path names buses that are not in the grid: $(join(first(unknown, 5), ", "))"))
+    return Dict{String, String}(zip(overrides.DUID, overrides.bus_name))
+end
+
+"""
+    unit_bus_map(db::AEMDB, units::DataFrame; snapshot = nothing, overrides = DEFAULT_UNIT_BUS_OVERRIDES)::DataFrame
+
+Assigns each unit of `units` to a bus of the grid cache. A DUID listed in the `overrides` CSV takes its
+bus. Otherwise the candidates are the buses of the unit's region within $(Int(UNIT_BUS_MAX_DISTANCE_KM)) km
+of its OpenElectricity coordinates, scored as `0.5` distance (linear to zero at the limit) plus `0.3` name
+similarity of the station and substation names (Jaccard index of words or letter trigrams) plus `0.2`
+voltage match with `VOLTLEVEL` (weights renormalised without it). The best candidate wins when its score is
+at least $UNIT_BUS_ACCEPT_SCORE. Any other unit goes to the highest-voltage, best-connected bus of its
+region, and one warning reports how many did.
+
+# Arguments
+- `db::AEMDB`: an `AEMDB` connection.
+- `units::DataFrame`: units as returned by [`read_units`](@ref); `DUID` and `REGIONID` are required and
+  `STATIONNAME` and `VOLTLEVEL` are used when present.
+- `snapshot::Union{Nothing, Date}`: grid cache snapshot; the latest one when `nothing`.
+- `overrides::AbstractString`: path of a `DUID,bus_name,note` CSV; a missing file means no overrides.
+
+# Returns
+A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score` and `method` (`"override"`,
+`"matched"` or `"fallback"`).
+"""
+function unit_bus_map(
+        db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing,
+        overrides::AbstractString = DEFAULT_UNIT_BUS_OVERRIDES,
+    )::DataFrame
+    buses = read_grid_buses(db; snapshot)
+    isempty(buses) && throw(ArgumentError("the grid cache has no buses"))
+    substations = read_grid_substations(db; snapshot)
+    facilities = read_grid_facilities(db; snapshot)
+    degrees = _bus_degrees(
+        read_grid_lines(db; snapshot), read_grid_transformers(db; snapshot), read_grid_dclinks(db; snapshot),
+    )
+    forced = _read_unit_bus_overrides(overrides, Set(buses.bus_name))
+    substation_names = Dict(zip(substations.substation_id, substations.name))
+    facility_at = Dict{String, Tuple{Float64, Float64}}()
+    for r in eachrow(facilities)
+        (ismissing(r.lon) || ismissing(r.lat) || ismissing(r.unit_code)) && continue
+        get!(facility_at, String(r.unit_code), (Float64(r.lon), Float64(r.lat)))
+    end
+    by_region = Dict(String(only(unique(g.region))) => g for g in groupby(buses, :region))
+    stationname = hasproperty(units, :STATIONNAME) ? units.STATIONNAME : fill(missing, nrow(units))
+    voltlevel = hasproperty(units, :VOLTLEVEL) ? units.VOLTLEVEL : fill(missing, nrow(units))
+    rows = NamedTuple{(:DUID, :bus_name, :score, :method), Tuple{String, String, Float64, String}}[]
+    seen = Set{String}()
+    for (duid, region, station, volt) in zip(units.DUID, units.REGIONID, stationname, voltlevel)
+        duid = String(duid)
+        duid in seen && continue
+        push!(seen, duid)
+        if haskey(forced, duid)
+            push!(rows, (; DUID = duid, bus_name = forced[duid], score = 1.0, method = "override"))
+            continue
+        end
+        regional = get(by_region, String(coalesce(region, "")), buses)
+        best_bus, best_score, best_key = "", -Inf, (-Inf, -Inf, 0)
+        if haskey(facility_at, duid)
+            lon, lat = facility_at[duid]
+            for b in eachrow(regional)
+                d = _haversine_km(lon, lat, b.lon, b.lat)
+                d <= UNIT_BUS_MAX_DISTANCE_KM || continue
+                score = _unit_bus_score(d, station, get(substation_names, b.substation_id, missing), volt, b.voltage_kv)
+                key = (score, b.voltage_kv, -b.bus_id)
+                key > best_key || continue
+                best_bus, best_score, best_key = b.bus_name, score, key
+            end
+        end
+        if best_score >= UNIT_BUS_ACCEPT_SCORE
+            push!(rows, (; DUID = duid, bus_name = best_bus, score = best_score, method = "matched"))
+        else
+            push!(rows, (; DUID = duid, bus_name = _main_bus(regional, degrees), score = 0.0, method = "fallback"))
+        end
+    end
+    result = DataFrame(rows)
+    nfallback = count(==("fallback"), result.method)
+    nfallback > 0 && @warn "unit_bus_map: $nfallback of $(nrow(result)) unit(s) have no bus within $(UNIT_BUS_MAX_DISTANCE_KM) km that clears the acceptance score and sit on their region's main bus"
+    return result
+end
+
+# Weighted score in [0, 1] of a candidate bus at `distance` km; voltage is left out when either side is unknown.
+function _unit_bus_score(distance, station, substation, unit_kv, bus_kv)::Float64
+    w = _UNIT_BUS_WEIGHTS
+    total = w.distance * max(0.0, 1 - distance / UNIT_BUS_MAX_DISTANCE_KM) + w.name * _name_similarity(station, substation)
+    weight = w.distance + w.name
+    kv = unit_kv isa AbstractString ? tryparse(Float64, unit_kv) : unit_kv
+    if kv isa Real && kv > 0 && bus_kv > 0
+        total += w.voltage * _voltage_similarity(Float64(kv), bus_kv)
+        weight += w.voltage
+    end
+    return total / weight
+end

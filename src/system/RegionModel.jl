@@ -7,10 +7,12 @@ using DataFrames, Chain, Statistics
 using PowerSystems
 import PowerSystems as PSY
 using Dates
+import TimeSeries: TimeArray
 
 include("components.jl")
 include("network.jl")
 include("regional.jl")
+include("nodal.jl")
 include("nemde.jl")
 
 end

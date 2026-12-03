@@ -1,0 +1,112 @@
+using Logging
+
+@testset "NodalNetworkConfiguration" begin
+    RM = AustralianElectricityMarkets.RegionModel
+    hive = joinpath(mktempdir(), "hive")
+    cp(AEM_TEST_HIVE_DIR, hive)
+    write_mock_grid(hive; snapshot = Date(2026, 12, 3))
+    db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
+    date_range = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 1, 0)
+    overrides = joinpath(mktempdir(), "overrides.csv")
+    write(overrides, "DUID,bus_name,note\nBW04,s6_132kV,manual\n")
+
+    @testset "grid readers" begin
+        @test nrow(read_grid_buses(db)) == 13
+        @test nrow(read_grid_buses(db; snapshot = Date(2026, 12, 3))) == 13
+        @test nrow(read_grid_lines(db)) == 7
+        @test nrow(read_grid_transformers(db)) == 4
+        @test nrow(read_grid_dclinks(db)) == 1
+        @test nrow(read_load_participation(db)) == 6
+        @test nrow(read_grid_facilities(db)) == 4
+        @test_throws ArgumentError read_grid_buses(db; snapshot = Date(2020, 1, 1))
+    end
+
+    @testset "unit_bus_map" begin
+        units = read_units(db, date_range)
+        placement = unit_bus_map(db, units; overrides)
+        by_duid = Dict(r.DUID => r for r in eachrow(placement))
+        @test nrow(placement) == length(unique(units.DUID))
+        @test (by_duid["BW04"].method, by_duid["BW04"].bus_name) == ("override", "s6_132kV")
+        @test (by_duid["BW02"].method, by_duid["BW02"].bus_name) == ("matched", "s2_330kV")
+        @test (by_duid["BW01"].method, by_duid["BW01"].bus_name) == ("matched", "s3_330kV")
+        @test by_duid["ER01"].method == "matched" && by_duid["ER01"].bus_name == "s8_220kV"
+        @test by_duid["BW03"].method == "fallback" && by_duid["BW03"].bus_name == "s5_330kV"
+        # SNOWY1 has no bus, so the best-connected highest-voltage bus of the grid is used.
+        @test by_duid["ER02"].method == "fallback" && by_duid["ER02"].bus_name == "s1_330kV"
+        @test by_duid["PUMP1"].bus_name == "s1_330kV"
+        @test by_duid["BW02"].score > by_duid["BW01"].score
+        @test_logs (:warn, r"on their region's main bus") match_mode = :any unit_bus_map(db, units; overrides)
+        empty_overrides = joinpath(mktempdir(), "none.csv")
+        @test all(!=("override"), unit_bus_map(db, units; overrides = empty_overrides).method)
+        write(empty_overrides, "DUID,bus_name,note\nBW04,nowhere,x\n")
+        @test_throws ArgumentError unit_bus_map(db, units; overrides = empty_overrides)
+    end
+
+    sys = with_logger(NullLogger()) do
+        nem_system(db, NodalNetworkConfiguration(; overrides); date_range)
+    end
+
+    @testset "network" begin
+        @test sys isa System
+        @test length(get_components(ACBus, sys)) == 13
+        @test length(get_components(Line, sys)) == 7
+        @test length(get_components(Transformer2W, sys)) == 4
+        @test length(get_components(TwoTerminalGenericHVDCLine, sys)) == 1
+        @test isempty(get_components(AreaInterchange, sys))
+        @test Set(get_name.(get_components(Area, sys))) == Set(["NSW1", "VIC1", "QLD1", "SA1", "TAS1"])
+        refs = [get_name(b) for b in get_components(ACBus, sys) if get_bustype(b) == ACBusTypes.REF]
+        @test sort(refs) == ["s1_330kV", "s7_220kV"]
+        @test get_base_voltage(get_bus(sys, 12)) == 220.0
+        @test get_name(get_area(get_bus(sys, 11))) == "TAS1"
+        line = get_component(Line, sys, "L1")
+        @test get_rating(line) ≈ 0.7 * 1000.0 / 100.0
+        @test get_x(line) == 0.01
+        @test get_b(line) == (from = 0.01, to = 0.01)
+        hvdc = get_component(TwoTerminalGenericHVDCLine, sys, "D1")
+        @test get_active_power_limits_from(hvdc) == (min = -5.0, max = 5.0) # IC2 limits 500 MW
+        @test get_name(get_from(get_arc(hvdc))) == "s8_220kV"
+    end
+
+    @testset "units on buses" begin
+        bus_name(name) = get_name(get_bus(get_component(Device, sys, name)))
+        @test bus_name("BW01") == "s3_330kV" # battery
+        @test bus_name("BW02") == "s2_330kV"
+        @test bus_name("BW03") == "s5_330kV"
+        @test bus_name("BW04") == "s6_132kV" # override
+        @test bus_name("ER01") == "s8_220kV"
+        @test bus_name("PUMP1") == "s1_330kV" # scheduled load
+        @test get_component(Device, sys, "BW02") isa Generator
+    end
+
+    @testset "loads" begin
+        loads = collect(get_components(PowerLoad, sys))
+        @test length(loads) == 6
+        demand = read_demand(db, date_range)
+        stamps = collect(date_range)[1:(end - 1)]
+        participation = read_load_participation(db)
+        for region in unique(participation.region)
+            total = zeros(length(stamps))
+            for row in eachrow(subset(participation, :region => ByRow(==(region))))
+                load = only(l for l in loads if get_number(get_bus(l)) == row.bus_id)
+                values = with_units_base(sys, "NATURAL_UNITS") do
+                    PowerSystems.get_time_series_values(SingleTimeSeries, load, "max_active_power")
+                end
+                total .+= values
+            end
+            expected = sort(subset(demand, :REGIONID => ByRow(==(region))), :SETTLEMENTDATE).TOTALDEMAND
+            @test total ≈ expected
+        end
+        @test has_time_series(first(loads), SingleTimeSeries, "loss_demand")
+    end
+
+    @testset "configuration and regional system unchanged" begin
+        @test NodalNetworkConfiguration().security_factor == 0.7
+        @test isfile(NodalNetworkConfiguration().overrides)
+        @test table_requirements(NodalNetworkConfiguration()) == table_requirements(RegionalNetworkConfiguration())
+        regional = with_logger(NullLogger()) do
+            nem_system(db, RegionalNetworkConfiguration(); date_range)
+        end
+        @test get_name(get_bus(get_component(Device, regional, "BW02"))) == "NSW1_GEN_BUS"
+        @test length(get_components(Line, regional)) == 12
+    end
+end

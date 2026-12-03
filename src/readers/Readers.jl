@@ -26,6 +26,8 @@ export read_interconnectors, read_interconnector_limits,
 export read_mnsp_offers, read_mnsp_links
 export read_dispatch_limits, read_unit_conditions, read_uigf, read_prices
 export read_published_interval
+export read_grid_buses, read_grid_substations, read_grid_lines, read_grid_transformers, read_grid_dclinks,
+    read_load_participation, read_grid_facilities
 export read_affine_heatrates, read_coal_prices, read_gas_prices, read_biomass_prices,
     read_isp_thermal_costs_parameters, read_isp_renewable_costs_parameters,
     read_isp_fixed_opex, read_isp_variable_opex
@@ -43,5 +45,6 @@ include("dispatch.jl")
 include("prices.jl")
 include("intervals.jl")
 include("isp.jl")
+include("grid.jl")
 
 end
