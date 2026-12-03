@@ -6,7 +6,7 @@ Downloads AEMO's NEMWEB MMSDM archives and populates the Hive-partitioned parque
 """
 module AustralianElectricityMarketsData
 
-using HTTP, ZipArchives, Dates, Mmap
+using HTTP, ZipArchives, Dates, Mmap, JSON3
 using DuckDB, DBInterface
 using DataFrames
 using SHA
@@ -20,7 +20,8 @@ export ARCHIVE_MONTH_PARTITION
 export HiveConfiguration, AEMDB, aem_connect
 export ISPArchive, ISPRelease, ISPReleaseError, ISP_RELEASE_2026, acquire_isp_archives, isp_archives_dir
 export isp_cache_path, isp_scenario_schema, isp_cache, populate_isp, build_isp_cache
-export grid_cache_path, grid_snapshots
+export grid_cache_path, grid_snapshots, populate_grid, build_grid_cache, grid_cache
+public build_network!, build_load_participation!
 
 const NEMWEB_URL = "http://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/{year}/MMSDM_{year}_{month:02d}/MMSDM_Historical_Data_SQLLoader/DATA/PUBLIC_DVD_{table}_{year}{month:02d}010000.zip"
 const NEMWEB_URL_ALT = "http://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/{year}/MMSDM_{year}_{month:02d}/MMSDM_Historical_Data_SQLLoader/DATA/PUBLIC_ARCHIVE%23{table}%23FILE{part:02d}%23{year}{month:02d}010000.zip"

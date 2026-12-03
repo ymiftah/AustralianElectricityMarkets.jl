@@ -1,1 +1,258 @@
 # Grid ingestion tests (Overpass JSON, GA GeoJSON, raw tables).
+
+import AustralianElectricityMarketsData as AEMData
+using DataFrames: DataFrame, nrow
+
+ingest_fixtures = joinpath(@__DIR__, "fixtures", "grid")
+ingest_osm_paths = Dict("QLD" => joinpath(ingest_fixtures, "osm_QLD.json"), "NSW" => joinpath(ingest_fixtures, "osm_NSW.json"))
+ingest_ga_paths = Dict(layer => joinpath(ingest_fixtures, "ga_$(layer).geojson") for layer in 0:2)
+
+# Column name => DuckDB type of a table written from `frame`.
+function ingest_column_types(frame::DataFrame, table::String)
+    db = DuckDB.DB()
+    conn = DuckDB.connect(db)
+    AEMData._write_grid_frame!(conn, frame, table)
+    described = DataFrame(DuckDB.execute(conn, "DESCRIBE $(table)"))
+    DuckDB.disconnect(conn)
+    return Dict(String(r.column_name) => String(r.column_type) for r in eachrow(described))
+end
+
+@testset "Overpass query and download" begin
+    query = AEMData._overpass_query("ACT")
+    @test occursin("[out:json][timeout:600]", query)
+    @test occursin("\"ISO3166-2\"=\"AU-ACT\"", query)
+    @test occursin("power\"~\"^(line|cable)\$", query)
+    @test occursin("nwr(area.a)[\"power\"=\"substation\"]", query)
+    @test occursin("nwr(area.a)[\"power\"=\"plant\"]", query)
+    @test occursin("out body geom;", query)
+
+    calls = []
+    answers = [(status = 504, body = UInt8[]), (status = 429, body = UInt8[]), (status = 200, body = Vector{UInt8}("{}"))]
+    fake_post = function (url, headers, body; kwargs...)
+        push!(calls, (url, headers, body))
+        return popfirst!(answers)
+    end
+    sleeps = Float64[]
+    mktempdir() do dir
+        dest = joinpath(dir, "sub", "osm_SA.json")
+        @test AEMData._download_overpass(
+            "SA", dest; endpoint = "https://example.test/api", post = fake_post, sleep_fn = s -> push!(sleeps, s)
+        ) == dest
+        @test read(dest, String) == "{}"
+    end
+    @test length(calls) == 3
+    @test calls[1][1] == "https://example.test/api"
+    @test any(h -> h.first == "User-Agent" && h.second == "AustralianElectricityMarkets.jl", calls[1][2])
+    @test startswith(calls[1][3], "data=") && occursin("AU-SA", calls[1][3])
+    @test length(sleeps) == 2 && sleeps[2] > sleeps[1]
+
+    failing = (url, headers, body; kwargs...) -> (status = 429, body = UInt8[])
+    mktempdir() do dir
+        @test_throws AEMData.TransientDownloadError AEMData._download_overpass(
+            "SA", joinpath(dir, "x.json"); post = failing, sleep_fn = _ -> nothing, max_attempts = 2
+        )
+        notfound = (url, headers, body; kwargs...) -> (status = 400, body = UInt8[])
+        @test_throws AEMData.MissingDataError AEMData._download_overpass(
+            "SA", joinpath(dir, "x.json"); post = notfound
+        )
+    end
+end
+
+@testset "GA and facility downloads" begin
+    urls = String[]
+    feature(i) = """{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"ga_guid":"G$i"}}"""
+    fake_get = function (url; kwargs...)
+        push!(urls, url)
+        count = length(urls) == 1 ? AEMData.GA_PAGE_SIZE : 3
+        body = """{"type":"FeatureCollection","features":[""" * join((feature(i) for i in 1:count), ",") * "]}"
+        return (status = 200, body = Vector{UInt8}(body))
+    end
+    mktempdir() do dir
+        dest = joinpath(dir, "ga_2.geojson")
+        AEMData._download_ga_layer(2, dest; http_get = fake_get)
+        merged = AEMData.JSON3.read(read(dest))
+        @test merged.type == "FeatureCollection"
+        @test length(merged.features) == AEMData.GA_PAGE_SIZE + 3
+    end
+    @test length(urls) == 2
+    @test startswith(
+        urls[1], "https://services.ga.gov.au/gis/rest/services/National_Electricity_Infrastructure/MapServer/2/query?where=1%3D1"
+    )
+    @test occursin("resultOffset=0&resultRecordCount=1000", urls[1])
+    @test occursin("resultOffset=1000&resultRecordCount=1000", urls[2])
+    @test occursin("outSR=4326&f=geojson", urls[1])
+
+    refused = (url; kwargs...) -> (status = 403, body = UInt8[])
+    mktempdir() do dir
+        @test_throws AEMData.MissingDataError AEMData._download_ga_layer(0, joinpath(dir, "x"); http_get = refused)
+    end
+
+    fetched = String[]
+    fake_fetch = function (url; dest = nothing, kwargs...)
+        push!(fetched, url)
+        return (status = 200, body = UInt8[])
+    end
+    mktempdir() do dir
+        AEMData._download_facilities(joinpath(dir, "f.parquet"); http_get = fake_fetch)
+    end
+    @test fetched == ["https://github.com/ymiftah/nemdb/releases/download/data-v2/facilities_nem.parquet"]
+end
+
+@testset "OSM tables" begin
+    @test AEMData._parse_output_mw("150 MW") == 150.0
+    @test AEMData._parse_output_mw("1.2 GW") ≈ 1200.0
+    @test AEMData._parse_output_mw("500 kW") ≈ 0.5
+    @test AEMData._parse_output_mw("150") == 150.0
+    @test ismissing(AEMData._parse_output_mw("yes"))
+    @test ismissing(AEMData._parse_output_mw(missing))
+
+    tables = AEMData._osm_tables(ingest_osm_paths)
+    lines = tables.OSM_LINE
+    @test nrow(lines) == 3
+    @test sort(lines.osm_id) == [1001, 1002, 2001]
+    first_line = only(eachrow(lines[lines.osm_id .== 1001, :]))
+    @test first_line.voltage == "275000;132000"
+    @test first_line.circuits == "2;1"
+    @test first_line.name == "Two Voltage Line"
+    @test first_line.state == "QLD"
+    @test first_line.node_ids == [11, 12, 13]
+    @test first_line.lons == [150.0, 150.1, 150.2]
+    @test first_line.lats == [-27.0, -27.1, -27.2]
+    cable = only(eachrow(lines[lines.osm_id .== 1002, :]))
+    @test cable.power == "cable" && cable.location == "underground" && cable.cables == "3"
+    @test ismissing(cable.name)
+    @test only(lines[lines.osm_id .== 2001, :state]) == "NSW"
+
+    substations = tables.OSM_SUBSTATION
+    @test sort(substations.feature_id) == ["n1004", "r1005", "w1003"]
+    ring = only(eachrow(substations[substations.feature_id .== "w1003", :]))
+    @test length(ring.ring_lons) == 5
+    @test ring.lon ≈ 150.001 && ring.lat ≈ -27.001
+    @test ring.substation == "transmission" && ring.state == "QLD"
+    node = only(eachrow(substations[substations.feature_id .== "n1004", :]))
+    @test isempty(node.ring_lons) && isempty(node.ring_lats)
+    @test node.lon == 151.5 && node.lat == -26.5 && node.ref == "NS1"
+    relation = only(eachrow(substations[substations.feature_id .== "r1005", :]))
+    @test length(relation.ring_lons) == 6
+    @test relation.ring_lons[1] == relation.ring_lons[end]
+    @test relation.lon ≈ (151.0 + 151.002 + 151.002 + 151.002 + 151.0) / 5
+    @test relation.substation == "converter"
+
+    plants = tables.OSM_PLANT
+    @test sort(plants.feature_id) == ["n2004", "n2005", "w1006"]
+    big = only(eachrow(plants[plants.feature_id .== "w1006", :]))
+    @test big.output_mw ≈ 1200.0 && big.source == "coal"
+    @test only(plants[plants.feature_id .== "n2004", :output_mw]) ≈ 0.5
+    @test ismissing(only(plants[plants.feature_id .== "n2005", :output_mw]))
+
+    types = ingest_column_types(lines, "OSM_LINE")
+    @test types["osm_id"] == "BIGINT"
+    @test types["node_ids"] == "BIGINT[]"
+    @test types["lons"] == "DOUBLE[]" && types["lats"] == "DOUBLE[]"
+    @test types["voltage"] == "VARCHAR"
+    types = ingest_column_types(substations, "OSM_SUBSTATION")
+    @test types["ring_lons"] == "DOUBLE[]" && types["lon"] == "DOUBLE"
+    types = ingest_column_types(plants, "OSM_PLANT")
+    @test types["output_mw"] == "DOUBLE" && types["source"] == "VARCHAR"
+
+    only_nsw = AEMData._osm_tables(Dict("NSW" => ingest_osm_paths["NSW"]))
+    @test only(only_nsw.OSM_LINE[only_nsw.OSM_LINE.osm_id .== 1001, :state]) == "NSW"
+end
+
+@testset "GA tables" begin
+    tables = AEMData._ga_tables(ingest_ga_paths)
+    @test nrow(tables.GA_LINE) == 2
+    @test tables.GA_LINE.part == [1, 2]
+    @test tables.GA_LINE.ga_guid == ["L-1", "L-1"]
+    @test tables.GA_LINE.capacitykv == [275.0, 275.0]
+    @test tables.GA_LINE.lons[2] == [150.1, 150.2, 150.3]
+    @test tables.GA_LINE.lats[2] == [-27.1, -27.2, -27.3]
+    substation = only(eachrow(tables.GA_SUBSTATION))
+    @test substation.ga_guid == "S-1" && substation.voltagekv == 330.0
+    @test substation.lon == 150.5 && substation.lat == -33.5 && substation.state == "NSW"
+    station = only(eachrow(tables.GA_POWERSTATION))
+    @test station.generationmw == 1400.5 && station.primaryfueltype == "Coal"
+
+    types = ingest_column_types(tables.GA_LINE, "GA_LINE")
+    @test types["part"] == "INTEGER" && types["lons"] == "DOUBLE[]" && types["capacitykv"] == "DOUBLE"
+
+    empty_tables = AEMData._ga_tables(Dict{Int, String}())
+    @test nrow(empty_tables.GA_LINE) == 0 && nrow(empty_tables.GA_SUBSTATION) == 0
+    @test nrow(empty_tables.GA_POWERSTATION) == 0
+    types = ingest_column_types(empty_tables.GA_LINE, "GA_LINE")
+    @test types["lons"] == "DOUBLE[]" && types["part"] == "INTEGER"
+    @test names(empty_tables.GA_POWERSTATION) ==
+        ["ga_guid", "name", "generationtype", "primaryfueltype", "generationmw", "operationalstatus", "state", "lon", "lat"]
+end
+
+@testset "OE_FACILITY and metadata build" begin
+    mktempdir() do dir
+        db = DuckDB.DB()
+        conn = DuckDB.connect(db)
+        AEMData._write_oe_facility!(conn, dir)
+        described = DataFrame(DuckDB.execute(conn, "DESCRIBE OE_FACILITY"))
+        @test String.(described.column_name) ==
+            ["facility_code", "unit_code", "facility_name", "fueltech", "status", "capacity_mw", "lon", "lat"]
+        @test only(DataFrame(DuckDB.execute(conn, "SELECT count(*) AS n FROM OE_FACILITY")).n) == 0
+
+        parquet = joinpath(dir, "facilities_nem.parquet")
+        DuckDB.execute(
+            conn,
+            """
+            COPY (SELECT 'FAC' AS facility_code, 'DUID1' AS code, 'Fac' AS name, 'coal_black' AS fueltech_id,
+                         'operating' AS status_id, 100.5 AS capacity_registered, 150.0 AS longitude, -27.0 AS latitude
+                  UNION ALL
+                  SELECT 'NOCOORD', 'DUID2', 'Nowhere', 'solar_utility', 'operating', 10.0, NULL, NULL)
+            TO '$(parquet)' (FORMAT parquet)
+            """,
+        )
+        DuckDB.execute(conn, "DROP TABLE OE_FACILITY")
+        AEMData._write_oe_facility!(conn, dir)
+        facilities = DataFrame(DuckDB.execute(conn, "SELECT * FROM OE_FACILITY"))
+        @test nrow(facilities) == 1
+        @test facilities.unit_code == ["DUID1"] && facilities.fueltech == ["coal_black"]
+        @test facilities.capacity_mw == [100.5] && facilities.lon == [150.0] && facilities.lat == [-27.0]
+        DuckDB.disconnect(conn)
+    end
+end
+
+@testset "build_grid_cache and populate_grid" begin
+    if isdefined(AEMData, :build_network!) && isdefined(AEMData, :build_load_participation!)
+        mktempdir() do dir
+            config = HiveConfiguration(; hive_location = dir)
+            raw = joinpath(dir, "raw_in")
+            mkpath(raw)
+            for (state, path) in ingest_osm_paths
+                cp(path, joinpath(raw, "osm_$(state).json"))
+            end
+            for (layer, path) in ingest_ga_paths
+                cp(path, joinpath(raw, "ga_$(layer).geojson"))
+            end
+            snapshot = Date(2026, 12, 3)
+            path = build_grid_cache(config, raw; snapshot)
+            @test path == grid_cache_path(config; snapshot)
+            @test grid_snapshots(config) == [snapshot]
+            @test isempty(filter(contains(".building-"), readdir(dirname(path))))
+            db = grid_cache(config; snapshot)
+            tables = DataFrame(DuckDB.execute(db.db, "SELECT upper(table_name) AS t FROM information_schema.tables"))
+            @test all(t -> t in tables.t, AustralianElectricityMarketsCache.GRID_TABLES)
+            metadata = Dict(DataFrame(DuckDB.execute(db.db, "SELECT * FROM GRID_METADATA")) |> d -> zip(d.key, d.value))
+            @test metadata["osm_snapshot"] == "2026-12-03T03:00:00Z"
+            @test metadata["ga_fetched"] == "true" && metadata["min_voltage_kv"] == "66.0"
+            DBInterface.close!(db.db)
+
+            fetch = (
+                overpass = (state, dest) -> cp(ingest_osm_paths[state], dest),
+                ga = (layer, dest) -> cp(ingest_ga_paths[layer], dest),
+                facilities = dest -> error("offline"),
+            )
+            populated = @test_logs (:warn, r"OpenElectricity") match_mode = :any populate_grid(
+                config; states = ("QLD", "NSW"), fetch, force_new = true
+            )
+            @test populated == path
+            @test isfile(joinpath(dirname(path), "raw", "osm_QLD.json"))
+        end
+    else
+        @test_skip isdefined(AEMData, :build_network!)
+    end
+end

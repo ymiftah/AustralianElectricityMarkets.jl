@@ -1,0 +1,4 @@
+{"type": "FeatureCollection", "features": [
+  {"type": "Feature", "geometry": {"type": "Point", "coordinates": [150.5, -33.5]},
+   "properties": {"ga_guid": "S-1", "name": "GA Substation", "voltagekv": 330, "operationalstatus": "Operational", "state": "NSW", "class": "Substation"}}
+]}
