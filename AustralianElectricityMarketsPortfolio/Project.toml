@@ -16,14 +16,13 @@ PowerSystemsInvestmentsPortfolios = "bed98974-b02a-5e2f-9fe0-a103f8c450dd"
 AustralianElectricityMarketsCache = "0.1"
 DataFrames = "1.7"
 Dates = "1"
-DuckDB = "1"
+DuckDB = "2"
 InfrastructureSystems = "^3.1"
-PowerSystems = "5.10.0"
+PowerSystems = "5.12.4"
 PowerSystemsInvestmentsPortfolios = "0.1"
-julia = "1.11"
+julia = "1.13"
 
 [sources]
 AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
 InfrastructureSystems = {url = "https://github.com/ymiftah/InfrastructureSystems.jl.git", rev = "296ad42fd355e3dc3c211eb12c783809531a9851"}
-PowerSystems = {url = "https://github.com/ymiftah/PowerSystems.jl.git", rev = "c950c8bf165e275946995ec431938ef0b6ff22ba"}
 PowerSystemsInvestmentsPortfolios = {url = "https://github.com/Sienna-Platform/PowerSystemsInvestmentsPortfolios.jl", rev = "c1150d6eadaa3d28f36575e7232d8d77dc722cca"}
