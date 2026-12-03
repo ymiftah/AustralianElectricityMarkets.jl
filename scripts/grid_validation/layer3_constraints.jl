@@ -65,7 +65,7 @@ function constraint_factors(mms, ids)
     )
 end
 
-const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\b(?:one|the|of|other|either|a)\b"i
+const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+with\s+.*$|\b(?:one|the|of|other|either|a)\b"i
 
 "Endpoint names of `text` ('A to B' or 'A - B'; the first two of a three-ended line), or nothing."
 function endpoints(text)
@@ -94,7 +94,9 @@ function element(text)
     tx = transformer_in(text)
     isnothing(tx) || return tx
     ends = endpoints(text)
-    return isnothing(ends) ? nothing : (; kind = :line, ends)
+    isnothing(ends) && return nothing
+    v = match(r"(\d{2,3})\s*kV"i, text)
+    return (; kind = :line, ends, kv = isnothing(v) ? NaN : parse(Float64, v.captures[1]))
 end
 
 same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(b.ends) : a.name == b.name)
@@ -154,8 +156,9 @@ function buses_named(inputs, name, region)
     return Int[]
 end
 
-"Branch index of the line leaving `from` towards `to`: the first edge of the least-reactance path of at most `hops` edges."
-function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 8)
+"""Branch index of the line leaving `from` towards `to`: the first edge of the path of at most `hops` edges that
+passes through the fewest other substations (`via_cost` each), then has the least reactance."""
+function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 40, usable = e -> true, via_cost = i -> 0.0)
     targets = Set(to)
     sources = Set(from)
     best = (Inf, 0)
@@ -169,7 +172,8 @@ function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 8)
             for (nb, e) in adj[node]
                 # The monitored element is a line, not a transformer inside the starting substation.
                 h == 0 && nb in sources && continue
-                nd = d + br[e].x
+                usable(e) || continue
+                nd = d + br[e].x + (nb in targets ? 0.0 : via_cost(nb))
                 haskey(dist, nb) && dist[nb][1] <= nd && continue
                 dist[nb] = (nd, h + 1)
                 push!(frontier, (nb, nd, h + 1, first_edge == 0 ? e : first_edge))
@@ -220,10 +224,17 @@ function evaluate(inputs, constraints, factors, v::Variant)
     sub_name = Dict(r.substation_id => coalesce(r.name, r.substation_id) for r in eachrow(inputs.substations))
     label(i) = string(get(sub_name, buses.substation_id[i], buses.bus_name[i]), " ", round(Int, buses.voltage_kv[i]), " kV")
     describe(e) = e == 0 ? "" : string(label(br[e].f), " to ", label(br[e].t))
+    # A named line runs between its two substations: passing through a third costs more than any reactance.
+    via_cost(i) = startswith(buses.substation_id[i], "J") ? 0.0 : 10.0
     function resolve(el, region)
         if el.kind === :line
             a, b = buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region)
-            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b)
+            # Keep the buses at the line's stated voltage when the named substations have any.
+            at_kv(x) = (y = filter(i -> buses.voltage_kv[i] == el.kv, x); isempty(y) ? x : y)
+            isnan(el.kv) || (a = at_kv(a); b = at_kv(b))
+            # A line's corridor stays at its voltage: no transformer, no other voltage level.
+            usable(e) = isnan(el.kv) || (buses.voltage_kv[br[e].f] == el.kv && buses.voltage_kv[br[e].t] == el.kv)
+            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b; usable, via_cost)
         end
         at = Set(buses_named(inputs, el.name, region))
         for (e, b) in enumerate(br)

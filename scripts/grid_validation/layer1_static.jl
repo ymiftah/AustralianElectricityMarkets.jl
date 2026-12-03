@@ -183,6 +183,7 @@ function main()
     for (name, df) in (
             "layer1_inventory" => inventory, "layer1_substations" => sub_cov, "layer1_recall" => recall,
             "layer1_recall_region" => recall_region, "layer1_ratings" => rating_stats, "layer1_missing_hv" => missing_hv[:, [:REGIONID, :kv, :from_name, :to_name, :aemo_circuits]],
+            "layer1_corridors" => pairs_df[:, [:from, :to, :kv, :REGIONID, :aemo_circuits, :aemo_rating, :found, :grid_rating, :grid_circuits]],
         )
         save_analysis(name, df)
     end

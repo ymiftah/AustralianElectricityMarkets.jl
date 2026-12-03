@@ -4,13 +4,14 @@ const _SYSTEM_BASE_MVA = 100.0
 const _NOMINAL_FREQUENCY_HZ = 50.0
 
 # Overhead per-circuit values by nominal voltage: r and x in ohm/km, c in nF/km, imax in kA.
+# imax from 110 to 500 kV is the median normal rating per circuit of AEMO's NEM lines.
 const _LINE_PARAMETER_TABLE = [
-    (kv = 500.0, r = 0.02, x = 0.28, c = 12.0, imax = 3.0),
-    (kv = 330.0, r = 0.03, x = 0.32, c = 11.0, imax = 2.0),
+    (kv = 500.0, r = 0.02, x = 0.28, c = 12.0, imax = 3.6),
+    (kv = 330.0, r = 0.03, x = 0.32, c = 11.0, imax = 2.3),
     (kv = 275.0, r = 0.04, x = 0.33, c = 11.0, imax = 1.5),
-    (kv = 220.0, r = 0.059, x = 0.285, c = 10.0, imax = 0.96),
-    (kv = 132.0, r = 0.1, x = 0.4, c = 9.0, imax = 0.6),
-    (kv = 110.0, r = 0.157, x = 0.4, c = 8.8, imax = 0.535),
+    (kv = 220.0, r = 0.059, x = 0.285, c = 10.0, imax = 1.17),
+    (kv = 132.0, r = 0.1, x = 0.4, c = 9.0, imax = 0.63),
+    (kv = 110.0, r = 0.157, x = 0.4, c = 8.8, imax = 0.8),
     (kv = 66.0, r = 0.18, x = 0.44, c = 8.0, imax = 0.4),
 ]
 

@@ -162,10 +162,10 @@ end
     @test p.x_pu ≈ 0.32 * 10 / 2 / zbase
     @test p.r_pu ≈ 0.03 * 10 / 2 / zbase
     @test p.b_pu ≈ 2pi * 50 * 11.0e-9 * 10 * 2 * zbase
-    @test p.rating_mva ≈ 2 * sqrt(3) * 330 * 2.0
+    @test p.rating_mva ≈ 2 * sqrt(3) * 330 * 2.3
     # nearest voltage: 345 kV uses the 330 row, 230 kV the 220 row
     @test _G._line_parameters(345.0, 1.0, 1, false).x_pu ≈ 0.32 / (345.0^2 / 100)
-    @test _G._line_parameters(230.0, 1.0, 1, false).rating_mva ≈ sqrt(3) * 230 * 0.96
+    @test _G._line_parameters(230.0, 1.0, 1, false).rating_mva ≈ sqrt(3) * 230 * 1.17
     c = _G._line_parameters(132.0, 5.0, 1, true)
     @test c.x_pu ≈ 0.12 * 5 / (132.0^2 / 100)
     @test c.rating_mva ≈ sqrt(3) * 132 * 0.8
@@ -263,7 +263,7 @@ end
         @test ab.circuits == 2
         @test ab.x_pu ≈ 0.32 * len / 2 / zbase
         @test ab.r_pu ≈ 0.03 * len / 2 / zbase
-        @test ab.rating_mva ≈ 2 * sqrt(3) * 330 * 2.0
+        @test ab.rating_mva ≈ 2 * sqrt(3) * 330 * 2.3
         @test Set([busname[ab.from_bus], busname[ab.to_bus]]) == Set(["w1_330kV", "w2_330kV"])
         @test ab.source == "OSM" && ab.voltage_source == "OSM"
 
@@ -279,7 +279,7 @@ end
         @test sort(ce.voltage_kv) == [132.0, 330.0]
         @test sort(ce.circuits) == [1, 2]
         l132 = only(eachrow(ce[ce.voltage_kv .== 132.0, :]))
-        @test l132.rating_mva ≈ sqrt(3) * 132 * 0.6
+        @test l132.rating_mva ≈ sqrt(3) * 132 * 0.63
         @test l132.x_pu ≈ 0.4 * l132.length_km / (132.0^2 / 100)
 
         # way 11: voltage from GA
@@ -306,7 +306,7 @@ end
         busname = Dict(bus.bus_id .=> bus.bus_name)
         @test Set((busname[r.from_bus], busname[r.to_bus]) for r in eachrow(transformer)) ==
             Set([("w3_330kV", "w3_132kV"), ("n5_330kV", "n5_132kV")])
-        rating = sqrt(3) * 132 * 0.6
+        rating = sqrt(3) * 132 * 0.63
         @test all(≈(rating), transformer.rating_mva)
         @test all(==("INFERRED"), transformer.source)
         @test all(transformer.primary_kv .== 330.0) && all(transformer.secondary_kv .== 132.0)
@@ -398,5 +398,96 @@ end
     # no DC-only junction buses remain
     @test sort(bus.substation_id) == ["n1", "n2", "n3"]
     @test nrow(bus) == 3
+    DBInterface.close!(db)
+end
+
+@testset "grid shared-tower ways and way ends beside a line" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; ring = false),
+        _gt_substation("n2", "Quail", 150.3, -33.0, "NSW"; ring = false),
+        _gt_substation("n3", "Raven", 150.15, -33.3, "NSW"; ring = false),
+        _gt_substation("n4", "Sparrow", 150.05, -32.9, "NSW"; ring = false),
+        _gt_substation("n5", "Thrush", 150.05, -33.1, "NSW"; ring = false),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    lons = [150.0, 150.05, 150.15, 150.25, 150.3]
+    ways = [
+        # two single-circuit ways glued at every tower (11, 13, 12) between Pine and Quail
+        _gt_way(1, [101, 11, 13, 12, 102], lons, fill(-33.0, 5); voltage = "330000", circuits = "1"),
+        _gt_way(2, [201, 11, 13, 12, 202], lons, fill(-33.0, 5); voltage = "330000", circuits = "1"),
+        # Raven to 33 m short of tower 13, sharing no node
+        _gt_way(3, [301, 302], [150.15, 150.15], [-33.3, -33.0003]; voltage = "330000", circuits = "1"),
+        # Sparrow to Thrush, crossing the pair on tower 11 without ending there
+        _gt_way(4, [401, 11, 402], [150.05, 150.05, 150.05], [-32.9, -33.0, -33.1]; voltage = "330000", circuits = "1"),
+        # Thrush to Quail keeps Sparrow and Thrush in the main component
+        _gt_way(5, [501, 502], [150.05, 150.3], [-33.1, -33.0]; voltage = "330000", circuits = "1"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    @test _gt_metric(report, "way_ends_joined") == 1
+    # towers 11 and 12 join no way end, so only the two halves on either side of tee 13 merge
+    @test _gt_metric(report, "parallel_segments_merged") == 2
+    line = _gt_query(
+        db, """
+        SELECT l.circuits, fb.substation_id f, tb.substation_id t FROM NETWORK_LINE l
+        JOIN NETWORK_BUS fb ON l.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON l.to_bus = tb.bus_id"""
+    )
+    ends = Dict(Set((r.f, r.t)) => r.circuits for r in eachrow(line))
+    @test ends == Dict(
+        Set(("n1", "J13")) => 2, Set(("J13", "n2")) => 2, Set(("J13", "n3")) => 1, Set(("n4", "n5")) => 1,
+        Set(("n5", "n2")) => 1,
+    )
+    DBInterface.close!(db)
+end
+
+@testset "grid span with fewer ways than circuits" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; ring = false),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "NSW"; ring = false),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        # a double-circuit line with one span drawn as a single circuit
+        _gt_way(1, [101, 20], [150.0, 150.1], [-33.0, -33.0]; voltage = "132000", circuits = "2"),
+        _gt_way(2, [20, 21], [150.1, 150.15], [-33.0, -33.0]; voltage = "132000", circuits = "1"),
+        _gt_way(3, [21, 102], [150.15, 150.2], [-33.0, -33.0]; voltage = "132000", circuits = "2"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    # the first contraction keeps the longer double-circuit side, so only one junction differs
+    @test _gt_metric(report, "circuit_gaps_bridged") == 1
+    line = only(eachrow(_gt_query(db, "SELECT * FROM NETWORK_LINE")))
+    @test line.circuits == 2
+    @test line.length_km ≈ _G._haversine_km(150.0, -33.0, 150.2, -33.0) rtol = 1.0e-6
+    DBInterface.close!(db)
+end
+
+@testset "grid short multi-way stub on a single-circuit line" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; ring = false),
+        _gt_substation("n2", "Quail", 150.2, -33.0, "NSW"; ring = false),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        _gt_way(1, [101, 20], [150.0, 150.005], [-33.0, -33.0]; voltage = "132000", circuits = "3"),
+        _gt_way(2, [20, 102], [150.005, 150.2], [-33.0, -33.0]; voltage = "132000", circuits = "1"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    @test only(_gt_query(db, "SELECT circuits FROM NETWORK_LINE").circuits) == 1
     DBInterface.close!(db)
 end

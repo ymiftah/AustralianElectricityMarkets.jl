@@ -5,6 +5,8 @@ const _GRID_COVER_RADIUS_KM = 0.2
 const _GRID_RING_BUFFER_KM = 0.05
 const _GRID_POINT_RADIUS_KM = 0.1
 const _GRID_SNAP_DANGLING_KM = 0.5
+const _GRID_JOIN_END_KM = 0.05
+const _GRID_PARALLEL_LENGTH_RATIO = 1.2
 const _GRID_SNAP_GA_KM = 1.0
 const _GRID_VOLTAGE_FILL_COVER = 0.6
 const _GRID_GA_ADD_MIN_KV = 220.0
@@ -509,8 +511,9 @@ end
 """
     _shared_node_ids(ways) -> Set{Int64}
 
-OSM node ids used by two or more distinct ways. The entries of one way that carries several
-voltages count once.
+OSM node ids used by two or more distinct ways and ending at least one of them: the electrical
+joints between ways. A node that every way using it passes through is a shared tower or a
+crossing, not a joint. The entries of one way that carries several voltages count once.
 
 # Arguments
 - `ways`: parsed ways.
@@ -520,23 +523,67 @@ voltages count once.
 """
 function _shared_node_ids(ways::Vector{_Way})::Set{Int64}
     counts = Dict{Int64, Int}()
+    ends = Set{Int64}()
     seen = Set{Int64}()
     for way in ways
         way.osm_id in seen && continue
         push!(seen, way.osm_id)
+        push!(ends, first(way.node_ids), last(way.node_ids))
         for id in unique(way.node_ids)
             counts[id] = get(counts, id, 0) + 1
         end
     end
-    return Set(id for (id, n) in counts if n >= 2)
+    return Set(id for (id, n) in counts if n >= 2 && id in ends)
+end
+
+"""
+    _join_way_ends!(ways, index) -> Int
+
+Give a way end that no other way shares, and that lies in no substation, the OSM node id of the
+nearest vertex within 50 m of another way of the same voltage and AC/DC kind, so that the end joins
+that way as a junction. Mappers often stop a line beside another instead of on its node.
+
+# Arguments
+- `ways`: parsed ways, their `node_ids` modified in place.
+- `index`: substation index.
+
+# Returns
+- `Int` number of way ends joined.
+"""
+function _join_way_ends!(ways::Vector{_Way}, index::_SubstationIndex)::Int
+    shared = _shared_node_ids(ways)
+    cell = _GRID_JOIN_END_KM / 111.0
+    key(lon, lat) = (floor(Int, lon / cell), floor(Int, lat / cell))
+    buckets = Dict{Tuple{Int, Int}, Vector{Tuple{Int, Int}}}()
+    for (w, way) in enumerate(ways), i in eachindex(way.lons)
+        push!(get!(buckets, key(way.lons[i], way.lats[i]), Tuple{Int, Int}[]), (w, i))
+    end
+    joined = 0
+    for way in ways, i in unique((1, length(way.lons)))
+        way.node_ids[i] in shared && continue
+        lon, lat = way.lons[i], way.lats[i]
+        _nearest_node(index, lon, lat; ring_km = _GRID_RING_BUFFER_KM, point_km = _GRID_POINT_RADIUS_KM)[1] == 0 || continue
+        kx, ky = key(lon, lat)
+        best = (_GRID_JOIN_END_KM, Int64(0))
+        for dx in -1:1, dy in -1:1, (w, j) in get(buckets, (kx + dx, ky + dy), Tuple{Int, Int}[])
+            other = ways[w]
+            (other.osm_id == way.osm_id || other.voltage_kv != way.voltage_kv || other.is_dc != way.is_dc) && continue
+            d = _haversine_km(lon, lat, other.lons[j], other.lats[j])
+            d <= best[1] && (best = (d, other.node_ids[j]))
+        end
+        best[2] == 0 && continue
+        way.node_ids[i] = best[2]
+        joined += 1
+    end
+    return joined
 end
 
 """
     _label_vertices!(nodes, ways, index) -> Vector{Vector{Int}}
 
 Assign each way vertex to a node: a substation (within 50 m of its ring, or 100 m of a point
-substation) or a junction (a way end, or an OSM node shared by two ways, outside any
-substation). Junction nodes are appended to `nodes` with id `J<osm node id>`.
+substation) or a junction (a way end, or an OSM node shared by two ways that ends one of them,
+outside any substation). Junction nodes are appended to `nodes` with id `J<osm node id>`.
 
 # Arguments
 - `nodes`: node vector, extended with junctions.
@@ -639,22 +686,25 @@ function _incident_segments(segs::Vector{_Seg})::Dict{Int, Vector{Int}}
 end
 
 """
-    _contract_degree2!(segs, nodes) -> Int
+    _contract_degree2!(segs, nodes) -> Tuple{Int, Int}
 
-Remove junctions of degree two between segments of the same voltage, circuit count, cable flag
-and AC/DC kind, adding the lengths and merging the OSM ids.
+Remove junctions of degree two between segments of the same voltage, cable flag and AC/DC kind,
+adding the lengths and merging the OSM ids. Every circuit passes through such a junction, so
+different circuit counts on its two sides are a mapping gap (a span where OSM draws fewer or more
+ways than the line carries); the merged segment takes the count of the longer side.
 
 # Arguments
 - `segs`: segments, modified in place.
 - `nodes`: node vector.
 
 # Returns
-- `Int` number of junctions contracted.
+- `Tuple` of the numbers of junctions contracted and of those whose circuit counts differed.
 """
-function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
+function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Tuple{Int, Int}
     adj = _incident_segments(segs)
     queue = sort!([n for (n, inc) in adj if nodes[n].kind == "junction" && length(inc) == 2])
     contracted = 0
+    mismatched = 0
     for n in queue
         inc = get(adj, n, Int[])
         length(inc) == 2 || continue
@@ -662,13 +712,17 @@ function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
         seg1 = segs[s1]
         seg2 = segs[s2]
         (
-            s1 != s2 && seg1.voltage_kv == seg2.voltage_kv && seg1.circuits == seg2.circuits &&
+            s1 != s2 && seg1.voltage_kv == seg2.voltage_kv &&
                 seg1.is_cable == seg2.is_cable && seg1.is_dc == seg2.is_dc
         ) || continue
         x = seg1.a == n ? seg1.b : seg1.a
         y = seg2.a == n ? seg2.b : seg2.a
         seg1.a = x
         seg1.b = y
+        if seg1.circuits != seg2.circuits
+            mismatched += 1
+            seg2.length_km > seg1.length_km && (seg1.circuits = seg2.circuits)
+        end
         seg1.length_km += seg2.length_km
         seg1.osm_ids = unique(vcat(seg1.osm_ids, seg2.osm_ids))
         ismissing(seg1.name) && (seg1.name = seg2.name)
@@ -682,7 +736,46 @@ function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
         end
         contracted += 1
     end
-    return contracted
+    return (contracted, mismatched)
+end
+
+"""
+    _merge_parallel!(segs) -> Int
+
+Merge live AC segments between the same two nodes, of the same voltage and cable kind and with
+lengths within 20% of each other, into one segment carrying their summed circuits. OSM maps the
+circuits of a shared-tower line as separate ways glued at every tower.
+
+# Arguments
+- `segs`: segments, modified in place.
+
+# Returns
+- `Int` number of segments merged away.
+"""
+function _merge_parallel!(segs::Vector{_Seg})::Int
+    groups = Dict{Tuple{Int, Int, Float64, Bool}, Vector{Int}}()
+    for (s, seg) in enumerate(segs)
+        (seg.alive && !seg.is_dc && seg.a != seg.b) || continue
+        push!(get!(groups, (min(seg.a, seg.b), max(seg.a, seg.b), seg.voltage_kv, seg.is_cable), Int[]), s)
+    end
+    merged = 0
+    for members in values(groups)
+        length(members) >= 2 || continue
+        keep = first(members)
+        for s in members[2:end]
+            k = segs[keep]
+            o = segs[s]
+            max(k.length_km, o.length_km) <= _GRID_PARALLEL_LENGTH_RATIO * min(k.length_km, o.length_km) || continue
+            total = k.circuits + o.circuits
+            k.length_km = (k.length_km * k.circuits + o.length_km * o.circuits) / total
+            k.circuits = total
+            k.osm_ids = unique(vcat(k.osm_ids, o.osm_ids))
+            ismissing(k.name) && (k.name = o.name)
+            o.alive = false
+            merged += 1
+        end
+    end
+    return merged
 end
 
 """
@@ -1029,8 +1122,9 @@ end
 Build the nodal network from the raw grid tables in `con`: read `OSM_LINE`, `OSM_SUBSTATION`,
 `GA_LINE` and `GA_SUBSTATION` (the GA tables may be absent or empty) and write `NETWORK_SUBSTATION`,
 `NETWORK_BUS`, `NETWORK_LINE`, `NETWORK_TRANSFORMER`, `NETWORK_DCLINK` and
-`NETWORK_BUILD_REPORT`, replacing any existing copies. Lines are split at substations and
-junctions, degree-two junctions are contracted, dangling ends are snapped, GA lines that OSM does
+`NETWORK_BUILD_REPORT`, replacing any existing copies. Way ends beside another way of their voltage
+join it, lines are split at substations and junctions, parallel segments between the same two nodes
+merge into one with their circuits summed, degree-two junctions are contracted, dangling ends are snapped, GA lines that OSM does
 not cover are added, and only the largest connected component is kept. Line and transformer
 parameters and DC link ratings are textbook placeholders (see `_line_parameters`); a DC link's
 `rating_mw` is `circuits * voltage_kv`.
@@ -1063,9 +1157,21 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     ga_only = _conflate_ga_substations!(
         nodes, index, _read_ga_nodes(_read_raw_table(con, "GA_SUBSTATION"))
     )
+    metric!("way_ends_joined", _join_way_ends!(ways, index), "way end moved onto a same-voltage way within 50 m")
     labels = _label_vertices!(nodes, ways, index)
     segs = _split_ways(ways, labels)
-    _contract_degree2!(segs, nodes)
+    mismatched = last(_contract_degree2!(segs, nodes))
+    merged = 0
+    while true
+        m = _merge_parallel!(segs)
+        merged += m
+        m > 0 || break
+        contracted, mis = _contract_degree2!(segs, nodes)
+        mismatched += mis
+        contracted > 0 || break
+    end
+    metric!("parallel_segments_merged", merged, "circuits of shared-tower ways merged into one segment")
+    metric!("circuit_gaps_bridged", mismatched, "degree-two junction between different circuit counts; the longer side's kept")
     snapped, unresolved = _snap_dangling!(segs, nodes, index)
     metric!("dangling_ends_snapped", snapped)
     metric!("dangling_ends_unresolved", unresolved)

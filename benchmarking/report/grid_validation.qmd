@@ -138,7 +138,7 @@ binding_resolved = sum(ok.binding) / sum(base.binding)
 
 # Summary {.unnumbered}
 
-Congestion studies of the Australian National Electricity Market (NEM) need a nodal network: buses at substations, lines and transformers with impedances and ratings, and every generator on its connection bus. AEMO publishes its dispatch inputs and an equipment list, but not a network model with topology and impedances. `AustralianElectricityMarkets.jl` builds one from open data. OpenStreetMap [@osm], mapped in Australia in large part through MapYourGrid [@mapyourgrid], supplies the topology. Geoscience Australia's infrastructure layers [@ga_nei] provide a cross-check. OpenElectricity [@openelectricity], AEMO's marginal loss factor report [@aemo_mlf_2024] and the MMS data model [@aemo_mmsdm] place each unit.
+Congestion studies of the Australian National Electricity Market (NEM) need a nodal network: buses at substations, lines and transformers with impedances and ratings, and every generator on its connection bus. AEMO publishes its dispatch inputs and an equipment list, but not a network model with topology and impedances. `AustralianElectricityMarkets.jl` builds one from open data. OpenStreetMap [@osm], mapped in Australia in large part through MapYourGrid [@mapyourgrid], supplies the topology. The build can conflate Geoscience Australia's infrastructure layers [@ga_nei], but their service refused requests from the build machine for this snapshot, so the network is OpenStreetMap alone. OpenElectricity [@openelectricity], AEMO's marginal loss factor report [@aemo_mlf_2024] and the MMS data model [@aemo_mmsdm] place each unit.
 
 The network of snapshot `{julia} SNAPSHOT` has `{julia} fint(build["buses"])` buses at `{julia} fint(n_substations)` substations and junctions, `{julia} fint(build["lines"])` lines, `{julia} fint(build["transformers"])` transformers and `{julia} fint(build["dclinks"])` HVDC links, with `{julia} fint(ckm_hv)` circuit-km at 220 kV and above. It is validated in three layers:
 
@@ -169,7 +169,7 @@ flowchart LR
     J --> K
 ```
 
-Lines that meet in OpenStreetMap share node identifiers, so topology comes from the data rather than from proximity clustering. Each substation polygon becomes a node; shared nodes between lines become junctions (tees); lines are split at both and merged between them. A substation gets one bus per voltage, and consecutive voltages are joined by an inferred transformer. Line parameters follow per-voltage, per-circuit values: reactance and resistance divide by the number of circuits and ratings multiply by it, as in PyPSA-Eur [@horsch2018pypsaeur]. HVDC links (Basslink, Murraylink, Directlink) are separate DC branches whose flows the dispatch fixes.
+Lines that meet in OpenStreetMap share node identifiers, so topology comes from the data rather than from proximity clustering. Each substation polygon becomes a node. A node shared by two ways becomes a junction (a tee) only when one of the ways ends there: a node that every way passes through is a shared tower or a crossing, not an electrical joint. A way end that stops within 50 m of another way of its voltage, without sharing its node, joins it. Lines are split at substations and junctions. Circuits that OpenStreetMap draws as separate ways on shared towers become one segment with their circuits summed, and a degree-two junction between spans of different circuit counts (a span drawn with fewer or more ways) takes the count of the longer side before it is contracted. A substation gets one bus per voltage, and consecutive voltages are joined by an inferred transformer. Line parameters follow per-voltage, per-circuit values: reactance and resistance divide by the number of circuits and ratings multiply by it, as in PyPSA-Eur [@horsch2018pypsaeur]. HVDC links (Basslink, Murraylink, Directlink) are separate DC branches whose flows the dispatch fixes.
 
 ```{julia}
 #| label: fig-map
@@ -195,11 +195,13 @@ fig
 #| label: tbl-build
 #| tbl-cap: "Build report of the grid snapshot."
 mdtable(DataFrame(
-    item = ["OpenStreetMap lines read", "Lines dropped without a voltage", "Dangling line ends snapped to a substation",
+    item = ["OpenStreetMap lines read", "Lines dropped without a voltage", "Way ends joined to a way beside them",
+        "Shared-tower segments merged", "Spans with a different circuit count bridged", "Dangling line ends snapped to a substation",
         "Dangling line ends left unresolved", "Components dropped (outside the NEM main grid and Tasmania)", "Buses", "Lines",
         "Transformers", "HVDC links", "Circuit-km at 500 kV", "Circuit-km at 330 kV", "Circuit-km at 275 kV",
         "Circuit-km at 220 kV", "Circuit-km at 132 kV", "Circuit-km at 110 kV", "Circuit-km at 66 kV"],
-    value = [build[k] for k in ["osm_lines_read", "lines_dropped_no_voltage", "dangling_ends_snapped", "dangling_ends_unresolved",
+    value = [build[k] for k in ["osm_lines_read", "lines_dropped_no_voltage", "way_ends_joined", "parallel_segments_merged",
+        "circuit_gaps_bridged", "dangling_ends_snapped", "dangling_ends_unresolved",
         "components_dropped", "buses", "lines", "transformers", "dclinks", "circuit_km_500", "circuit_km_330", "circuit_km_275",
         "circuit_km_220", "circuit_km_132", "circuit_km_110", "circuit_km_66"]],
 ))
@@ -229,7 +231,7 @@ fig
 mdtable(rename(ratings, :kv => :kV, :ratio_p25 => :p25, :ratio_median => :median, :ratio_p75 => :p75, :circuits_equal_pct => Symbol("same circuits %")))
 ```
 
-Ratings from per-voltage conductor values are within 20% of AEMO's normal ratings at 132, 330 and 500 kV. At 220 kV the median grid rating is two thirds of AEMO's and circuit counts agree on only half the corridors, mostly in Victoria and Tasmania: the 220 kV per-circuit rating and the circuit inference are the first parameters to revise (@tbl-ratings). Ratings do not enter the DC replay or the sensitivity comparison below; they matter only for congestion studies.
+The per-circuit current of each voltage from 110 to 500 kV is the median normal rating per circuit of AEMO's lines at that voltage. Grid ratings are then within 10% of AEMO's at the median at 132, 220 and 500 kV (@tbl-ratings). They run 25 to 36% high at 275 and 330 kV, where OpenStreetMap tags double-circuit towers whose two circuits AEMO lists between different substations: one way carries both, so the grid places two circuits in parallel where AEMO has one in each corridor. Ratings do not enter the DC replay or the sensitivity comparison below; they matter only for congestion studies.
 
 # Layer 1b: units on buses {#sec-units}
 
@@ -310,7 +312,7 @@ $$
 w_i = \left(\mathrm{PTDF}_{m,i} - \mathrm{PTDF}_{m,\mathrm{RRN}}\right) + \mathrm{LODF}_{m,k}\left(\mathrm{PTDF}_{k,i} - \mathrm{PTDF}_{k,\mathrm{RRN}}\right),
 $$
 
-for monitored element $m$ and tripped element $k$. The comparison takes the 50 system-normal thermal constraints (descriptions beginning "Out= Nil") that bound most often in June 2026. It resolves the monitored and tripped lines or transformers named in each `GENCONDATA` description to grid branches, and compares the weights with the energy factors of `SPDCONNECTIONPOINTCONSTRAINT` in force on 2026-06-15. AEMO scales factors to the limit's units, so the comparison is scale-free: the R² of the factors on the weights through the origin, and their correlation.
+for monitored element $m$ and tripped element $k$. The comparison takes the 50 system-normal thermal constraints (descriptions beginning "Out= Nil") that bound most often in June 2026. It resolves the monitored and tripped lines or transformers named in each `GENCONDATA` description to grid branches: a line is the first branch of the path between its two named substations, at its stated voltage, that passes through the fewest other substations and then has the least reactance, and compares the weights with the energy factors of `SPDCONNECTIONPOINTCONSTRAINT` in force on 2026-06-15. AEMO scales factors to the limit's units, so the comparison is scale-free: the R² of the factors on the weights through the origin, and their correlation.
 
 ## Results
 
@@ -362,18 +364,18 @@ mdtable(select(l3v, :variant, :resolved, :median_r2 => "median R²", :mean_r2 =>
 
 The constraints in the Hunter Valley (Bayswater to Liddell), western Victoria (Moorabool, Ballarat, Waubra, Elaine), the mid-north of South Australia (Templers, Robertstown, Brinkworth) and New England (Armidale to Tamworth) fit with R² above 0.9 (@fig-l3-scatter). So do the transformer constraints at Robertstown, South East and South Morang. Halving transformer reactance raises the mean R² by `{julia} f3(only(l3v.mean_r2[l3v.variant .== "transformers x0.5"]) - asbuilt.mean_r2)`, and no other variant improves it (@tbl-l3-variants). The gain is smaller than the spread between constraints, so the defaults stand.
 
-The misfits trace to how a named element resolves to a branch, not to impedances:
+The earlier misfits traced to how a named element resolved to a branch, not to impedances. A least-reactance corridor put the Bouldercombe to Calliope River trip on the route through Raglan and Larcom Creek, in series with the monitored Larcom Creek to Calliope River line (R² 0.11); the direct line is the one AEMO names, and Q>NIL_LCCP_BCCP now fits at `{julia} f2(only(ok.r2[ok.genconid .== "Q>NIL_LCCP_BCCP"]))`. "Snowtown" resolved to the Snowtown 2 wind farm's 275 kV substation until the line's stated voltage restricted it to 132 kV. The one remaining fit below 0.8:
 
-- **Q>NIL_LCCP_BCCP** (R² `{julia} f2(only(ok.r2[ok.genconid .== "Q>NIL_LCCP_BCCP"]))`). The same monitored line fits at `{julia} f2(only(ok.r2[ok.genconid .== "Q>NIL_LCCP_CLWU"]))` under a different trip. Under the Bouldercombe to Calliope River trip nearly every grid sensitivity collapses to zero (@fig-l3-scatter): the tripped circuit resolves to a branch in series with the monitored one, so the outage cancels the monitored flow. Around Calliope River OpenStreetMap carries several circuits on shared towers as one way that the circuits leave at junctions, and the least-reactance corridor between two named substations then runs through branches that several AEMO circuits share.
-- **S>NIL_HUWT_STBG.** "Snowtown" resolves to the Snowtown 2 wind farm's 275 kV substation, not the 132 kV Snowtown substation of the Snowtown to Bungama line.
+- **S>NIL_HUWT_STBG** weighs three connection points on a radial line, whose factors are near equal; its R² carries no information.
 - **Constraints with three to six connection points** (N>NIL_X2, S>NIL_SGBN_SGSE-T2) sit on radial lines whose factors are near equal; their R² carries no information.
 
 # Limitations {#sec-limitations}
 
-- **Topology gaps.** `{julia} fint(build["dangling_ends_unresolved"])` line ends join neither a substation nor another line. The ACT 132 kV network is one case: the Canberra and Queanbeyan 132 kV lines end at junctions that never meet, so the Canberra to Queanbeyan constraints cannot be resolved and their flow detours through Yass and Goulburn. Snapping dangling ends to nearby line ends of the same voltage, not only to substations, would close most of them.
-- **Shared-tower circuits.** Where OpenStreetMap maps several circuits as one way, the network merges them up to the junctions where they part. Branch flows there aggregate circuits that AEMO monitors separately.
+- **Topology gaps.** `{julia} fint(build["dangling_ends_unresolved"])` line ends still join neither a substation nor another line within reach; `{julia} fint(build["way_ends_joined"])` ends that stopped beside another way were joined.
+- **Circuits on shared towers.** Where OpenStreetMap maps two circuits as one way, the network carries them in parallel between the way's ends, even where AEMO lists each between different substations (South Australia's 275 kV double-circuit lines). Branch flows there aggregate circuits that AEMO monitors separately.
+- **Geoscience Australia.** The conflation that fills missing voltages and adds lines absent from OpenStreetMap did not run, because the service was unreachable; `{julia} fint(build["lines_dropped_no_voltage"])` ways without a voltage tag are dropped.
 - **Missing substations.** Bango, Dunoon, Orange North, Crudine Ridge, Kaban and Fisher (Rowallan) are absent from OpenStreetMap. Their constraints and units cannot be resolved.
-- **Ratings.** The 220 kV corridors of Victoria and Tasmania are under-rated, through both the per-circuit rating and untagged circuits. Ratings are not validated beyond the equipment list.
+- **Ratings.** Per-circuit currents are AEMO's medians by voltage, not line-specific; ratings are validated only against the equipment list.
 - **Interconnector constraints.** Factors on interconnectors (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints are not yet compared.
 
 # Reproducibility {.unnumbered}

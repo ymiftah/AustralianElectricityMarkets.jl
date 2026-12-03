@@ -204,44 +204,69 @@ A monitored or tripped element is a line between two named substations or a tran
 substation and voltage pair ("Robertstown 275/132kV TX"). A trip resolving to the monitored branch is its
 parallel circuit inside the same grid branch, and adds no outage term.
 
-28 constraints resolve. 4 descriptions do not parse (numbered circuits with no endpoints, limits that are
-not overloads), 8 name a substation the grid lacks or cannot join (Bango, Dunoon, Orange North, Crudine
-Ridge, Liddell East, and Canberra to Queanbeyan), 2 trips do not resolve, and 7 have fewer than three
-placed units. As built, the median R² is 0.968, the mean 0.883, 26 of 28 are above 0.8, and the median
-correlation is 0.957. The four transformer constraints (Robertstown, South East, South Morang twice) fit
-at 0.83 to 1.0. The exceptions:
+A line resolves to the first branch of the path between its two named substations, at the voltage the
+description states, that passes through the fewest other substations and then has the least reactance.
+The first version took the least-reactance path at any voltage. It put the Bouldercombe to Calliope River
+trip on the route through Raglan and Larcom Creek, in series with the monitored line (R² 0.11), and put
+"Snowtown" on the Snowtown 2 wind farm's 275 kV substation instead of the 132 kV Snowtown substation.
 
-- Q>NIL_LCCP_BCCP (R² 0.11): under the Bouldercombe to Calliope River trip nearly every grid sensitivity
-  is zero, so the tripped branch resolves in series with the monitored one. OSM maps the shared-tower
-  circuits around Calliope River as one way that the circuits leave at junctions. The same monitored
-  line fits at 0.84 under a Calvale to Wurdong trip.
-- S>NIL_HUWT_STBG (R² 0): "Snowtown" resolves to the Snowtown 2 wind farm's 275 kV substation instead
-  of the 132 kV Snowtown substation.
-- N>NIL_X2 and S>NIL_SGBN_SGSE-T2 have three to six units on radial lines, where the factors are near
-  constant and R² carries no information.
+On the revised build (below), 30 constraints resolve. 4 descriptions do not parse (numbered circuits with
+no endpoints, limits that are not overloads), 7 name a substation the grid lacks (Bango, Dunoon, Orange
+North, Crudine Ridge, Liddell East), 1 trip does not resolve, and 7 have fewer than three placed units.
+Canberra to Queanbeyan (N>NIL_977_976) now resolves, but its six factors are on loads, not units. As built,
+the median R² is 0.974, the mean 0.937, 29 of 30 are above 0.8, and the median correlation is 0.955. The
+transformer constraints (Robertstown, South East, South Morang twice) fit at 0.94 to 1.0. The one fit
+below 0.8, S>NIL_HUWT_STBG (R² 0.33), weighs three connection points on a radial line whose factors are
+near equal, where R² carries no information.
 
 The variants move the fit little:
 
 | variant | median R² | mean R² | median r |
 | --- | --- | --- | --- |
-| as built | 0.968 | 0.883 | 0.957 |
-| transformers x0.5 | 0.968 | 0.893 | 0.963 |
-| transformers x2 | 0.949 | 0.865 | 0.946 |
-| 66 to 132 kV x0.5 | 0.966 | 0.882 | 0.960 |
-| 66 to 132 kV x2 | 0.968 | 0.878 | 0.949 |
-| 66 kV dropped | 0.970 | 0.883 | 0.950 |
+| as built | 0.974 | 0.937 | 0.955 |
+| transformers x0.5 | 0.973 | 0.935 | 0.963 |
+| transformers x2 | 0.974 | 0.928 | 0.956 |
+| 66 to 132 kV x0.5 | 0.970 | 0.936 | 0.969 |
+| 66 to 132 kV x2 | 0.975 | 0.931 | 0.954 |
+| 66 kV dropped | 0.977 | 0.936 | 0.948 |
 
-Halving transformer reactance is marginally better, by less than the spread between constraints, so the
-defaults stay. The per-voltage line reactances and the generic transformer impedance reproduce the shape of
-AEMO's constraint factors on the corridors that bind most.
+No variant beats the defaults by more than the spread between constraints, so the defaults stay. The
+per-voltage line reactances and the generic transformer impedance reproduce the shape of AEMO's constraint
+factors on the corridors that bind most.
 
-### Topology gaps found by layer 3
+### Topology revision
 
-The Canberra to Queanbeyan constraints (N>NIL_977_976, the most often binding of the month) cannot
-resolve: the Canberra and Queanbeyan 132 kV lines end at OSM junctions that never meet, and the shortest
-grid path between the two substations runs 10 branches through Yass, Goulburn and Bungendore. The build
-report counts 257 dangling line ends that join neither a substation nor another line; the builder snaps
-dangling ends only to substations (within 500 m).
+The first build's misfits and its 257 dangling ends traced to how OSM ways meet:
+
+- **Shared towers.** OSM draws the circuits of a multi-circuit line as separate ways that share tower
+  nodes, and lines that cross share a node too. Every shared node became a junction, so the ACT 132 kV
+  route from Canberra to Queanbeyan ran through 47 junctions, and parallel circuits split into short
+  segments. A shared node is now a junction only where at least one way ends there.
+- **Parallel ways.** Segments between the same two nodes at one voltage, with lengths within 20%, merge
+  into one with their circuits summed (2,299 merged). Degree-two contraction repeats after each merge.
+- **Way ends beside a line.** A way end shared with no other way and outside any substation joins the
+  nearest vertex of another way of its voltage within 50 m (194 joined; dangling ends fall from 257 to 186).
+- **Spans with a different circuit count.** Every circuit passes through a degree-two junction, so
+  different circuit counts on its two sides are a mapping gap: a span drawn with fewer ways than the line
+  carries, or a short multi-way stub. Contraction keeps the longer side's count (928 junctions). Taking
+  the larger count instead raised 132 kV circuit-km from 22,600 to 28,800 and the share of 132 kV
+  corridors with more circuits than AEMO from 9% to 34%; the longer side keeps circuit-km at the first
+  build's levels.
+
+The network falls from 6,201 buses and 9,510 lines to 3,529 and 4,181, with corridor recall unchanged.
+Layer 2's errors are unchanged (NSW1-QLD1 19 MW RMSE, VIC1-NSW1 with EnergyConnect 48 MW, V-SA with
+EnergyConnect 57 MW).
+
+Per-circuit currents from 110 to 500 kV are now AEMO's median normal rating per circuit at each voltage
+(`NETWORK_STATICRATING`, January 2025): 3.6 kA at 500 kV, 2.3 at 330, 1.5 at 275, 1.17 at 220, 0.8 at 110
+and 0.63 at 132. Median grid ratings are then within 7% of AEMO's at 132, 220 and 500 kV. They run 25 to
+36% high at 275 and 330 kV, where corridors with more circuits than AEMO lists rise from 3% to 36% at
+275 kV. These are South Australia's 275 kV double-circuit towers (Tailem Bend, Tungkillo, Para, Davenport),
+whose two circuits AEMO lists between different substations. Merging their parallel ways puts two
+circuits in each corridor where AEMO has one.
+
+Geoscience Australia's services return HTTP 403 from the build machine, so this snapshot has no GA
+conflation: no voltages filled and no lines added.
 
 ### Report
 
@@ -251,9 +276,8 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
 
 ## Next
 
-- Snap dangling line ends to line ends of the same voltage within a bounded distance, not only to
-  substations; re-run layer 3 on the ACT 132 kV constraints.
-- Resolve constraint elements on the whole monitored circuit (the path between the named substations)
-  instead of its first branch, where OSM merges shared-tower circuits.
+- Split merged double-circuit ways where AEMO lists the circuits between different substations (South
+  Australia's 275 kV), for example from the circuit names in `NETWORK_STATICRATING`.
 - Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
-- The 220 kV per-circuit rating and circuit inference (Victoria and Tasmania).
+- Line-specific ratings from `NETWORK_STATICRATING` where a grid line matches an AEMO line.
+- Geoscience Australia conflation once its service is reachable.
