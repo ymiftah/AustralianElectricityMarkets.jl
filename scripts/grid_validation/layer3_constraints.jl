@@ -67,29 +67,56 @@ end
 
 const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\b(?:one|the|of|other|either|a)\b"i
 
-"Endpoint names of `text` ('A to B' or 'A - B'), or nothing."
+"Endpoint names of `text` ('A to B' or 'A - B'; the first two of a three-ended line), or nothing."
 function endpoints(text)
     t = strip(replace(text, _NOISE => " "))
-    parts = split(t, r"\s+to\s+|\s+-\s+|(?<=[a-z])-(?=[A-Z])"i)
-    length(parts) == 2 || return nothing
+    parts = split(t, r"\s+to\s+|\s*-\s+|\s+-\s*|(?<=[a-z])-(?=[A-Z])"i)
+    length(parts) in (2, 3) || return nothing
     a, b = strip.(replace.(parts, r"\s+" => " "))
     (isempty(a) || isempty(b)) && return nothing
     return (String(a), String(b))
 end
 
-"Monitored and tripped elements of a constraint description; the trip is nothing for Nil, :parallel for the other circuit."
+const _TX = r"([A-Za-z][A-Za-z .'-]*?)\s+(\d{2,3})\s*/\s*(\d{2,3})\s*kV\s*(?:[A-Z]\s+)?(?:TX|transformer)"i
+const _FILLER = r"\b(?:one|the|of|other|either|a|an|remaining)\b"i
+
+"A transformer `(name, kv)` named in `text`, or nothing."
+function transformer_in(text)
+    m = match(_TX, text)
+    isnothing(m) && return nothing
+    name = strip(replace(replace(m.captures[1], _FILLER => " "), r"\s+" => " "))
+    isempty(name) && return nothing
+    return (; kind = :transformer, name = String(name), kv = (parse(Float64, m.captures[2]), parse(Float64, m.captures[3])))
+end
+
+"A monitored or tripped element of `text`: a transformer, a line between two named substations, or nothing."
+function element(text)
+    tx = transformer_in(text)
+    isnothing(tx) || return tx
+    ends = endpoints(text)
+    return isnothing(ends) ? nothing : (; kind = :line, ends)
+end
+
+same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(b.ends) : a.name == b.name)
+
+"""Monitored and tripped elements of a constraint description. The trip is nothing for Nil, `:parallel` for the
+other circuit or transformer, `:unknown` when it does not parse."""
 function parse_description(d)
     m = match(r"avoid\s+(?:O/L|overload(?:ing)?)\s+(.*?)\s+(?:on|for)\s+(?:the\s+)?(?:trip|loss)\s+of\s+(.*?)(?:,|$)"i, d)
     # Also "avoid A to B O/L on (loss of) C".
     isnothing(m) && (m = match(r"avoid\s+(.*?)\s+(?:O/L|overload)\s+on\s+(?:the\s+)?(?:(?:trip|loss)\s+of\s+)?(.*?)(?:,|$)"i, d))
     isnothing(m) && return nothing
-    occursin(r"\b(?:TX|transformer|tx)\b"i, m.captures[1]) && return nothing
-    monitored = endpoints(m.captures[1])
+    monitored = element(m.captures[1])
     isnothing(monitored) && return nothing
     trip_text = strip(m.captures[2])
-    trip = occursin(r"^nil\b"i, trip_text) ? nothing :
-        occursin(r"\bother\b|\bremaining\b"i, trip_text) ? :parallel : endpoints(trip_text)
-    !isnothing(trip) && trip !== :parallel && Set(trip) == Set(monitored) && (trip = :parallel)
+    trip = if occursin(r"^nil\b"i, trip_text)
+        nothing
+    elseif occursin(r"\bother\b|\bremaining\b"i, trip_text)
+        :parallel
+    else
+        something(element(trip_text), :unknown)
+    end
+    trip isa NamedTuple && same_element(trip, monitored) && (trip = :parallel)
     return (; monitored, trip)
 end
 
@@ -190,36 +217,51 @@ function evaluate(inputs, constraints, factors, v::Variant)
         (ismissing(r.CONNECTIONPOINTID) || !haskey(inputs.bus_of, r.DUID) || ismissing(r.REGIONID)) && continue
         push!(get!(cp_units, String(r.CONNECTIONPOINTID), Tuple{Int, String}[]), (idx[inputs.bus_of[r.DUID]], String(r.REGIONID)))
     end
+    sub_name = Dict(r.substation_id => coalesce(r.name, r.substation_id) for r in eachrow(inputs.substations))
+    label(i) = string(get(sub_name, buses.substation_id[i], buses.bus_name[i]), " ", round(Int, buses.voltage_kv[i]), " kV")
+    describe(e) = e == 0 ? "" : string(label(br[e].f), " to ", label(br[e].t))
+    function resolve(el, region)
+        if el.kind === :line
+            a, b = buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region)
+            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b)
+        end
+        at = Set(buses_named(inputs, el.name, region))
+        for (e, b) in enumerate(br)
+            b.f in at && b.t in at && Set((buses.voltage_kv[b.f], buses.voltage_kv[b.t])) == Set(el.kv) && return e
+        end
+        return 0
+    end
     rows = NamedTuple[]
+    points = NamedTuple[]
+    row(c, status; n = 0, r2 = NaN, r = NaN, slope = NaN, m = 0, k = 0) =
+        push!(rows, (; c.genconid, status, n, r2, r, slope, monitored = describe(m), tripped = describe(k)))
     for c in eachrow(constraints)
         parsed = parse_description(c.descr)
-        status = "resolved"
-        isnothing(parsed) && (push!(rows, (; c.genconid, status = "unparsed", n = 0, r2 = NaN, r = NaN, slope = NaN)); continue)
+        isnothing(parsed) && (row(c, "unparsed"); continue)
+        parsed.trip === :unknown && (row(c, "trip not parsed"); continue)
         region = REGION_OF_PREFIX[first(c.genconid)]
-        a, b = buses_named(inputs, parsed.monitored[1], region), buses_named(inputs, parsed.monitored[2], region)
-        m = isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b)
-        m == 0 && (push!(rows, (; c.genconid, status = "monitored line not found", n = 0, r2 = NaN, r = NaN, slope = NaN)); continue)
+        m = resolve(parsed.monitored, region)
+        m == 0 && (row(c, "monitored element not found"); continue)
         zm = transfer(solvers, n, br[m].f, br[m].t)
-        isnothing(zm) && (push!(rows, (; c.genconid, status = "monitored line islanded", n = 0, r2 = NaN, r = NaN, slope = NaN)); continue)
+        isnothing(zm) && (row(c, "monitored element islanded"; m); continue)
         zm, comp = zm
         # Flow on m per MW injected at bus i: z_m[i] / x_m (z solves B z = e_f - e_t; B symmetric).
         sens = zm ./ br[m].x
-        if parsed.trip isa Tuple
-            ca, cb = buses_named(inputs, parsed.trip[1], region), buses_named(inputs, parsed.trip[2], region)
-            k = isempty(ca) || isempty(cb) ? 0 : corridor(adj, br, ca, cb)
-            if k == 0 || k == m
-                push!(rows, (; c.genconid, status = "tripped line not found", n = 0, r2 = NaN, r = NaN, slope = NaN))
-                continue
-            end
-            zk = transfer(solvers, n, br[k].f, br[k].t)
-            isnothing(zk) && (push!(rows, (; c.genconid, status = "tripped line islanded", n = 0, r2 = NaN, r = NaN, slope = NaN)); continue)
-            zk = zk[1]
+        k = 0
+        if parsed.trip isa NamedTuple
+            k = resolve(parsed.trip, region)
+            k == 0 && (row(c, "tripped element not found"; m); continue)
+        end
+        # A trip resolving to the monitored branch is its parallel circuit, inside the same grid branch.
+        k == m && (k = 0)
+        if k != 0
+            zk = first(transfer(solvers, n, br[k].f, br[k].t))
             ptdf_mk = (zm[br[k].f] - zm[br[k].t]) / br[m].x
             ptdf_kk = (zk[br[k].f] - zk[br[k].t]) / br[k].x
-            abs(1 - ptdf_kk) < 1.0e-6 && (push!(rows, (; c.genconid, status = "trip islands the network", n = 0, r2 = NaN, r = NaN, slope = NaN)); continue)
+            abs(1 - ptdf_kk) < 1.0e-6 && (row(c, "trip islands the network"; m, k); continue)
             sens = sens .+ (ptdf_mk / (1 - ptdf_kk)) .* (zk ./ br[k].x)
         end
-        model, actual = Float64[], Float64[]
+        model, actual, cps = Float64[], Float64[], String[]
         for f in eachrow(filter(:genconid => ==(c.genconid), factors))
             us = get(cp_units, String(f.cpid), nothing)
             isnothing(us) && continue
@@ -227,17 +269,16 @@ function evaluate(inputs, constraints, factors, v::Variant)
             (i in comp && haskey(rrn, ur) && rrn[ur] in comp) || continue
             push!(model, sens[i] - sens[rrn[ur]])
             push!(actual, f.factor)
+            push!(cps, String(f.cpid))
         end
-        if length(model) < 3
-            push!(rows, (; c.genconid, status = "fewer than 3 placed units", n = length(model), r2 = NaN, r = NaN, slope = NaN))
-            continue
-        end
+        length(model) < 3 && (row(c, "fewer than 3 placed units"; n = length(model), m, k); continue)
         slope = sum(model .* actual) / max(sum(model .^ 2), 1.0e-12)
         r2 = 1 - sum((actual .- slope .* model) .^ 2) / sum(actual .^ 2)
         r = std(model) > 0 && std(actual) > 0 ? cor(model, actual) * sign(slope) : NaN
-        push!(rows, (; c.genconid, status, n = length(model), r2, r, slope))
+        row(c, "resolved"; n = length(model), r2, r, slope, m, k)
+        append!(points, [(; c.genconid, connection_point = cp, model = x, factor = y, fitted = slope * x) for (cp, x, y) in zip(cps, model, actual)])
     end
-    return DataFrame(rows)
+    return DataFrame(rows), DataFrame(points)
 end
 
 function main()
@@ -256,8 +297,11 @@ function main()
     ]
     summary = DataFrame()
     detail = DataFrame()
+    points = DataFrame()
     for v in variants
-        d = evaluate(inputs, constraints, factors, v)
+        d, pts = evaluate(inputs, constraints, factors, v)
+        pts.variant .= v.name
+        append!(points, pts; promote = true)
         d.variant .= v.name
         ok = filter(:status => ==("resolved"), d)
         push!(
@@ -275,6 +319,9 @@ function main()
     base = filter(:variant => ==("as built"), detail)
     base = leftjoin(base, select(constraints, :genconid, :binding, :descr => ByRow(d -> first(d, 90)) => :description); on = :genconid)
     sort!(base, [:status, :binding]; rev = [false, true])
+    save_analysis("layer3_variants", summary)
+    save_analysis("layer3_constraints", leftjoin(detail, select(constraints, :genconid, :binding, :descr); on = :genconid))
+    save_analysis("layer3_points", points)
     lines = String[
         "# Layer 3: grid sensitivities against NEMDE thermal constraint factors",
         "",
@@ -290,6 +337,10 @@ function main()
         "## Constraints (as built)",
         "",
         md_table(select(base, :genconid, :binding, :status, :n, :r2, :r, :slope, :description); digits = 3)...,
+        "",
+        "## Grid branches the resolved constraints monitor and trip (as built)",
+        "",
+        md_table(select(filter(:status => ==("resolved"), base), :genconid, :monitored, :tripped))...,
     ]
     write_report("layer3-constraints.md", lines)
     return

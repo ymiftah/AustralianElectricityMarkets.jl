@@ -96,6 +96,8 @@ function main()
         "## Units still on the fallback bus",
         "", md_table(sort(filter(:method => ==("fallback"), placed), :mw; rev = true)[:, [:DUID, :STATIONNAME, :POSTCODE, :REGIONID, :has_coordinates, :mw]]; digits = 0)...,
     ]
+    save_analysis("layer1b_methods", by_method)
+    save_analysis("layer1b_placed", placed)
     write_report("layer1b-units.md", report)
     println(join(report[1:min(end, 60)], "\n"))
     return

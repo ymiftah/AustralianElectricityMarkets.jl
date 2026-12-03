@@ -259,6 +259,9 @@ function main()
         "",
         md_table(inputs.relabelled)...,
     ]
+    save_analysis("layer2_intervals", results)
+    save_analysis("layer2_scores", scores)
+    save_analysis("layer2_islands", DataFrame(variant = collect(keys(imbalances)), mw = collect(values(imbalances))))
     write_report("layer2-flows.md", lines)
     return
 end

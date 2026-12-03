@@ -13,7 +13,7 @@ const Cache = AustralianElectricityMarkets.AustralianElectricityMarketsCache
 const grid_cache_path = Cache.grid_cache_path
 const grid_snapshots = Cache.grid_snapshots
 
-export HIVE, CONFIG, grid_snapshots, grid_db, grid_query, validation_dir, mmsdm_table, report_path, write_report,
+export HIVE, CONFIG, grid_snapshots, grid_db, grid_query, validation_dir, mmsdm_table, report_path, write_report, save_analysis,
     md_table, pct, haversine_km, name_tokens, name_similarity, REGION_OF_STATE
 
 "Local NEMWEB and grid cache used by every validation script."
@@ -99,6 +99,23 @@ function write_report(name::AbstractString, lines::Vector{String})
     mkpath(dirname(path))
     write(path, join(lines, "\n") * "\n")
     println("wrote ", normpath(path))
+    return path
+end
+
+"""
+    save_analysis(name, df) -> String
+
+Write `df` to `<hive>/GRID/validation/analysis/<name>.csv`, the input of the grid validation report.
+"""
+function save_analysis(name::AbstractString, df::DataFrame)
+    path = joinpath(validation_dir("analysis"), name * ".csv")
+    db = DuckDB.DB()
+    try
+        DuckDB.register_data_frame(db, df, "t")
+        DuckDB.execute(db, "COPY t TO '$(replace(path, "'" => "''"))' (HEADER, DELIMITER ',')")
+    finally
+        DuckDB.close(db)
+    end
     return path
 end
 

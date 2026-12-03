@@ -1,0 +1,403 @@
+---
+title: "An Open-Data Nodal Network of the Australian National Electricity Market"
+subtitle: "Construction from OpenStreetMap and public AEMO data, and layered validation against AEMO's equipment list, metered interconnector flows and NEMDE constraint factors"
+# Replace with author names, ORCIDs and affiliations prior to submission.
+authors:
+  - name: "Author Name"
+    orcid: "0000-0000-0000-0000"
+    affiliation: "Affiliation"
+date: today
+keywords:
+  - Julia
+  - power systems
+  - Australian National Electricity Market
+  - OpenStreetMap
+  - DC power flow
+  - network model validation
+engine: julia
+julia:
+  exeflags: ["--project=."]
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-summary: "Show code"
+    fig-format: png
+    fig-dpi: 144
+    embed-resources: true
+    theme: cosmo
+    css: report.css
+bibliography: references_grid.bib
+execute:
+  warning: false
+  echo: true
+---
+
+```{julia}
+#| echo: false
+#| output: false
+using CSV, DataFrames, Statistics, Dates, Printf, Markdown, DuckDB
+using CairoMakie
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+set_theme!(
+    theme_minimal();
+    fontsize = 13,
+    Axis = (xgridcolor = (:black, 0.08), ygridcolor = (:black, 0.08)),
+    Legend = (framevisible = false,),
+)
+
+# Local NEMWEB and grid cache, and the analysis files written by scripts/grid_validation/*.jl.
+const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
+const AN = get(ENV, "AEM_GRID_VALIDATION", joinpath(HIVE, "GRID", "validation", "analysis"))
+const SNAPSHOT = last(sort(filter(d -> occursin(r"^\d{4}-\d{2}-\d{2}$", d), readdir(joinpath(HIVE, "GRID")))))
+const GRID_DB = joinpath(HIVE, "GRID", SNAPSHOT, "grid.duckdb")
+const REGIONS = ["NSW1", "QLD1", "SA1", "TAS1", "VIC1"]
+
+rd(name) = CSV.read(joinpath(AN, name * ".csv"), DataFrame; stringtype = String)
+
+# Markdown pipe table of a DataFrame: no type row, no row numbers, 3 significant digits.
+function mdtable(df::AbstractDataFrame)
+    cell(x) = ismissing(x) ? "–" : x isa AbstractFloat ? (isnan(x) ? "" : (x == round(x) && abs(x) < 1.0e6 ? string(Int(x)) : @sprintf("%.3g", x))) :
+        string(x)
+    io = IOBuffer()
+    println(io, "| ", join(replace.(names(df), "_" => " "), " | "), " |")
+    println(io, "|", join(fill(" --- |", ncol(df))))
+    for r in eachrow(df)
+        println(io, "| ", join((cell(r[c]) for c in names(df)), " | "), " |")
+    end
+    return Markdown.parse(String(take!(io)))
+end
+f0(x) = @sprintf("%.0f", x)
+f1(x) = @sprintf("%.1f", x)
+f2(x) = @sprintf("%.2f", x)
+f3(x) = @sprintf("%.3f", x)
+pct(x; d = 1) = @sprintf("%.*f%%", d, 100x)
+fint(x) = replace(string(round(Int, x)), r"(?<=\d)(?=(\d{3})+$)" => ",")
+
+# Grid cache.
+gdb = DuckDB.DB(GRID_DB; readonly = true)
+gq(sql) = DataFrame(DuckDB.execute(gdb, sql))
+build = Dict(r.metric => r.value for r in eachrow(gq("SELECT metric, value FROM NETWORK_BUILD_REPORT")))
+segments = gq("""
+    SELECT l.voltage_kv kv, fb.lon x1, fb.lat y1, tb.lon x2, tb.lat y2
+    FROM NETWORK_LINE l JOIN NETWORK_BUS fb ON l.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON l.to_bus = tb.bus_id""")
+dclinks = gq("""
+    SELECT d.name, fb.lon x1, fb.lat y1, tb.lon x2, tb.lat y2
+    FROM NETWORK_DCLINK d JOIN NETWORK_BUS fb ON d.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON d.to_bus = tb.bus_id""")
+n_substations = only(gq("SELECT count(DISTINCT substation_id) n FROM NETWORK_BUS").n)
+ckm(kv) = get(build, "circuit_km_$(kv)", 0.0)
+ckm_hv = sum(ckm(kv) for kv in (220, 275, 330, 500))
+
+# Layer 1: equipment list.
+inventory = rd("layer1_inventory")
+subs = rd("layer1_substations")
+recall = rd("layer1_recall")
+recall_region = rd("layer1_recall_region")
+ratings = rd("layer1_ratings")
+missing_hv = rd("layer1_missing_hv")
+subs_nem = filter(:REGIONID => in(REGIONS), subs)
+sub_match = sum(subs_nem.matched) / sum(subs_nem.aemo_substations)
+hv = filter(:kv => >=(220), recall)
+hv_recall = sum(hv.found) / sum(hv.both_ends_matched)
+all_recall = sum(recall.found) / sum(recall.both_ends_matched)
+
+# Layer 1b: unit placement.
+methods = rd("layer1b_methods")
+placed = rd("layer1b_placed")
+mw_share(m) = sum(methods.mw[methods.method .== m]; init = 0.0) / sum(methods.mw)
+n_units = sum(methods.units)
+
+# Layer 2: DC replay.
+l2 = rd("layer2_intervals")
+l2s = rd("layer2_scores")
+l2i = rd("layer2_islands")
+const L2_COMPARED = ["NSW1-QLD1", "VIC1-NSW1 incl. EnergyConnect", "V-SA incl. EnergyConnect"]
+const L2_LABEL = Dict(
+    "NSW1-QLD1" => "NSW1-QLD1 (QNI and Terranora)",
+    "VIC1-NSW1 incl. EnergyConnect" => "VIC1-NSW1 (incl. EnergyConnect)",
+    "V-SA incl. EnergyConnect" => "V-SA (incl. EnergyConnect)",
+)
+score(v, ic) = only(eachrow(filter(r -> r.variant == v && r.interconnector == ic, l2s)))
+n_l2 = length(unique(l2.stamp))
+heywood = filter(:interconnector => ==("V-SA"), l2s)
+heywood_impedance = filter(:variant => v -> !occursin(r"open|dropped", v), heywood)
+
+# Layer 3: constraint factors.
+l3 = rd("layer3_constraints")
+l3v = rd("layer3_variants")
+l3p = rd("layer3_points")
+base = filter(:variant => ==("as built"), l3)
+ok = filter(:status => ==("resolved"), base)
+asbuilt = only(eachrow(filter(:variant => ==("as built"), l3v)))
+informative = filter(:n => >=(8), ok)
+n_points = nrow(filter(:variant => ==("as built"), l3p))
+binding_resolved = sum(ok.binding) / sum(base.binding)
+```
+
+# Summary {.unnumbered}
+
+Congestion studies of the Australian National Electricity Market (NEM) need a nodal network: buses at substations, lines and transformers with impedances and ratings, and every generator on its connection bus. AEMO publishes its dispatch inputs and an equipment list, but not a network model with topology and impedances. `AustralianElectricityMarkets.jl` builds one from open data. OpenStreetMap [@osm], mapped in Australia in large part through MapYourGrid [@mapyourgrid], supplies the topology. Geoscience Australia's infrastructure layers [@ga_nei] provide a cross-check. OpenElectricity [@openelectricity], AEMO's marginal loss factor report [@aemo_mlf_2024] and the MMS data model [@aemo_mmsdm] place each unit.
+
+The network of snapshot `{julia} SNAPSHOT` has `{julia} fint(build["buses"])` buses at `{julia} fint(n_substations)` substations and junctions, `{julia} fint(build["lines"])` lines, `{julia} fint(build["transformers"])` transformers and `{julia} fint(build["dclinks"])` HVDC links, with `{julia} fint(ckm_hv)` circuit-km at 220 kV and above. It is validated in three layers:
+
+- **Equipment.** `{julia} pct(sub_match; d = 0)` of AEMO's substations and `{julia} pct(hv_recall; d = 0)` of its corridors at 220 kV and above (where both ends are matched) are present.
+- **Unit placement.** All but `{julia} pct(mw_share("fallback"))` of registered capacity is placed on a bus chosen from location or connection-point evidence.
+- **Flows.** A DC replay of `{julia} n_l2` dispatch intervals in June 2026 reproduces AEMO's metered flow on the three AC interconnectors with an RMSE of `{julia} f0(score("as built", "NSW1-QLD1").rmse)` to `{julia} f0(score("as built", "V-SA incl. EnergyConnect").rmse)` MW and correlations above `{julia} f2(minimum(score("as built", ic).correlation for ic in L2_COMPARED))`.
+- **Constraint factors.** The network's post-contingency sensitivities reproduce the factors of `{julia} asbuilt.resolved` of the most often binding NEMDE thermal constraints with a median R² of `{julia} f3(asbuilt.median_r2)`.
+
+Scaling impedances by voltage or transformer moves neither fit enough to change the defaults. The remaining errors come from topology: gaps in the mapped data and junctions that merge circuits.
+
+# Scope
+
+The network serves DC nodal studies: power transfer distribution factors, nodal prices and line congestion. It is a separate configuration (`NodalNetworkConfiguration`) from the regional NEMDE replica, which keeps AEMO's regional market structure with its interconnector loss equations and generic constraints. A subregional configuration (`ISPSubregionalConfiguration`) aggregates the same network onto the 15 subregions of AEMO's Integrated System Plan for capacity expansion studies.
+
+# Network construction {#sec-construction}
+
+```{mermaid}
+flowchart LR
+    A[OpenStreetMap power=*] --> C[Topology: substations, junctions, split lines]
+    B[Geoscience Australia lines] --> C
+    C --> D[Buses per substation and voltage, inferred transformers]
+    D --> E[Per-circuit impedances and ratings by voltage]
+    F[OpenElectricity facilities and boundaries] --> G[Unit to bus map]
+    H[AEMO MLF report: TNI and connection points] --> G
+    I[MMS DUDETAILSUMMARY, station postcodes, ABS postal areas] --> G
+    E --> J[(grid.duckdb)]
+    G --> K["nem_system(db, NodalNetworkConfiguration())"]
+    J --> K
+```
+
+Lines that meet in OpenStreetMap share node identifiers, so topology comes from the data rather than from proximity clustering. Each substation polygon becomes a node; shared nodes between lines become junctions (tees); lines are split at both and merged between them. A substation gets one bus per voltage, and consecutive voltages are joined by an inferred transformer. Line parameters follow per-voltage, per-circuit values: reactance and resistance divide by the number of circuits and ratings multiply by it, as in PyPSA-Eur [@horsch2018pypsaeur]. HVDC links (Basslink, Murraylink, Directlink) are separate DC branches whose flows the dispatch fixes.
+
+```{julia}
+#| label: fig-map
+#| fig-cap: "The network of the grid snapshot, coloured by voltage. HVDC links are dashed."
+classes = [(500.0, "500 kV", :firebrick, 2.2), (330.0, "330 kV", :darkorange, 1.6), (275.0, "275 kV", :goldenrod, 1.4),
+    (220.0, "220 kV", :seagreen, 1.2), (132.0, "110 to 132 kV", :steelblue, 0.6), (66.0, "66 kV", (:gray50, 0.6), 0.4)]
+klass(kv) = kv >= 500 ? 500.0 : kv >= 330 ? 330.0 : kv >= 275 ? 275.0 : kv >= 220 ? 220.0 : kv >= 110 ? 132.0 : 66.0
+segments.class = klass.(segments.kv)
+fig = Figure(size = (820, 900))
+ax = Axis(fig[1, 1]; aspect = DataAspect(), xlabel = "Longitude", ylabel = "Latitude")
+for (c, label, color, lw) in reverse(classes)
+    s = filter(:class => ==(c), segments)
+    pts = vec(permutedims(hcat(Point2f.(s.x1, s.y1), Point2f.(s.x2, s.y2))))
+    linesegments!(ax, pts; color, linewidth = lw, label)
+end
+dpts = vec(permutedims(hcat(Point2f.(dclinks.x1, dclinks.y1), Point2f.(dclinks.x2, dclinks.y2))))
+linesegments!(ax, dpts; color = :black, linewidth = 2, linestyle = :dash, label = "HVDC")
+axislegend(ax; position = :rb)
+fig
+```
+
+```{julia}
+#| label: tbl-build
+#| tbl-cap: "Build report of the grid snapshot."
+mdtable(DataFrame(
+    item = ["OpenStreetMap lines read", "Lines dropped without a voltage", "Dangling line ends snapped to a substation",
+        "Dangling line ends left unresolved", "Components dropped (outside the NEM main grid and Tasmania)", "Buses", "Lines",
+        "Transformers", "HVDC links", "Circuit-km at 500 kV", "Circuit-km at 330 kV", "Circuit-km at 275 kV",
+        "Circuit-km at 220 kV", "Circuit-km at 132 kV", "Circuit-km at 110 kV", "Circuit-km at 66 kV"],
+    value = [build[k] for k in ["osm_lines_read", "lines_dropped_no_voltage", "dangling_ends_snapped", "dangling_ends_unresolved",
+        "components_dropped", "buses", "lines", "transformers", "dclinks", "circuit_km_500", "circuit_km_330", "circuit_km_275",
+        "circuit_km_220", "circuit_km_132", "circuit_km_110", "circuit_km_66"]],
+))
+```
+
+# Layer 1: the equipment list {#sec-layer1}
+
+AEMO's `NETWORK` package in the MMS data model lists every transmission line and transformer with its substations and normal rating (here the January 2025 tables). Substations are matched to the grid by name. A corridor, the set of AEMO circuits between two substations at one voltage, is present when the grid joins the two substations at that voltage, directly or through tees.
+
+```{julia}
+#| label: fig-recall
+#| fig-cap: "AEMO corridors present in the grid, by voltage, among corridors whose two substations are both matched."
+fig = Figure(size = (780, 320))
+ax = Axis(fig[1, 1]; xlabel = "Voltage (kV)", ylabel = "Corridors present", xticks = (1:nrow(recall), string.(round.(Int, recall.kv))),
+    ytickformat = v -> string.(round.(Int, 100v), "%"))
+barplot!(ax, 1:nrow(recall), recall.found ./ recall.both_ends_matched; color = :steelblue,
+    bar_labels = string.(recall.found, "/", recall.both_ends_matched), label_size = 11)
+ylims!(ax, 0, 1.1)
+fig
+```
+
+`{julia} pct(sub_match; d = 0)` of AEMO's NEM substations ending a 66 kV or higher circuit are matched by name, from `{julia} pct(minimum(subs_nem.pct) / 100; d = 0)` in South Australia to `{julia} pct(maximum(subs_nem.pct) / 100; d = 0)` in Victoria. South Australia's AEMO list is dominated by connection points named after customers or plants, which match no substation name. Of the corridors with both ends matched, `{julia} pct(all_recall; d = 0)` are present overall and `{julia} pct(hv_recall; d = 0)` at 220 kV and above (@fig-recall). Most misses at 275 kV and above are artefacts of the measurement: plant-to-switchyard bays that OpenStreetMap draws as one substation (Gladstone, Stanwell, Callide, Swanbank, Pelican Point) and corridors through named intermediate stations (Heywood to Moorabool through Tarrone and Mortlake). The candidate real gaps are South East to Tailem Bend and Davenport to Olympic Dam West at 275 kV, and Coffs Harbour to Lismore at 330 kV.
+
+```{julia}
+#| label: tbl-ratings
+#| tbl-cap: "Grid thermal rating over AEMO normal rating of present corridors, and the share whose circuit count agrees."
+mdtable(rename(ratings, :kv => :kV, :ratio_p25 => :p25, :ratio_median => :median, :ratio_p75 => :p75, :circuits_equal_pct => Symbol("same circuits %")))
+```
+
+Ratings from per-voltage conductor values are within 20% of AEMO's normal ratings at 132, 330 and 500 kV. At 220 kV the median grid rating is two thirds of AEMO's and circuit counts agree on only half the corridors, mostly in Victoria and Tasmania: the 220 kV per-circuit rating and the circuit inference are the first parameters to revise (@tbl-ratings). Ratings do not enter the DC replay or the sensitivity comparison below; they matter only for congestion studies.
+
+# Layer 1b: units on buses {#sec-units}
+
+Each dispatchable unit (DUID) is placed by, in order: a reviewed override; the substation of its transmission node (TNI) from AEMO's marginal loss factor report, whose load table names the TNI's location; the substation closest to its OpenElectricity plant boundary or point, scored on distance, name similarity and connection voltage; and the station postcode's area [@abs_poa]. Units with none of these sit on their region's main bus.
+
+```{julia}
+#| label: fig-placement
+#| fig-cap: "Registered capacity by placement method, 2025-01-15."
+order = ["boundary", "matched", "connection_point", "override", "postcode", "fallback"]
+m = filter(:method => in(order), methods)
+m.rank = [findfirst(==(x), order) for x in m.method]
+sort!(m, :rank)
+label = Dict("boundary" => "plant boundary", "matched" => "facility point", "connection_point" => "connection point (TNI)",
+    "override" => "override", "postcode" => "postcode area", "fallback" => "region main bus")
+fig = Figure(size = (780, 260))
+ax = Axis(fig[1, 1]; yticks = (1:nrow(m), [label[x] for x in m.method]), yreversed = true, xlabel = "Share of registered MW")
+barplot!(ax, 1:nrow(m), m.mw ./ sum(methods.mw); direction = :x, color = :seagreen,
+    bar_labels = string.(m.units, " units"), label_size = 11)
+xlims!(ax, 0, 1)
+fig
+```
+
+Of `{julia} n_units` units, those on the region's main bus hold `{julia} pct(mw_share("fallback"))` of registered capacity (@fig-placement). They are aggregated demand response and two plants whose substations are absent from OpenStreetMap (Kaban and Rowallan).
+
+# Layer 2: metered interconnector flows {#sec-layer2}
+
+## Method
+
+`{julia} n_l2` dispatch intervals of June 2026 are replayed as a DC power flow (four a day on every other day). Every unit injects its SCADA output (`DISPATCHLOAD.INITIALMW`) at its bus, scheduled loads withdraw theirs, and the three HVDC links carry their metered flow. Each region's demand is its injections less its metered net export, so losses and unscheduled generation are inside it. It is spread over the region's load buses by participation weight. Each AC island's residual is spread over its own load buses. The sum of branch flows across each region boundary is compared with AEMO's `DISPATCHINTERCONNECTORRES.METEREDMWFLOW`.
+
+Two points of AEMO's metering decide the comparison. Project EnergyConnect, the 330 kV link between South Australia and New South Wales, is metered inside V-SA (as South Australia to Victoria) and VIC1-NSW1 (as Victoria to New South Wales): the modelled flows on Heywood and EnergyConnect are summed accordingly. And Directlink's two ends lie in New South Wales in the grid, so the Terranora AC lines carry its flow across the border: NSW1-QLD1 is compared with QNI plus Directlink.
+
+## Results
+
+```{julia}
+#| label: fig-l2
+#| fig-cap: "Modelled against metered flow across each AC region boundary, network as built. The diagonal is equality."
+fig = Figure(size = (900, 320))
+for (j, ic) in enumerate(L2_COMPARED)
+    d = filter(r -> r.variant == "as built" && r.interconnector == ic, l2)
+    s = score("as built", ic)
+    ax = Axis(fig[1, j]; title = L2_LABEL[ic], titlesize = 12, xlabel = "Metered (MW)", ylabel = j == 1 ? "Modelled (MW)" : "",
+        aspect = 1)
+    lo, hi = extrema(vcat(d.metered, d.model))
+    lines!(ax, [lo, hi], [lo, hi]; color = (:black, 0.4), linestyle = :dash)
+    scatter!(ax, d.metered, d.model; color = :steelblue, markersize = 6)
+    text!(ax, 0.04, 0.96; text = "RMSE $(f0(s.rmse)) MW\nr = $(f3(s.correlation))", space = :relative, align = (:left, :top), fontsize = 11)
+end
+fig
+```
+
+```{julia}
+#| label: tbl-l2
+#| tbl-cap: "Modelled against metered flow by network variant: RMSE (MW) and correlation over the sampled intervals."
+variants = unique(l2s.variant)
+mdtable(DataFrame(
+    variant = variants,
+    var"NSW1-QLD1 RMSE" = [score(v, "NSW1-QLD1").rmse for v in variants],
+    var"VIC1-NSW1 RMSE" = [score(v, "VIC1-NSW1 incl. EnergyConnect").rmse for v in variants],
+    var"V-SA RMSE" = [score(v, "V-SA incl. EnergyConnect").rmse for v in variants],
+    var"V-SA r" = [score(v, "V-SA incl. EnergyConnect").correlation for v in variants],
+    var"Heywood alone (MW, mean)" = [score(v, "V-SA").model_mean for v in variants],
+    var"island residual (MW)" = [only(l2i.mw[l2i.variant .== v]) for v in variants],
+))
+```
+
+As built, the replay reproduces all three AC interconnectors (@fig-l2): NSW1-QLD1 to `{julia} f0(score("as built", "NSW1-QLD1").rmse)` MW RMSE, VIC1-NSW1 to `{julia} f0(score("as built", "VIC1-NSW1 incl. EnergyConnect").rmse)` MW and V-SA to `{julia} f0(score("as built", "V-SA incl. EnergyConnect").rmse)` MW, with correlations of `{julia} f3(score("as built", "NSW1-QLD1").correlation)`, `{julia} f3(score("as built", "VIC1-NSW1 incl. EnergyConnect").correlation)` and `{julia} f3(score("as built", "V-SA incl. EnergyConnect").correlation)`.
+
+With every region balanced on its metered net export, the flow across a boundary of a chain of regions is fixed by the data. The test is therefore one of topology: which buses lie in which region, which units are islanded, and which border ties exist. Impedance variants leave every metered comparison unchanged and only move the unmetered split between Heywood and EnergyConnect, whose modelled Heywood flow ranges from `{julia} f0(minimum(heywood_impedance.model_mean))` to `{julia} f0(maximum(heywood_impedance.model_mean))` MW on average (@tbl-l2). Topology does move the fit: opening the 66 and 110 kV border ties doubles VIC1-NSW1's error, and dropping lines below 110 kV strands over a gigawatt of generation in islands.
+
+# Layer 3: NEMDE thermal constraint factors {#sec-layer3}
+
+## Method
+
+A NEMDE thermal constraint limits the flow on a monitored element after a contingency. Its left-hand side weighs each unit by the sensitivity of that post-contingency flow to the unit's output, balanced at the unit's regional reference node. For a DC network these weights are
+
+$$
+w_i = \left(\mathrm{PTDF}_{m,i} - \mathrm{PTDF}_{m,\mathrm{RRN}}\right) + \mathrm{LODF}_{m,k}\left(\mathrm{PTDF}_{k,i} - \mathrm{PTDF}_{k,\mathrm{RRN}}\right),
+$$
+
+for monitored element $m$ and tripped element $k$. The comparison takes the 50 system-normal thermal constraints (descriptions beginning "Out= Nil") that bound most often in June 2026. It resolves the monitored and tripped lines or transformers named in each `GENCONDATA` description to grid branches, and compares the weights with the energy factors of `SPDCONNECTIONPOINTCONSTRAINT` in force on 2026-06-15. AEMO scales factors to the limit's units, so the comparison is scale-free: the R² of the factors on the weights through the origin, and their correlation.
+
+## Results
+
+```{julia}
+#| label: tbl-l3-status
+#| tbl-cap: "Outcome of resolving the 50 constraints to grid branches."
+st = combine(groupby(base, :status), nrow => :constraints, :binding => sum => :binding_intervals)
+sort!(st, :constraints; rev = true)
+mdtable(st)
+```
+
+`{julia} asbuilt.resolved` constraints resolve, covering `{julia} pct(binding_resolved; d = 0)` of the binding intervals of the 50 (@tbl-l3-status). Over them the median R² is `{julia} f3(asbuilt.median_r2)`, the mean `{julia} f3(asbuilt.mean_r2)`, and `{julia} pct(asbuilt.share_r2_above_0_8; d = 0)` exceed 0.8; the median correlation is `{julia} f3(asbuilt.median_r)`. On the `{julia} nrow(informative)` constraints weighing eight or more connection points, which carry most of the information, the median R² is `{julia} f3(median(informative.r2))`.
+
+```{julia}
+#| label: fig-l3-r2
+#| fig-cap: "R² of each resolved constraint's factors on the grid's sensitivities, network as built. Marker area grows with the number of connection points compared."
+o = sort(ok, :r2)
+fig = Figure(size = (780, 560))
+ax = Axis(fig[1, 1]; yticks = (1:nrow(o), o.genconid), xlabel = "R² (through the origin)", yticklabelsize = 10)
+scatter!(ax, o.r2, 1:nrow(o); markersize = 4 .+ 2 .* sqrt.(o.n), color = ifelse.(o.n .>= 8, :steelblue, :gray60))
+vlines!(ax, [0.8]; color = (:black, 0.3), linestyle = :dash)
+xlims!(ax, -0.02, 1.02)
+fig
+```
+
+```{julia}
+#| label: fig-l3-scatter
+#| fig-cap: "AEMO factor against the grid's scaled sensitivity, per connection point, for six constraints. The diagonal is the fitted proportion."
+shown = ["N>>NIL_33_34", "V>>NIL_MLGT_MLGT", "S>>NIL_TWPA_TPRS", "N>>NIL_060_051", "V>>NIL_WBBA_KGBE", "Q>NIL_LCCP_BCCP"]
+fig = Figure(size = (900, 580))
+for (j, g) in enumerate(shown)
+    d = filter(r -> r.variant == "as built" && r.genconid == g, l3p)
+    isempty(d) && continue
+    c = only(eachrow(filter(:genconid => ==(g), ok)))
+    ax = Axis(fig[fldmod1(j, 3)...]; title = "$g (R² $(f2(c.r2)), n = $(c.n))", titlesize = 11,
+        xlabel = "Grid sensitivity (scaled)", ylabel = "AEMO factor")
+    lo, hi = extrema(vcat(d.fitted, d.factor))
+    lines!(ax, [lo, hi], [lo, hi]; color = (:black, 0.4), linestyle = :dash)
+    scatter!(ax, d.fitted, d.factor; color = :darkorange, markersize = 6)
+end
+fig
+```
+
+```{julia}
+#| label: tbl-l3-variants
+#| tbl-cap: "Fit by network variant over the same resolved constraints."
+mdtable(select(l3v, :variant, :resolved, :median_r2 => "median R²", :mean_r2 => "mean R²", :share_r2_above_0_8 => "share R² > 0.8", :median_r => "median r"))
+```
+
+The constraints in the Hunter Valley (Bayswater to Liddell), western Victoria (Moorabool, Ballarat, Waubra, Elaine), the mid-north of South Australia (Templers, Robertstown, Brinkworth) and New England (Armidale to Tamworth) fit with R² above 0.9 (@fig-l3-scatter). So do the transformer constraints at Robertstown, South East and South Morang. Halving transformer reactance raises the mean R² by `{julia} f3(only(l3v.mean_r2[l3v.variant .== "transformers x0.5"]) - asbuilt.mean_r2)`, and no other variant improves it (@tbl-l3-variants). The gain is smaller than the spread between constraints, so the defaults stand.
+
+The misfits trace to how a named element resolves to a branch, not to impedances:
+
+- **Q>NIL_LCCP_BCCP** (R² `{julia} f2(only(ok.r2[ok.genconid .== "Q>NIL_LCCP_BCCP"]))`). The same monitored line fits at `{julia} f2(only(ok.r2[ok.genconid .== "Q>NIL_LCCP_CLWU"]))` under a different trip. Under the Bouldercombe to Calliope River trip nearly every grid sensitivity collapses to zero (@fig-l3-scatter): the tripped circuit resolves to a branch in series with the monitored one, so the outage cancels the monitored flow. Around Calliope River OpenStreetMap carries several circuits on shared towers as one way that the circuits leave at junctions, and the least-reactance corridor between two named substations then runs through branches that several AEMO circuits share.
+- **S>NIL_HUWT_STBG.** "Snowtown" resolves to the Snowtown 2 wind farm's 275 kV substation, not the 132 kV Snowtown substation of the Snowtown to Bungama line.
+- **Constraints with three to six connection points** (N>NIL_X2, S>NIL_SGBN_SGSE-T2) sit on radial lines whose factors are near equal; their R² carries no information.
+
+# Limitations {#sec-limitations}
+
+- **Topology gaps.** `{julia} fint(build["dangling_ends_unresolved"])` line ends join neither a substation nor another line. The ACT 132 kV network is one case: the Canberra and Queanbeyan 132 kV lines end at junctions that never meet, so the Canberra to Queanbeyan constraints cannot be resolved and their flow detours through Yass and Goulburn. Snapping dangling ends to nearby line ends of the same voltage, not only to substations, would close most of them.
+- **Shared-tower circuits.** Where OpenStreetMap maps several circuits as one way, the network merges them up to the junctions where they part. Branch flows there aggregate circuits that AEMO monitors separately.
+- **Missing substations.** Bango, Dunoon, Orange North, Crudine Ridge, Kaban and Fisher (Rowallan) are absent from OpenStreetMap. Their constraints and units cannot be resolved.
+- **Ratings.** The 220 kV corridors of Victoria and Tasmania are under-rated, through both the per-circuit rating and untagged circuits. Ratings are not validated beyond the equipment list.
+- **Interconnector constraints.** Factors on interconnectors (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints are not yet compared.
+
+# Reproducibility {.unnumbered}
+
+1. **Build the grid cache** (OpenStreetMap, Geoscience Australia, OpenElectricity with an API key in `.env`, ABS postal areas):
+
+```sh
+julia --project=AustralianElectricityMarketsData scripts/populate_grid.jl --env .env
+```
+
+2. **Populate the NEMWEB tables the layers read** (`DISPATCHLOAD`, `DISPATCHINTERCONNECTORRES`, `DISPATCHCONSTRAINT`, `GENCONDATA`, `SPDCONNECTIONPOINTCONSTRAINT`, `DUDETAILSUMMARY` and their dependencies) for June 2026 and January 2025 with `populate`.
+
+3. **Run the validation layers**, which write `<hive>/GRID/validation/analysis/*.csv` and the Markdown reports in `docs/analysis/grid-validation/`:
+
+```sh
+for layer in layer1_static layer1b_units layer2_flows layer3_constraints; do
+    julia --project=AustralianElectricityMarketsSimulations/test scripts/grid_validation/$layer.jl
+done
+```
+
+4. **Render this report:**
+
+```sh
+quarto render benchmarking/report/grid_validation.qmd
+```
+
+# References {.unnumbered}

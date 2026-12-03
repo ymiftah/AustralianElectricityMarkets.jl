@@ -180,6 +180,12 @@ function main()
         "## Missing corridors at 275 kV and above (both ends matched)",
         "", md_table(first(missing_hv[:, [:REGIONID, :kv, :from_name, :to_name, :aemo_circuits]], 60); digits = 0)...,
     ]
+    for (name, df) in (
+            "layer1_inventory" => inventory, "layer1_substations" => sub_cov, "layer1_recall" => recall,
+            "layer1_recall_region" => recall_region, "layer1_ratings" => rating_stats, "layer1_missing_hv" => missing_hv[:, [:REGIONID, :kv, :from_name, :to_name, :aemo_circuits]],
+        )
+        save_analysis(name, df)
+    end
     write_report("layer1-static.md", lines_out)
     println(join(lines_out[1:min(end, 80)], "\n"))
     return

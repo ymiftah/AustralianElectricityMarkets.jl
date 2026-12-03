@@ -200,36 +200,60 @@ post-contingency sensitivity of each connection point is `PTDF(m, unit) - PTDF(m
 plus the LODF term for the trip. It is compared scale-free with the `SPDCONNECTIONPOINTCONSTRAINT` energy
 factors: R² of the proportional fit through the origin, and the correlation.
 
-22 constraints resolve. 9 descriptions do not parse (transformer limits, numbered circuits with no
-endpoints), 11 name a substation the grid lacks or cannot join (Bango, Dunoon, Lismore, Orange North,
-Crudine Ridge), and 7 have fewer than three placed units. As built, the median R² is 0.96, the mean 0.865,
-20 of 22 are above 0.8, and the median correlation is 0.94. The exceptions:
+A monitored or tripped element is a line between two named substations or a transformer named by
+substation and voltage pair ("Robertstown 275/132kV TX"). A trip resolving to the monitored branch is its
+parallel circuit inside the same grid branch, and adds no outage term.
 
-- Q>NIL_LCCP_BCCP (R² 0.11): the same monitored line under a Calvale to Wurdong trip fits at 0.84. The
-  Bouldercombe to Calliope River trip resolves to the wrong corridor, or the grid lacks a parallel path
-  around Calliope River.
-- N>NIL_X2 and S>NIL_HUWT_STBG have three units each on radial lines, where the factors are near
+28 constraints resolve. 4 descriptions do not parse (numbered circuits with no endpoints, limits that are
+not overloads), 8 name a substation the grid lacks or cannot join (Bango, Dunoon, Orange North, Crudine
+Ridge, Liddell East, and Canberra to Queanbeyan), 2 trips do not resolve, and 7 have fewer than three
+placed units. As built, the median R² is 0.968, the mean 0.883, 26 of 28 are above 0.8, and the median
+correlation is 0.957. The four transformer constraints (Robertstown, South East, South Morang twice) fit
+at 0.83 to 1.0. The exceptions:
+
+- Q>NIL_LCCP_BCCP (R² 0.11): under the Bouldercombe to Calliope River trip nearly every grid sensitivity
+  is zero, so the tripped branch resolves in series with the monitored one. OSM maps the shared-tower
+  circuits around Calliope River as one way that the circuits leave at junctions. The same monitored
+  line fits at 0.84 under a Calvale to Wurdong trip.
+- S>NIL_HUWT_STBG (R² 0): "Snowtown" resolves to the Snowtown 2 wind farm's 275 kV substation instead
+  of the 132 kV Snowtown substation.
+- N>NIL_X2 and S>NIL_SGBN_SGSE-T2 have three to six units on radial lines, where the factors are near
   constant and R² carries no information.
 
 The variants move the fit little:
 
 | variant | median R² | mean R² | median r |
 | --- | --- | --- | --- |
-| as built | 0.959 | 0.865 | 0.939 |
-| transformers x0.5 | 0.963 | 0.871 | 0.958 |
-| transformers x2 | 0.925 | 0.853 | 0.931 |
-| 66 to 132 kV x0.5 | 0.958 | 0.865 | 0.953 |
-| 66 to 132 kV x2 | 0.967 | 0.859 | 0.938 |
-| 66 kV dropped | 0.965 | 0.864 | 0.931 |
+| as built | 0.968 | 0.883 | 0.957 |
+| transformers x0.5 | 0.968 | 0.893 | 0.963 |
+| transformers x2 | 0.949 | 0.865 | 0.946 |
+| 66 to 132 kV x0.5 | 0.966 | 0.882 | 0.960 |
+| 66 to 132 kV x2 | 0.968 | 0.878 | 0.949 |
+| 66 kV dropped | 0.970 | 0.883 | 0.950 |
 
 Halving transformer reactance is marginally better, by less than the spread between constraints, so the
 defaults stay. The per-voltage line reactances and the generic transformer impedance reproduce the shape of
 AEMO's constraint factors on the corridors that bind most.
 
+### Topology gaps found by layer 3
+
+The Canberra to Queanbeyan constraints (N>NIL_977_976, the most often binding of the month) cannot
+resolve: the Canberra and Queanbeyan 132 kV lines end at OSM junctions that never meet, and the shortest
+grid path between the two substations runs 10 branches through Yass, Goulburn and Bungendore. The build
+report counts 257 dangling line ends that join neither a substation nor another line; the builder snaps
+dangling ends only to substations (within 500 m).
+
+### Report
+
+`benchmarking/report/grid_validation.qmd` renders the four layers as one report (network map, corridor
+recall, placement by method, metered against modelled flows, constraint fits), from the analysis files
+the layer scripts write to `<hive>/GRID/validation/analysis/`.
+
 ## Next
 
-- Layer 3 coverage: transformer constraints (monitor a transformer branch), numbered-circuit descriptions,
-  and the substations OSM lacks (Bango, Dunoon, Orange North, Crudine Ridge, Kaban, Fisher).
-- Q>NIL_LCCP_BCCP: inspect the Calliope River corridor in OSM.
-- Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`), which weigh the AC
-  interconnectors against the units.
+- Snap dangling line ends to line ends of the same voltage within a bounded distance, not only to
+  substations; re-run layer 3 on the ACT 132 kV constraints.
+- Resolve constraint elements on the whole monitored circuit (the path between the named substations)
+  instead of its first branch, where OSM merges shared-tower circuits.
+- Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
+- The 220 kV per-circuit rating and circuit inference (Victoria and Tasmania).
