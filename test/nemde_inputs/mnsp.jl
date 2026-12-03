@@ -5,24 +5,6 @@
     @test AEM.mnsp_fixed_load(-120.0) == (-120.0, 1.0)
 end
 
-# A mock hive with the Basslink flow rows of the MNSP tests, so `attach_mnsp_offers!` reads its metered flow.
-function _mnsp_mock_hive()
-    hive = joinpath(mktempdir(), "hive")
-    cp(AEM_TEST_HIVE_DIR, hive)
-    rows = DataFrame(
-        SETTLEMENTDATE = repeat([DateTime(2025, 1, 1, 11, 55), DateTime(2025, 1, 1, 12)], 2),
-        INTERCONNECTORID = fill("IC2", 4), METEREDMWFLOW = [125.0, -75.0, -125.0, 75.0],
-        INTERVENTION = [0, 0, 1, 1], MWFLOW = fill(999.0, 4), EXPORTLIMIT = fill(500.0, 4), IMPORTLIMIT = fill(-500.0, 4),
-    )
-    db = DuckDB.DB()
-    DuckDB.register_data_frame(db, rows, "mnsp_flow")
-    file = joinpath(hive, "DISPATCHINTERCONNECTORRES", "archive_month=2025-01", "mnsp.parquet")
-    mkpath(dirname(file))
-    DuckDB.execute(db, "COPY mnsp_flow TO '$file' (FORMAT PARQUET)")
-    DuckDB.close(db)
-    return hive
-end
-
 const _MNSP_WINDOW = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)
 
 # The MNSP system of `db` with its offers attached, and the fixed-loading series written by the writer.
@@ -64,7 +46,7 @@ function _check_mnsp_fixed_loads(sys)
 end
 
 @testset "the writer gives a bid without a fixed loading zeros on its MAXAVAIL grid" begin
-    db = aem_connect(HiveConfiguration(hive_location = _mnsp_mock_hive(), filesystem = "file"))
+    db = aem_connect(HiveConfiguration(hive_location = mnsp_test_hive(), filesystem = "file"))
     sys = _mnsp_fixed_load_system(db)
     counts = _check_mnsp_fixed_loads(sys)
     @test counts[:null] == 2
@@ -72,7 +54,7 @@ end
 
 @testset "the writer maps a published fixed loading to its value and invocation flag" begin
     # FIXEDLOAD is 4 MW at 11:55 and NULL at 12:00 on both Basslink links.
-    db = damaged_cache(_mnsp_mock_hive(), :MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = 4 WHERE PERIODID = 95")
+    db = damaged_cache(mnsp_test_hive(), :MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = 4 WHERE PERIODID = 95")
     sys = _mnsp_fixed_load_system(db)
     counts = _check_mnsp_fixed_loads(sys)
     @test counts[:published] == 2

@@ -424,7 +424,7 @@ end
 # Adds `values` as the `SingleTimeSeries` `name` on `component` and returns its key.
 function _toy_series_key(sys, component, name::AbstractString, values)
     PSY.add_time_series!(sys, component, AustralianElectricityMarkets.single_series(name, TOY_START, values, TOY_RESOLUTION))
-    return _toy_constraint_key(component, name)
+    return _series_key(component, name)
 end
 
 # A single ENERGY `UnitTerm` `GenericConstraint` `name` of `sense` on `duid`'s ENERGY output at
@@ -443,6 +443,23 @@ function add_toy_generic_constraint!(
     PSY.add_service!(sys, gc, [PSY.get_component(ThermalStandard, sys, d) for d in duids])
     add_toy_constraint_series!(sys, gc, stamps, rhs_mw, invoked)
     return
+end
+
+# Area 1 has one cheap 300 MW unit and area 2 imports its `area2_mw` load over `TOY_INTERCHANGE`, whose loss
+# curve has constant 1.05 and flow coefficient `loss_flow_coefficient` per MW on `breakpoints`, with demand
+# coefficient 1e-3 on area 2 and from-area loss share `share`. Over [0, 1000] MW the chord slope is
+# (1.05 - 1 + K) + 500 x 1e-4 = 0.1 + K, with K = 1e-3 x area 2 load.
+function loss_sentinel_system(;
+        area2_mw = [50.0, 100.0], share = 1.0, loss_flow_coefficient = 1.0e-4, breakpoints = [-1000.0, 0.0, 1000.0],
+    )
+    units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
+    return nem_toy_system(
+        units, 50.0; horizon = TOY_RESOLUTION,
+        interchange = toy_interchange(;
+            load_mw = area2_mw, demand_coefficient = 1.0e-3, share, loss_constant = 1.05,
+            loss_flow_coefficient, breakpoints,
+        ),
+    )
 end
 
 # One-interval `PSI.DecisionModel` over `sys` for `template`, on the toy horizon and without solver attributes.
@@ -649,15 +666,9 @@ function add_toy_constraint_series!(sys, gc, stamps, rhs_mw, invoked)
         sys, gc,
         PSY.SingleTimeSeries(; name = AustralianElectricityMarkets.NEM_CONSTRAINT_SERIES.invoked, data = PSY.TimeSeries.TimeArray(stamps, _toy_values(invoked, n))),
     )
-    gc.rhs = _toy_constraint_key(gc, AustralianElectricityMarkets.NEM_CONSTRAINT_SERIES.rhs)
-    gc.invoked = _toy_constraint_key(gc, AustralianElectricityMarkets.NEM_CONSTRAINT_SERIES.invoked)
+    gc.rhs = _series_key(gc, AustralianElectricityMarkets.NEM_CONSTRAINT_SERIES.rhs)
+    gc.invoked = _series_key(gc, AustralianElectricityMarkets.NEM_CONSTRAINT_SERIES.invoked)
     return
-end
-
-# The static key named `name` on `gc`, ignoring the deterministic one a transform leaves beside it.
-function _toy_constraint_key(gc, name::AbstractString)
-    keys = [k for k in PSY.IS.get_time_series_keys(gc) if k.name == name && k isa PSY.IS.StaticTimeSeriesKey]
-    return only(keys)
 end
 
 function add_toy_series!(sys, component, stamps, name, values; scale = 1 / PSY.get_base_power(sys))

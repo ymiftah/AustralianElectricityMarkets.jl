@@ -1,7 +1,4 @@
 @testset "Per-interval inputs" begin
-    using PowerSystems
-    using Dates
-    using DataFrames
     import TimeSeries
 
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))

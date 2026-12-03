@@ -1,7 +1,4 @@
 @testset "FCAS trapezium scaling" begin
-    using AustralianElectricityMarkets
-    using Test
-
     "Round every field of an `FCASTrapezium` to `digits`, for exact-value assertions."
     trap_tuple(t::FCASTrapezium; digits::Int = 9) = (
         round(get_enablement_min(t); digits = digits), round(t.low_breakpoint; digits = digits),

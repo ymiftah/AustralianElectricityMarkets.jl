@@ -1,8 +1,4 @@
 @testset "PSCB FCASService" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-
     config = HiveConfiguration(hive_location = AEM_TEST_PSCB_HIVE_DIR, filesystem = "file")
     db = aem_connect(config)
     start_date = DateTime(2025, 1, 1, 0, 0)

@@ -288,9 +288,6 @@ end
 end
 
 @testset "NEMDE systems hold only NEM dispatch units" begin
-    hive = _NEMDE_HIVE
-    db = aem_connect(HiveConfiguration(hive_location = hive))
-    interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     sys = _NEMDE_SYS
     nem_devices = [d for T in (ThermalStandard, HydroDispatch, RenewableDispatch, EnergyReservoirStorage, InterruptiblePowerLoad) for d in get_components(T, sys)]
     @test all(has_nem_unit_data, nem_devices)

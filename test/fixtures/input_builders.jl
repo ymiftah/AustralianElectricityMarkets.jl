@@ -33,3 +33,16 @@ band_vectors(row) = (
     prices = [row[c] for c in AustralianElectricityMarkets.PRICE_BAND_COLUMNS],
     widths = [row[c] for c in AustralianElectricityMarkets.BAND_AVAIL_COLUMNS],
 )
+
+# A reference bus and a 100 MW thermal unit on it, for systems built component by component.
+test_bus() = ACBus(;
+    number = 1, name = "bus", available = true, bustype = ACBusTypes.REF, angle = 0.0,
+    magnitude = 1.0, voltage_limits = (min = 0.9, max = 1.1), base_voltage = 230.0,
+)
+function test_thermal(name, bus)
+    return ThermalStandard(;
+        name, available = true, status = true, bus, active_power = 50.0, reactive_power = 0.0,
+        rating = 120.0, active_power_limits = (min = 10.0, max = 100.0), reactive_power_limits = nothing,
+        ramp_limits = nothing, operation_cost = ThermalGenerationCost(nothing), base_power = 100.0,
+    )
+end

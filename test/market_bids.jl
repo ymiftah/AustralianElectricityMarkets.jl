@@ -1,8 +1,4 @@
 @testset "Market bids" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-    using DataFrames
     AEM = AustralianElectricityMarkets
 
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
@@ -215,8 +211,7 @@
         @test !isnothing(get_component(InterruptiblePowerLoad, sys, "PUMP1"))
         @test_logs (:warn, r"PUMP2") match_mode = :any set_market_bids!(sys, wdr_db, interval)
         @test get_available(wdr)
-        bid = energy_bid(wdr, AEM.BidDirection.GEN)
-        @test bid.direction == AEM.BidDirection.GEN
+        @test count(b -> b.direction == AEM.BidDirection.GEN, AEM.get_energy_bids(AEM.nem_offer_cost(wdr))) == 1
         @test AEM.is_wholesale_demand_response("LOAD", "WDR")
         @test !AEM.is_wholesale_demand_response("LOAD", missing)
         @test !AEM.is_wholesale_demand_response("GENERATOR", "WDR")

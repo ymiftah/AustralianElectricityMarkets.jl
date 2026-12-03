@@ -7,18 +7,6 @@ using HiGHS
 import PowerSimulations as PSI
 import PowerSystems as PSY
 
-# Area 1 has one cheap unit; area 2 has no generation and imports its load over `TOY_INTERCHANGE`.
-function _tpl_sentinel_system()
-    units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
-    return nem_toy_system(
-        units, 50.0; horizon = TOY_RESOLUTION,
-        interchange = toy_interchange(;
-            load_mw = [50.0, 100.0], demand_coefficient = 1.0e-3, share = 1.0,
-            loss_constant = 1.05, loss_flow_coefficient = 1.0e-4,
-        ),
-    )
-end
-
 # `fcas_toy_system` with a non-binding energy constraint on Alta, which only the full and constraint presets model.
 function _tpl_fcas_system()
     return fcas_toy_system(; extra! = (sys, stamps) -> add_toy_generic_constraint!(sys, stamps, TOY_CHEAP, 90.0))
@@ -83,7 +71,7 @@ end
 end
 
 @testset "energy only: no interchange, FCAS or constraint model, and no FCAS prices or warning" begin
-    sys = _tpl_sentinel_system()
+    sys = loss_sentinel_system()
     results = _tpl_solve(sys, template_energy_only())
     @test isdisjoint(
         _tpl_entries(results),

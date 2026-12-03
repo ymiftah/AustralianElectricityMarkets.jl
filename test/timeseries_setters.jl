@@ -1,8 +1,4 @@
 @testset "Time Series Setter Tests" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-    using DataFrames
     using Statistics
     import TimeSeries
 
@@ -587,7 +583,6 @@
     end
 
     @testset "set_market_bids! refers energy bids to the reference node" begin
-        using DuckDB
         # Copies the mock hive, rewriting DUDETAILSUMMARY with `f`.
         function loss_factor_db(f)
             dir = mktempdir()
@@ -692,7 +687,7 @@
 end
 
 @testset "Regional availability setter" begin
-    using DataFrames, Statistics
+    using Statistics
     import TimeSeries
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
     sys_base = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)

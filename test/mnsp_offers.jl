@@ -1,27 +1,9 @@
-# A local copy adds metered MNSP starting flows without changing the shared fixture.
-const AEM_TEST_MNSP_HIVE_DIR = joinpath(mktempdir(), "hive")
-cp(AEM_TEST_HIVE_DIR, AEM_TEST_MNSP_HIVE_DIR)
-let db = DuckDB.DB()
-    rows = DataFrame(
-        SETTLEMENTDATE = repeat([DateTime(2025, 1, 1, 11, 55), DateTime(2025, 1, 1, 12)], 2),
-        INTERCONNECTORID = fill("IC2", 4), METEREDMWFLOW = [125.0, -75.0, -125.0, 75.0],
-        INTERVENTION = [0, 0, 1, 1], MWFLOW = fill(999.0, 4), EXPORTLIMIT = fill(500.0, 4), IMPORTLIMIT = fill(-500.0, 4),
-    )
-    DuckDB.register_data_frame(db, rows, "mnsp_flow")
-    file = joinpath(AEM_TEST_MNSP_HIVE_DIR, "DISPATCHINTERCONNECTORRES", "archive_month=2025-01", "mnsp.parquet")
-    mkpath(dirname(file))
-    DuckDB.execute(db, "COPY mnsp_flow TO '$file' (FORMAT PARQUET)")
-    DuckDB.close(db)
-end
+const AEM_TEST_MNSP_HIVE_DIR = mnsp_test_hive()
 
 # The values of one key of an MNSP bid.
 _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems.IS.get_time_series_values(ic, key; start_time = start, len = n)
 
 @testset "MNSP offers" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_MNSP_HIVE_DIR, filesystem = "file"))
     sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
     range = DateTime(2025, 1, 1, 11, 55):Minute(5):DateTime(2025, 1, 1, 12, 5)

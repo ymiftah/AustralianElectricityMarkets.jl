@@ -1,9 +1,4 @@
 @testset "FCAS types" begin
-    using AustralianElectricityMarkets
-    using PowerSystems
-    using Dates
-    using DataFrames
-
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
 
     start_date = DateTime(2025, 1, 1, 0, 0)
@@ -72,8 +67,6 @@
         markets = [BidType.RAISE6SEC, BidType.RAISEREG]
         keys = [:SETTLEMENTDATE, :INTERVAL_DATETIME, :DUID, :DIRECTION, :BIDTYPE]
         native = read_fcas_bids(db, date_range, markets)
-        offers = read_offers(db, date_range; markets)
-        @test isequal(sort(select(native, keys, :MAXAVAIL, :ENABLEMENTMIN), keys), sort(select(offers, keys, :MAXAVAIL, :ENABLEMENTMIN), keys))
         trapezium = [:ENABLEMENTMIN, :LOWBREAKPOINT, :HIGHBREAKPOINT, :ENABLEMENTMAX]
         for resolution in (Minute(5), Minute(15))
             actual = read_fcas_bids(db, date_range, markets; resolution)

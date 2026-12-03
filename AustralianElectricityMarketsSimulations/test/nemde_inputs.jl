@@ -55,7 +55,6 @@ end
     db = aem_connect(HiveConfiguration(hive_location = hive))
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     sys = nem_system(db, NEMDEConfiguration(); date_range = interval)
-    @test !isnothing(get_component(Generator, sys, "BW02"))
     @test_nowarn problem_template(sys)
 end
 

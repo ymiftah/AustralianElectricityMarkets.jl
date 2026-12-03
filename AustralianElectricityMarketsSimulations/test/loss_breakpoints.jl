@@ -10,18 +10,9 @@ using AustralianElectricityMarkets: InterconnectorLossModel, loss_segments
 const LB_BREAKPOINTS = collect(-1000.0:100.0:1000.0)   # 21 breakpoints, including 0.0
 const LB_CAP = 5                                        # keeps -1000, -500, 0, 500 and 1000
 
-# The loss sentinel of `loss_curve_sentinel_system` with IC1's loss curve on `breakpoints` (MW). The loss is
-# charged to the to-area (share 0), so the flow is the area 2 load plus the loss and thinning moves the flow.
-function _lb_system(breakpoints; loss_flow_coefficient = 1.0e-4)
-    units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
-    return nem_toy_system(
-        units, 50.0; horizon = TOY_RESOLUTION,
-        interchange = toy_interchange(;
-            load_mw = [50.0, 100.0], demand_coefficient = 1.0e-3, share = 0.0,
-            loss_constant = 1.05, loss_flow_coefficient, breakpoints,
-        ),
-    )
-end
+# The loss sentinel with IC1's loss curve on `breakpoints` (MW). The loss is charged to the to-area (share 0),
+# so the flow is the area 2 load plus the loss and thinning moves the flow.
+_lb_system(breakpoints; loss_flow_coefficient = 1.0e-4) = loss_sentinel_system(; share = 0.0, breakpoints, loss_flow_coefficient)
 
 # The energy template of the loss presets' dispatch participants with IC1 under `NEMInterconnectorLoss`.
 _lb_template(; loss_breakpoints = nothing) = template_nemde(;
