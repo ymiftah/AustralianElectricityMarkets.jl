@@ -12,7 +12,7 @@ function _isp_topology(db, cfg::ISPSubregionalConfiguration, units)
     dclinks = read_grid_dclinks(db; snapshot)
     nodes = read_isp_nodes(db; cfg.scenario)
     isp_lines = read_isp_lines(db; cfg.scenario)
-    placement = AEM.unit_bus_map(db, units; snapshot, cfg.overrides)
+    placement = AEM.unit_bus_map(db, units; snapshot, cfg.overrides, cfg.connection_points)
     node_map = AEM._isp_node_bus_map(
         buses, lines, transformers, placement, nodes, read_isp_unit_nodes(db; cfg.scenario),
         AEM._read_isp_node_overrides(cfg.node_overrides),

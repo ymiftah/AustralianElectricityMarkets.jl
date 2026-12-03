@@ -142,7 +142,9 @@ function AustralianElectricityMarkets.nem_system(
     interconnectors = read_interconnectors(db, date_range)
     units = read_units(db, date_range)
     unit_df = _map_unit_technology(units)
-    placement = AustralianElectricityMarkets.unit_bus_map(db, units; snapshot, overrides = cfg.overrides)
+    placement = AustralianElectricityMarkets.unit_bus_map(
+        db, units; snapshot, overrides = cfg.overrides, connection_points = cfg.connection_points,
+    )
     bus_of = Dict{String, String}(zip(placement.DUID, placement.bus_name))
     gen_df = get_generators_dataframe(bus_df, unit_df; bus_of)
     batteries_df = get_batteries_dataframe(bus_df, unit_df; bus_of)

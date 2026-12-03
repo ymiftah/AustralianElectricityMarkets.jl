@@ -140,7 +140,36 @@ fallback bus; MacIntyre leaves Warwick for its own substation; thermal stations 
 switchyards). Regressions: Port Augusta Renewable Energy Park and Canunda go to the fallback bus,
 and Traralgon network support station lands at Newport.
 
+### Connection points from AEMO's marginal loss factor report (2026-12-03)
+
+AEMO publishes no TNI list with locations (the list lives in MSATS). Its annual MLF report lists every
+generating and bidirectional unit with voltage, DUID, connection point id and TNI, and every load connection
+point with its location name and TNI. `scripts/grid_validation/mlf_connection_points.py` extracts the
+2024-25 report to `data/grid/mlf_connection_points_2024_25.csv` (1,099 rows).
+
+- 516 of 679 units registered on 2025-01-15 match by connection point id and one by DUID; the rest are
+  reserve trader and dummy units, or new connection points whose first four characters are their TNI
+  (true for 544 of 599 report rows).
+- Only 120 units sit on a TNI that has its own load location; for the others the location of a code with the
+  same first three characters, or of the connection point's first four, is a hint (`SDAP` to Davenport,
+  `VRCS` to Red Cliffs). Hints are ambiguous (`QCA*` covers Callide and Calliope River, `QBR*` Braemar and
+  Kumbarilla Park), so they only place units that would otherwise fall back.
+- A first version made the units of a TNI vote for a common bus. Embedded farms on one TNI have disjoint
+  candidates, the vote diluted every score below acceptance, and Morwell TS lost to Bald Hills because the
+  terminal station earns no distance credit. The vote was replaced by the rule below.
+
+`unit_bus_map` now places a unit, in order: override (which also fixes its TNI's bus); the substation
+matching its TNI's own load location (within 80 km of its located units, at the bus nearest the connection
+voltage); its own candidates, scoring the TNI name next to the station name and preferring the report's
+connection voltage to `VOLTLEVEL`; a hint location; the region's main bus. A plant boundary with no
+acceptable bus now falls back to the facility point (PAREP's boundary is mislinked). On 2025-01-15: boundary
+84.5% of MW, point 9.7%, connection point 3.4%, override 2.0%, fallback 0.4% (Kaban and Rowallan, whose
+substations OSM lacks, and aggregated demand response). Embedded generators move to their TNI substation
+(Morwell, Ballarat, Terang, Lilyvale, Muswellbrook, Tyabb); 90 placements used a TNI name and all land on a
+substation of that name. Crowlands Terminal Station is 16 km from its farm's point and is an override.
+
 ## Next
+
 - Unit placement: connection-point names from AEMO's MLF publication (TNI to substation) would
   place the remaining farms and the Snowy units without coordinates or a usable postcode.
 

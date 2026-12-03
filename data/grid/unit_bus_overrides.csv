@@ -2,3 +2,4 @@ DUID,bus_name,note
 APD01,w480180757_500kV,Portland aluminium smelter load; connects at the Alcoa Portland 500 kV switchyard (station postcode places it in Portland but the 66 kV zone substation wins on name)
 BLNKVIC,w146579820_500kV,Basslink MNSP unit at the Loy Yang converter; station postcode 3000 is an office address
 BLNKTAS,w104720150_220kV,Basslink MNSP unit at the George Town converter; station postcode 3000 is an office address
+CROWLWF1,w751742419_220kV,Crowlands Terminal Station is 16 km from the OpenElectricity point (TNI VCWL)

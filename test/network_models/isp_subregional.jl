@@ -12,7 +12,8 @@ using Logging
     write(overrides, "DUID,bus_name,note\nBW04,s6_132kV,manual\n")
     node_overrides = joinpath(tmp, "node_overrides.csv")
     write(node_overrides, "substation_id,isp_node,note\ns1,N_SYD,x\ns4,V_MOO,x\ns7,T_GT,x\n")
-    cfg = ISPSubregionalConfiguration(; overrides, node_overrides)
+    no_cp = joinpath(mktempdir(), "no_connection_points.csv")
+    cfg = ISPSubregionalConfiguration(; overrides, node_overrides, connection_points = no_cp)
 
     @testset "ISP readers" begin
         nodes = read_isp_nodes(db)
@@ -33,7 +34,7 @@ using Logging
 
     @testset "isp_node_bus_map" begin
         map = with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, node_overrides)
+            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides)
         end
         by_bus = Dict(r.bus_name => (r.isp_node, r.method) for r in eachrow(map))
         @test nrow(map) == 13
@@ -52,16 +53,16 @@ using Logging
         @test by_bus["s5_330kV"] == ("Q_HAL", "reference") && by_bus["s9_330kV"] == ("Q_HAL", "reference")
         none = joinpath(tmp, "none.csv")
         no_override = with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, node_overrides = none)
+            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
         end
         @test only(no_override.isp_node[no_override.bus_name .== "s4_330kV"]) == "V_MEL"
         write(none, "substation_id,isp_node,note\ns1,Q_HAL,x\n")
         @test_throws ArgumentError with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, node_overrides = none)
+            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
         end
         write(none, "substation_id,isp_node,note\ns1,NOWHERE,x\n")
         @test_throws ArgumentError with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, node_overrides = none)
+            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
         end
     end
 

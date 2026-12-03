@@ -1,0 +1,1100 @@
+region,kind,name,kv,duid,connection_point_id,tni
+QLD1,load,Abermain,33,,,QABM
+QLD1,load,Abermain - Dual MLF (Generation),110,,,QABR
+QLD1,load,Abermain - Dual MLF (Load),110,,,QABR
+QLD1,load,Alan Sherriff,132,,,QASF
+QLD1,load,Algester,33,,,QALG
+QLD1,load,Alligator Creek,132,,,QALH
+QLD1,load,Alligator Creek,33,,,QALC
+QLD1,load,Ashgrove West,110,,,QCBW
+QLD1,load,Ashgrove West,33,,,QAGW
+QLD1,load,Belmont,110,,,QBMH
+QLD1,load,Belmont Wecker Road,33,,,QBBS
+QLD1,load,Biloela,66/11,,,QBIL
+QLD1,load,Blackstone,110,,,QBKS
+QLD1,load,Blackwater,132,,,QBWH
+QLD1,load,Blackwater,66/11,,,QBWL
+QLD1,load,Bluff,132,,,QBLF
+QLD1,load,Bolingbroke,132,,,QBNB
+QLD1,load,Bowen North,66,,,QBNN
+QLD1,load,Boyne Island,132,,,QBOL
+QLD1,load,Boyne Island,275,,,QBOH
+QLD1,load,Braemar – Kumbarilla Park,275,,,QBRE
+QLD1,load,Bulli Creek (Essential Energy),132,,,QBK2
+QLD1,load,Bulli Creek (Waggamba),132,,,QBLK
+QLD1,load,Bundamba,110,,,QBDA
+QLD1,load,Burton Downs,132,,,QBUR
+QLD1,load,Cairns,22,,,QCRN
+QLD1,load,Cairns City,132,,,QCNS
+QLD1,load,Callemondah (Rail),132,,,QCMD
+QLD1,load,Calliope River,132,,,QCAR
+QLD1,load,Cardwell,22,,,QCDW
+QLD1,load,Chinchilla,132,,,QCHA
+QLD1,load,Clare,66,,,QCLR
+QLD1,load,Collinsville Load,33,,,QCOL
+QLD1,load,Columboola,132,,,QCBL
+QLD1,load,Columboola 132 (Bellevue LNG load),132,,,QCBB
+QLD1,load,Coppabella (Rail),132,,,QCOP
+QLD1,load,Dan Gleeson,66,,,QDGL
+QLD1,load,Duaringa,132,,,QDRG
+QLD1,load,Dysart,132,,,QDYS
+QLD1,load,Eagle Downs Mine,132,,,QEGD
+QLD1,load,Edmonton,22,,,QEMT
+QLD1,load,Egans Hill,66,,,QEGN
+QLD1,load,El Arish,22,,,QELA
+QLD1,load,Garbutt,66,,,QGAR
+QLD1,load,Gin Gin,132,,,QGNG
+QLD1,load,Gladstone South,66/11,,,QGST
+QLD1,load,Goodna,33,,,QGDA
+QLD1,load,Goonyella Riverside Mine,132,,,QGYR
+QLD1,load,Grantleigh (Rail),132,,,QGRN
+QLD1,load,Greenland 132,132,,,QGLD
+QLD1,load,Gregory (Rail),132,,,QGRE
+QLD1,load,Ingham,66,,,QING
+QLD1,load,Innisfail,22,,,QINF
+QLD1,load,Invicta Load,132,,,QINV
+QLD1,load,Kamerunga,22,,,QKAM
+QLD1,load,Kemmis,66,,,QEMS
+QLD1,load,King Creek,132,,,QKCK
+QLD1,load,Larcom Creek,275,,,QLCH
+QLD1,load,Lilyvale,66,,,QLIL
+QLD1,load,Lilyvale (Barcaldine),132,,,QLCM
+QLD1,load,Loganlea,110,,,QLGH
+QLD1,load,Loganlea,33,,,QLGL
+QLD1,load,Mackay,33,,,QMKA
+QLD1,load,Middle Ridge (Energex),110,,,QMRX
+QLD1,load,Middle Ridge (Ergon),110,,,QMRG
+QLD1,load,Mindi (Rail),132,,,QMND
+QLD1,load,Molendinar,110,,,QMAR
+QLD1,load,Molendinar,33,,,QMAL
+QLD1,load,Moranbah (Mine),66,,,QMRN
+QLD1,load,Moranbah (Town),11,,,QMRL
+QLD1,load,Moranbah Substation,132,,,QMRH
+QLD1,load,Moura,66/11,,,QMRA
+QLD1,load,Mt McLaren (Rail),132,,,QMTM
+QLD1,load,Mudgeeraba,110,,,QMGB
+QLD1,load,Mudgeeraba,33,,,QMGL
+QLD1,load,Murarrie (Belmont),110,,,QMRE
+QLD1,load,Nebo,11,,,QNEB
+QLD1,load,Newlands,66,,,QNLD
+QLD1,load,North Goonyella,132,,,QNGY
+QLD1,load,Norwich Park (Rail),132,,,QNOR
+QLD1,load,Oakey,110,,,QOKT
+QLD1,load,Oonooie (Rail),132,,,QOON
+QLD1,load,Orana LNG,275,,,QORH
+QLD1,load,Palmwoods,132,,,QPWD
+QLD1,load,Pandoin,132,,,QPAN
+QLD1,load,Pandoin,66,,,QPAL
+QLD1,load,Peak Downs (Rail),132,,,QPKD
+QLD1,load,Pioneer Valley,66,,,QPIV
+QLD1,load,Proserpine,66,,,QPRO
+QLD1,load,Queensland Alumina Ltd (Gladstone South),132,,,QQAH
+QLD1,load,Queensland Nickel (Yabulu),132,,,QQNH
+QLD1,load,Raglan,275,,,QRGL
+QLD1,load,Redbank Plains,11,,,QRPN
+QLD1,load,Richlands,33,,,QRLD
+QLD1,load,Rockhampton,66,,,QROC
+QLD1,load,Rocklea (Archerfield),110,,,QRLE
+QLD1,load,Ross,132,,,QROS
+QLD1,load,Runcorn,33,,,QRBS
+QLD1,load,South Pine,110,,,QSPN
+QLD1,load,Stony Creek,132,,,QSYC
+QLD1,load,Sumner,110,,,QSUM
+QLD1,load,Tangkem (Dalby),110,,,QTKM
+QLD1,load,Tarong,66,,,QTRL
+QLD1,load,Teebar Creek,132,,,QTBC
+QLD1,load,Tennyson,33,,,QTNS
+QLD1,load,Tennyson (Rail),110,,,QTNN
+QLD1,load,Townsville East,66,,,QTVE
+QLD1,load,Townsville South,66,,,QTVS
+QLD1,load,Townsville South (KZ),132,,,QTZS
+QLD1,load,Tully,22,,,QTLL
+QLD1,load,Turkinje,66,,,QTUL
+QLD1,load,Turkinje (Craiglie),132,,,QTUH
+QLD1,load,Wandoan South,132,,,QWSH
+QLD1,load,Wandoan South (NW Surat),275,,,QWST
+QLD1,load,Wandoo (Rail),132,,,QWAN
+QLD1,load,Wivenhoe Pump,275,,,QWIP
+QLD1,load,Woolooga (Energex),132,,,QWLG
+QLD1,load,Woolooga (Ergon),132,,,QWLN
+QLD1,load,Woree (effective prior to 8/11/2024),132,,,QWRE
+QLD1,load,Woree (effective from to 8/11/2024),132,,,QWRE
+QLD1,load,Wotonga (Rail),132,,,QWOT
+QLD1,load,Wycarbah,132,,,QWCB
+QLD1,load,Yarwun – Boat Creek (Ergon),132,,,QYAE
+QLD1,load,Yarwun – Rio Tinto,132,,,QYAR
+QLD1,generation,Aldoga Solar Farm,275,ALDGASF1,QLCS1A,QLCS
+QLD1,generation,Baking Board Solar Farm (Chinchilla Solar Farm),132,BAKING1,QCHS1C,QCHS
+QLD1,generation,Barcaldine PS – Lilyvale,132,BARCALDN,QBCG,QBCG
+QLD1,generation,Barcaldine Solar at Lilyvale (132),132,BARCSF1,QLLV1B,QLLV
+QLD1,generation,Barron Gorge Power Station Unit 1,132,BARRON-1,QBGH1,QBGH
+QLD1,generation,Barron Gorge Power Station Unit 2,132,BARRON-2,QBGH2,QBGH
+QLD1,generation,Bluegrass Solar Farm,132,BLUEGSF1,QCBS1B,QCBS
+QLD1,generation,Bouldercombe BESS (Generation),132,BBATTERY,QBCB1B,QBCB
+QLD1,generation,Bouldercombe BESS (Load),132,BBATRYL1,QBCB2B,QBCB
+QLD1,generation,Braemar PS Unit 1,275,BRAEMAR1,QBRA1,QBRA
+QLD1,generation,Braemar PS Unit 2,275,BRAEMAR2,QBRA2,QBRA
+QLD1,generation,Braemar PS Unit 3,275,BRAEMAR3,QBRA3,QBRA
+QLD1,generation,Braemar Stage 2 PS Unit 5,275,BRAEMAR5,QBRA5B,QBRA
+QLD1,generation,Braemar Stage 2 PS Unit 6,275,BRAEMAR6,QBRA6B,QBRA
+QLD1,generation,Braemar Stage 2 PS Unit 7,275,BRAEMAR7,QBRA7B,QBRA
+QLD1,generation,Browns Plains Landfill Gas PS,110,BPLANDF1,QLGH3B,QLGH
+QLD1,generation,Callide A PS Unit 4,132,CALL_A_4,QCAA4,QCAA
+QLD1,generation,Callide A PS Unit 4 Load,132,CALLNL4,QCAA2,QCAA
+QLD1,generation,Callide B PS Unit 1,275,CALL_B_1,QCAB1,QCAB
+QLD1,generation,Callide B PS Unit 2,275,CALL_B_2,QCAB2,QCAB
+QLD1,generation,Callide C PS Unit 3,275,CPP_3,QCAC3,QCAC
+QLD1,generation,Callide C PS Unit 4,275,CPP_4,QCAC4,QCAC
+QLD1,generation,Callide PS Load,132,CALLNL1,QCAX,QCAX
+QLD1,generation,Childers Solar Farm,132,CHILDSF1,QTBS1C,QTBS
+QLD1,generation,Chinchilla BESS (Generation),275,CHBESSG1,QWDB1C,QWDB
+QLD1,generation,Chinchilla BESS (Load) (effective prior to 18/10/2024)*,275,CHBESSL1,QWDB2C,QWDB
+QLD1,generation,Clare Solar Farm,132,CLARESF1,QCLA1C,QCLA
+QLD1,generation,Clarke Creek Wind Farm 1,275,CLRKCWF1,QBSW1C,QBSW
+QLD1,generation,Clarke Creek Wind Farm 2,275,CLRKCWF2,QBSW2C,QBSW
+QLD1,generation,Clermont Solar Farm,132,CLERMSF1,QLLV3C,QLLV
+QLD1,generation,Collinsville Solar Farm,33,CSPVPS1,QCOS1C,QCOS
+QLD1,generation,Columboola Solar Farm,132,COLUMSF1,QCBR1C,QCBR
+QLD1,generation,Columboola – Condamine PS,132,CPSA,QCND1C,QCND
+QLD1,generation,Coopers Gap Wind Farm,275,COOPGWF1,QCPG1C,QCPG
+QLD1,generation,Darling Downs PS,275,DDPS1,QBRA8D,QBRA
+QLD1,generation,Darling Downs Solar Farm,275,DDSF1,QBRS1D,QBRS
+QLD1,generation,Daydream Solar Farm,33,DAYDSF1,QCCK1D,QCCK
+QLD1,generation,Dulacca Wind Farm,132,DULAWF1,QCBF1D,QCBF
+QLD1,generation,Edenvale Solar Park,275,EDENVSF1,QORS1E,QORS
+QLD1,generation,Emerald Solar Farm,66,EMERASF1,QLIS1E,QLIS
+QLD1,generation,Gangarri Solar Farm,132,GANGARR1,QWSS1G,QWSS
+QLD1,generation,German Creek Generator,66,GERMCRK,QLIL2,QLIL
+QLD1,generation,Gladstone PS (132 kV) Unit 3,132,GSTONE3,QGLD3,QGLL
+QLD1,generation,Gladstone PS (132 kV) Unit 4,132,GSTONE4,QGLD4,QGLL
+QLD1,generation,Gladstone PS (132kV) Load,132,GLADNL1,QGLL,QGLL
+QLD1,generation,Gladstone PS (275 kV) Unit 1,275,GSTONE1,QGLD1,QGLH
+QLD1,generation,Gladstone PS (275 kV) Unit 2,275,GSTONE2,QGLD2,QGLH
+QLD1,generation,Gladstone PS (275 kV) Unit 5,275,GSTONE5,QGLD5,QGLH
+QLD1,generation,Gladstone PS (275 kV) Unit 6,275,GSTONE6,QGLD6,QGLH
+QLD1,generation,Grosvenor PS At Moranbah 66 No 1,66,GROSV1,QMRN2G,QMRV
+QLD1,generation,Grosvenor PS At Moranbah 66 No 2,66,GROSV2,QMRV1G,QMRV
+QLD1,generation,Hamilton Solar Farm,33,HAMISF1,QSLD1H,QSLD
+QLD1,generation,Haughton Solar Farm,275,HAUGHT11,QHAR1H,QHAR
+QLD1,generation,Hayman Solar Farm,33,HAYMSF1,QCCK2H,QCCK
+QLD1,generation,Hughenden Solar Farm,132,HUGSF1,QROG2H,QROG
+QLD1,generation,Invicta Sugar Mill,132,INVICTA,QINV1I,QINV
+QLD1,generation,Isis CSM,132,ICSM,QGNG1I,QTBC
+QLD1,generation,Kaban Wind Farm,275,KABANWF1,QTMW1K,QTMW
+QLD1,generation,Kareeya PS Unit 1,132,KAREEYA1,QKAH1,QKYH
+QLD1,generation,Kareeya PS Unit 2,132,KAREEYA2,QKAH2,QKYH
+QLD1,generation,Kareeya PS Unit 3,132,KAREEYA3,QKAH3,QKYH
+QLD1,generation,Kareeya PS Unit 4,132,KAREEYA4,QKAH4,QKYH
+QLD1,generation,Kennedy Energy Park Battery,132,KEPBG1,QROW3K,QROW
+QLD1,generation,Kennedy Energy Park Battery,132,KEPBL1,QROW4K,QROW
+QLD1,generation,Kennedy Energy Park Solar Farm,132,KEPSF1,QROW2K,QROW
+QLD1,generation,Kennedy Energy Park Wind Farm,132,KEPWF1,QROW1K,QROW
+QLD1,generation,Kidston Solar Farm,132,KSP1,QROG1K,QROG
+QLD1,generation,Kingaroy Solar Farm 1,66,KINGASF1,QTRS1K,QTRS
+QLD1,generation,Kogan Creek PS,275,KPP_1,QBRA4K,QWDN
+QLD1,generation,Koombooloomba,132,KAREEYA5,QKYH5,QKYH
+QLD1,generation,Lilyvale Solar Farm,33,LILYSF1,QBDR1L,QBDR
+QLD1,generation,Longreach Solar Farm,132,LRSF1,QLLV2L,QLLV
+QLD1,generation,Macintyre Wind Farm,330,MCINTYR1,QMSW1M,QMSW
+QLD1,generation,Maryrorough Solar Farm (Brigalow Solar Farm),110,MARYRSF1,QMRY2M,QMRY
+QLD1,generation,Middlemount Sun Farm,66,MIDDLSF1,QLIS2M,QLIS
+QLD1,generation,Millmerran PS Unit 1,330,MPP_1,QBCK1,QMLN
+QLD1,generation,Millmerran PS Unit 2,330,MPP_2,QBCK2,QMLN
+QLD1,generation,Moranbah Generation,11,MORANBAH,QMRL1M,QMRL
+QLD1,generation,Moranbah North PS,66,MBAHNTH,QMRN1P,QMRN
+QLD1,generation,Mount Emerald Wind farm,275,MEWF1,QWKM1M,QWKM
+QLD1,generation,Moura Solar Farm,132,MOUSF1,QMRR1M,QMRR
+QLD1,generation,Mt Stuart PS Unit 1,132,MSTUART1,QMSP1,QMSP
+QLD1,generation,Mt Stuart PS Unit 2,132,MSTUART2,QMSP2,QMSP
+QLD1,generation,Mt Stuart PS Unit 3,132,MSTUART3,QMSP3M,QMSP
+QLD1,generation,Oakey 1 Solar Farm,110,OAKEY1SF,QTKS1O,QTKS
+QLD1,generation,Oakey 2 Solar Farm,110,OAKEY2SF,QTKS2O,QTKS
+QLD1,generation,Oakey PS Unit 1,110,OAKEY1,QOKY1,QOKY
+QLD1,generation,Oakey PS Unit 2,110,OAKEY2,QOKY2,QOKY
+QLD1,generation,Oaky Creek 2,66,OAKY2,QLIL3O,QLIL
+QLD1,generation,Oaky Creek Generator,66,OAKYCREK,QLIL1,QLIL
+QLD1,generation,Rocky Point Gen (Loganlea 110kV),110,RPCG,QLGH2,QLGH
+QLD1,generation,Roma PS Unit 7 – Columboola,132,ROMA_7,QRMA7,QRMA
+QLD1,generation,Roma PS Unit 8 – Columboola,132,ROMA_8,QRMA8,QRMA
+QLD1,generation,Ross River Solar Farm,132,RRSF1,QROG3R,QROG
+QLD1,generation,Rugby Run Solar Farm,132,RUGBYR1,QMPL1R,QMPL
+QLD1,generation,Stanwell PS Load,132,STANNL1,QSTX,QSTX
+QLD1,generation,Stanwell PS Unit 1,275,STAN-1,QSTN1,QSTN
+QLD1,generation,Stanwell PS Unit 2,275,STAN-2,QSTN2,QSTN
+QLD1,generation,Stanwell PS Unit 3,275,STAN-3,QSTN3,QSTN
+QLD1,generation,Stanwell PS Unit 4,275,STAN-4,QSTN4,QSTN
+QLD1,generation,Stapylton,110,STAPYLTON1,QLGH4S,QLGH
+QLD1,generation,Sun Metals Solar Farm,132,SMCSF1,QTZS1S,QTZS
+QLD1,generation,Sunshine Coast Solar Farm,132,VALDORA1,QPWD1S,QPWD
+QLD1,generation,Susan River Solar Farm,132,SRSF1,QTBS2S,QTBS
+QLD1,generation,Swanbank E GT,275,SWAN_E,QSWE,QSWE
+QLD1,generation,Tarong North PS,275,TNPS1,QTNT,QTNT
+QLD1,generation,Tarong PS Unit 1,275,TARONG#1,QTRN1,QTRN
+QLD1,generation,Tarong PS Unit 2,275,TARONG#2,QTRN2,QTRN
+QLD1,generation,Tarong PS Unit 3,275,TARONG#3,QTRN3,QTRN
+QLD1,generation,Tarong PS Unit 4,275,TARONG#4,QTRN4,QTRN
+QLD1,generation,Ti Tree BioReactor,33,TITREE,QABM1T,QABM
+QLD1,generation,Wambo Wind Farm 1,275,WAMBOWF1,QDMW1W,QDMW
+QLD1,generation,Wandoan BESS (Generation),132,WANDBG1,QWSB1W,QWSB
+QLD1,generation,Wandoan BESS (Load) (effective prior to 4/07/2024)*,132,WANDBL1,QWSB2W,QWSB
+QLD1,generation,Wandoan South Solar Farm 1,275,WANDSF1,QWSR1W,QWSR
+QLD1,generation,Warwick Solar Farm 1,110,WARWSF1,QMRY3W,QMRY
+QLD1,generation,Warwick Solar Farm 2,110,WARWSF2,QMRY4W,QMRY
+QLD1,generation,Western Downs Green Power Hub,275,WDGPH1,QWDR1W,QWDR
+QLD1,generation,Whitsunday Solar Farm,33,WHITSF1,QSLS1W,QSLS
+QLD1,generation,Windy Hill Wind Farm,66,WHILL1,QTUL,QTUL
+QLD1,generation,Wivenhoe Generation Unit 1,275,W/HOE#1,QWIV1,QWIV
+QLD1,generation,Wivenhoe Generation Unit 2,275,W/HOE#2,QWIV2,QWIV
+QLD1,generation,Wivenhoe Pump 1,275,PUMP1,QWIP1,QWIP
+QLD1,generation,Wivenhoe Pump 2,275,PUMP2,QWIP2,QWIP
+QLD1,generation,Woolooga Solar Farm,132,WOOLGSF1,QWLS1W,QWLS
+QLD1,generation,Yabulu PS,132,YABULU,QTYP,QTYP
+QLD1,generation,Yabulu Steam Turbine (Garbutt 66kV),66,YABULU2,QGAR1,QYST
+QLD1,generation,Yarranlea Solar Farm,110,YARANSF1,QMRY1Y,QMRY
+QLD1,generation,Yarwun PS,132,YARWUN_1,QYAG1R,QYAG
+QLD1,bdu,Bouldercombe BESS (effective from 4/10/2024),132,BBATTERY1,QBCB3B,QBCB
+QLD1,bdu,Chinchilla BESS (effective from 18/10/2024),275,CHBESS1,QWDB3C,QWDB
+QLD1,bdu,Greenbank BESS,275,GREENB1,QGBB1G,QGBB
+QLD1,bdu,Tarong BESS,275,TARBESS1,QTRB1T,QTRB
+QLD1,bdu,Ulinda Park BESS,275,ULPBESS1,QWDS1U,QWDS
+QLD1,bdu,Wandoan BESS (effective from 4/07/2024),132,WANDB1,QWSB3W,QWSB
+QLD1,bdu,Western Downs ESS Stage 1,275,WDBESS1,QWDE3W,QWDE
+NSW1,load,Albury,132,,,NALB
+NSW1,load,Alexandria,33,,,NALX
+NSW1,load,Armidale,66,,,NAR1
+NSW1,load,Australian Newsprint Mill,132,,,NANM
+NSW1,load,BHP (Waratah),132,,,NWR1
+NSW1,load,Balranald,22,,,NBAL
+NSW1,load,Beaconsfield North,132,,,NBFN
+NSW1,load,Beaconsfield South,132,,,NBFS
+NSW1,load,Belmore Park,132,,,NBM1
+NSW1,load,Belmore Park 11,11,,,NBMP
+NSW1,load,Beryl,66,,,NBER
+NSW1,load,Boambee South,132,,,NWST
+NSW1,load,Boggabri East,132,,,NBGE
+NSW1,load,Boggabri North,132,,,NBGN
+NSW1,load,Brandy Hill,11,,,NBHL
+NSW1,load,Brandy Hill (Essential Energy),11,,,NBHX
+NSW1,load,Broken Hill,22,,,NBKG
+NSW1,load,Broken Hill,220,,,NBKH
+NSW1,load,Bunnerong,132,,,NBG1
+NSW1,load,Bunnerong,33,,,NBG3
+NSW1,load,Buronga,220,,,NBRG
+NSW1,load,Burrinjuck,132,,,NBU2
+NSW1,load,Campbell Street,11,,,NCBS
+NSW1,load,Campbell Street,132,,,NCS1
+NSW1,load,Canterbury,33,,,NCTB
+NSW1,load,Carlingford,132,,,NCAR
+NSW1,load,Casino,132,,,NCSN
+NSW1,load,Charmhaven,11,,,NCHM
+NSW1,load,Coffs Harbour,66,,,NCH1
+NSW1,load,Coleambally,132,,,NCLY
+NSW1,load,Cooma,66,,,NCMA
+NSW1,load,Cooma (AusNet Services),66,,,NCM2
+NSW1,load,Cowra - Dual MLF (Generation),66,,,NCW8
+NSW1,load,Cowra - Dual MLF (Load),66,,,NCW8
+NSW1,load,Cronulla,132,,,NCR1
+NSW1,load,Dapto (Endeavour Energy),132,,,NDT1
+NSW1,load,Dapto (Essential Energy),132,,,NDT2
+NSW1,load,Darlington Point,132,,,NDNT
+NSW1,load,Deniliquin,66,,,NDN7
+NSW1,load,Dorrigo,132,,,NDOR
+NSW1,load,Dunoon,132,,,NDUN
+NSW1,load,Finley,66,,,NFNY
+NSW1,load,Finley - Dual MLF (Generation),132,,,NFN2
+NSW1,load,Finley - Dual MLF (Load),132,,,NFN2
+NSW1,load,Forbes,66,,,NFB2
+NSW1,load,Gadara,132,,,NGAD
+NSW1,load,Glen Innes,66,,,NGLN
+NSW1,load,Gosford,33,,,NGSF
+NSW1,load,Gosford,66,,,NGF3
+NSW1,load,Grafton East 132,132,,,NGFT
+NSW1,load,Green Square,11,,,NGSQ
+NSW1,load,Griffith,33,,,NGRF
+NSW1,load,Gunnedah,66,,,NGN2
+NSW1,load,Gwawley Bay,132,,,NGB1
+NSW1,load,Haymarket,132,,,NHYM
+NSW1,load,Heron's Creek,132,,,NHNC
+NSW1,load,Holroyd,132,,,NHLD
+NSW1,load,Holroyd (Ausgrid),132,,,NHLX
+NSW1,load,Homebush Bay,11,,,NHBB
+NSW1,load,Hurstville North,11,,,NHVN
+NSW1,load,Ilford,132,,,NLFD
+NSW1,load,Ingleburn,66,,,NING
+NSW1,load,Inverell,66,,,NNVL
+NSW1,load,Kemps Creek,330,,,NKCK
+NSW1,load,Kempsey,33,,,NKS3
+NSW1,load,Kempsey,66,,,NKS2
+NSW1,load,Kogarah,11,,,NKOG
+NSW1,load,Koolkhan,66,,,NKL6
+NSW1,load,Kurnell,132,,,NKN1
+NSW1,load,Kurnell,11,,,NKNL
+NSW1,load,Lake Munmorah,132,,,NMUN
+NSW1,load,Lane Cove,132,,,NLCV
+NSW1,load,Liddell,33,,,NLD3
+NSW1,load,Lismore,132,,,NLS2
+NSW1,load,Liverpool,132,,,NLP1
+NSW1,load,Macarthur,132,,,NMC1
+NSW1,load,Macarthur,66,,,NMC2
+NSW1,load,Macksville,132,,,NMCV
+NSW1,load,Macquarie Park,11,,,NMQP
+NSW1,load,Macquarie Park,33,,,NMQS
+NSW1,load,Manildra,132,,,NMLD
+NSW1,load,Marrickville,11,,,NMKV
+NSW1,load,Marulan (Endeavour Energy),132,,,NMR1
+NSW1,load,Marulan (Essential Energy),132,,,NMR2
+NSW1,load,Mason Park,132,,,NMPK
+NSW1,load,Meadowbank,11,,,NMBK
+NSW1,load,Molong,132,,,NMOL
+NSW1,load,Moree,66,,,NMRE
+NSW1,load,Morven,132,,,NMVN
+NSW1,load,Mt Piper,66,,,NMP6
+NSW1,load,Mudgee,132,,,NMDG
+NSW1,load,Mullumbimby,11,,,NML1
+NSW1,load,Mullumbimby,132,,,NMLB
+NSW1,load,Munmorah STS 33,33,,,NMU3
+NSW1,load,Munyang,11,,,NMY1
+NSW1,load,Munyang,33,,,NMYG
+NSW1,load,Murrumbateman,132,,,NMBM
+NSW1,load,Murrumburrah,66,,,NMRU
+NSW1,load,Muswellbrook,132,,,NMRK
+NSW1,load,Nambucca Heads,132,,,NNAM
+NSW1,load,Narrabri,66,,,NNB2
+NSW1,load,Newcastle,132,,,NNEW
+NSW1,load,Newcastle (Essential Energy),132,,,NNEX
+NSW1,load,Orange,66,,,NRGE
+NSW1,load,Orange North,132,,,NONO
+NSW1,load,Ourimbah,33,,,NORB
+NSW1,load,Ourimbah,66,,,NOR6
+NSW1,load,Ourimbah,132,,,NOR1
+NSW1,load,Panorama,66,,,NPMA
+NSW1,load,Parkes,132,,,NPKS
+NSW1,load,Parkes,66,,,NPK6
+NSW1,load,Peakhurst,33,,,NPHT
+NSW1,load,Potts Hill 11,11,,,NPHL
+NSW1,load,Potts Hill 132,132,,,NPO1
+NSW1,load,Pt Macquarie,33,,,NPMQ
+NSW1,load,Queanbeyan 132,132,,,NQBY
+NSW1,load,Raleigh,132,,,NRAL
+NSW1,load,Ravine,330,,,NRVN
+NSW1,load,Regentville,132,,,NRGV
+NSW1,load,Riverina 415V,0.42,,,NRVA
+NSW1,load,Rockdale (Ausgrid),11,,,NRKD
+NSW1,load,Rookwood Road,132,,,NRWR
+NSW1,load,Rose Bay,11,,,NRSB
+NSW1,load,Snowy Adit,132,,,NSAD
+NSW1,load,Somersby,11,,,NSMB
+NSW1,load,St Peters,11,,,NSPT
+NSW1,load,Strathfield South,11,,,NSFS
+NSW1,load,Stroud,132,,,NSRD
+NSW1,load,Sydney East,132,,,NSE2
+NSW1,load,Sydney North (Ausgrid),132,,,NSN1
+NSW1,load,Sydney North (Endeavour Energy),132,,,NSN2
+NSW1,load,Sydney South,132,,,NSYS
+NSW1,load,Sydney West (Ausgrid),132,,,NSW1
+NSW1,load,Sydney West (Endeavour Energy),132,,,NSW2
+NSW1,load,Tamworth,66,,,NTA2
+NSW1,load,Taree (Essential Energy),132,,,NTR2
+NSW1,load,Tenterfield,132,,,NTTF
+NSW1,load,Terranora,110,,,NTNR
+NSW1,load,Tomago,330,,,NTMG
+NSW1,load,Tomago (Ausgrid),132,,,NTME
+NSW1,load,Tomago (Essential Energy),132,,,NTMC
+NSW1,load,Top Ryde,11,,,NTPR
+NSW1,load,Tuggerah,132,,,NTG3
+NSW1,load,Tumut,66,,,NTU2
+NSW1,load,Tumut 66 (AusNet DNSP),66,,,NTUX
+NSW1,load,Upper Tumut 11kV (Essential Energy),11,,,NUT4
+NSW1,load,Vales Pt.,132,,,NVP1
+NSW1,load,Vineyard,132,,,NVYD
+NSW1,load,Wagga,66,,,NWG2
+NSW1,load,Wagga North,132,,,NWGN
+NSW1,load,Wagga North,66,,,NWG6
+NSW1,load,Wallerawang (Endeavour Energy),132,,,NWW6
+NSW1,load,Wallerawang (Essential Energy),132,,,NWW5
+NSW1,load,Wallerawang 330 PS Load,330,,,NWWP
+NSW1,load,Wallerawang 66,66,,,NWW7
+NSW1,load,Wallerawang 66 (Essential Energy),66,,,NWW4
+NSW1,load,Waverley,11,,,NWAV
+NSW1,load,Wellington,132,,,NWL8
+NSW1,load,West Gosford,11,,,NGWF
+NSW1,load,Williamsdale (Essential Energy) (Bogong),132,,,NWD1
+NSW1,load,Wyong,11,,,NWYG
+NSW1,load,Yanco,33,,,NYA3
+NSW1,load,Yass,66,,,NYS6
+NSW1,load,Yass,132,,,NYS1
+NSW1,generation,Appin Power Station,66,APPIN,NAPP1A,NAPP
+NSW1,generation,Avonlie Solar Farm,132,AVLSF1,NNRN1A,NNRN
+NSW1,generation,Bango 973 Wind Farm,132,BANGOWF1,NBA21B,NBA2
+NSW1,generation,Bango 999 Wind Farm,132,BANGOWF2,NBB21B,NBB2
+NSW1,generation,Bayswater PS Unit 1,330,BW01,NBAY1,NBAY
+NSW1,generation,Bayswater PS Unit 2,330,BW02,NBAY2,NBAY
+NSW1,generation,Bayswater PS Unit 3,500,BW03,NBAY3,NBYW
+NSW1,generation,Bayswater PS Unit 4,500,BW04,NBAY4,NBYW
+NSW1,generation,Beryl Solar Farm,66,BERYLSF1,NBES1B,NBES
+NSW1,generation,Blowering,132,BLOWERNG,NBLW8,NBLW
+NSW1,generation,Boco Rock Wind Farm,132,BOCORWF1,NCMA3B,NBCO
+NSW1,generation,Bodangora Wind Farm,132,BODWF1,NBOD1B,NBOD
+NSW1,generation,Bomen Solar Farm,132,BOMENSF1,NWGS1B,NWGS
+NSW1,generation,Broadwater PS,132,BWTR1,NLS21B,NLS2
+NSW1,generation,Broken Hill BESS (Generation) (effective prior to 4/07/2024)*,22,BHBG1,NBKB1B,NBKB
+NSW1,generation,Broken Hill BESS (Load) (effective prior to 4/07/2024)*,22,BHBL1,NBKB2B,NBKB
+NSW1,generation,Broken Hill GT 1,22,GB01,NBKG1,NBKG
+NSW1,generation,Broken Hill Solar Farm,22,BROKENH1,NBK11B,NBK1
+NSW1,generation,Brown Mountain,66,BROWNMT,NCMA1,NCMA
+NSW1,generation,Burrendong Hydro PS,132,BDONGHYD,NWL81B,NWL8
+NSW1,generation,Burrinjuck PS,132,BURRIN,NBUK,NBUK
+NSW1,generation,Campbelltown WSLC,66,WESTCBT1,NING1C,NING
+NSW1,generation,Capital Battery (Generation) (effective prior to 12/09/2024)*,132,CAPBES1G,NQBC1C,NQBC
+NSW1,generation,Capital Battery (Load) (effective prior to 12/09/2024)*,132,CAPBES1L,NQBC2C,NQBC
+NSW1,generation,Capital Wind Farm,330,CAPTL_WF,NCWF1R,NCWF
+NSW1,generation,Coleambally Solar Farm,132,COLEASF1,NCLS1C,NCLS
+NSW1,generation,Collector Wind Farm,330,COLWF01,NCLW1C,NCLW
+NSW1,generation,Colongra PS Unit 1,330,CG1,NCLG1D,NCLG
+NSW1,generation,Colongra PS Unit 2,330,CG2,NCLG2D,NCLG
+NSW1,generation,Colongra PS Unit 3,330,CG3,NCLG3D,NCLG
+NSW1,generation,Colongra PS Unit 4,330,CG4,NCLG4D,NCLG
+NSW1,generation,Condong PS,110,CONDONG1,NTNR1C,NTNR
+NSW1,generation,Copeton Hydro PS,66,COPTNHYD,NNVL1C,NNVL
+NSW1,generation,Corowa Solar Farm,132,CRWASF1,NAL11C,NAL1
+NSW1,generation,Crookwell 2 Wind Farm,330,CROOKWF2,NCKW1C,NCKW
+NSW1,generation,Crudine Ridge Wind Farm,132,CRURWF1,NCDS1C,NCDS
+NSW1,generation,Culcairn Solar Farm,330,CUSF1,NCRN1C,NCRN
+NSW1,generation,Cullerin Range Wind Farm,132,CULLRGWF,NYS11C,NYS1
+NSW1,generation,Darlington Point ESS (Generation) (effective prior to 18/07/2024)*,33,DPNTBG1,NRDP1D,NRDP
+NSW1,generation,Darlington Point ESS (Load) (effective prior to 18/07/2024)*,33,DPNTBL1,NRDP2D,NRDP
+NSW1,generation,Darlington Point Solar Farm,132,DARLSF1,NDNS1D,NDNS
+NSW1,generation,Eastern Creek,132,EASTCRK,NSW21,NSW2
+NSW1,generation,Eastern Creek 2,132,EASTCRK2,NSW23L,NSW2
+NSW1,generation,Eraring 330 BS UN (GT),330,ERGT01,NEP35B,NEP3
+NSW1,generation,Eraring 330 PS Unit 1,330,ER01,NEPS1,NEP3
+NSW1,generation,Eraring 330 PS Unit 2,330,ER02,NEPS2,NEP3
+NSW1,generation,Eraring 500 PS Unit 3,500,ER03,NEPS3,NEPS
+NSW1,generation,Eraring 500 PS Unit 4,500,ER04,NEPS4,NEPS
+NSW1,generation,Eraring PS Load,132,ERNL1,NEPSL,NNEW
+NSW1,generation,Finley Solar Farm,132,FINLYSF1,NFNS1F,NFNS
+NSW1,generation,Flyers Creek Wind Farm,132,FLYCRKWF,NONF1F,NONF
+NSW1,generation,Glenbawn Hydro PS,132,GLBWNHYD,NMRK2G,NMRK
+NSW1,generation,Glenn Innes (Pindari PS),66,PINDARI,NGLN1,NGLN
+NSW1,generation,Glennies Creek PS,132,GLENNCRK,NMRK3T,NMRK
+NSW1,generation,Goonumbla Solar Farm,66,GOONSF1,NPG12G,NPG1
+NSW1,generation,Grange Avenue,132,GRANGEAV,NVYD1,NVYD
+NSW1,generation,Griffith Solar Farm,33,GRIFSF1,NGG11G,NGG1
+NSW1,generation,Gullen Range 1 Wind Farm,330,GULLRWF1,NGUR1G,NGUR
+NSW1,generation,Gullen Range 2 Wind Farm,330,GULLRWF2,NGUR3G,NGUR
+NSW1,generation,Gullen Range Solar Farm,330,GULLRSF1,NGUR2G,NGUR
+NSW1,generation,Gunnedah Solar Farm,132,GNNDHSF1,NGNE1G,NGNE
+NSW1,generation,Gunning Wind Farm,132,GUNNING1,NYS12A,NYS1
+NSW1,generation,Guthega,132,GUTHEGA,NGUT8,NGUT
+NSW1,generation,Guthega Auxiliary Supply,11,GUTHNL1,NMY11,NMY1
+NSW1,generation,Hillston Solar Farm,132,HILLSTN1,NDNH1H,NDNH
+NSW1,generation,Hume (New South Wales Share),132,HUMENSW,NHUM,NHUM
+NSW1,generation,Hunter Economic Zone,132,HEZ1,NNEE1H,NNEE
+NSW1,generation,Hunter PS 1,132,HUNTER1,NNCP1H,NNCP
+NSW1,generation,Hunter PS 2,132,HUNTER2,NNCP2H,NNCP
+NSW1,generation,Jemalong Solar Farm,66,JEMALNG1,NFBS1J,NFBS
+NSW1,generation,Jindabyne Generator,66,JNDABNE1,NCMA2,NCMA
+NSW1,generation,Jounama PS,66,JOUNAMA1,NTU21J,NTU2
+NSW1,generation,Junee Solar Farm,132,JUNEESF1,NWGJ1J,NWGJ
+NSW1,generation,Kangaroo Valley (Shoalhaven) Pumps – Dual MLF (Load),330,SHPUMP,NSHP1,NSHN
+NSW1,generation,Kangaroo Valley – Bendeela (Shoalhaven) – Dual MLF,330,SHGEN,NSHL,NSHN
+NSW1,generation,Keepit,66,KEEPIT,NKPT,NKPT
+NSW1,generation,Liddell 330 PS Load,330,LIDDNL1,NLDPL,NLDP
+NSW1,generation,Limondale Solar Farm 1,220,LIMOSF11,NBSF1L,NBSF
+NSW1,generation,Limondale Solar Farm 2,22,LIMOSF21,NBL21L,NBL2
+NSW1,generation,Liverpool 132 (Jacks Gully),132,JACKSGUL,NLP11,NMC1
+NSW1,generation,Lower Tumut Pipeline Auxiliary,66,TUMT3NL3,NTU2L3,NTU2
+NSW1,generation,Lower Tumut Pumps – Dual MLF (Load),330,SNOWYP,NLTS3,NLTS
+NSW1,generation,Lower Tumut T2 Auxiliary,66,TUMT3NL1,NTU2L1,NTU2
+NSW1,generation,Lower Tumut T4 Auxiliary,66,TUMT3NL2,NTU2L2,NTU2
+NSW1,generation,Lower Tumut – Dual MLF (Generation),330,TUMUT3,NLTS8,NLTS
+NSW1,generation,Lucas Heights II Power Plant,132,LUCASHGT,NSYS2G,NSYS
+NSW1,generation,Lucas Heights Stage 2 Power Station,132,LUCAS2S2,NSYS1,NSYS
+NSW1,generation,Manildra Solar Farm,132,MANSLR1,NMLS1M,NMLS
+NSW1,generation,Metz Solar Farm,132,METZSF1,NMTZ1M,NMTZ
+NSW1,generation,Molong Solar Farm,66,MOLNGSF1,NMOS1M,NMOS
+NSW1,generation,Moree Solar Farm,66,MOREESF1,NMR41M,NMR4
+NSW1,generation,Mt Piper PS Load,330,MPNL1,NMPPL,NMTP
+NSW1,generation,Mt Piper PS Unit 1,330,MP1,NMTP1,NMTP
+NSW1,generation,Mt Piper PS Unit 2,330,MP2,NMTP2,NMTP
+NSW1,generation,Narromine Solar Farm,132,NASF1,NWLS1N,NWLS
+NSW1,generation,Nevertire Solar Farm,132,NEVERSF1,NWLS3N,NWLS
+NSW1,generation,New England Solar Farm 1,330,NEWENSF1,NURR1N,NURR
+NSW1,generation,New England Solar Farm 2,330,NEWENSF2,NURR2N,NURR
+NSW1,generation,Nyngan Solar Farm,132,NYNGAN1,NWL82N,NWL8
+NSW1,generation,Parkes Solar Farm,66,PARSF1,NPG11P,NPG1
+NSW1,generation,Queanbeyan BESS (Generation) (effective prior to 9/08/2024)*,66,QBYNBG1,NQBB1Q,NQBB
+NSW1,generation,Queanbeyan BESS (Load) (effective prior to 9/08/2024)*,66,QBYNBL1,NQBB2Q,NQBB
+NSW1,generation,Riverina ESS 1 (Generation) (effective prior to 10/10/2024*,33,RESS1G,NRBB1R,NRBB
+NSW1,generation,Riverina ESS 1 (Load) (effective prior to 10/10/2024)*,33,RESS1L,NRBB2R,NRBB
+NSW1,generation,Riverina ESS 2 (Generation) (effective prior to 18/07/2024)*,33,RIVNBG2,NRB21R,NRB2
+NSW1,generation,Riverina ESS 2 (Load) (effective prior to 18/07/2024)*,33,RIVNBL2,NRB22R,NRB2
+NSW1,generation,Rye Park Wind Farm,330,RYEPARK1,NRPK1R,NRPK
+NSW1,generation,Sapphire Wind Farm,330,SAPHWF1,NSAP1S,NSAP
+NSW1,generation,Sebastopol Solar Farm,132,SEBSF1,NWGJ2S,NWGJ
+NSW1,generation,Silverton Wind Farm,220,STWF1,NBKW1S,NBKW
+NSW1,generation,Sithe (Holroyd Generation),132,SITHE01,NSYW1,NHD2
+NSW1,generation,South Keswick Solar Farm,132,SKSF1,NWLS2S,NWLS
+NSW1,generation,St George Leagues Club,33,STGEORG1,NPHT1E,NPHT
+NSW1,generation,Stubbo Solar Farm 1,330,STUBSF1,NSTB1S,NSTB
+NSW1,generation,Stubbo Solar farm 2,330,STUBSF2,NSTU1S,NSTU
+NSW1,generation,Sunraysia Solar farm,220,SUNRSF1,NBSF2S,NBSF
+NSW1,generation,Suntop Solar Farm,132,SUNTPSF1,NWLW1S,NWLW
+NSW1,generation,Tahmoor PS,132,TAHMOOR1,NLP12T,NLP1
+NSW1,generation,Tallawarra B PS,132,TALWB1,NDTB1T,NDTB
+NSW1,generation,Tallawarra PS,132,TALWA1,NDT13T,NTWA
+NSW1,generation,Taralga Wind Farm,132,TARALGA1,NMR22T,NMR2
+NSW1,generation,The Drop Power Station,66,THEDROP1,NFNY1D,NFNY
+NSW1,generation,Tower Power Plant,132,TOWER,NLP11T,NLP1
+NSW1,generation,Upper Tumut,330,UPPTUMUT,NUTS8,NUTS
+NSW1,generation,Uranquinty PS Unit 11,132,URANQ11,NURQ1U,NURQ
+NSW1,generation,Uranquinty PS Unit 12,132,URANQ12,NURQ2U,NURQ
+NSW1,generation,Uranquinty PS Unit 13,132,URANQ13,NURQ3U,NURQ
+NSW1,generation,Uranquinty PS Unit 14,132,URANQ14,NURQ4U,NURQ
+NSW1,generation,Vales Point 330 PS Load,330,VPNL1,NVPPL,NVPP
+NSW1,generation,Vales Point 330 PS Unit 5,330,VP5,NVPP5,NVPP
+NSW1,generation,Vales Point 330 PS Unit 6,330,VP6,NVPP6,NVPP
+NSW1,generation,Wagga North Solar Farm,66,WAGGNSF1,NWGG1W,NWGG
+NSW1,generation,Walla Walla Solar Farm 1 (effective from 10/09/2024),330,WLWLSF1,NWLA1W,NWLA
+NSW1,generation,Walla Walla Solar Farm 2 (effective from 10/09/2024),330,WLWLSF2,NWL21W,NWL2
+NSW1,generation,Wallgrove BESS (Generation) (effective prior to 26/09/2024)*,132,WALGRVG1,NSWB1W,NSWG
+NSW1,generation,Wallgrove BESS (Load) (effective prior to 26/09/2024)*,132,WALGRVL1,NSWB2W,NSWB
+NSW1,generation,Wellington Solar Farm,132,WELLSF1,NWLS4W,NWLS
+NSW1,generation,West Wyalong Solar Farm,132,WSTWYSF1,NWGJ3W,NWGJ
+NSW1,generation,Wests Illawarra Leagues Club,132,WESTILL1,NDT14E,NDT1
+NSW1,generation,White Rock Solar Farm,132,WRSF1,NWRK2W,NWRK
+NSW1,generation,White Rock Wind Farm,132,WRWF1,NWRK1W,NWRK
+NSW1,generation,Wilga Park A,66,WILGAPK,NNB21W,NNB2
+NSW1,generation,Wilga Park B,66,WILGB01,NNB22W,NNB2
+NSW1,generation,Wollar Solar Farm 1,330,WOLARSF1,NWOW1W,NWOW
+NSW1,generation,Woodlawn Bioreactor,132,WDLNGN01,NMR21W,NMR2
+NSW1,generation,Woodlawn Wind Farm,330,WOODLWN1,NCWF2W,NCWF
+NSW1,generation,Wyalong Solar Farm,132,WYASF1,NWGJ4W,NWGJ
+NSW1,generation,Wyangala A PS - Dual MLF (Generation),66,WYANGALA,NCW81A,NCW8
+NSW1,generation,Wyangala A PS - Dual MLF (Load),66,WYANGALA,NCW81A,NCW8
+NSW1,generation,Wyangala B PS - Dual MLF (Generation),66,WYANGALB,NCW82B,NCW8
+NSW1,generation,Wyangala B PS - Dual MLF (Load),66,WYANGALB,NCW82B,NCW8
+NSW1,bdu,Broken Hill BESS (effective from 4/07/2024),22,BHB1,NBKB3B,NBKB
+NSW1,bdu,Capital BESS (effective from 12/09/2024),132,CAPBES1,NQBC3C,NQBC
+NSW1,bdu,Darlington Point BESS (effective from 1//07/2024),33,DPNTB1,NRDP3D,NRDP
+NSW1,bdu,Eraring BESS 1,330,ERB01,NERB1E,NERB
+NSW1,bdu,Queanbeyan BESS (effective from 9/08/2024),66,QBYNB1,NQBB3Q,NQBB
+NSW1,bdu,Riverina 1 BESS (effective from 10/10/2024),33,RESS1,NRBB3R,NRBB
+NSW1,bdu,Riverina 2 BESS (effective from 18/07/2024),33,RIVNB2,NRB23R,NRB2
+NSW1,bdu,Wallgrove BESS (effective from 26/09/2024),132,WALGRV1,NSWB3W,NSWB
+VIC1,load,Altona,66,,,VATS
+VIC1,load,BHP Western Port,220,,,VJLA
+VIC1,load,Ballarat,66,,,VBAT
+VIC1,load,Bendigo,22,,,VBE2
+VIC1,load,Bendigo,66,,,VBE6
+VIC1,load,Brooklyn (Jemena),22,,,VBL2
+VIC1,load,Brooklyn (Jemena),66,,,VBL6
+VIC1,load,Brooklyn (Powercor),22,,,VBL3
+VIC1,load,Brooklyn (Powercor),66,,,VBL7
+VIC1,load,Brunswick (CitiPower),22,,,VBT2
+VIC1,load,Brunswick (Jemena),22,,,VBTS
+VIC1,load,Brunswick 66 (CitiPower),66,,,VBT6
+VIC1,load,Cranbourne,220,,,VCB2
+VIC1,load,Cranbourne (AusNet Services),66,,,VCBT
+VIC1,load,Cranbourne (United Energy),66,,,VCB5
+VIC1,load,Deer Park,66,,,VDPT
+VIC1,load,East Rowville (AusNet Services),66,,,VER2
+VIC1,load,East Rowville (United Energy),66,,,VERT
+VIC1,load,Fishermens Bend (CitiPower),66,,,VFBT
+VIC1,load,Fishermens Bend (Powercor),66,,,VFB2
+VIC1,load,Fosterville,220,,,VFVT
+VIC1,load,Geelong,66,,,VGT6
+VIC1,load,Glenrowan,66,,,VGNT
+VIC1,load,Heatherton,66,,,VHTS
+VIC1,load,Heywood,22,,,VHY2
+VIC1,load,Horsham,66,,,VHOT
+VIC1,load,Keilor (Jemena),66,,,VKT2
+VIC1,load,Keilor (Powercor),66,,,VKTS
+VIC1,load,Kerang,22,,,VKG2
+VIC1,load,Kerang,66,,,VKG6
+VIC1,load,Khancoban,330,,,NKHN
+VIC1,load,Loy Yang Substation,66,,,VLY6
+VIC1,load,Malvern,22,,,VMT2
+VIC1,load,Malvern,66,,,VMT6
+VIC1,load,Malvern (CitiPower),66,,,VMT7
+VIC1,load,Morwell PS (G4&5),11,,,VMWP
+VIC1,load,Morwell Power Station Units 1 to 3,66,,,VMWG
+VIC1,load,Morwell TS,66,,,VMWT
+VIC1,load,Mt Beauty,66,,,VMBT
+VIC1,load,Portland,500,,,VAPD
+VIC1,load,Red Cliffs,22,,,VRC2
+VIC1,load,Red Cliffs,66,,,VRC6
+VIC1,load,Red Cliffs (Essential Energy),66,,,VRCA
+VIC1,load,Richmond,22,,,VRT2
+VIC1,load,Richmond (CitiPower),66,,,VRT7
+VIC1,load,Richmond (United Energy),66,,,VRT6
+VIC1,load,Ringwood (AusNet Services),22,,,VRW3
+VIC1,load,Ringwood (AusNet Services),66,,,VRW7
+VIC1,load,Ringwood (United Energy),22,,,VRW2
+VIC1,load,Ringwood (United Energy),66,,,VRW6
+VIC1,load,Shepparton,66,,,VSHT
+VIC1,load,South Morang (AusNet Services),66,,,VSMT
+VIC1,load,South Morang (Jemena),66,,,VSM6
+VIC1,load,Springvale (CitiPower),66,,,VSVT
+VIC1,load,Springvale (United Energy),66,,,VSV2
+VIC1,load,Templestowe (AusNet Services),66,,,VTS3
+VIC1,load,Templestowe (CitiPower),66,,,VTS2
+VIC1,load,Templestowe (Jemena),66,,,VTST
+VIC1,load,Templestowe (United Energy),66,,,VTS4
+VIC1,load,Terang,66,,,VTGT
+VIC1,load,Thomastown (AusNet Services),66,,,VTT2
+VIC1,load,Thomastown (Jemena),66,,,VTTS
+VIC1,load,Tyabb,66,,,VTBT
+VIC1,load,Wemen 66 (Essential Energy),66,,,VWEA
+VIC1,load,Wemen TS,66,,,VWET
+VIC1,load,West Melbourne,22,,,VWM2
+VIC1,load,West Melbourne (CitiPower),66,,,VWM7
+VIC1,load,West Melbourne (Jemena),66,,,VWM6
+VIC1,load,Wodonga,22,,,VWO2
+VIC1,load,Wodonga,66,,,VWO6
+VIC1,load,Yallourn,11,,,VYP1
+VIC1,generation,Ararat Wind Farm,220,ARWF1,VART1A,VART
+VIC1,generation,Bairnsdale Power Station,66,BDL01,VMWT2,VBDL
+VIC1,generation,Bairnsdale Power Station Generator Unit 2,66,BDL02,VMWT3,VBDL
+VIC1,generation,Bald Hills Wind Farm,66,BALDHWF1,VMWT9B,VMWT
+VIC1,generation,Ballarat BESS (Generation) (effective prior to 18/07/2024) *,22,BALBG1,VBA21B,VBA2
+VIC1,generation,Ballarat BESS (Load) (effective prior to 18/07/2024)*,22,BALBL1,VBA22B,VBA2
+VIC1,generation,Ballarat Health Services,66,BBASEHOS,VBAT1H,VBAT
+VIC1,generation,Banimboola,220,BAPS,VDPS2,VDPS
+VIC1,generation,Bannerton Solar Farm,66,BANN1,VWES1B,VWES
+VIC1,generation,Basslink (Loy Yang Power Station Switchyard) Tasmania,500,BLNKVIC,VLYP13,VTBL
+VIC1,generation,Basslink (Loy Yang Power Station Switchyard) Victoria to,500,BLNKVIC,VLYP13,VTBL
+VIC1,generation,Berrybank Wind Farm,220,BRYB1WF1,VBBT1B,VBBT
+VIC1,generation,Berrybank Wind Farm 2,220,BRYB2WF2,VBBT2B,VBBT
+VIC1,generation,Broadmeadows Power Plant,66,BROADMDW,VTTS2B,VTTS
+VIC1,generation,Brooklyn Landfill & Recycling Facility,66,BROOKLYN,VBL61,VBL6
+VIC1,generation,Bulgana BESS (Generation) (effective prior to 13/09/2024) *,220,BULBESG1,VBGT2B,VBGT
+VIC1,generation,Bulgana BESS (Load) (effective prior to 13/09/2024)*,220,BULBESL1,VBGT3B,VBGT
+VIC1,generation,Bulgana Green Power Hub,220,BULGANA1,VBGT1B,VBGT
+VIC1,generation,Challicum Hills Wind Farm,66,CHALLHWF,VHOT1,VBAT
+VIC1,generation,Chepstowe Wind Farm,66,CHPSTWF1,VBAT3C,VBAT
+VIC1,generation,Cherry Tree Wind Farm,66,CHYTWF1,VSM71C,VSM7
+VIC1,generation,Clayton Landfill Gas Power Station,66,CLAYTON,VSV21B,VSV2
+VIC1,generation,Clover PS,66,CLOVER,VMBT1,VMBT
+VIC1,generation,Codrington Wind Farm,66,CODRNGTON,VTGT2C,VTGT
+VIC1,generation,Cohuna Solar Farm,66,COHUNSF1,VKGS2C,VKGS
+VIC1,generation,Coonooer Bridge Wind Farm,66,CBWF1,VBE61C,VBE6
+VIC1,generation,Corio LFG PS,66,CORIO1,VGT61C,VGT6
+VIC1,generation,Crowlands Wind Farm,220,CROWLWF1,VCWL1C,VCWL
+VIC1,generation,Dartmouth PS,220,DARTM1,VDPS,VDPS
+VIC1,generation,Diapur Wind Farm,66,DIAPURWF1,VHOG2D,VHOG
+VIC1,generation,Dundonnell Wind Farm 1,500,DUNDWF1,VM051D,VM05
+VIC1,generation,Dundonnell Wind Farm 2,500,DUNDWF2,VM052D,VM05
+VIC1,generation,Dundonnell Wind Farm 3,500,DUNDWF3,VM053D,VM05
+VIC1,generation,Eildon Hydro PS,66,EILDON3,VTT22E,VSMT
+VIC1,generation,Eildon PS Unit 1,220,EILDON1,VEPS1,VEPS
+VIC1,generation,Eildon PS Unit 2,220,EILDON2,VEPS2,VEPS
+VIC1,generation,Elaine Wind Farm,220,ELAINWF1,VELT3E,VELT
+VIC1,generation,Ferguson North Wind Farm,66,FNWF1,VTGT6F,VTGT
+VIC1,generation,Ferguson South Wind Farm,66,FSWF1,VTGT7F,VTGT
+VIC1,generation,Gannawarra BESS (Generation) (effective prior to 18/07/2024)*,66,GANNBG1,VKGB1G,VKGB
+VIC1,generation,Gannawarra BESS (Load) (effective prior to 18/07/2024)*,66,GANNBL1,VKGB2G,VKGL
+VIC1,generation,Gannawarra Solar Farm,66,GANNSF1,VKGS1G,VKGS
+VIC1,generation,Girgarre Solar Farm,66,GIRGSF,VSHS2G,VSHS
+VIC1,generation,Glenmaggie Hydro PS,66,GLENMAG1,VMWT8G,VMWT
+VIC1,generation,Glenrowan Solar Farm,220,GLENSF1,VGN21G,VGN2
+VIC1,generation,Glenrowan West Sun Farm,66,GLRWNSF1,VGNS1G,VGNS
+VIC1,generation,Golden Plains Wind Farm 1,220,GPWFEST1,VGPT1G,VGPT
+VIC1,generation,Golden Plains Wind Farm 2,220,GPWFEST2,VGPT2G,VGPT
+VIC1,generation,Golden Plains Wind Farm 3,220,GPWFEST3,VGPT3G,VGPT
+VIC1,generation,Golden Plains Wind Farm Aux,220,GPWFEL1,VGPT4G,VGPT
+VIC1,generation,Hallam Mini Hydro,66,HLMSEW01,VER21H,VCBT
+VIC1,generation,Hallam Road Renewable Energy Facility,66,HALAMRD1,VER22L,VER2
+VIC1,generation,Hazelwood BESS (Generation) (effective prior to 15/08/2024) *,220,HBESSG1,VHW21H,VHW2
+VIC1,generation,Hazelwood BESS (Load) (effective prior to 15/08/2024) *,220,HBESSL1,VHW22H,VHW2
+VIC1,generation,Hepburn Community Wind Farm,66,HEPWIND1,VBAT2L,VBAT
+VIC1,generation,Hume (Victorian Share),66,HUMEV,VHUM,VHUM
+VIC1,generation,Jeeralang A PS Unit 1,220,JLA01,VJLGA1,VJLG
+VIC1,generation,Jeeralang A PS Unit 2,220,JLA02,VJLGA2,VJLG
+VIC1,generation,Jeeralang A PS Unit 3,220,JLA03,VJLGA3,VJLG
+VIC1,generation,Jeeralang A PS Unit 4,220,JLA04,VJLGA4,VJLG
+VIC1,generation,Jeeralang B PS Unit 1,220,JLB01,VJLGB1,VJLG
+VIC1,generation,Jeeralang B PS Unit 2,220,JLB02,VJLGB2,VJLG
+VIC1,generation,Jeeralang B PS Unit 3,220,JLB03,VJLGB3,VJLG
+VIC1,generation,Jindabyne pump at Guthega,132,SNOWYGJP,NGJP,NGJP
+VIC1,generation,Karadoc Solar Farm,66,KARSF1,VRCS1K,VRCS
+VIC1,generation,Kerang Solar Plant,22,KERNGSP1,VKGP1K,VKGP
+VIC1,generation,Kiamal Solar Farm,220,KIAMSF1,VKMT1K,VKMT
+VIC1,generation,Kiata Wind Farm,66,KIATAWF1,VHOG1K,VHOG
+VIC1,generation,Laverton PS (LNGS1),220,LNGS1,VAT21L,VAT2
+VIC1,generation,Laverton PS (LNGS2),220,LNGS2,VAT22L,VAT2
+VIC1,generation,Longford,66,LONGFORD,VMWT6,VMWT
+VIC1,generation,Loy Yang A PS Load,500,LYNL1,VLYPL,VLYP
+VIC1,generation,Loy Yang A PS Unit 1,500,LYA1,VLYP1,VLYP
+VIC1,generation,Loy Yang A PS Unit 2,500,LYA2,VLYP2,VLYP
+VIC1,generation,Loy Yang A PS Unit 3,500,LYA3,VLYP3,VLYP
+VIC1,generation,Loy Yang A PS Unit 4,500,LYA4,VLYP4,VLYP
+VIC1,generation,Loy Yang B PS Unit 1,500,LOYYB1,VLYP5,VLYP
+VIC1,generation,Loy Yang B PS Unit 2,500,LOYYB2,VLYP6,VLYP
+VIC1,generation,MacArthur Wind Farm,500,MACARTH1,VTRT1M,VTRT
+VIC1,generation,Maroona Wind Farm,66,MAROOWF1,VBAT5M,VBAT
+VIC1,generation,McKay Creek / Bogong PS,220,MCKAY1,VMKP1,VT14
+VIC1,generation,Mokoan Solar Farm 1,66,MOKOSF1,VGN61M,VGN6
+VIC1,generation,Moorabool Wind Farm,220,MOORAWF1,VELT2M,VELT
+VIC1,generation,Mortlake South Wind Farm,220,MRTLSWF1,VTG21M,VTG2
+VIC1,generation,Mortlake Unit 1,500,MORTLK11,VM0P1O,VM0P
+VIC1,generation,Mortlake Unit 2,500,MORTLK12,VM0P2O,VM0P
+VIC1,generation,Mortons Lane Wind Farm,66,MLWF1,VTGT4M,VTGT
+VIC1,generation,Mt Gellibrand Wind Farm,66,MTGELWF1,VGTW1M,VGTW
+VIC1,generation,Mt Mercer Wind Farm,220,MERCER01,VELT1M,VELT
+VIC1,generation,Murra Warra Wind Farm,220,MUWAWF1,VMRT1M,VMRT
+VIC1,generation,Murra Warra Wind Farm Stage 2,220,MUWAWF2,VMRT2M,VMRT
+VIC1,generation,Murray,330,MURRAY,NMUR8,NMUR
+VIC1,generation,Murray (Geehi Tee off Auxiliary),330,MURAYNL3,NMURL3,NMUR
+VIC1,generation,Murray Power Station M1 Auxiliary,330,MURAYNL1,NMURL1,NMUR
+VIC1,generation,Murray Power Station M2 Auxiliary,330,MURAYNL2,NMURL2,NMUR
+VIC1,generation,Newport PS,220,NPS,VNPS,VNPS
+VIC1,generation,Numurkah Solar Farm,66,NUMURSF1,VSHS1N,VSHS
+VIC1,generation,Oaklands Hill Wind Farm,66,OAKLAND1,VTGT3A,VTGT
+VIC1,generation,Phillip Island BESS (Generation) (effective prior to 15/08/2024) *,66,PIBESSG1,VMWT10,VMWT
+VIC1,generation,Phillip Island BESS (Load) (effective prior to 15/08/2024),66,PIBESSL1,VMWT11,VMWT
+VIC1,generation,Ryan Corner Wind Farm,132,RYANCWF1,VTR31R,VTR3
+VIC1,generation,Rubicon Mountain Streams Station,66,RUBICON,VTT21R,VSMT
+VIC1,generation,Salt Creek Wind Farm,66,SALTCRK1,VTG61S,VTG6
+VIC1,generation,Shepparton Waste Gas,66,SHEP1,VSHT2S,VSHT
+VIC1,generation,Somerton Power Station,66,AGLSOM,VTTS1,VSOM
+VIC1,generation,Stockyard Hill Wind Farm,500,STOCKYD1,VHGT1S,VHGT
+VIC1,generation,Tatura,66,TATURA01,VSHT1,VSHT
+VIC1,generation,Timboon West Wind Farm,66,TIMWEST,VTGT5T,VTGT
+VIC1,generation,Toora Wind Farm,66,TOORAWF,VMWT5,VMWT
+VIC1,generation,Traralgon NSS,66,TGNSS1,VMWT1T,VMWT
+VIC1,generation,Valley Power Unit 1,500,VPGS1,VLYP07,VLYP
+VIC1,generation,Valley Power Unit 2,500,VPGS2,VLYP08,VLYP
+VIC1,generation,Valley Power Unit 3,500,VPGS3,VLYP09,VLYP
+VIC1,generation,Valley Power Unit 4,500,VPGS4,VLYP010,VLYP
+VIC1,generation,Valley Power Unit 5,500,VPGS5,VLYP011,VLYP
+VIC1,generation,Valley Power Unit 6,500,VPGS6,VLYP012,VLYP
+VIC1,generation,Victorian Big Battery (Generation) (effective prior to 13/09/2024) *,220,VBBG1,VMLB1V,VMLB
+VIC1,generation,Victorian Big Battery (Load) (effective prior to 13/09/2024) *,220,VBBL1,VMLB2V,VMLB
+VIC1,generation,Waubra Wind Farm,220,WAUBRAWF,VWBT1A,VWBT
+VIC1,generation,Wemen Solar Farm,66,WEMENSF1,VWES2W,VWES
+VIC1,generation,West Kiewa PS Unit 1,220,WKIEWA1,VWKP1,VWKP
+VIC1,generation,West Kiewa PS Unit 2,220,WKIEWA2,VWKP2,VWKP
+VIC1,generation,William Hovell Hydro PS,66,WILLHOV1,VW061W,VGNT
+VIC1,generation,Winton Solar Farm,66,WINTSF1,VGNS2W,VGNS
+VIC1,generation,Wollert Renewable Energy Facility,66,WOLLERT1,VSMT1W,VSMT
+VIC1,generation,Wonthaggi Wind Farm,66,WONWP,VMWT7,VMWT
+VIC1,generation,Yallourn W PS 220 Load,220,YWNL1,VYP2L,VYP2
+VIC1,generation,Yallourn W PS 220 Unit 1,220,YWPS1,VYP21,VYP3
+VIC1,generation,Yallourn W PS 220 Unit 2,220,YWPS2,VYP22,VYP2
+VIC1,generation,Yallourn W PS 220 Unit 3,220,YWPS3,VYP23,VYP2
+VIC1,generation,Yallourn W PS 220 Unit 4,220,YWPS4,VYP24,VYP2
+VIC1,generation,Yaloak South Wind Farm,66,YSWF1,VBAT4Y,VBAT
+VIC1,generation,Yambuk Wind Farm,66,YAMBUKWF,VTGT1,VTGT
+VIC1,generation,Yarrawonga Hydro PS,66,YWNGAHYD,VSHT3Y,VSHT
+VIC1,generation,Yatpool Solar Farm,66,YATSF1,VRCS2Y,VRCS
+VIC1,generation,Yawong Wind Farm,66,YAWWF1,VBE62Y,VBE6
+VIC1,generation,Yendon Wind Farm,66,YENDWF1,VBAW1Y,VBAW
+VIC1,generation,Wangaratta Solar Farm,66,WNSF1,VGNW1W,VGNW
+VIC1,generation,Wunghnu Solar Farm,66,WUNUSF1,VSHS2W,VSHS
+VIC1,bdu,Ballarat BESS (effective from 18/07/2024),22,BALB1,VBA23B,VBA2
+VIC1,bdu,Bulgana BESS (effective from 13/09/2024),220,BULBES1,VBGT4B,VBGT
+VIC1,bdu,Koorangie BESS,220,KESSB1,VKOT1K,VKOT
+VIC1,bdu,Gannawarra BESS (effective from 18/07/2024),66,GANNB1,VKGB3G,VKGB
+VIC1,bdu,Hazelwood BESS (effective from 15/08/2024),220,HBESS1,VHW23H,VHW2
+VIC1,bdu,Latrobe Valley ES1,66,LVES1,VMW61L,VMW6
+VIC1,bdu,Melbourne Energy Hub - A1,500,MREHA1,VPRT1M,VPRT
+VIC1,bdu,Melbourne Energy Hub - A2,500,MREHA2,VPR21M,VPR2
+VIC1,bdu,Phillip Island BESS (effective from 15/08/2024),66,PIBESS1,VMWT12,VMWT
+VIC1,bdu,Range Bank BESS,220,RANGEB1,VCB33R,VCB3
+VIC1,bdu,Victorian Big Battery (Generation),220,VBB1,VMLB3V,VMLB
+SA1,load,Angas Creek,33,,,SANC
+SA1,load,Ardrossan West,33,,,SARW
+SA1,load,Back Callington,11,,,SBAC
+SA1,load,Baroota - Dual MLF (Generation),33,,,SBAR
+SA1,load,Baroota - Dual MLF (Load),33,,,SBAR
+SA1,load,Berri,66,,,SBER
+SA1,load,Berri (POWERCOR),66,,,SBE1
+SA1,load,Blanche,33,,,SBLA
+SA1,load,Blanche (POWERCOR),33,,,SBL1
+SA1,load,Brinkworth,33,,,SBRK
+SA1,load,Bungama Industrial,33,,,SBUN
+SA1,load,Bungama Rural,33,,,SBUR
+SA1,load,City West,66,,,SACR
+SA1,load,Clare North,33,,,SCLN
+SA1,load,Dalrymple,33,,,SDAL
+SA1,load,Davenport,275,,,SDAV
+SA1,load,Davenport,33,,,SDAW
+SA1,load,Dorrien,33,,,SDRN
+SA1,load,East Terrace,66,,,SETC
+SA1,load,Happy Valley,66,,,SHVA
+SA1,load,Hummocks,33,,,SHUM
+SA1,load,Kadina East,33,,,SKAD
+SA1,load,Kanmantoo,11,,,SKAN
+SA1,load,Keith,33,,,SKET
+SA1,load,Kilburn,66,,,SKLB
+SA1,load,Kincraig,33,,,SKNC
+SA1,load,Lefevre,66,,,SLFE
+SA1,load,Leigh Creek South,11,,,SLCS
+SA1,load,Magill,66,,,SMAG
+SA1,load,Mannum,33,,,SMAN
+SA1,load,Mannum – Adelaide Pipeline 1,3.3,,,SMA1
+SA1,load,Mannum – Adelaide Pipeline 2 - Dual MLF (Generation),3.3,,,SMA2
+SA1,load,Mannum – Adelaide Pipeline 2 - Dual MLF (Load),3.3,,,SMA2
+SA1,load,Mannum – Adelaide Pipeline 3 - Dual MLF (Generation),3.3,,,SMA3
+SA1,load,Mannum – Adelaide Pipeline 3 - Dual MLF (Load),3.3,,,SMA3
+SA1,load,Middleback,132,,,SMBK
+SA1,load,Middleback,33,,,SMDL
+SA1,load,Millbrook,132,,,SMLB
+SA1,load,Mobilong,33,,,SMBL
+SA1,load,Morgan - Whyalla Pipeline 1,3.3,,,SMW1
+SA1,load,Morgan - Whyalla Pipeline 2,3.3,,,SMW2
+SA1,load,Morgan - Whyalla Pipeline 3,3.3,,,SMW3
+SA1,load,Morgan - Whyalla Pipeline 4,3.3,,,SMW4
+SA1,load,Morphett Vale East,66,,,SMVE
+SA1,load,Mount Barker South,66,,,SMBS
+SA1,load,Mt Barker,66,,,SMBA
+SA1,load,Mt Gambier,33,,,SMGA
+SA1,load,Mt Gunson,33,,,SMGU
+SA1,load,Mt Gunson South,132,,,SMGS
+SA1,load,Munno Para,66,,,SMUP
+SA1,load,Murray Bridge – Hahndorf Pipeline 1,11,,,SMH1
+SA1,load,Murray Bridge – Hahndorf Pipeline 2 - Dual MLF,11,,,SMH2
+SA1,load,Murray Bridge – Hahndorf Pipeline 2 - Dual MLF (Load),11,,,SMH2
+SA1,load,Murray Bridge – Hahndorf Pipeline 3,11,,,SMH3
+SA1,load,Neuroodla,33,,,SNEU
+SA1,load,New Osborne,66,,,SNBN
+SA1,load,North West Bend,66,,,SNWB
+SA1,load,Northfield,66,,,SNFD
+SA1,load,Para,66,,,SPAR
+SA1,load,Parafield Gardens West,66,,,SPGW
+SA1,load,Penola West 33,33,,,SPEN
+SA1,load,Pimba,132,,,SPMB
+SA1,load,Playford,132,,,SPAA
+SA1,load,Port Lincoln,33,,,SPLN
+SA1,load,Port Pirie,33,,,SPPR
+SA1,load,Roseworthy,11,,,SRSW
+SA1,load,Snuggery Industrial,33,,,SSNN
+SA1,load,Snuggery Rural,33,,,SSNR
+SA1,load,Stony Point,11,,,SSPN
+SA1,load,Tailem Bend,33,,,STAL
+SA1,load,Templers,33,,,STEM
+SA1,load,Torrens Island,66,,,STSY
+SA1,load,Waterloo,33,,,SWAT
+SA1,load,Whyalla Central Substation,33,,,SWYC
+SA1,load,Whyalla Terminal BHP,33,,,SBHP
+SA1,load,Woomera,132,,,SWMA
+SA1,load,Wudina,66,,,SWUD
+SA1,load,Yadnarie,66,,,SYAD
+SA1,generation,Adelaide Desalination Plant Battery (Generation),66,ADPBA1G,SMVE4D,SMVE
+SA1,generation,Adelaide Desalination Plant Battery (Load) (effective prior to 6/9/2024)*,66,ADPBA1L,SMVE5D,SMVE
+SA1,generation,Adelaide Desalination Plant Hydro,66,ADPMH1,SMVE9D,SMVE
+SA1,generation,Adelaide Desalination Plant PV1,66,ADPPV1,SMVE6D,SMVE
+SA1,generation,Adelaide Desalination Plant PV2,66,ADPPV2,SMVE7D,SMVE
+SA1,generation,Adelaide Desalination Plant PV3,66,ADPPV3,SMVE8D,SMVE
+SA1,generation,Angaston Power Station,33,ANGAST1,SDRN1,SANG
+SA1,generation,Barker Inlet PS,275,BARKIPS1,SBPS1B,SBPS
+SA1,generation,Bolivar Power Station,66,BOLIVPS1,SPGG1B,SPGG
+SA1,generation,Bolivar WWT Plant,66,BOLIVAR1,SPGW1B,SPGW
+SA1,generation,Bolivar Wastewater Treatment Plant PV,66,BOWWPV1,SPGW2B,SPGW
+SA1,generation,Bolivar Wastewater Treatment Plant Reserve BESS,66,BOWWBA1G,SPGW3B,SPGW
+SA1,generation,Bolivar Wastewater Treatment Plant Reserve BESS,66,BOWWBA1L,SPGW4B,SPGW
+SA1,generation,Bolivar Wastewater Treatment Plant Reserve Diesel,66,BOWWDG1,SPGW5B,SPGW
+SA1,generation,Bungala One Solar Farm,132,BNGSF1,SBEM1B,SBEM
+SA1,generation,Bungala Two Solar Farm,132,BNGSF2,SBEM2B,SBEM
+SA1,generation,Canunda Wind Farm,33,CNUNDAWF,SSNN1,SCND
+SA1,generation,Cathedral Rocks Wind Farm,132,CATHROCK,SCRK,SCRK
+SA1,generation,Christies Beach BESS (Generation) (effective prior to 6/09/2024)*,66,CBWWBA1G,SMVE7C,SMVE
+SA1,generation,Christies Beach BESS (Load) (effective prior to 6/09/2024)*,66,CBWWBA1L,SMVE8C,SMVE
+SA1,generation,Christies Beach Biogas,66,CBWWBG1,SMVE11,SMVE
+SA1,generation,Christies Beach Diesel 1,66,CBWWDG1,SMVE12,SMVE
+SA1,generation,Christies Beach Diesel 2,66,CBWWDG2,SMVE13,SMVE
+SA1,generation,Christies Beach Solar Farm 1,66,CBWWPV1,SMVE9C,SMVE
+SA1,generation,Christies Beach Solar Farm 2,66,CBWWPV2,SMVE10,SMVE
+SA1,generation,Clements Gap Wind Farm,132,CLEMGPWF,SCGW1P,SCGW
+SA1,generation,Cummins Lonsdale PS,66,LONSDALE,SMVE1,SMVE
+SA1,generation,Dalrymple North BESS (Generation) (effective prior to 12/07/2024)*,33,DALNTH01,SDAN1D,SDAM
+SA1,generation,Dalrymple North BESS (Load) (effective prior to 12/07/2024)*,33,DALNTHL1,SDAN2D,SDAN
+SA1,generation,Dry Creek PS Unit 1,66,DRYCGT1,SDCA1,SDPS
+SA1,generation,Dry Creek PS Unit 2,66,DRYCGT2,SDCA2,SDPS
+SA1,generation,Dry Creek PS Unit 3,66,DRYCGT3,SDCA3,SDPS
+SA1,generation,Goyder South Wind Farm 1A,275,GSWF1A,SROB1G,SROB
+SA1,generation,Goyder South Wind Farm 1B,275,GSWF1B1,SRAB1G,SRAB
+SA1,generation,Hallett 1 Wind Farm,275,HALLWF1,SHPS2W,SHPS
+SA1,generation,Hallett 2 Wind Farm,275,HALLWF2,SMOK1H,SMOK
+SA1,generation,Hallett PS,275,AGLHAL,SHPS1,SHPS
+SA1,generation,Happy Valley BESS (Generation) (effective prior to 6/09/2024)*,66,HVWWBA1G,SHVA1H,SHVA
+SA1,generation,Happy Valley BESS (Load) (effective prior to 6/09/2024)*,66,HVWWBA1L,SHVA2H,SHVA
+SA1,generation,Happy Valley Solar Farm,66,HVWWPC1,SHVA3H,SHVA
+SA1,generation,Hornsdale Battery (Generation) (effective prior to 12/09/2024)*,275,HPRG1,SMTL1H,SMTL
+SA1,generation,Hornsdale Battery (Load) (effective prior to 12/09/2024)*,275,HPRL1,SMTL2H,SMTL
+SA1,generation,Hornsdale Wind Farm Stage 1,275,HDWF1,SHDW1H,SHDW
+SA1,generation,Hornsdale Wind Farm Stage 2,275,HDWF2,SHDW2H,SHDW
+SA1,generation,Hornsdale Wind Farm Stage 3,275,HDWF3,SHDW3H,SHDW
+SA1,generation,Ladbroke Grove PS Unit 1,132,LADBROK1,SPEW1,SPEW
+SA1,generation,Ladbroke Grove PS Unit 2,132,LADBROK2,SPEW2,SPEW
+SA1,generation,Lake Bonney BESS (Generation) (effective prior to 26/09/2024)*,33,LBBG1,SLBB1L,SLBB
+SA1,generation,Lake Bonney BESS (Load) (effective prior to 26/09/2024)*,33,LBBL1,SLBB2L,SLBB
+SA1,generation,Lake Bonney Wind Farm,33,LKBONNY1,SMAY1,SMAY
+SA1,generation,Lake Bonney Wind Farm Stage 2,33,LKBONNY2,SMAY2,SMAY
+SA1,generation,Lake Bonney Wind Farm Stage 3,33,LKBONNY3,SMAY3W,SMAY
+SA1,generation,Lincoln Gap Wind Farm,275,LGAPWF1,SLGW1L,SLGW
+SA1,generation,Lincoln Gap Wind Farm Stage 2,275,LGAPWF2,SLGW4L,SLGW
+SA1,generation,Mannum Solar Farm 2,33,MANNSF2,SMAE1M,SMAE
+SA1,generation,Mannum-Adelaide Pipeline Pumping Station No 2,3.3,MAPS2PV1,SMA21M,SMA2
+SA1,generation,Mannum-Adelaide Pipeline Pumping Station No 2,3.3,MAPS2PV1,SMA21M,SMA2
+SA1,generation,Mannum-Adelaide Pipeline Pumping Station No 3,3.3,MAPS3PV1,SMA31M,SMA3
+SA1,generation,Mannum-Adelaide Pipeline Pumping Station No 3,3.3,MAPS3PV1,SMA31M,SMA3
+SA1,generation,Mintaro PS,132,MINTARO,SMPS,SMPS
+SA1,generation,Morgan Whyalla 1 SF,3.3,MWPS1PV1,SMW11M,SMW1
+SA1,generation,Morgan Whyalla 2 SF,3.3,MWPS2PV1,SMW21M,SMW2
+SA1,generation,Morgan Whyalla 3 SF,3.3,MWPS3PV1,SMW31M,SMW3
+SA1,generation,Morgan Whyalla 4 SF,3.3,MWPS4PV1,SMW41M,SMW4
+SA1,generation,Morphett Vale East 66,66,SATGS1,SMVG1L,SMVG
+SA1,generation,Mt Millar Wind Farm,33,MTMILLAR,SMTM1,SMTM
+SA1,generation,Murray Bridge - Hahndorf Pipeline SF 2 - Dual MLF,11,MBPS2PV1,SMH21M,SMH2
+SA1,generation,Murray Bridge - Hahndorf Pipeline SF 2 - Dual MLF,11,MBPS2PV1,SMH21M,SMH2
+SA1,generation,North Brown Hill Wind Farm,275,NBHWF1,SBEL1A,SBEL
+SA1,generation,O.C.P.L. Unit 1,66,OSB-AG,SNBN1,SOCP
+SA1,generation,Para 66 Generation,66,SATGN1,SPAG1E,SPAG
+SA1,generation,Pelican Point PS,275,PPCCGT,SPPT,SPPT
+SA1,generation,Port Augusta Renewable Energy Park - Solar,275,PAREPS1,SDAP2P,SDAP
+SA1,generation,Port Augusta Renewable Energy Park - Wind,275,PAREPW1,SDAP1P,SDAP
+SA1,generation,Port Lincoln 3,33,POR03,SPL31P,SPL3
+SA1,generation,Port Lincoln PS,132,POR01,SPLN1,SPTL
+SA1,generation,Pt Stanvac PS,66,PTSTAN1,SMVE3P,SMVE
+SA1,generation,Quarantine PS Unit 1,66,QPS1,SQPS1,SQPS
+SA1,generation,Quarantine PS Unit 2,66,QPS2,SQPS2,SQPS
+SA1,generation,Quarantine PS Unit 3,66,QPS3,SQPS3,SQPS
+SA1,generation,Quarantine PS Unit 4,66,QPS4,SQPS4,SQPS
+SA1,generation,Quarantine PS Unit 5,66,QPS5,SQPS5Q,SQPS
+SA1,generation,Snapper Point PS,275,SNAPPER1,SNPT1S,SNPT
+SA1,generation,Snowtown Wind Farm,33,SNOWTWN1,SNWF1T,SNWF
+SA1,generation,Snowtown Wind Farm Stage 2 – North,275,SNOWNTH1,SBLWS1,SBLW
+SA1,generation,Snowtown Wind Farm Stage 2 – South,275,SNOWSTH1,SBLWS2,SBLW
+SA1,generation,Snuggery PS Units 1 to 3,132,SNUG1,SSGA1,SSPS
+SA1,generation,Starfish Hill Wind Farm,66,STARHLWF,SMVE2,SMVE
+SA1,generation,Tailem Bend BESS 2 (Generation) (effective prior to 21/11/2024)*,132,TB2BG1,STBB2T,STBB
+SA1,generation,Tailem Bend BESS 2 (Load) (effective prior to 21/11/2024)*,132,TB2BL1,STBB3T,STBB
+SA1,generation,Tailem Bend Solar Farm,132,TBSF1,STBS1T,STBS
+SA1,generation,Tailem Bend Solar Farm 2,132,TB2SF1,STBB1T,STBB
+SA1,generation,Tatiara Meat Co,33,TATIARA1,SKET1E,SKET
+SA1,generation,The Bluff Wind Farm,275,BLUFF1,SBEL2P,SBEL
+SA1,generation,Torrens Island BESS (Generation) (effective prior to 12/07/2024)*,275,TIBG1,STPB1T,STPB
+SA1,generation,Torrens Island BESS (Load) (effective prior to 12/07/2024)*,275,TIBL1,STPB2T,STPB
+SA1,generation,Torrens Island PS B Unit 1,275,TORRB1,STSB1,STPS
+SA1,generation,Torrens Island PS B Unit 2,275,TORRB2,STSB2,STPS
+SA1,generation,Torrens Island PS B Unit 3,275,TORRB3,STSB3,STPS
+SA1,generation,Torrens Island PS B Unit 4,275,TORRB4,STSB4,STPS
+SA1,generation,Torrens Island PS Load,66,TORNL1,STSYL,STSY
+SA1,generation,Waterloo Wind Farm,132,WATERLWF,SWLE1R,SWLE
+SA1,generation,Wattle Point Wind Farm,132,WPWF,SSYP1,SSYP
+SA1,generation,Willogoleche Wind Farm,275,WGWF1,SWGL1W,SWGL
+SA1,generation,Wingfield 1 LFG PS,66,WINGF1_1,SKLB1W,SKLB
+SA1,generation,Wingfield 2 LFG PS,66,WINGF2_1,SNBN2W,SNBN
+SA1,bdu,Adelaide Desalination Plant,66,ADPBA1,SMVE14,SMVE
+SA1,bdu,Blyth BESS,275,BLYTHB1,SBYW1B,SBYW
+SA1,bdu,Bolivar Wastewater,66,BOWWBA1,SPGW6B,SPGW
+SA1,bdu,Christies Beach BESS (effective from 6/9/2024),66,CBWWBA1,SMVE15,SMVE
+SA1,bdu,Dalrymple North BESS,33,DALNTH1,SDAN3D,SDAN
+SA1,bdu,Happy Valley BESS (effective from 6/09/2024),66,HVWWBA1,SHVA4H,SHVA
+SA1,bdu,Hornsdale BESS (effective from 12/09/2024),275,HPR1,SMTL3H,SMTL
+SA1,bdu,Lake Bonney BESS (effective prior to 26/09/2024),33,LBB1,SLBB3L,SLBB
+SA1,bdu,Mannum 2 BESS,132,MANNUMB1,SMAB1M,SMAB
+SA1,bdu,Templers BESS,132,TEMPB1,STET1T,STET
+SA1,bdu,Torrens Island BESS (effective from 12/07/2024),275,TIB1,STPB3T,STPB
+TAS1,load,Arthurs Lake,6.6,,,TAL2
+TAS1,load,Avoca,22,,,TAV2
+TAS1,load,Boyer SWA,6.6,,,TBYA
+TAS1,load,Boyer SWB,6.6,,,TBYB
+TAS1,load,Bridgewater,11,,,TBW2
+TAS1,load,Burnie,22,,,TBU3
+TAS1,load,Chapel St.,11,,,TCS3
+TAS1,load,Comalco,220,,,TCO1
+TAS1,load,Creek Road,33,,,TCR2
+TAS1,load,Derby,22,,,TDE2
+TAS1,load,Derwent Bridge,22,,,TDB2
+TAS1,load,Devonport,22,,,TDP2
+TAS1,load,Electrona,11,,,TEL2
+TAS1,load,Emu Bay,11,,,TEB2
+TAS1,load,Emu Bay 22,22,,,TEB3
+TAS1,load,Fisher (Rowallan),220,,,TFI1
+TAS1,load,Fisher 220 DNSP,220,,,TFI2
+TAS1,load,George Town,22,,,TGT3
+TAS1,load,George Town (Basslink),220,,,TGT1
+TAS1,load,Gordon,22,,,TGO2
+TAS1,load,Hadspen,22,,,THA3
+TAS1,load,Hampshire,110,,,THM2
+TAS1,load,Huon River,11,,,THR2
+TAS1,load,Kermandie,11,,,TKE2
+TAS1,load,Kingston,11,,,TKI2
+TAS1,load,Kingston,33,,,TK13
+TAS1,load,Knights Road,11,,,TKR2
+TAS1,load,Lindisfarne,33,,,TLF2
+TAS1,load,Meadowbank,22,,,TMB2
+TAS1,load,Mornington,33,,,TMT2
+TAS1,load,Mowbray,22,,,TMY2
+TAS1,load,New Norfolk,22,,,TNN2
+TAS1,load,Newton,11,,,TNT3
+TAS1,load,Newton,22,,,TNT2
+TAS1,load,North Hobart,11,,,TNH2
+TAS1,load,Norwood,22,,,TNW2
+TAS1,load,Palmerston,22,,,TPM3
+TAS1,load,Port Latta,22,,,TPL2
+TAS1,load,Que,22,,,TQU2
+TAS1,load,Queenstown,11,,,TQT3
+TAS1,load,Queenstown,22,,,TQT2
+TAS1,load,Railton,22,,,TRA2
+TAS1,load,Risdon,11,,,TRI3
+TAS1,load,Risdon,33,,,TRI4
+TAS1,load,Rokeby,11,,,TRK2
+TAS1,load,Rosebery,44,,,TRB2
+TAS1,load,Savage River,22,,,TSR2
+TAS1,load,Scottsdale,22,,,TSD2
+TAS1,load,Sheffield,22,,,TSH3
+TAS1,load,Smithton,22,,,TST2
+TAS1,load,Sorell,22,,,TSO2
+TAS1,load,St Leonard,22,,,TSL2
+TAS1,load,St Leonards 22kV - Scheduled Load,22,,,TSL3
+TAS1,load,St. Marys,22,,,TSM2
+TAS1,load,Starwood,110,,,TSW1
+TAS1,load,Temco,110,,,TTE1
+TAS1,load,Trevallyn,22,,,TTR2
+TAS1,load,Triabunna,22,,,TTB2
+TAS1,load,Tungatinah,22,,,TTU2
+TAS1,load,Ulverstone,22,,,TUL2
+TAS1,load,Waddamana,22,,,TWA2
+TAS1,load,Wayatinah,11,,,TWY2
+TAS1,load,Wesley Vale,22,,,TWV2
+TAS1,generation,Basslink (George Town),220,BLNKTAS,TGT11,TGT1
+TAS1,generation,Bastyan,220,BASTYAN,TFA11,TFA1
+TAS1,generation,Bell Bay Three No.1,110,BBTHREE1,TBB11,TBB1
+TAS1,generation,Bell Bay Three No.2,110,BBTHREE2,TBB12,TBB1
+TAS1,generation,Bell Bay Three No.3,110,BBTHREE3,TBB13,TBB1
+TAS1,generation,Bluff Point and Studland Bay Wind Farms,110,WOOLNTH1,TST11,TST1
+TAS1,generation,Butlers Gorge,110,BUTLERSG,TBG11,TBG1
+TAS1,generation,Catagunya,220,LI_WY_CA,TLI11,TLI1
+TAS1,generation,Cethana,220,CETHANA,TCE11,TCE1
+TAS1,generation,Cluny,220,CLUNY,TCL11,TCL1
+TAS1,generation,Devils Gate,110,DEVILS_G,TDG11,TDG1
+TAS1,generation,Fisher,220,FISHER,TFI11,TFI1
+TAS1,generation,Gordon,220,GORDON,TGO11,TGO1
+TAS1,generation,Granville Harbour Wind Farm,220,GRANWF1,TGH11G,TGH1
+TAS1,generation,John Butters,220,JBUTTERS,TJB11,TJB1
+TAS1,generation,Lake Echo,110,LK_ECHO,TLE11,TLE1
+TAS1,generation,Lemonthyme,220,LEM_WIL,TSH11,TSH1
+TAS1,generation,Liapootah,220,LI_WY_CA,TLI11,TLI1
+TAS1,generation,Mackintosh,110,MACKNTSH,TMA11,TMA1
+TAS1,generation,Meadowbank,110,MEADOWBK,TMB11,TMB1
+TAS1,generation,Musselroe,110,MUSSELR1,TDE11M,TDE1
+TAS1,generation,Paloona,110,PALOONA,TPA11,TPA1
+TAS1,generation,Poatina,110,POAT110,TPM21,TPM2
+TAS1,generation,Poatina,220,POAT220,TPM11,TPM1
+TAS1,generation,Reece No.1,220,REECE1,TRCA1,TRCA
+TAS1,generation,Reece No.2,220,REECE2,TRCB1,TRCB
+TAS1,generation,Repulse,220,REPULSE,TCL12,TCL1
+TAS1,generation,Rowallan,220,ROWALLAN,TFI12,TFI1
+TAS1,generation,Tamar Valley CCGT,220,TVCC201,TTV11A,TTV1
+TAS1,generation,Tamar Valley OCGT,110,TVPP104,TBB14A,TBB1
+TAS1,generation,Tarraleah,110,TARRALEA,TTA11,TTA1
+TAS1,generation,Trevallyn,110,TREVALLN,TTR11,TTR1
+TAS1,generation,Tribute,220,TRIBUTE,TTI11,TTI1
+TAS1,generation,Tungatinah,110,TUNGATIN,TTU11,TTU1
+TAS1,generation,Wayatinah,220,LI_WY_CA,TLI11,TLI1
+TAS1,generation,Wild Cattle Hill Wind Farm,220,CTHLWF1,TWC11C,TWC1
+TAS1,generation,Wilmot,220,LEM_WIL,TSH11,TSH1

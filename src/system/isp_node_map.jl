@@ -132,7 +132,8 @@ end
 
 """
     isp_node_bus_map(db::AEMDB, units::DataFrame; snapshot = nothing, scenario = :step_change,
-        overrides = DEFAULT_UNIT_BUS_OVERRIDES, node_overrides = DEFAULT_ISP_NODE_OVERRIDES)::DataFrame
+        overrides = DEFAULT_UNIT_BUS_OVERRIDES, node_overrides = DEFAULT_ISP_NODE_OVERRIDES,
+        connection_points = DEFAULT_CONNECTION_POINTS)::DataFrame
 
 Assigns each bus of the grid cache to an ISP node of its region. A substation in the `node_overrides` CSV
 gives its buses that node. Next, a bus hosting a unit (placed by [`unit_bus_map`](@ref), fallback placements
@@ -148,6 +149,7 @@ labelled bus of the same region, measured by the sum of branch reactances over l
 - `scenario::Symbol`: ISP scenario schema of the ISP cache.
 - `overrides::AbstractString`: path of the `DUID,bus_name,note` CSV of [`unit_bus_map`](@ref).
 - `node_overrides::AbstractString`: path of a `substation_id,isp_node,note` CSV; a missing file means none.
+- `connection_points::AbstractString`: path of the connection point CSV of [`unit_bus_map`](@ref).
 
 # Returns
 A `DataFrame` with one row per bus: `bus_name`, `isp_node` and `method` (`"override"`, `"seed"`,
@@ -156,8 +158,9 @@ A `DataFrame` with one row per bus: `bus_name`, `isp_node` and `method` (`"overr
 function isp_node_bus_map(
         db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing, scenario::Symbol = :step_change,
         overrides::AbstractString = DEFAULT_UNIT_BUS_OVERRIDES, node_overrides::AbstractString = DEFAULT_ISP_NODE_OVERRIDES,
+        connection_points::AbstractString = DEFAULT_CONNECTION_POINTS,
     )::DataFrame
-    placement = unit_bus_map(db, units; snapshot, overrides)
+    placement = unit_bus_map(db, units; snapshot, overrides, connection_points)
     return _isp_node_bus_map(
         read_grid_buses(db; snapshot), read_grid_lines(db; snapshot), read_grid_transformers(db; snapshot), placement,
         read_isp_nodes(db; scenario), read_isp_unit_nodes(db; scenario), _read_isp_node_overrides(node_overrides),
