@@ -92,16 +92,22 @@ function _read_hive_snapshot(db::AEMDB, table_name::Symbol, from, through)
     hive_root = parse_hive_root(db.config)
     months = Dates.firstdayofmonth(Date(from)):Month(1):Dates.firstdayofmonth(Date(through))
     labels = [Dates.format(m, "yyyy-mm") for m in months]
-    files = _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
-    label(file) = (m = match(r"^archive_month=(\d{4}-\d{2})", basename(dirname(file))); isnothing(m) ? nothing : String(m.captures[1]))
-    cached = filter(in(labels), unique(filter(!isnothing, label.(files))))
-    isempty(cached) && throw(
-        ArgumentError(
-            "$table_name has no cached partition for $(join(labels, ", ")): run " *
-                "`populate(db, :$table_name, $(first(months)), $(Dates.lastdayofmonth(last(months))))` first.",
-        ),
-    )
-    newest = maximum(cached)
-    list = join(("'$f'" for f in sort!(String[f for f in files if label(f) == newest])), ", ")
+    # The `yyyy-mm` label of each cached file's partition directory, kept when it is in the window.
+    by_file = Dict{String, String}()
+    for file in _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
+        m = match(r"^archive_month=(\d{4}-\d{2})", basename(dirname(file)))
+        (isnothing(m) || !(m.captures[1] in labels)) && continue
+        by_file[file] = m.captures[1]
+    end
+    if isempty(by_file)
+        throw(
+            ArgumentError(
+                "$table_name has no cached partition for $(join(labels, ", ")): run " *
+                    "`populate(db, :$table_name, $(first(months)), $(Dates.lastdayofmonth(last(months))))` first.",
+            ),
+        )
+    end
+    newest = maximum(values(by_file))
+    list = join(("'$f'" for f in sort!([f for (f, label) in by_file if label == newest])), ", ")
     return "read_parquet([$list], hive_partitioning=true, union_by_name=true)"
 end
