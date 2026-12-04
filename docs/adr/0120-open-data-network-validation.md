@@ -549,6 +549,13 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
   Australia has 3 of them (Victoria 338, NSW 142, Tasmania 90, Queensland 55); AEMO's circuit names in
   `NETWORK_STATICRATING` are the other source.
 - Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
+- Tasmania's north-west mining loads (Savage River, Port Latta, Rosebery, Mt Lyell) are not in
+  `MAJOR_INDUSTRIAL_LOADS`; the north-west generators read 0.02 to 0.05 below AEMO and the central highlands
+  0.03 to 0.04 above. TasNetworks' 2025 Annual Planning Report would give their connection point demand, but
+  its site serves a captcha to scripts, as AEMO's connection point forecast pages answer 403.
+- The Eyre Peninsula Link (Cultana to Yadnarie, built for 275 kV) carries larger conductor than the 132 kV
+  default; AEMO's line list agrees with OSM's single circuits, so Cathedral Rocks and Mt Millar reading 0.07
+  to 0.09 below AEMO points at resistance, for which no published value was found.
 - The Tarrone to Macarthur wind farm 500 kV line (GA, 14 km) is missing: OSM does not map the wind farm's
   substation, and GA lines must end at one.
 - Place units by TNI where AEMO's TNI is a single site (Kiata with Diapur; Snowtown North now sits at 275 kV
