@@ -280,7 +280,7 @@ end
 """
     _add_mnsp_link_constraints!(container, devices, loss_models)
 
-Adds MNSP band-width bounds and [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`,
+Adds MNSP [`OfferBandWidthConstraint`](@ref) band-width bounds and [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`,
 `"direction"`, `"loss|lb"`, `"loss|ub"`, `"flow"`, and `"loss_split"`) for each modelled MNSP in
 `devices`.
 
@@ -317,6 +317,9 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     band_con = container_for("band")
     avail_con = container_for("max_avail")
     direction_con = container_for("direction")
+    width_con = PSI.add_constraints_container!(
+        container, OfferBandWidthConstraint(), PSY.AreaInterchange, names, directions, labels, time_steps; meta = "mnsp",
+    )
     loss_lb_con = container_for("loss|lb")
     loss_ub_con = container_for("loss|ub")
     link_con = PSI.add_constraints_container!(
@@ -340,7 +343,9 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
                 q = link_var[name, dir, t]
                 bands = band_var[dir]
                 for label in labels
-                    JuMP.@constraint(jm, bands[name, label, t] <= width_mult[dir][name, label, t] * widths[dir][label, t] / base_power)
+                    width_con[name, dir, label, t] = JuMP.@constraint(
+                        jm, bands[name, label, t] <= width_mult[dir][name, label, t] * widths[dir][label, t] / base_power
+                    )
                 end
                 offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir")[name, t]
                 avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir")[name, t]

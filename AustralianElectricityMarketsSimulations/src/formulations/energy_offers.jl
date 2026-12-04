@@ -146,7 +146,8 @@ end
 """
     _add_energy_offer_bands!(container, devices, model, side)
 
-Adds [`EnergyOfferBandVariable`](@ref)s, [`EnergyBandWidthParameter`](@ref) bounds, offer-balance
+Adds [`EnergyOfferBandVariable`](@ref)s, [`EnergyBandWidthParameter`](@ref) bounds as
+[`OfferBandWidthConstraint`](@ref) rows, offer-balance
 [`NEMUnitConstraint`](@ref) rows, and invariant objective band costs for the devices in `devices`
 carrying an energy offer series on `side`. Devices without that series are skipped.
 
@@ -185,6 +186,7 @@ function _add_energy_offer_bands!(
     widths = PSI.get_parameter(container, EnergyBandWidthParameter(), T, meta)
     width_multiplier = PSI.get_multiplier_array(widths)
     rows = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta = "offer_band|" * meta)
+    width_rows = PSI.add_constraints_container!(container, OfferBandWidthConstraint(), T, names, labels, time_steps; meta)
     base_power = PSI.get_base_power(container)
     direction = side == OfferSide.GEN ? 1.0 : -1.0
     scale = direction * base_power * interval_hours(PSI.get_resolution(container))
@@ -202,7 +204,9 @@ function _add_energy_offer_bands!(
                 jm, power[name, t] == sum(bands[name, label, t] for label in labels) + above[name, t] - below[name, t]
             )
             for label in labels
-                JuMP.@constraint(jm, bands[name, label, t] <= width_multiplier[name, label, t] * width_refs[label, t] / base_power)
+                width_rows[name, label, t] = JuMP.@constraint(
+                    jm, bands[name, label, t] <= width_multiplier[name, label, t] * width_refs[label, t] / base_power
+                )
             end
             for (b, label) in enumerate(labels)
                 JuMP.add_to_expression!(invariant, scale * prices[b], bands[name, label, t])

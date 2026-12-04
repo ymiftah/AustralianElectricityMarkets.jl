@@ -690,6 +690,12 @@ end
         sum(
             PSY.get_max_active_power(l) for l in PSY.get_components(PSY.PowerLoad, free_sys)
                 if PSY.get_name(PSY.get_area(PSY.get_bus(l))) == "2"
+    # Each link band's width bound is a registered row, so PSI duals and conflict reports see it.
+    rows = PSI.get_constraint(container, AEMS.OfferBandWidthConstraint(), PSY.AreaInterchange, "mnsp")
+    bands = PSI.get_variable(container, AEMS.MNSPLinkBandVariable(), PSY.AreaInterchange, "forward")
+    @test axes(rows) == (["IC1"], ["forward", "reverse"], axes(bands, 2), 1:2)
+    @test all(c -> c isa PSI.JuMP.ConstraintRef, rows.data)
+    @test bands["IC1", "1", 1] in keys(PSI.JuMP.constraint_object(rows["IC1", "forward", "1", 1]).func.terms)
         )
     end
     @test ismissing(free.forward)  # no offers: no link variables, the free-flow model

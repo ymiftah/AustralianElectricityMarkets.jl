@@ -96,7 +96,7 @@ export nem_dispatch_sequence, FAST_START_COMMITMENT_NAME, FastStartModeTimeSerie
 export EnergyOfferBandVariable, EnergyBandWidthParameter
 export EnergyLimitTimeSeriesParameter
 export FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter
-export NEMUnitSlack, NEMUnitConstraint, AreaBalanceSlack
+export NEMUnitSlack, NEMUnitConstraint, OfferBandWidthConstraint, AreaBalanceSlack
 export NEMConstraintLHS, NEMConstraintLimit,
     NEMConstraintRHSParameter, LinearFactorLimit, FCASMarket
 export GenericConstraintSlackUp, GenericConstraintSlackDown,

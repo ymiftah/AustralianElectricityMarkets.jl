@@ -701,7 +701,8 @@ end
 
 For an [`_fcas_offer_groups`](@ref) `group`, bounds each [`FCASOfferBandVariable`](@ref) by its
 [`FCASBandWidthParameter`](@ref) width and ties the bands' sum to the group's capacity variable
-([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`). Widths are per-unit of the system base.
+([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`); the width bounds are
+[`OfferBandWidthConstraint`](@ref) rows with meta `group.meta`. Widths are per-unit of the system base.
 
 # Returns
 `nothing`.
@@ -721,7 +722,10 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
         widths, multiplier = _fcas_parameter_refs(container, FCASBandWidthParameter, device, _fcas_offer_meta(bid_type, decremental))
         for t in time_steps
             for label in labels
-                JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
+    width_con = PSI.add_constraints_container!(
+        container, OfferBandWidthConstraint(), FCASService, names, labels, time_steps; meta = group.meta,
+    )
+                width_con[dname, label, t] = JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
             end
             con[dname, t] = JuMP.@constraint(jm, sum(bands[dname, label, t] for label in labels) == capacity[dname, t])
         end
