@@ -86,8 +86,7 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
     start_date, end_date = DateTime(first(date_range)), DateTime(last(date_range))
     # A row ceiled into the range has its raw stamp in [start - resolution, end).
     source = read_hive(db, :DISPATCHLOAD, (start_date - resolution, end_date))
-    _require_cached(db, :DUDETAILSUMMARY)
-    summary = read_hive(db, :DUDETAILSUMMARY)
+    summary = _read_hive_snapshot(db, :DUDETAILSUMMARY, start_date, max(start_date, end_date - Minute(5)))
     bucket = _ceil_timestamp_sql("SETTLEMENTDATE", resolution)
     return _query(
         db,

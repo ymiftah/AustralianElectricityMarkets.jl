@@ -40,19 +40,18 @@ function read_interconnectors(db, date_range)
                 "populate it with `populate(db, :DISPATCHREGIONSUM, start_date, end_date)`",
         ),
     )
-    interconnector = read_hive(db, :INTERCONNECTOR)
-    # Each monthly archive holds the full history, so only the latest archive is read.
+    # Each monthly archive holds the full history, so only the archive of `as_of` is read.
+    interconnector = _read_hive_snapshot(db, :INTERCONNECTOR, as_of, as_of)
     interconnectors = _query(
         db,
         """
-        WITH latest_ic AS (
+        WITH ic AS (
             SELECT INTERCONNECTORID, REGIONFROM, REGIONTO, archive_month
             FROM $interconnector
-            WHERE $(_latest_archive_sql(interconnector))
         )
         SELECT c.* EXCLUDE (archive_month), l.REGIONFROM, l.REGIONTO
-        FROM $(read_hive(db, :INTERCONNECTORCONSTRAINT)) c
-        INNER JOIN latest_ic l
+        FROM $(_read_hive_snapshot(db, :INTERCONNECTORCONSTRAINT, as_of, as_of)) c
+        INNER JOIN ic l
           ON c.INTERCONNECTORID = l.INTERCONNECTORID AND c.archive_month = l.archive_month
         WHERE c.EFFECTIVEDATE <= ?
         QUALIFY row_number() OVER (
@@ -172,7 +171,7 @@ is not cached.
 function read_interconnector_loss_parameters(db; as_of::Union{Date, DateTime})
     foreach(table -> _require_cached(db, table), (:INTERCONNECTORCONSTRAINT, :INTERCONNECTOR))
     icc_table = read_hive(db, :INTERCONNECTORCONSTRAINT)
-    ic_table = read_hive(db, :INTERCONNECTOR)
+    ic_table = _read_hive_snapshot(db, :INTERCONNECTOR, as_of, as_of)
     return _query(
         db,
         """

@@ -113,16 +113,6 @@ end
 
 
 """
-    _latest_archive_sql(source) -> String
-
-A predicate restricting `source`, a [`read_hive`](@ref) fragment, to its latest `archive_month`.
-"""
-function _latest_archive_sql(source::AbstractString)
-    return "archive_month = (SELECT max(archive_month) FROM $source)"
-end
-
-
-"""
     _registered_sql() -> String
 
 A predicate on `START_DATE` and `END_DATE` holding for a registration overlapping a window. Binds

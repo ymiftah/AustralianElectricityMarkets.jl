@@ -108,7 +108,8 @@ function read_constraint_terms(db, gencon_versions, date_range)
     cp_table = read_hive(db, :SPDCONNECTIONPOINTCONSTRAINT)
     region_table = read_hive(db, :SPDREGIONCONSTRAINT)
     ic_table = read_hive(db, :SPDINTERCONNECTORCONSTRAINT)
-    dudetailsummary_table = read_hive(db, :DUDETAILSUMMARY)
+    as_of, through = DateTime(start_date), DateTime(end_date) - Minute(5)
+    dudetailsummary_table = _read_hive_snapshot(db, :DUDETAILSUMMARY, as_of, through)
 
     return _with_registered(db, wanted, "wanted_gencon_versions") do
         return _query(
@@ -126,10 +127,9 @@ function read_constraint_terms(db, gencon_versions, date_range)
                 $(_latest_partition_sql("CONNECTIONPOINTID", "EFFECTIVEDATE", "VERSIONNO", "GENCONID", "BIDTYPE"))
             ),
             duids AS (
-                -- Unlike the registration predicate of `read_units`: all archives and `START_DATE <=` the last stamp.
                 SELECT DISTINCT CONNECTIONPOINTID, DUID
                 FROM $dudetailsummary_table
-                WHERE START_DATE <= ? AND (END_DATE IS NULL OR END_DATE >= ?)
+                WHERE $(_registered_sql())
             )
             SELECT cp.GENCONID, cp.EFFECTIVEDATE, cp.VERSIONNO,
                    'UNIT' AS TERM_KIND, duids.DUID AS KEY, cp.BIDTYPE, cp.FACTOR
@@ -159,7 +159,7 @@ function read_constraint_terms(db, gencon_versions, date_range)
               )
             $(_latest_partition_sql("INTERCONNECTORID", "EFFECTIVEDATE", "VERSIONNO", "GENCONID"))
             """,
-            [end_date, start_date],
+            [through, as_of],
         )
     end
 end
