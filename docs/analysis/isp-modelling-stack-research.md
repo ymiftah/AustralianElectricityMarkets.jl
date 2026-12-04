@@ -31,9 +31,6 @@ each such subtype also needs explicit solver and serialization support where app
 This replaces the earlier proposal for a separate AEM asset hierarchy and subsequent wholesale
 translation to PSIP. The source interpretation layer remains AEM-owned and lossless.
 
-The [implementation plan](../superpowers/plans/2026-10-28-isp-investment-portfolio.md)
-records the sequence, interfaces, compatibility gate and acceptance checks.
-
 ## Package names and documentation
 
 The current repositories use these names:
