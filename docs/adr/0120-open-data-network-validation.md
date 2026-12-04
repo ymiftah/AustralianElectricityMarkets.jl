@@ -625,6 +625,10 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   where the grid has 4, and 2 Stanwell to Bouldercombe where it has 3. Extra circuits lower impedance and
   would raise the northern factors, while Broadsound solar farm already reads 0.828 against AEMO's 0.925, so
   they do not explain central Queensland's low factors.
+- **Energex and Ergon zone substation demand (unavailable).** Their DAPR zone substation forecasts sit in
+  spreadsheets on the DAPR map pages, which answer 403 to scripts, as do the 2025 report PDFs. The copy of
+  Energex's 2022 DAPR on the AER site leaves Appendix D (substation forecasts) to the map site. Queensland's
+  weights stay on population and Powerlink's industrial groups.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
