@@ -33,19 +33,22 @@ const _NO_LOAD_TAGS = ("generation", "traction", "rail", "compensation", "conver
 """
     build_load_participation!(con::DuckDB.DB) -> Nothing
 
-Write `LOAD_PARTICIPATION`, the share of each region's demand at each bus. With census persons
-in `POSTCODE_AREA` (method `population`), each postcode's persons go to the nearest substation
-that serves load (not tagged as a generation, traction, compensation or switching site in
-OpenStreetMap), at its lowest bus of at most 132 kV; the
+Write `LOAD_PARTICIPATION`, the share of each region's demand at each bus. The
 [`MAJOR_INDUSTRIAL_LOADS`](@ref) found in the grid take their share of
-[`REGION_MEAN_DEMAND_MW`](@ref) at their substation's lowest bus first (method `industrial`).
-Without persons, a bus of at most 132 kV gets a weight proportional to the summed rating of the
+[`REGION_MEAN_DEMAND_MW`](@ref) at their substation's lowest bus (method `industrial`). The rest
+goes to load sites: substations that serve load (not tagged as a generation, traction,
+compensation or switching site in OpenStreetMap), at their lowest bus of at most 132 kV. The
+zone substations of `DNSP_SUBSTATION` located in a region place the located share of the region's
+reported zone substation demand at the site nearest each (method `dnsp`); census persons in
+`POSTCODE_AREA` place the remainder, each postcode at its nearest site (method `population`).
+Without either, a bus of at most 132 kV gets a weight proportional to the summed rating of the
 inferred transformers stepping down into it (`transformer_capacity`), and a region with no such
 bus shares its demand equally across its lowest-voltage buses (`equal`). Weights sum to 1 per
 region; buses without a region are skipped. Replaces an existing table.
 
 # Arguments
-- `con`: open DuckDB database holding the network tables, and `POSTCODE_AREA` when built.
+- `con`: open DuckDB database holding the network tables, and `POSTCODE_AREA` and
+  `DNSP_SUBSTATION` when built.
 
 # Returns
 - `nothing`.
@@ -61,10 +64,10 @@ function build_load_participation!(con::DuckDB.DB)
         total = sum(w)
         append!(rows, [(; bus_id = id, region = reg, weight = x / total, method = label) for (id, x) in zip(ids, w)])
     end
-    # One row per bus: an industrial load's bus also takes the persons nearest to it.
+    # One row per bus: an industrial load's bus also takes the zone substations and persons nearest to it.
     merged = combine(
         groupby(DataFrame(rows), :bus_id; sort = true), :region => first => :region, :weight => sum => :weight,
-        :method => (m -> "industrial" in m ? "industrial" : first(m)) => :method,
+        :method => (m -> "industrial" in m ? "industrial" : "dnsp" in m ? "dnsp" : first(m)) => :method,
     )
     bus_id, region, weight, method = merged.bus_id, merged.region, merged.weight, merged.method
     frame = DataFrame(bus_id = bus_id, region = region, weight = weight, method = method)
@@ -116,20 +119,23 @@ _has_table(con, name) = !isempty(
     DataFrame(DuckDB.execute(con, "SELECT 1 FROM information_schema.tables WHERE table_name = ?", [name])),
 )
 
-# Population and industrial weights of every region with census persons; empty without them.
+# Industrial, zone substation and population weights of every region with census persons or located
+# zone substations; empty without either.
 function _population_weights(con::DuckDB.DB)
     Row = @NamedTuple{bus_id::Int, region::String, weight::Float64, method::String}
     rows = Row[]
-    _has_table(con, "POSTCODE_AREA") || return rows
-    columns = DataFrame(DuckDB.execute(con, "DESCRIBE POSTCODE_AREA")).column_name
-    "population" in columns || return rows
-    areas = DataFrame(
-        DuckDB.execute(con, "SELECT lon, lat, population FROM POSTCODE_AREA WHERE population > 0")
-    )
-    isempty(areas) && return rows
+    areas = DataFrame(lon = Float64[], lat = Float64[], population = Float64[])
+    if _has_table(con, "POSTCODE_AREA") && "population" in DataFrame(DuckDB.execute(con, "DESCRIBE POSTCODE_AREA")).column_name
+        areas = DataFrame(DuckDB.execute(con, "SELECT lon, lat, population FROM POSTCODE_AREA WHERE population > 0"))
+    end
+    zones = _has_table(con, "DNSP_SUBSTATION") ?
+        DataFrame(DuckDB.execute(con, "SELECT region, mw, lon, lat FROM DNSP_SUBSTATION WHERE mw > 0")) :
+        DataFrame(region = String[], mw = Float64[], lon = Float64[], lat = Float64[])
+    isempty(areas) && isempty(zones) && return rows
     tags = _has_table(con, "OSM_SUBSTATION") ?
         "LEFT JOIN (SELECT feature_id, any_value(substation) AS tag FROM OSM_SUBSTATION GROUP BY feature_id) o " *
-        "ON s.osm_feature_id = o.feature_id" : "LEFT JOIN (SELECT NULL AS feature_id, NULL AS tag) o ON false"
+        "ON s.osm_feature_id = o.feature_id" :
+        "LEFT JOIN (SELECT CAST(NULL AS VARCHAR) AS feature_id, CAST(NULL AS VARCHAR) AS tag) o ON false"
     # Each substation's lowest bus, with its name, position, kind and OpenStreetMap tag.
     sites = DataFrame(
         DuckDB.execute(
@@ -147,28 +153,47 @@ function _population_weights(con::DuckDB.DB)
         !any(t -> occursin(t, lowercase(coalesce(r.tag, ""))), _NO_LOAD_TAGS)
     load_sites = filter(serves, sites)
     isempty(load_sites) && return rows
-    persons = Dict{Int, Float64}()
+    nearest(lon, lat) = argmin(i -> _haversine_km(lon, lat, load_sites.lon[i], load_sites.lat[i]), 1:nrow(load_sites))
+    tally!(d, k, x) = (d[k] = get(d, k, 0.0) + x)
+    persons, region_persons = Dict{Int, Float64}(), Dict{String, Float64}()
     for a in eachrow(areas)
-        k = argmin(i -> _haversine_km(a.lon, a.lat, load_sites.lon[i], load_sites.lat[i]), 1:nrow(load_sites))
-        persons[k] = get(persons, k, 0.0) + a.population
+        k = nearest(a.lon, a.lat)
+        tally!(persons, k, a.population)
+        tally!(region_persons, load_sites.region[k], a.population)
     end
-    region_persons = Dict{String, Float64}()
-    for (k, n) in persons
-        region_persons[load_sites.region[k]] = get(region_persons, load_sites.region[k], 0.0) + n
+    # Zone substation demand at the load site nearest each located substation of the same region.
+    zone_mw, located, reported = Dict{Int, Float64}(), Dict{String, Float64}(), Dict{String, Float64}()
+    for z in eachrow(zones)
+        tally!(reported, z.region, z.mw)
+        isnan(z.lon) && continue
+        k = nearest(z.lon, z.lat)
+        load_sites.region[k] == z.region || continue
+        tally!(zone_mw, k, z.mw)
+        tally!(located, z.region, z.mw)
     end
+    regions = union(keys(region_persons), keys(located))
     industrial_share = Dict{String, Float64}()
     for load in MAJOR_INDUSTRIAL_LOADS
-        haskey(region_persons, load.region) && haskey(REGION_MEAN_DEMAND_MW, load.region) || continue
+        load.region in regions && haskey(REGION_MEAN_DEMAND_MW, load.region) || continue
         k = findfirst(i -> coalesce(sites.name[i], "") == load.substation && sites.region[i] == load.region, 1:nrow(sites))
         isnothing(k) && continue
         share = load.mw / REGION_MEAN_DEMAND_MW[load.region]
-        industrial_share[load.region] = get(industrial_share, load.region, 0.0) + share
+        tally!(industrial_share, load.region, share)
         push!(rows, (; bus_id = Int(sites.bus_id[k]), region = load.region, weight = share, method = "industrial"))
     end
-    for k in sort!(collect(keys(persons)))
-        reg = load_sites.region[k]
-        scale = (1 - get(industrial_share, reg, 0.0)) / region_persons[reg]
-        push!(rows, (; bus_id = Int(load_sites.bus_id[k]), region = reg, weight = persons[k] * scale, method = "population"))
+    # The located share of the reported zone substation demand is spread by it, the rest by persons.
+    zone_part = Dict(
+        reg => haskey(region_persons, reg) ? get(located, reg, 0.0) / reported[reg] : 1.0 for reg in keys(located)
+    )
+    for (counts, total, method, part) in (
+            (zone_mw, located, "dnsp", reg -> get(zone_part, reg, 0.0)),
+            (persons, region_persons, "population", reg -> 1 - get(zone_part, reg, 0.0)),
+        )
+        for k in sort!(collect(keys(counts)))
+            reg = load_sites.region[k]
+            scale = (1 - get(industrial_share, reg, 0.0)) * part(reg) / total[reg]
+            scale > 0 && push!(rows, (; bus_id = Int(load_sites.bus_id[k]), region = reg, weight = counts[k] * scale, method))
+        end
     end
     return rows
 end

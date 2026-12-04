@@ -462,3 +462,117 @@ end
     @test all(≈(1.0), sums.total)
     DBInterface.close!(db)
 end
+
+# A template 5.4 workbook: one subtransmission substation, then zone substations, the last unnamed.
+function _rin_test_workbook(path, zones)
+    strings = String[]
+    sid(s) = (i = findfirst(==(s), strings); isnothing(i) ? (push!(strings, s); length(strings) - 1) : i - 1)
+    rows = String[]
+    cell(ref, v::AbstractString) = "<c r=\"$ref\" t=\"s\"><v>$(sid(v))</v></c>"
+    cell(ref, v::Real) = "<c r=\"$ref\"><v>$v</v></c>"
+    r = 10
+    addrow(cells...) = (r += 1; push!(rows, "<row r=\"$r\">" * join(cell("$(c[1])$r", c[2]) for c in cells) * "</row>"))
+    addrow(("B", "NETWORK LEVEL"), ("C", "SUBSTATION"), ("D", "FORECASTING ELEMENTS"), ("G", "2023-24"))
+    block(level, name, mw) = begin
+        first = [("D", "Substation Rating"), ("E", "MVA"), ("F", "Non-Coincident"), ("G", 50.0)]
+        isnothing(level) || pushfirst!(first, ("B", level))
+        isnothing(name) || push!(first, ("C", name))
+        addrow(first...)
+        addrow(("F", "Coincident"), ("G", 45.0))
+        addrow(("D", "Raw Adjusted MD"), ("E", "MW"), ("F", "Non-Coincident"), ("G", mw + 5))
+        addrow(("F", "Coincident"), ("G", mw))
+    end
+    block("SUBTRANSMISSION SUBSTATION", "Bulk & Co", 900.0)
+    addrow(("B", "NETWORK LEVEL"), ("C", "SUBSTATION"))
+    for (k, (name, mw)) in enumerate(zones)
+        block(k == 1 ? "ZONE SUBSTATION" : nothing, name, mw)
+    end
+    sheet = """<?xml version="1.0"?><worksheet><sheetData>$(join(rows))</sheetData></worksheet>"""
+    shared = """<?xml version="1.0"?><sst>""" * join("<si><t>$(replace(s, "&" => "&amp;"))</t></si>" for s in strings) * "</sst>"
+    AEMData.ZipWriter(path) do w
+        AEMData.zip_writefile(w, "xl/workbook.xml", codeunits("""<workbook><sheets><sheet name="Cover" r:id="rId1"/><sheet name="5.4 MD &amp; utilisation-Spatial" r:id="rId2"/></sheets></workbook>"""))
+        AEMData.zip_writefile(w, "xl/_rels/workbook.xml.rels", codeunits("""<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>"""))
+        AEMData.zip_writefile(w, "xl/sharedStrings.xml", codeunits(shared))
+        AEMData.zip_writefile(w, "xl/worksheets/sheet1.xml", codeunits("<worksheet><sheetData/></worksheet>"))
+        AEMData.zip_writefile(w, "xl/worksheets/sheet2.xml", codeunits(sheet))
+    end
+    return path
+end
+
+@testset "AER RIN zone substation demand" begin
+    mktempdir() do dir
+        path = _rin_test_workbook(joinpath(dir, "rin_ausgrid.xlsx"), [("Alpha 132_11kV", 30.0), ("Bravo", 20.0), (nothing, 5.0)])
+        cells = AEMData._xlsx_cells(path, "5.4", ("B", "C"))
+        @test cells[12]["C"] == "Bulk & Co"
+        demand = AEMData._rin_zone_demand(path)
+        # The subtransmission substation and the unnamed zone substation are left out.
+        @test demand.name == ["Alpha 132_11kV", "Bravo"] && demand.mw == [30.0, 20.0]
+        @test AEMData._rin_tokens("Alpha 132_11kV Zone Substation") == Set(["alpha"])
+
+        pages = String[]
+        fake = function (url; kwargs...)
+            push!(pages, url)
+            body = endswith(url, ".xlsx") ? read(path) :
+                Vector{UInt8}("""<a href="/system/files/x/Other.xlsx">x</a><a href="/system/files/x/Ausgrid%20Category%20Analysis.xlsx">y</a>""")
+            occursin("evoenergy", url) && return (status = 403, body = UInt8[])
+            return (status = 200, body)
+        end
+        out = mktempdir()
+        written = @test_logs (:warn, r"evoenergy") match_mode = :any AEMData._download_rin(out; http_get = fake)
+        @test length(written) == length(AEMData.RIN_DNSPS) - 1
+        @test read(joinpath(out, "rin_ausgrid.xlsx")) == read(path)
+        @test "https://www.aer.gov.au/system/files/x/Ausgrid%20Category%20Analysis.xlsx" in pages
+
+        _rin_test_workbook(joinpath(dir, "rin_citipower.xlsx"), [("AP", 40.0), ("ZZ", 10.0)])
+        db = DuckDB.DB()
+        DuckDB.execute(
+            db, """CREATE TABLE OSM_SUBSTATION AS SELECT * FROM (VALUES
+            ('f1', 'Alpha Zone Substation', NULL, 'Ausgrid', 'NSW', 151.0, -33.8),
+            ('f2', 'Alpha Bravo Zone Substation', NULL, 'Ausgrid', 'NSW', 151.1, -33.8),
+            ('f3', 'Bravo Zone Substation', NULL, 'Endeavour', 'NSW', 150.9, -33.7),
+            ('f4', 'Albert Park Zone Substation', 'AP', 'CitiPower', 'VIC', 144.95, -37.85),
+            ('f5', 'Ap Somewhere', 'AP', 'AusNet', 'VIC', 146.0, -37.0))
+            t(feature_id, name, ref, operator, state, lon, lat)""",
+        )
+        AEMData.build_dnsp_substations!(db, dir)
+        zones = DataFrame(DuckDB.execute(db, "SELECT * FROM DNSP_SUBSTATION ORDER BY dnsp, name"))
+        located = Dict(zip(zones.name, zones.osm_feature_id))
+        # Alpha: the substation holding all its words with the fewest others; Bravo: the only one; AP: own operator.
+        @test located["Alpha 132_11kV"] == "f1" && located["Bravo"] == "f3" && located["AP"] == "f4"
+        @test located["ZZ"] == "" && isnan(only(zones.lon[zones.name .== "ZZ"]))
+        @test Set(zones.region) == Set(["NSW1", "VIC1"])
+        AEMData.build_dnsp_substations!(db, mktempdir())
+        @test isempty(DataFrame(DuckDB.execute(db, "SELECT * FROM DNSP_SUBSTATION")))
+        DBInterface.close!(db)
+    end
+end
+
+@testset "load participation blends zone substation demand and population" begin
+    db = DuckDB.DB()
+    DuckDB.execute(
+        db, """CREATE TABLE NETWORK_SUBSTATION AS SELECT * FROM (VALUES
+        ('a', 'Alpha', 151.0, -33.8, 'substation'), ('b', 'Bravo', 150.0, -33.0, 'substation'))
+        t(substation_id, name, lon, lat, kind)""",
+    )
+    DuckDB.execute(db, "ALTER TABLE NETWORK_SUBSTATION ADD COLUMN osm_feature_id VARCHAR")
+    DuckDB.execute(
+        db, "CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES (1, 'a', 132.0, 'NSW1'), (2, 'b', 66.0, 'NSW1')) " *
+            "t(bus_id, substation_id, voltage_kv, region)",
+    )
+    DuckDB.execute(db, "CREATE TABLE NETWORK_TRANSFORMER (to_bus INTEGER, rating_mva DOUBLE)")
+    DuckDB.execute(
+        db, "CREATE TABLE POSTCODE_AREA AS SELECT * FROM (VALUES ('2000', 151.0, -33.8, 1.0, 100.0), " *
+            "('2800', 150.0, -33.0, 1.0, 300.0)) t(postcode, lon, lat, area_km2, population)",
+    )
+    # 80 of the 100 reported MW are located, all at Alpha.
+    DuckDB.execute(
+        db, "CREATE TABLE DNSP_SUBSTATION AS SELECT * FROM (VALUES ('ausgrid', 'NSW1', 'Alpha', 80.0, 'f1', 151.01, -33.8), " *
+            "('ausgrid', 'NSW1', 'Lost', 20.0, '', 'NaN'::DOUBLE, 'NaN'::DOUBLE)) t(dnsp, region, name, mw, osm_feature_id, lon, lat)",
+    )
+    AEMData.build_load_participation!(db)
+    part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
+    @test part.method == ["dnsp", "population"]
+    @test part.weight[1] ≈ 0.8 + 0.2 * 100 / 400
+    @test part.weight[2] ≈ 0.2 * 300 / 400
+    DBInterface.close!(db)
+end

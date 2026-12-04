@@ -407,6 +407,32 @@ As built after the three rounds: 3,532 buses and 4,198 lines. Corridor recall is
 330, 77.8% at 275, 80% at 220, 83.2% at 132 and 81.8% at 110 kV. Layer 3 resolves 33 constraints with a
 median R² of 0.974 and a mean of 0.920.
 
+### Zone substation demand from the AER RIN responses (2026-12-04)
+
+Distribution networks report each zone substation's maximum demand to the AER every year, in template 5.4 of
+their Category Analysis RIN response, published as a workbook on the AER site. `populate_grid` downloads the
+2023-24 responses of ten networks (Ausgrid, Endeavour, Essential, Evoenergy, CitiPower, Powercor, Jemena,
+AusNet, United Energy, SA Power Networks); `DNSP_SUBSTATION` keeps each zone substation's raw adjusted demand
+coincident with its network's peak (MW). Subtransmission substations are left out, since their demand is the
+sum of the zone substations they supply. Energex and Ergon Energy publish template 5.4 without substation
+names, and TasNetworks lists only 13 substations (227 MW), so Queensland and Tasmania keep population.
+
+Victorian networks other than United Energy name substations by code, which matches the OSM `ref` of the
+operator's substation; other names match the OSM substation of the network's states whose name holds every
+word of the RIN name and the fewest others. 96 to 100% of the reported demand is located for every network
+except Essential (75%: rural names missing in OSM) and SA Power Networks (26%: OSM rarely maps its 11 and
+33 kV sites). Each located zone substation's demand goes to the nearest load site, and the region's
+unlocated share stays with population: the load share by method is now 86% RIN, 1% population and 12%
+industrial in New South Wales, 89%, 0.3% and 10% in Victoria, and 60%, 31% and 9% in South Australia.
+
+Against population, the layer 4 correlations move from 0.68 to 0.70 in New South Wales, 0.85 to 0.83 in
+South Australia and 0.40 to 0.28 in Victoria; the losses at 19:00 fall from 1.5 to 1.3 GW. The Victorian
+matches were checked one by one and are right: the change moves load between Melbourne's 66 kV zone
+substations (Sunshine, Thomastown and Broadmeadows gain, East Rowville and St Albans lose), and the share west
+of 144.5 E falls from 12% to 11%. Victoria is the region where the network itself fits worst, and the RIN
+weights are measured demand rather than a proxy, so they are the default; the Victorian drop is a reason to
+look at its 66 kV network, not at its load. Layers 2 and 3 do not change.
+
 ### Report
 
 `benchmarking/report/grid_validation.qmd` renders the four layers as one report (network map, corridor
@@ -425,5 +451,7 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
 - Place units by TNI where AEMO's TNI is a single site (Kiata with Diapur; Snowtown North now sits at 275 kV
   with Snowtown South through its connection voltage).
 - Weight demand by AEMO's transmission connection point forecasts where they can be read, and replace the
-  approximate industrial loads with metered figures.
+  approximate industrial loads with metered figures. Energex and Ergon zone substation demand would need
+  their own published planning data (Queensland's distribution annual planning reports).
+- Find why Victoria's loss factors fit worst: its 66 kV network around Melbourne's terminal stations.
 - Line-specific ratings from `NETWORK_STATICRATING` on matched corridors, as an option for congestion studies.

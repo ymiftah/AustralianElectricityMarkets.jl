@@ -32,14 +32,16 @@ end
         oe_api_key = nothing,
         fetch = (overpass = _download_overpass, ga = _download_ga_layer,
                  facilities = _download_facilities, postcodes = _download_postcodes,
-                 population = _download_population, oe_facilities = _download_oe_facilities)) -> String
+                 population = _download_population, rin = _download_rin,
+                 oe_facilities = _download_oe_facilities)) -> String
 
-Download the OpenStreetMap, Geoscience Australia, OpenElectricity, ABS postcode area and census inputs into
+Download the OpenStreetMap, Geoscience Australia, OpenElectricity, ABS postcode area and census, and AER
+Category Analysis RIN inputs into
 `<hive_location>/GRID/<snapshot>/raw/` and build the grid cache from them. The snapshot is the
 date of the first Overpass answer's `timestamp_osm_base`. With an `oe_api_key`, the
 OpenElectricity facilities (with plant boundaries) come from its API; without one, or when that
 download fails, from the published facility snapshot. Geoscience Australia, OpenElectricity and
-the postcode areas and their census persons are optional: a failed download is logged and the build
+the postcode areas, their census persons and the RIN responses are optional: a failed download is logged and the build
 continues without it.
 
 # Arguments
@@ -48,8 +50,8 @@ continues without it.
 - `force_new`: download and rebuild even when the snapshot database exists.
 - `oe_api_key`: OpenElectricity API key, or `nothing` to use the published facility snapshot.
 - `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)`, `facilities(dest)`,
-  `postcodes(dest)`, `population(dest)` and `oe_facilities(dest, api_key)`, the last three
-  optional; injectable for tests.
+  `postcodes(dest)`, `population(dest)`, `rin(dir)` and `oe_facilities(dest, api_key)`, the last
+  four optional; injectable for tests.
 
 # Returns
 - `String`: path of the built database.
@@ -62,7 +64,8 @@ function populate_grid(
         fetch = (
             overpass = _download_overpass, ga = _download_ga_layer,
             facilities = _download_facilities, postcodes = _download_postcodes,
-            population = _download_population, oe_facilities = _download_oe_facilities,
+            population = _download_population, rin = _download_rin,
+            oe_facilities = _download_oe_facilities,
         ),
     )::String
     root = AustralianElectricityMarketsCache.grid_root(config)
@@ -124,6 +127,14 @@ function populate_grid(
                 err isa InterruptException && rethrow()
                 @warn "ABS census persons unavailable; load participation falls back to transformer capacity" exception = err
                 rm(joinpath(staging, "postcode_population.csv"); force = true)
+            end
+        end
+        if hasproperty(fetch, :rin)
+            try
+                fetch.rin(staging)
+            catch err
+                err isa InterruptException && rethrow()
+                @warn "AER RIN responses unavailable; load participation uses census persons only" exception = err
             end
         end
         raw_dir = joinpath(dirname(target), "raw")
@@ -415,6 +426,7 @@ function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_vo
             _write_oe_facility!(conn, raw_dir)
             build_network!(db; min_voltage_kv)
             build_postcode_buses!(db, raw_dir)
+            build_dnsp_substations!(db, raw_dir)
             build_load_participation!(db)
             build_facility_buses!(db)
             _validate_grid_tables(conn, path)
