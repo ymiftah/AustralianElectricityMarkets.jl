@@ -24,14 +24,15 @@ function read_prices(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         )
         SELECT SETTLEMENTDATE, REGIONID,
                TRY_CAST(RRP AS DOUBLE) AS RRP,
                TRY_CAST(ROP AS DOUBLE) AS ROP,
                TRY_CAST(APCFLAG AS INTEGER) AS APCFLAG
         FROM run
-        $(_latest_partition_sql("SETTLEMENTDATE", "REGIONID"))
+        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, REGIONID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, REGIONID
         """,
         [first(date_range), last(date_range), intervention],
@@ -72,11 +73,12 @@ function read_fcas_prices(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM (SELECT * FROM $source UNION ALL BY NAME SELECT * FROM $_FCAS_PRICE_COLUMNS)
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         ),
         wide AS (
             SELECT * EXCLUDE (RRP, ROP, APCFLAG) FROM run
-            $(_latest_partition_sql("SETTLEMENTDATE", "REGIONID"))
+            QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, REGIONID ORDER BY archive_month DESC) = 1
         )
         SELECT SETTLEMENTDATE, REGIONID,
                TRY_CAST(RRP AS DOUBLE) AS RRP,

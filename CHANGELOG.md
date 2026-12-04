@@ -120,9 +120,8 @@ against 0.1.3.
 
 ### Changed
 
-- Internal cleanup of `src/system` and `src/readers`: shared SQL fragments for the intervention-run
-  filter and latest-partition selection, one dispatch-grid and device-loop helper, and the large
-  builders split into smaller steps. NEMDE system output is unchanged.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
 
 ### Documentation
 

@@ -15,7 +15,7 @@ function _registered_duids(db, duids, date_range)
             """
             SELECT DISTINCT DUID FROM $summary
             WHERE DUID IN (SELECT DUID FROM wanted_duids)
-              AND $(_registered_sql())
+              AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             """,
             [through, as_of],
         )
@@ -77,7 +77,7 @@ function read_units(db, date_range)
                        OR coalesce(min(SCHEDULE_TYPE) OVER (PARTITION BY DUID) <> max(SCHEDULE_TYPE) OVER (PARTITION BY DUID), false)
                    ) AS CHANGES_IN_RANGE
             FROM $summary
-            WHERE $(_registered_sql())
+            WHERE START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             QUALIFY row_number() OVER (PARTITION BY DUID ORDER BY START_DATE ASC) = 1
         ),
         station_status AS (SELECT * FROM $op_status_source),
@@ -90,7 +90,7 @@ function read_units(db, date_range)
         station_names AS (
             SELECT STATIONID, STATIONNAME, POSTCODE
             FROM $(snapshot(:STATION))
-            $(_latest_partition_sql("STATIONID"))
+            QUALIFY row_number() OVER (PARTITION BY STATIONID ORDER BY archive_month DESC) = 1
         ),
         op_status AS (
             SELECT DISTINCT o.STATIONID, o.STATUS, s.STATIONNAME, s.POSTCODE

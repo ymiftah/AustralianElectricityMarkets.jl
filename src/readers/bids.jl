@@ -63,7 +63,7 @@ function read_loss_factors(db, date_range)
         """
         WITH registered AS (
             SELECT * FROM $source
-            WHERE $(_registered_sql())
+            WHERE START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
         ),
         -- NULL counts as a value, so a NULL to number change in SECONDARY_TLF is caught.
         changed AS (
@@ -165,7 +165,6 @@ function read_offers(db, date_range; markets = NEM_MARKETS)
     price_source = read_hive(db, :BIDDAYOFFER_D, window)
     # Only energy rows read the in-force version, so an FCAS-only read needs no BIDDAYOFFER.
     version_source = BidType.ENERGY in markets ? read_hive(db, :BIDDAYOFFER, window) : _NO_OFFER_VERSIONS
-    days = _offer_days(start_date, end_date)
     band_avail = join(BAND_AVAIL_COLUMNS, ", ")
     price_bands = join(PRICE_BAND_COLUMNS, ", ")
     day_price_bands = join(("d.$c" for c in PRICE_BAND_COLUMNS), ", ")
@@ -221,7 +220,7 @@ function read_offers(db, date_range; markets = NEM_MARKETS)
            AND v.DIRECTION = p.DIRECTION AND v.BIDTYPE = p.BIDTYPE AND p.LASTCHANGED >= v.OFFERDATE
         ORDER BY p.SETTLEMENTDATE, p.INTERVAL_DATETIME, p.DUID, p.DIRECTION, p.BIDTYPE
         """,
-        [days; start_date; end_date; days; days],
+        [_offer_days(start_date, end_date); start_date; end_date; _offer_days(start_date, end_date); _offer_days(start_date, end_date)],
     )
     missing_duids = sort(unique(subset(offers, :MISSING_PRICE).DUID))
     isempty(missing_duids) || throw(

@@ -1,12 +1,12 @@
 """
-    _query(db, sql::String, params = ())
+    _query(db::AEMDB, sql::String, params = ())
 
 Executes `sql` against `db`'s connection and materializes the result as a `DataFrame`.
 `params` are bound as positional `?` placeholders when provided.
 """
-_query(db, sql::String) = DataFrame(DuckDB.execute(db.db, sql))
+_query(db::AEMDB, sql::String) = DataFrame(DuckDB.execute(db.db, sql))
 
-_query(db, sql::String, params) = DataFrame(DuckDB.execute(db.db, sql, params))
+_query(db::AEMDB, sql::String, params) = DataFrame(DuckDB.execute(db.db, sql, params))
 
 # Only 0 (pricing run) and 1 (physical run, pricing run where the interval has none) are runs.
 function _check_intervention(intervention::Integer)
@@ -86,38 +86,4 @@ function _ceil_timestamp_sql(column::AbstractString, resolution::Dates.Period)
     interval = "INTERVAL '$width $unit'"
     bucket = "time_bucket($interval, $column, TIMESTAMP '$origin')"
     return "CASE WHEN $column = $bucket THEN $column ELSE $bucket + $interval END"
-end
-
-
-"""
-    _intervention_qualify_sql() -> String
-
-A `QUALIFY` clause keeping, per `SETTLEMENTDATE`, the pricing run when the bound `?` is `0` and
-otherwise the physical run where the interval has one. Binds the `intervention` argument once.
-"""
-function _intervention_qualify_sql()
-    return """QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END"""
-end
-
-
-"""
-    _latest_partition_sql(keys...) -> String
-
-A `QUALIFY` clause keeping, per combination of the `keys` columns, the row of the latest
-`archive_month`.
-"""
-function _latest_partition_sql(keys::AbstractString...)
-    return "QUALIFY row_number() OVER (PARTITION BY $(join(keys, ", ")) ORDER BY archive_month DESC) = 1"
-end
-
-
-"""
-    _registered_sql() -> String
-
-A predicate on `START_DATE` and `END_DATE` holding for a registration overlapping a window. Binds
-the window's last interval, then its first.
-"""
-function _registered_sql()
-    return "START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)"
 end

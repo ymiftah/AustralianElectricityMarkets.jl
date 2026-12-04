@@ -38,11 +38,12 @@ function read_published_interval(db, steps::StepRange{DateTime}; intervention::I
         WITH run AS (
             SELECT * FROM $(read_hive(db, :DISPATCHLOAD, interval))
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         )
         SELECT SETTLEMENTDATE, DUID, TRY_CAST(TOTALCLEARED AS DOUBLE) AS TOTALCLEARED
         FROM run
-        $(_latest_partition_sql("SETTLEMENTDATE", "DUID"))
+        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, DUID
         """,
         [interval..., intervention],
@@ -53,13 +54,14 @@ function read_published_interval(db, steps::StepRange{DateTime}; intervention::I
         WITH run AS (
             SELECT * FROM $(read_hive(db, :DISPATCHINTERCONNECTORRES, interval))
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         )
         SELECT SETTLEMENTDATE, INTERCONNECTORID,
                TRY_CAST(MWFLOW AS DOUBLE) AS MWFLOW,
                TRY_CAST(MWLOSSES AS DOUBLE) AS MWLOSSES
         FROM run
-        $(_latest_partition_sql("SETTLEMENTDATE", "INTERCONNECTORID"))
+        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, INTERCONNECTORID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, INTERCONNECTORID
         """,
         [interval..., intervention],

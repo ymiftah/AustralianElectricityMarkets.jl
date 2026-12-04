@@ -30,7 +30,8 @@ function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolut
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         ),
         limits AS (
             SELECT SETTLEMENTDATE, DUID,
@@ -39,7 +40,7 @@ function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolut
                    TRY_CAST(RAMPDOWNRATE AS DOUBLE) AS RAMPDOWNRATE,
                    TRY_CAST(AVAILABILITY AS DOUBLE) AS AVAILABILITY
             FROM run
-            $(_latest_partition_sql("SETTLEMENTDATE", "DUID"))
+            QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ),
         buckets AS (
             SELECT $bucket AS SETTLEMENTDATE, DUID,
@@ -94,7 +95,8 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         ),
         semi_scheduled AS (
             SELECT SETTLEMENTDATE, DUID, TRY_CAST(UIGF AS DOUBLE) AS UIGF
@@ -105,7 +107,7 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
                   AND dus.START_DATE <= src.SETTLEMENTDATE
                   AND (dus.END_DATE IS NULL OR dus.END_DATE > src.SETTLEMENTDATE)
             )
-            $(_latest_partition_sql("SETTLEMENTDATE", "DUID"))
+            QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ),
         buckets AS (
             SELECT $bucket AS SETTLEMENTDATE, DUID, avg(UIGF) AS UIGF
@@ -149,7 +151,8 @@ function read_unit_conditions(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         )
         SELECT SETTLEMENTDATE, DUID,
                TRY_CAST(INITIALMW AS DOUBLE) AS INITIALMW,
@@ -168,7 +171,7 @@ function read_unit_conditions(db, date_range; intervention::Integer = 0)
                TRY_CAST(RAISEREGAVAILABILITY AS DOUBLE) AS RAISEREGAVAILABILITY,
                TRY_CAST(LOWERREGAVAILABILITY AS DOUBLE) AS LOWERREGAVAILABILITY
         FROM run
-        $(_latest_partition_sql("SETTLEMENTDATE", "DUID"))
+        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ORDER BY DUID, SETTLEMENTDATE
         """,
         [first(date_range), last(date_range), intervention],

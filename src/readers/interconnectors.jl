@@ -90,7 +90,10 @@ function read_interconnector_loss_breakpoints(db; as_of::Union{Date, DateTime})
         WITH raw AS (
             SELECT * FROM $table
             WHERE EFFECTIVEDATE <= ?
-            $(_latest_partition_sql("INTERCONNECTORID", "EFFECTIVEDATE", "VERSIONNO", "LOSSSEGMENT"))
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO, LOSSSEGMENT
+                ORDER BY archive_month DESC
+            ) = 1
         ),
         latest AS (
             SELECT INTERCONNECTORID, max_by(EFFECTIVEDATE, (EFFECTIVEDATE, VERSIONNO)) AS EFFECTIVEDATE,
@@ -133,7 +136,10 @@ function read_interconnector_demand_coefficients(db; as_of::Union{Date, DateTime
         WITH raw AS (
             SELECT * FROM $table
             WHERE EFFECTIVEDATE <= ?
-            $(_latest_partition_sql("INTERCONNECTORID", "EFFECTIVEDATE", "VERSIONNO", "REGIONID"))
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO, REGIONID
+                ORDER BY archive_month DESC
+            ) = 1
         ),
         latest AS (
             SELECT INTERCONNECTORID, max_by(EFFECTIVEDATE, (EFFECTIVEDATE, VERSIONNO)) AS EFFECTIVEDATE,
@@ -178,7 +184,9 @@ function read_interconnector_loss_parameters(db; as_of::Union{Date, DateTime})
         WITH icc AS (
             SELECT * FROM $icc_table
             WHERE EFFECTIVEDATE <= ?
-            $(_latest_partition_sql("INTERCONNECTORID", "EFFECTIVEDATE", "VERSIONNO"))
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO ORDER BY archive_month DESC
+            ) = 1
         ),
         resolved AS (
             SELECT * FROM icc
@@ -188,7 +196,9 @@ function read_interconnector_loss_parameters(db; as_of::Union{Date, DateTime})
         ),
         ic AS (
             SELECT INTERCONNECTORID, REGIONFROM, REGIONTO FROM $ic_table
-            $(_latest_partition_sql("INTERCONNECTORID"))
+            QUALIFY row_number() OVER (
+                PARTITION BY INTERCONNECTORID ORDER BY archive_month DESC
+            ) = 1
         )
         SELECT r.INTERCONNECTORID, ic.REGIONFROM, ic.REGIONTO,
                TRY_CAST(r.FROMREGIONLOSSSHARE AS DOUBLE) AS FROMREGIONLOSSSHARE,
@@ -230,14 +240,15 @@ function read_interconnector_limits(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            $(_intervention_qualify_sql())
+            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
+                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
         )
         SELECT SETTLEMENTDATE, INTERCONNECTORID,
                TRY_CAST(METEREDMWFLOW AS DOUBLE) AS METEREDMWFLOW,
                TRY_CAST(EXPORTLIMIT AS DOUBLE) AS EXPORTLIMIT,
                TRY_CAST(IMPORTLIMIT AS DOUBLE) AS IMPORTLIMIT
         FROM run
-        $(_latest_partition_sql("SETTLEMENTDATE", "INTERCONNECTORID"))
+        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, INTERCONNECTORID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, INTERCONNECTORID
         """,
         [first(date_range), last(date_range), intervention],
