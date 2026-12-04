@@ -57,8 +57,10 @@ Accepted. Adds network configurations next to the regional and NEMDE ones; does 
   is located by its MMS `STATION` postcode, joined to ABS postcode areas in the grid cache;
   since many station postcodes are a head-office address, a candidate in the area must also
   share the station's name (findings in [0120](0120-open-data-network-validation.md)). Demand is regional demand
-  times per-bus participation weights; the first weights are a transformer-capacity proxy,
-  to be replaced by AEMO's connection point forecasts.
+  times per-bus participation weights: 2021 Census persons per postcode at the nearest substation
+  that serves load, after a short list of transmission-connected industrial loads takes its share
+  (transformer capacity when the census is unavailable). AEMO's connection point forecasts would
+  replace both; they are not machine-readable.
 - Loss factors stay attached to units and are unused: a nodal model computes its own flows.
 - `ISPSubregionalConfiguration` aggregates the nodal grid to the 15 ISP nodes. Each of the 18
   ISP lines takes the parallel reactance of the nodal branches crossing between its two nodes.

@@ -16,6 +16,9 @@ const UNIT_BUS_TEE_PENALTY = 0.1
 const UNIT_BUS_CP_NAME_MIN = 0.5
 const UNIT_BUS_CP_MAX_DISTANCE_KM = 80.0
 
+# Largest distance from a unit's placed bus to a bus at its connection voltage, when it sits below that voltage.
+const UNIT_BUS_CP_VOLTAGE_MAX_KM = 60.0
+
 # Words that carry no identity in a station or substation name.
 const _NAME_STOPWORDS = Set(
     [
@@ -153,6 +156,9 @@ Assigns each unit of `units` to a bus of the grid cache, in order:
 4. A unit still unplaced goes to the substation matching a load location of a neighbouring TNI code (same
    first three characters, or its connection point's first four), as in step 2.
 5. Any other unit goes to the highest-voltage, best-connected bus of its region; one warning reports how many.
+6. A unit placed by steps 2 to 4 on a bus more than 10% below its connection voltage (the low-voltage side of
+   its own collector or step-up substation) moves to a bus within 10% of that voltage: at the same
+   substation, else the nearest within $(Int(UNIT_BUS_CP_VOLTAGE_MAX_KM)) km.
 
 A DUID that OpenElectricity does not list takes the facility named for it in the `crosswalk` CSV, else the
 facility whose code is its `STATIONID`, else that of a unit at the same connection point, else at the same
@@ -172,7 +178,7 @@ station.
 
 # Returns
 A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score` and `method` (`"override"`,
-`"connection_point"`, `"boundary"`, `"matched"`, `"postcode"` or `"fallback"`).
+`"connection_point"`, `"boundary"`, `"matched"`, `"postcode"`, `"connection_voltage"` or `"fallback"`).
 """
 function unit_bus_map(
         db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing,
@@ -310,10 +316,36 @@ function unit_bus_map(
         regional = get(by_region, region_of[duid], buses)
         push!(rows, (; DUID = duid, bus_name = _main_bus(regional, degrees), score = 0.0, method = "fallback"))
     end
+    _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
     result = DataFrame(rows)
     nfallback = count(==("fallback"), result.method)
     nfallback > 0 && @warn "unit_bus_map: $nfallback of $(nrow(result)) unit(s) have no bus within $(UNIT_BUS_MAX_DISTANCE_KM) km that clears the acceptance score and sit on their region's main bus"
     return result
+end
+
+# Moves each unit placed more than 10% below its connection voltage to a bus within 10% of it: at its own
+# substation, else the nearest within UNIT_BUS_CP_VOLTAGE_MAX_KM. Overrides and the TNIs they fix stay.
+function _raise_to_connection_voltage!(rows, connection, buses, forced_tni = Set{String}())
+    row_of_name = Dict(zip(buses.bus_name, 1:nrow(buses)))
+    at_voltage(i, kv) = abs(log(buses.voltage_kv[i] / kv)) <= log(1.1)
+    for (k, r) in enumerate(rows)
+        r.method in ("override", "fallback") && continue
+        cp = get(connection, r.DUID, nothing)
+        (isnothing(cp) || ismissing(cp.kv) || cp.kv <= 0 || cp.tni in forced_tni) && continue
+        i = row_of_name[r.bus_name]
+        buses.voltage_kv[i] < cp.kv / 1.1 || continue
+        same = findfirst(j -> buses.substation_id[j] == buses.substation_id[i] && at_voltage(j, cp.kv), 1:nrow(buses))
+        target = if !isnothing(same)
+            same
+        else
+            near = [(j, _haversine_km(buses.lon[i], buses.lat[i], buses.lon[j], buses.lat[j])) for j in 1:nrow(buses) if at_voltage(j, cp.kv)]
+            filter!(x -> last(x) <= UNIT_BUS_CP_VOLTAGE_MAX_KM, near)
+            isempty(near) ? nothing : first(argmin(last, near))
+        end
+        isnothing(target) && continue
+        rows[k] = (; DUID = r.DUID, bus_name = buses.bus_name[target], score = r.score, method = "connection_voltage")
+    end
+    return
 end
 
 # Bus id and name similarity of the substation standing for each TNI that has a load location name: the

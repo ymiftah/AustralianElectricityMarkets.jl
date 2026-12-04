@@ -281,6 +281,20 @@ end
         @test_throws AEMData.MissingDataError AEMData._download_postcodes(joinpath(dir, "x"); http_get = refused)
     end
 
+    census = "DATAFLOW,SEXP,PCHAR,REGION,REGION_TYPE,STATE,TIME_PERIOD,OBS_VALUE\nABS:C21_G01_POA(1.0.0),3,P_1,2000,POA,1,2021,1500\n"
+    asked = String[]
+    census_get = (url; kwargs...) -> (push!(asked, url); (status = 200, body = Vector{UInt8}(census)))
+    mktempdir() do dir
+        dest = AEMData._download_population(joinpath(dir, "population.csv"); http_get = census_get)
+        @test read(dest, String) == census
+        @test only(asked) == AEMData.POPULATION_URL
+        @test AEMData._postcode_population(dest) == Dict("2000" => 1500.0)
+        @test isempty(AEMData._postcode_population(joinpath(dir, "absent.csv")))
+        @test_throws AEMData.MissingDataError AEMData._download_population(joinpath(dir, "x"); http_get = refused)
+        html = (url; kwargs...) -> (status = 200, body = Vector{UInt8}("<html></html>"))
+        @test_throws AEMData.MissingDataError AEMData._download_population(joinpath(dir, "y"); http_get = html)
+    end
+
     mktempdir() do dir
         # 2000: a one-degree square. 3000: a square with a hole, plus a second, distant part.
         write(
@@ -301,6 +315,15 @@ end
         AEMData.build_postcode_buses!(db, dir)
         areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
         @test areas.postcode == ["2000", "3000"]
+        @test all(isnan, areas.population)
+        write(
+            joinpath(dir, "postcode_population.csv"),
+            "DATAFLOW,SEXP,PCHAR,REGION,REGION_TYPE,STATE,TIME_PERIOD,OBS_VALUE\n" *
+                "ABS:C21_G01_POA(1.0.0),3,P_1,2000,POA,1,2021,1500\nABS:C21_G01_POA(1.0.0),3,P_1,800,POA,7,2021,9\n",
+        )
+        AEMData.build_postcode_buses!(db, dir)
+        areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
+        @test areas.population == [1500.0, 0.0]
         @test isapprox(areas.area_km2[1], 111.2 * 111.2 * cosd(33.5); rtol = 0.02)
         @test isapprox(areas.lon[1], 150.5; atol = 0.01) && isapprox(areas.lat[1], -33.5; atol = 0.01)
         links = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_BUS ORDER BY postcode, bus_id"))
@@ -314,7 +337,7 @@ end
         AEMData.build_postcode_buses!(db, empty_dir)
         @test only(DataFrame(DuckDB.execute(db, "SELECT count(*) AS n FROM POSTCODE_BUS")).n) == 0
         described = DataFrame(DuckDB.execute(db, "DESCRIBE POSTCODE_AREA"))
-        @test String.(described.column_name) == ["postcode", "lon", "lat", "area_km2"]
+        @test String.(described.column_name) == ["postcode", "lon", "lat", "area_km2", "population"]
         DBInterface.close!(db)
     end
 end
@@ -392,4 +415,50 @@ end
         )
         @test length(published) == 1
     end
+end
+
+@testset "load participation by population and industrial loads" begin
+    db = DuckDB.DB()
+    DuckDB.execute(
+        db, """CREATE TABLE NETWORK_SUBSTATION AS SELECT * FROM (VALUES
+        ('a', 'Alpha', 'f1', 150.0, -33.0, 'substation'), ('b', 'Bravo', 'f2', 151.0, -33.0, 'substation'),
+        ('w', 'Wind Farm', 'f3', 150.1, -33.0, 'substation'), ('j', NULL, NULL, 150.05, -33.0, 'junction'),
+        ('g', 'George Town Substation', 'f4', 147.0, -41.1, 'substation'), ('h', 'Hobart', 'f5', 147.3, -42.9, 'substation'))
+        t(substation_id, name, osm_feature_id, lon, lat, kind)""",
+    )
+    DuckDB.execute(
+        db, """CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES
+        (1, 'a', 330.0, 'NSW1'), (2, 'a', 132.0, 'NSW1'), (3, 'b', 66.0, 'NSW1'), (4, 'w', 132.0, 'NSW1'),
+        (5, 'j', 132.0, 'NSW1'), (6, 'g', 220.0, 'TAS1'), (7, 'g', 110.0, 'TAS1'), (8, 'h', 110.0, 'TAS1'),
+        (9, 'a', 500.0, 'VIC1')) t(bus_id, substation_id, voltage_kv, region)""",
+    )
+    DuckDB.execute(db, "CREATE TABLE NETWORK_TRANSFORMER (to_bus INTEGER, rating_mva DOUBLE)")
+    DuckDB.execute(
+        db, """CREATE TABLE OSM_SUBSTATION AS SELECT * FROM (VALUES
+        ('f1', 'transmission'), ('f2', 'zone'), ('f3', 'generation'), ('f4', 'transmission'), ('f5', 'zone'))
+        t(feature_id, substation)""",
+    )
+    DuckDB.execute(
+        db, """CREATE TABLE POSTCODE_AREA AS SELECT * FROM (VALUES
+        ('2001', 150.08, -33.0, 1.0, 300.0), ('2002', 150.9, -33.0, 1.0, 100.0), ('2003', 150.11, -33.0, 1.0, 0.0),
+        ('7000', 147.31, -42.9, 1.0, 200.0), ('7250', 147.0, -41.2, 1.0, 50.0))
+        t(postcode, lon, lat, area_km2, population)""",
+    )
+    AEMData.build_load_participation!(db)
+    part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
+    weight = Dict(zip(part.bus_id, part.weight))
+    method = Dict(zip(part.bus_id, part.method))
+    # NSW: the wind farm switchyard is closest to 2001 but serves no load; 2003 has no persons.
+    @test sort(collect(keys(weight))) == [2, 3, 7, 8, 9]
+    @test weight[2] ≈ 0.75 && weight[3] ≈ 0.25 && method[2] == "population"
+    # TAS: George Town carries Bell Bay's share at its lowest bus plus the persons nearest to it.
+    share = 300.0 / AEMData.REGION_MEAN_DEMAND_MW["TAS1"]
+    @test method[7] == "industrial"
+    @test weight[7] ≈ share + (1 - share) * 50 / 250
+    @test weight[8] ≈ (1 - share) * 200 / 250
+    # VIC has no persons near its buses: it falls back to an equal share at its lowest voltage.
+    @test weight[9] ≈ 1.0 && method[9] == "equal"
+    sums = combine(groupby(part, :region), :weight => sum => :total)
+    @test all(≈(1.0), sums.total)
+    DBInterface.close!(db)
 end

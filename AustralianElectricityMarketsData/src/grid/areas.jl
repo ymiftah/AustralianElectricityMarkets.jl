@@ -79,6 +79,68 @@ function _download_postcodes(dest::AbstractString; http_get = HTTP.get)::String
 end
 
 """
+    POPULATION_URL
+
+ABS data API query of the 2021 Census total persons (`G01`, `SEXP=3`, `PCHAR=P_1`) of every
+postcode area, as SDMX CSV.
+"""
+const POPULATION_URL = "https://data.api.abs.gov.au/rest/data/ABS,C21_G01_POA/3.P_1..POA."
+
+"""
+    _download_population(dest; http_get = HTTP.get)
+
+Download the 2021 Census persons of every postcode area from the ABS data API and write the
+SDMX CSV answer (`REGION` is the postcode, `OBS_VALUE` the persons).
+
+# Arguments
+- `dest`: output file path; its directory is created.
+- `http_get`: request function, `http_get(url; kwargs...)` returning a response with `status`
+  and `body`.
+
+# Returns
+- `String`: `dest`.
+"""
+function _download_population(dest::AbstractString; http_get = HTTP.get)::String
+    response = http_get(
+        POPULATION_URL;
+        headers = ["User-Agent" => _GRID_USER_AGENT, "Accept" => "application/vnd.sdmx.data+csv"],
+        status_exception = false, retry = false, readtimeout = 300,
+    )
+    response.status == 200 ||
+        throw(MissingDataError("ABS census data API answered HTTP $(response.status)"))
+    body = String(copy(response.body))
+    header = split(first(eachline(IOBuffer(body))), ',')
+    ("REGION" in header && "OBS_VALUE" in header) ||
+        throw(MissingDataError("ABS census answer has no REGION and OBS_VALUE columns"))
+    mkpath(dirname(dest))
+    write(dest, body)
+    return String(dest)
+end
+
+"""
+    _postcode_population(path::AbstractString)::Dict{String, Float64}
+
+Persons by postcode from a file written by [`_download_population`](@ref); empty when the file
+is absent.
+
+# Arguments
+- `path`: SDMX CSV path.
+
+# Returns
+- `Dict{String, Float64}`: persons of each four-digit postcode.
+"""
+function _postcode_population(path::AbstractString)::Dict{String, Float64}
+    isfile(path) || return Dict{String, Float64}()
+    rows = DataFrame(
+        DuckDB.execute(
+            DuckDB.DB(), "SELECT lpad(CAST(REGION AS VARCHAR), 4, '0') AS postcode, " *
+                "CAST(OBS_VALUE AS DOUBLE) AS persons FROM read_csv(?, all_varchar = true)", [path],
+        ),
+    )
+    return Dict{String, Float64}(zip(rows.postcode, coalesce.(rows.persons, 0.0)))
+end
+
+"""
     _geojson_parts(geometry) -> Vector{Vector{Tuple{Vector{Float64}, Vector{Float64}}}}
 
 The polygons of a GeoJSON `Polygon` or `MultiPolygon` geometry, each as its rings (outer ring
@@ -201,10 +263,11 @@ end
 """
     build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
 
-Write `POSTCODE_AREA` (postcode, centroid and area) and `POSTCODE_BUS` (each bus of `NETWORK_BUS`
-within $(Int(POSTCODE_BUS_RADIUS_KM)) km of a postcode area, with its distance, zero inside) from
-`raw_dir/postcodes.geojson`. Both tables are created empty when the file is absent. Replaces
-existing tables.
+Write `POSTCODE_AREA` (postcode, centroid, area and 2021 Census persons) and `POSTCODE_BUS` (each
+bus of `NETWORK_BUS` within $(Int(POSTCODE_BUS_RADIUS_KM)) km of a postcode area, with its distance,
+zero inside) from `raw_dir/postcodes.geojson` and `raw_dir/postcode_population.csv`. Both tables
+are created empty when the areas file is absent; persons are `NaN` without the population file.
+Replaces existing tables.
 
 # Arguments
 - `db`: grid cache database holding `NETWORK_BUS`.
@@ -212,13 +275,14 @@ existing tables.
 """
 function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
     path = joinpath(raw_dir, "postcodes.geojson")
-    areas = DataFrame(postcode = String[], lon = Float64[], lat = Float64[], area_km2 = Float64[])
+    areas = DataFrame(postcode = String[], lon = Float64[], lat = Float64[], area_km2 = Float64[], population = Float64[])
     links = DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
     if isfile(path)
+        persons = _postcode_population(joinpath(raw_dir, "postcode_population.csv"))
         buses = DataFrame(DuckDB.execute(db, "SELECT bus_id, lon, lat FROM NETWORK_BUS"))
         for (code, parts) in _postcode_polygons(path)
             area, clon, clat = _polygon_area_centroid(parts)
-            push!(areas, (code, clon, clat, area))
+            push!(areas, (code, clon, clat, area, isempty(persons) ? NaN : get(persons, code, 0.0)))
             for (bus_id, d) in _buses_near(buses, parts, POSTCODE_BUS_RADIUS_KM)
                 push!(links, (code, bus_id, d))
             end

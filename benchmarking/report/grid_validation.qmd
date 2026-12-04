@@ -134,20 +134,27 @@ asbuilt = only(eachrow(filter(:variant => ==("as built"), l3v)))
 informative = filter(:n => >=(8), ok)
 n_points = nrow(filter(:variant => ==("as built"), l3p))
 binding_resolved = sum(ok.binding) / sum(base.binding)
+
+# Layer 4: loss factors.
+l4 = rd("layer4_units")
+l4s = rd("layer4_scores")
+l4b = filter(:variant => ==("as built"), l4s)
+l4r(region) = only(eachrow(filter(:region => ==(region), l4b)))
 ```
 
 # Summary {.unnumbered}
 
-Congestion studies of the Australian National Electricity Market (NEM) need a nodal network: buses at substations, lines and transformers with impedances and ratings, and every generator on its connection bus. AEMO publishes its dispatch inputs and an equipment list, but not a network model with topology and impedances. `AustralianElectricityMarkets.jl` builds one from open data. OpenStreetMap [@osm], mapped in Australia in large part through MapYourGrid [@mapyourgrid], supplies the topology. The build can conflate Geoscience Australia's infrastructure layers [@ga_nei], but their service refused requests from the build machine for this snapshot, so the network is OpenStreetMap alone. OpenElectricity [@openelectricity], AEMO's marginal loss factor report [@aemo_mlf_2024] and the MMS data model [@aemo_mmsdm] place each unit.
+Congestion studies of the Australian National Electricity Market (NEM) need a nodal network: buses at substations, lines and transformers with impedances and ratings, and every generator on its connection bus. AEMO publishes its dispatch inputs and an equipment list, but not a network model with topology and impedances. `AustralianElectricityMarkets.jl` builds one from open data. OpenStreetMap [@osm], mapped in Australia in large part through MapYourGrid [@mapyourgrid], supplies the topology. Geoscience Australia's infrastructure layers [@ga_nei] fill missing voltages and a few missing cables. Regional demand is spread by 2021 Census population per postcode [@abs_census_2021] and a short list of industrial loads. OpenElectricity [@openelectricity], AEMO's marginal loss factor report [@aemo_mlf_2024] and the MMS data model [@aemo_mmsdm] place each unit.
 
-The network of snapshot `{julia} SNAPSHOT` has `{julia} fint(build["buses"])` buses at `{julia} fint(n_substations)` substations and junctions, `{julia} fint(build["lines"])` lines, `{julia} fint(build["transformers"])` transformers and `{julia} fint(build["dclinks"])` HVDC links, with `{julia} fint(ckm_hv)` circuit-km at 220 kV and above. It is validated in three layers:
+The network of snapshot `{julia} SNAPSHOT` has `{julia} fint(build["buses"])` buses at `{julia} fint(n_substations)` substations and junctions, `{julia} fint(build["lines"])` lines, `{julia} fint(build["transformers"])` transformers and `{julia} fint(build["dclinks"])` HVDC links, with `{julia} fint(ckm_hv)` circuit-km at 220 kV and above. It is validated in four layers:
 
 - **Equipment.** `{julia} pct(sub_match; d = 0)` of AEMO's substations and `{julia} pct(hv_recall; d = 0)` of its corridors at 220 kV and above (where both ends are matched) are present.
 - **Unit placement.** All but `{julia} pct(mw_share("fallback"))` of registered capacity is placed on a bus chosen from location or connection-point evidence.
-- **Flows.** A DC replay of `{julia} n_l2` dispatch intervals in June 2026 reproduces AEMO's metered flow on the three AC interconnectors with an RMSE of `{julia} f0(score("as built", "NSW1-QLD1").rmse)` to `{julia} f0(score("as built", "V-SA incl. EnergyConnect").rmse)` MW and correlations above `{julia} f2(minimum(score("as built", ic).correlation for ic in L2_COMPARED))`.
+- **Flows.** A DC replay of `{julia} n_l2` dispatch intervals in June 2026 reproduces AEMO's metered flow on the three AC interconnectors exactly, which shows the network is connected and its regions are labelled as AEMO meters them.
 - **Constraint factors.** The network's post-contingency sensitivities reproduce the factors of `{julia} asbuilt.resolved` of the most often binding NEMDE thermal constraints with a median R² of `{julia} f3(asbuilt.median_r2)`.
+- **Loss factors.** Marginal loss factors of the replay correlate with AEMO's published transmission loss factors at `{julia} f2(l4r("NSW1").correlation)` to `{julia} f2(l4r("SA1").correlation)` across the units of each mainland region outside Victoria (`{julia} f2(l4r("VIC1").correlation)`).
 
-Scaling impedances by voltage or transformer moves neither fit enough to change the defaults. The remaining errors come from topology: gaps in the mapped data and junctions that merge circuits.
+Scaling impedances by voltage or transformer moves no fit enough to change the defaults. The remaining errors come from topology (gaps in the mapped data and junctions that merge circuits) and from where demand is placed.
 
 # Scope
 
@@ -370,6 +377,46 @@ The earlier misfits traced to how a named element resolved to a branch, not to i
 - **S>NIL_HUWT_STBG** weighs three connection points on a radial line, whose factors are near equal; its R² carries no information.
 - **Constraints with three to six connection points** (N>NIL_X2, S>NIL_SGBN_SGSE-T2) sit on radial lines whose factors are near equal; their R² carries no information.
 
+# Layer 4: marginal loss factors {#sec-layer4}
+
+## Method
+
+Layer 2's replay gives each branch's flow in every sampled interval. A branch loses $r f^2$, so one more megawatt injected at bus $i$ and taken at its region's reference node changes losses by
+
+$$
+\frac{\partial L}{\partial P_i} = \sum_l 2 r_l f_l \left(\mathrm{PTDF}_{l,i} - \mathrm{PTDF}_{l,\mathrm{RRN}}\right),
+$$
+
+which one solve of the susceptance matrix gives for every bus at once. A unit's modelled loss factor is $1 - \partial L / \partial P_i$, averaged over the intervals weighted by its output, and is compared with its `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR` [@aemo_mlf_2024]. AEMO's factors are a forecast over a financial year, while the replay covers one winter month, so the test is their spread across the network. The slope of AEMO's loss sensitivity $1 - \mathrm{MLF}$ on the modelled one, through the origin, measures the scale of the grid's losses. This layer depends on resistances and on where demand sits, which the earlier layers do not test.
+
+## Results
+
+```{julia}
+#| label: fig-l4
+#| fig-cap: "AEMO's transmission loss factor against the modelled marginal loss factor of each generating unit, network as built. The diagonal is equality."
+d4 = filter(:variant => ==("as built"), l4)
+fig = Figure(size = (900, 320))
+for (j, region) in enumerate(["NSW1", "QLD1", "VIC1", "SA1", "TAS1"])
+    d = filter(:region => ==(region), d4)
+    s4 = l4r(region)
+    ax = Axis(fig[1, j]; title = region, titlesize = 12, xlabel = "Modelled", ylabel = j == 1 ? "AEMO" : "", aspect = 1)
+    lines!(ax, [0.75, 1.1], [0.75, 1.1]; color = (:black, 0.4), linestyle = :dash)
+    scatter!(ax, clamp.(d.model_mlf, 0.7, 1.15), d.aemo_mlf; color = :steelblue, markersize = 5)
+    text!(ax, 0.04, 0.96; text = "r = $(f2(s4.correlation))", space = :relative, align = (:left, :top), fontsize = 11)
+end
+fig
+```
+
+```{julia}
+#| label: tbl-l4
+#| tbl-cap: "AEMO's loss sensitivities against the modelled ones by region: slope through the origin, correlation, and standard deviation of the factors, for the network as built and with every resistance halved or doubled."
+mdtable(select(l4s, :variant, :region, :units, :slope, :correlation, :aemo_sd, :model_sd))
+```
+
+Placed on population and industrial load, the replay ranks units by loss factor as AEMO does (@fig-l4): correlations of `{julia} f2(l4r("NSW1").correlation)` in New South Wales, `{julia} f2(l4r("QLD1").correlation)` in Queensland, `{julia} f2(l4r("SA1").correlation)` in South Australia and `{julia} f2(l4r("TAS1").correlation)` in Tasmania. Victoria, at `{julia} f2(l4r("VIC1").correlation)`, has many wind farms whose AEMO factors sit within a few percent of one another. The modelled factors spread more widely than AEMO's, with slopes of `{julia} f2(minimum(l4b.slope))` to `{julia} f2(maximum(l4b.slope))` (@tbl-l4). The per-kilometre resistances are those of typical conductors, so the excess is more likely the DC model, which leaves out reactive current, and a winter month set against a yearly forecast, than the resistances themselves.
+
+Before this layer, demand was spread by the rating of the inferred transformers at each bus, which put Tasmania's demand in equal tenths over nine substations and gave wind farm switching stations a share of Victoria's. On that allocation, modelled losses reached 3 GW in an evening peak, a few 132 kV lines around Cooma carried five to ten times their rating, and the correlations in New South Wales and Queensland were zero.
+
 # Limitations {#sec-limitations}
 
 - **Topology gaps.** `{julia} fint(build["dangling_ends_unresolved"])` line ends still join neither a substation nor another line within reach; `{julia} fint(build["way_ends_joined"])` ends that stopped beside another way were joined.
@@ -392,7 +439,7 @@ julia --project=AustralianElectricityMarketsData scripts/populate_grid.jl --env 
 3. **Run the validation layers**, which write `<hive>/GRID/validation/analysis/*.csv` and the Markdown reports in `docs/analysis/grid-validation/`:
 
 ```sh
-for layer in layer1_static layer1b_units layer2_flows layer3_constraints; do
+for layer in layer1_static layer1b_units layer2_flows layer3_constraints layer4_loss_factors; do
     julia --project=AustralianElectricityMarketsSimulations/test scripts/grid_validation/$layer.jl
 done
 ```

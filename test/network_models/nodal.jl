@@ -89,6 +89,31 @@ using Logging
             "fallback"
     end
 
+    @testset "unit_bus_map raises units to their connection voltage" begin
+        buses = DataFrame(
+            bus_name = ["a_66kV", "a_220kV", "b_132kV", "c_500kV", "d_500kV", "e_132kV"],
+            substation_id = ["a", "a", "b", "c", "d", "e"], voltage_kv = [66.0, 220.0, 132.0, 500.0, 500.0, 132.0],
+            lon = [150.0, 150.0, 150.2, 150.3, 151.5, 150.0], lat = fill(-33.0, 6),
+        )
+        connection = Dict(
+            "SAME" => (; tni = "T1", names = String[], exact = true, kv = 220.0),
+            "NEAR" => (; tni = "T2", names = String[], exact = true, kv = 500.0),
+            "FAR" => (; tni = "T3", names = String[], exact = true, kv = 500.0),
+            "OK" => (; tni = "T4", names = String[], exact = true, kv = 132.0),
+        )
+        rows = [
+            (; DUID = "SAME", bus_name = "a_66kV", score = 0.9, method = "boundary"),
+            (; DUID = "NEAR", bus_name = "b_132kV", score = 0.9, method = "matched"),
+            (; DUID = "FAR", bus_name = "e_132kV", score = 0.9, method = "override"),
+            (; DUID = "OK", bus_name = "e_132kV", score = 0.9, method = "matched"),
+        ]
+        AustralianElectricityMarkets._raise_to_connection_voltage!(rows, connection, buses, Set(["T9"]))
+        # SAME moves within its substation; NEAR to the nearest 500 kV bus; an override and a unit at its voltage stay.
+        @test [(r.bus_name, r.method) for r in rows] == [
+            ("a_220kV", "connection_voltage"), ("c_500kV", "connection_voltage"), ("e_132kV", "override"), ("e_132kV", "matched"),
+        ]
+    end
+
     @testset "unit_bus_map by plant boundary" begin
         @test isempty(read_grid_facility_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")

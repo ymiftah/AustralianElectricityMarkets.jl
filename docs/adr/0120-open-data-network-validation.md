@@ -305,6 +305,61 @@ circuits in each corridor where AEMO has one.
 Geoscience Australia's map services return HTTP 403 from the build machine. GA's geodatabase download
 does not, and `scripts/ga_geodatabase.py` converts it to the build's GA layers (below).
 
+### Layer 4: marginal loss factors against AEMO's transmission loss factors (`layer4_loss_factors.jl`, June 2026)
+
+Layer 2 balances every region on metered flows, so its metered comparisons hold whatever the impedances and
+wherever demand sits. Layer 4 tests both. In each replayed interval a branch loses r f² (per unit), so one
+more MW injected at bus i and taken at its region's reference node (Sydney West 330 kV, South Pine 275 kV,
+Thomastown 66 kV, Torrens Island 66 kV, George Town 220 kV) changes losses by Σ 2 r_l f_l PTDF_l,i; one
+solve of the susceptance matrix gives it for every bus. A unit's modelled loss factor is one less that
+change, weighted by its output, and is compared with `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR`. AEMO's factor
+is a forecast over a financial year, so the test is its spread across units (the correlation of 1 - MLF);
+the slope through the origin of AEMO's 1 - MLF on the model's is the scale of the modelled losses.
+
+The first run found the load allocation wrong. Demand was spread by the rating of the inferred transformers
+stepping down into each bus of 132 kV or less: generic ratings, so Tasmania's demand went in equal tenths
+to nine substations, Olympic Dam, Davenport and Cultana took 5% of South Australia's each, and the Haunted
+Gully and Tarrone wind farm switching stations 2.8% of Victoria's each. The replay then lost 1.3 GW at
+midday and 3 GW at 19:00 (on 21 and 29 GW of demand), with Murray's output reaching Canberra and the far
+south coast over 132 kV lines at Cooma at five to ten times their rating. Loss factor correlations were 0.03
+in New South Wales and -0.03 in Queensland.
+
+Two changes followed:
+
+- **Population and industrial load.** `LOAD_PARTICIPATION` now spreads demand by 2021 Census persons per
+  postcode (ABS data API, `C21_G01_POA`), each postcode at the nearest substation that serves load: not one
+  OSM tags as generation, traction, compensation or switching, at its lowest bus of 132 kV or less. Eight
+  transmission-connected industrial loads (Tomago, Boyne Island, Townsville Zinc, Portland, Bell Bay at
+  George Town, Risdon, Boyer, Olympic Dam) first take their approximate mean demand as a share of their
+  region's mean operational demand. These MW are rounded public figures, not AEMO data. Tasmania's industrial
+  share is 45%, Queensland's 16%, New South Wales' 12%.
+- **Connection voltage.** 25 units (4.3 GW) sat more than 10% below the voltage AEMO's marginal loss factor
+  report gives their connection point: Stockyard Hill and Macarthur on 132 kV instead of 500 kV, Newport on
+  66 kV instead of 220 kV, Callide B on 132 kV instead of 275 kV. Their plant boundary reached the low side
+  of their own step-up substation. `unit_bus_map` now moves such a unit to a bus within 10% of its
+  connection voltage, at its own substation or else the nearest within 60 km. A first version also tried
+  the TNI's named substation and moved Callide B to Calliope River (by its name, 100 km away) and
+  Hughenden solar farm to Townsville: TNIs that group embedded solar farms name one site for all.
+
+As built after both, the modelled losses are 1.1 GW at midday and 1.5 GW at 19:00, about 5% of demand. The
+correlations of the loss sensitivities with AEMO's are 0.68 in New South Wales (85 units), 0.70 in
+Queensland (86), 0.85 in South Australia (59), 0.75 in Tasmania (23) and 0.40 in Victoria (70), whose wind
+farms' AEMO factors lie within a few percent of one another. The slopes are 0.47 to 0.93: the modelled
+sensitivities run 1.1 to 2.2 times AEMO's. Halving every resistance brings Queensland, Tasmania and Victoria
+to slopes of 0.8 to 0.94 but New South Wales to 1.8. The per-kilometre resistances (0.02 Ω at 500 kV to
+0.18 Ω at 66 kV) are those of typical conductors, so the defaults stay: the DC replay leaves out reactive
+current, and one winter month is set against a yearly forecast. Layer 3 is unchanged by both changes
+(median R² 0.975, mean 0.921, median correlation 0.970 from 0.958).
+
+### AEMO circuit counts on matched lines (experiment, 2026-12-04)
+
+Grid lines on the path of exactly one matched AEMO corridor (168 lines, through tees but not through
+substations) were given AEMO's circuit count, with impedances and rating scaled, and AEMO's summed normal
+rating. 44 of the 168 differed in circuit count, the grid having more in 42. Layer 3 did not move (median R²
+0.975 from 0.974, mean 0.917 from 0.920), so the build does not take AEMO's counts. AEMO's ratings would
+correct the grid's 25 to 39% excess at 275 and 330 kV for congestion studies, but layer 1 would then compare
+AEMO with itself.
+
 ### Rounds against reference data (2026-12-04)
 
 Three rounds, each checking the grid against a reference other than OSM.
@@ -365,7 +420,10 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
   Australia has 3 of them (Victoria 338, NSW 142, Tasmania 90, Queensland 55); AEMO's circuit names in
   `NETWORK_STATICRATING` are the other source.
 - Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
-- Line-specific ratings from `NETWORK_STATICRATING` where a grid line matches an AEMO line.
 - The Tarrone to Macarthur wind farm 500 kV line (GA, 14 km) is missing: OSM does not map the wind farm's
   substation, and GA lines must end at one.
-- Place units by TNI where AEMO's TNI is a single site (Snowtown North and South; Kiata with Diapur).
+- Place units by TNI where AEMO's TNI is a single site (Kiata with Diapur; Snowtown North now sits at 275 kV
+  with Snowtown South through its connection voltage).
+- Weight demand by AEMO's transmission connection point forecasts where they can be read, and replace the
+  approximate industrial loads with metered figures.
+- Line-specific ratings from `NETWORK_STATICRATING` on matched corridors, as an option for congestion studies.
