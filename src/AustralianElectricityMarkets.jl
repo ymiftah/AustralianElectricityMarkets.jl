@@ -19,7 +19,7 @@ import PowerSystems as PSY
 import InfrastructureSystems as IS
 
 export HiveConfiguration, aem_connect
-export NetworkConfiguration, table_requirements, nem_system, dispatch_intervals
+export NetworkConfiguration, table_requirements, nem_system, nem_network, dispatch_intervals
 export RegionalNetworkConfiguration, NEMDEConfiguration, DISPATCH_INTERVAL
 export set_demand!, set_market_bids!, set_regional_availability!
 export get_skipped_constraints, get_dropped_terms,
@@ -134,7 +134,6 @@ include("system/nemde_checks.jl")
 include("system/nemde_inputs.jl")
 
 using .RegionModel: nem_network
-export nem_network
 
 @doc (@doc AustralianElectricityMarketsCache.HiveConfiguration) HiveConfiguration
 @doc (@doc AustralianElectricityMarketsCache.aem_connect) aem_connect

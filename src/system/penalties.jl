@@ -1,7 +1,3 @@
-"Length of one NEM dispatch interval."
-const DISPATCH_INTERVAL = Dates.Minute(5)
-
-
 """
     MARKET_PRICE_CAP_BY_FINANCIAL_YEAR
 
@@ -158,7 +154,7 @@ function constraint_cvp_factor(gc::GenericConstraint)
     get_source(gc) == "built-in" || return get_constraint_weight(gc)
     limit_type = get_limit_type(gc)
     haskey(_BUILT_IN_CVP_FACTORS, limit_type) || throw(
-        ArgumentError("built-in generic constraint $(PSY.get_name(gc)) has no CVP factor for limit type $(repr(limit_type))"),
+        ArgumentError("built-in generic constraint $(get_name(gc)) has no CVP factor for limit type $(repr(limit_type))"),
     )
     return _BUILT_IN_CVP_FACTORS[limit_type]
 end

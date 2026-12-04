@@ -33,6 +33,11 @@ function _energy_offer_view(device::PSY.Component, side::OfferSide)
 end
 
 
+const _TieBandRow = @NamedTuple{
+    side::OfferSide, region::String, device::PSY.Component, name::String, stamp::DateTime, band::Int, price::Float64, width::Float64,
+}
+
+
 """
     _tie_break_band_table(sys, grid) -> DataFrame
 
@@ -58,10 +63,6 @@ function _tie_break_band_table(sys::PSY.System, grid)
     end
     return DataFrame(rows)
 end
-
-const _TieBandRow = @NamedTuple{
-    side::OfferSide, region::String, device::PSY.Component, name::String, stamp::DateTime, band::Int, price::Float64, width::Float64,
-}
 
 # Appends one row per (interval, segment) of `device`'s offer `curves` on `grid`, for the segments with
 # a positive width at some interval.

@@ -84,6 +84,13 @@ const _ZERO_FLOW_EFFECTIVEDATE = Date(2013, 8, 21)
 const _ZERO_FLOW_VERSIONNO = 1
 
 
+# Whether a version is the recognised `2013-08-21 #1` definition of the Interconnector Zero constraints.
+function _is_zero_flow_version(effective_date, version_no)
+    return !ismissing(effective_date) && !ismissing(version_no) &&
+        Date(effective_date) == _ZERO_FLOW_EFFECTIVEDATE && version_no == _ZERO_FLOW_VERSIONNO
+end
+
+
 """
     _zero_flow_constraint_definitions(gencon_versions) -> (definitions, terms)
 
@@ -100,15 +107,12 @@ rows for unrecognised versions of those identifiers.
 [`read_constraint_terms`](@ref).
 """
 function _zero_flow_constraint_definitions(gencon_versions)
-    known = filter(r -> haskey(_ZERO_FLOW_CONSTRAINTS, r.GENCONID), unique(gencon_versions))
-    is_recognised(r) = !ismissing(r.GENCONID_EFFECTIVEDATE) && !ismissing(r.GENCONID_VERSIONNO) &&
-        Date(r.GENCONID_EFFECTIVEDATE) == _ZERO_FLOW_EFFECTIVEDATE &&
-        r.GENCONID_VERSIONNO == _ZERO_FLOW_VERSIONNO
+    known = subset(unique(gencon_versions), :GENCONID => ByRow(in(keys(_ZERO_FLOW_CONSTRAINTS))))
     for r in eachrow(known)
-        is_recognised(r) || @warn "Interconnector Zero constraint $(r.GENCONID) is invoked at an unrecognised version ($(r.GENCONID_EFFECTIVEDATE) #$(r.GENCONID_VERSIONNO)); it has no definition and is skipped"
+        _is_zero_flow_version(r.GENCONID_EFFECTIVEDATE, r.GENCONID_VERSIONNO) || @warn "Interconnector Zero constraint $(r.GENCONID) is invoked at an unrecognised version ($(r.GENCONID_EFFECTIVEDATE) #$(r.GENCONID_VERSIONNO)); it has no definition and is skipped"
     end
     recognised = @chain known begin
-        filter(is_recognised, _)
+        subset([:GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO] => ByRow(_is_zero_flow_version))
         select(:GENCONID, :GENCONID_EFFECTIVEDATE => :EFFECTIVEDATE, :GENCONID_VERSIONNO => :VERSIONNO)
         innerjoin(_ZERO_FLOW_CONSTRAINTS_TABLE; on = :GENCONID, order = :left)
     end
@@ -175,10 +179,324 @@ function _is_vacuous(gencon_id, constraint_type, rhs)
 end
 
 
+# A term dropped from a built or skipped constraint, a skipped constraint version and a staged one.
+const _DroppedTerm = @NamedTuple{constraint::String, kind::String, key::String, bid_type::String, factor::Float64}
+const _SkippedConstraint = @NamedTuple{constraint::String, reason::String, missing::Vector{String}}
+const _EmptyRegionTerm = @NamedTuple{constraint_name::String, region::String, bid_type::BidType}
+const _StagedConstraint = @NamedTuple{
+    gc::GenericConstraint, contributing_devices::Vector{Device},
+    rhs_series::Vector{Float64}, invoked_series::Vector{Float64},
+}
+
+
+# The components of `sys` a constraint term can name, found by name once per build.
+struct _TermLookup{S}
+    sys::S
+    devices::Dict{String, Device}
+    areas::Set{String}
+    interchanges::Dict{String, AreaInterchange}
+    region_devices::Dict{Tuple{String, Bool}, Vector{Device}}  # `_region_devices` scans every device
+end
+
+function _TermLookup(sys)
+    return _TermLookup(
+        sys,
+        Dict{String, Device}(get_name(d) => d for d in get_components(Device, sys)),
+        Set{String}(get_name(a) for a in get_components(Area, sys)),
+        Dict{String, AreaInterchange}(get_name(d) => d for d in get_components(AreaInterchange, sys)),
+        Dict{Tuple{String, Bool}, Vector{Device}}(),
+    )
+end
+
+
 # Whether a term row's key is absent from `sys`; keyed on `TERM_KIND` only, never builds a term.
-function _key_missing(sys, row)
-    type = row.TERM_KIND == "UNIT" ? Device : row.TERM_KIND == "REGION" ? Area : AreaInterchange
-    return isnothing(get_component(type, sys, row.KEY))
+function _key_missing(lookup::_TermLookup, row)
+    row.TERM_KIND == "UNIT" && return !haskey(lookup.devices, row.KEY)
+    row.TERM_KIND == "REGION" && return !(row.KEY in lookup.areas)
+    return !haskey(lookup.interchanges, row.KEY)
+end
+
+
+# What resolving the terms of one constraint version against `sys` found.
+mutable struct _TermScan
+    terms::Vector{ConstraintTerm}
+    devices::Vector{Device}
+    skip_reason::Union{Nothing, Symbol}  # the kind of the first unresolved term
+    missing_keys::Vector{String}
+    dropped::Vector{_DroppedTerm}
+    unskippable::Bool  # an unresolved term that forces a skip
+end
+
+_TermScan() = _TermScan(ConstraintTerm[], Device[], nothing, String[], _DroppedTerm[], false)
+
+
+# A unit term whose DUID is absent from `sys` is dropped, and the constraint skipped when no term remains.
+function _scan_unit_term!(scan::_TermScan, lookup::_TermLookup, row, versioned_name)
+    term = UnitTerm(row.KEY, BidType(row.BIDTYPE), row.FACTOR)
+    device = get(lookup.devices, get_duid(term), nothing)
+    if isnothing(device)
+        isnothing(scan.skip_reason) && (scan.skip_reason = :unknown_duid)
+        push!(scan.missing_keys, row.KEY)
+        push!(
+            scan.dropped,
+            (constraint = versioned_name, kind = "UNIT", key = row.KEY, bid_type = row.BIDTYPE, factor = row.FACTOR),
+        )
+        return
+    end
+    push!(scan.terms, term)
+    push!(scan.devices, device)
+    return
+end
+
+
+# A region term is never dropped: a region aggregate is never zero. One with no device is recorded in
+# `empty_region_terms`, which fails the build.
+function _scan_region_term!(scan::_TermScan, lookup::_TermLookup, row, versioned_name, empty_region_terms)
+    bid_type = BidType(row.BIDTYPE)
+    if !(row.KEY in lookup.areas)
+        isnothing(scan.skip_reason) && (scan.skip_reason = :unknown_region)
+        push!(scan.missing_keys, row.KEY)
+        scan.unskippable = true
+        return
+    end
+    loads = bid_type != BidType.ENERGY
+    region_devices = get!(() -> _region_devices(lookup.sys, row.KEY; loads), lookup.region_devices, (row.KEY, loads))
+    names = String[get_name(d) for d in region_devices]
+    isempty(names) && push!(
+        empty_region_terms, (constraint_name = versioned_name, region = row.KEY, bid_type = bid_type),
+    )
+    push!(scan.terms, RegionTerm(row.KEY, bid_type, row.FACTOR, names))
+    # Not a name-based re-lookup: `Device` is ambiguous by name across concrete types (e.g. an
+    # interconnector's own `AreaInterchange` vs. a same-named `Line`), so this reuses the typed result.
+    append!(scan.devices, region_devices)
+    return
+end
+
+
+# An interconnector term is never dropped: a flow is not zero when unmodelled.
+function _scan_interconnector_term!(scan::_TermScan, lookup::_TermLookup, row)
+    interchange = get(lookup.interchanges, row.KEY, nothing)
+    if isnothing(interchange)
+        isnothing(scan.skip_reason) && (scan.skip_reason = :unknown_interconnector)
+        push!(scan.missing_keys, row.KEY)
+        scan.unskippable = true
+        return
+    end
+    push!(scan.terms, InterconnectorTerm(row.KEY, row.FACTOR))
+    push!(scan.devices, interchange)
+    return
+end
+
+
+# Resolves every term row of one constraint version against `lookup`.
+function _scan_constraint_terms(lookup::_TermLookup, term_rows, versioned_name, empty_region_terms)
+    scan = _TermScan()
+    for row in eachrow(term_rows)
+        if scan.unskippable
+            # Once the constraint is bound to be skipped, keep scanning only to list every missing key.
+            _key_missing(lookup, row) && push!(scan.missing_keys, row.KEY)
+        elseif row.TERM_KIND == "UNIT"
+            _scan_unit_term!(scan, lookup, row, versioned_name)
+        elseif row.TERM_KIND == "REGION"
+            _scan_region_term!(scan, lookup, row, versioned_name, empty_region_terms)
+        else
+            _scan_interconnector_term!(scan, lookup, row)
+        end
+    end
+    return scan
+end
+
+
+# The constraint versions of one build: what was staged, skipped or dropped, and what to report.
+struct _ConstraintBuild
+    added::Vector{String}
+    skipped::Vector{_SkippedConstraint}
+    dropped::Vector{_DroppedTerm}  # terms dropped from built constraints
+    vacuous::Vector{_DroppedTerm}  # terms dropped from constraints skipped as vacuous
+    missing_weight::Vector{String}
+    empty_region_terms::Vector{_EmptyRegionTerm}
+    staged::Vector{_StagedConstraint}
+end
+
+function _ConstraintBuild()
+    return _ConstraintBuild(
+        String[], _SkippedConstraint[], _DroppedTerm[], _DroppedTerm[], String[], _EmptyRegionTerm[], _StagedConstraint[],
+    )
+end
+
+
+# Stages one constraint version: skips it (`no_definition`, `no_terms`, an unresolved term or a vacuous
+# constraint) or builds its `GenericConstraint` and series for the write. `inputs` holds the definitions,
+# terms, invoked rows and FCAS requirements grouped by version, and the dispatch grid.
+function _stage_constraint!(build::_ConstraintBuild, lookup::_TermLookup, inputs, key)
+    gencon_id = key.GENCONID
+    version_key = (gencon_id, key.GENCONID_EFFECTIVEDATE, key.GENCONID_VERSIONNO)
+    versioned_name = "$(gencon_id)@$(string(key.GENCONID_EFFECTIVEDATE))#$(key.GENCONID_VERSIONNO)"
+    if !haskey(inputs.definitions, version_key)
+        push!(build.skipped, (constraint = versioned_name, reason = "no_definition", missing = String[]))
+        return
+    end
+    if !haskey(inputs.terms, version_key)
+        push!(build.skipped, (constraint = versioned_name, reason = "no_terms", missing = String[]))
+        return
+    end
+    def = only(eachrow(inputs.definitions[version_key]))
+    scan = _scan_constraint_terms(lookup, inputs.terms[version_key], versioned_name, build.empty_region_terms)
+
+    # Under :drop only unit terms are dropped, and a constraint left with no term is skipped.
+    # One whose terms were all dropped has a zero left-hand side: skipped as vacuous if satisfiable.
+    if !scan.unskippable && scan.skip_reason == :unknown_duid && isempty(scan.terms) &&
+            _is_vacuous(gencon_id, def.CONSTRAINTTYPE, inputs.invoked[version_key].RHS)
+        push!(build.skipped, (constraint = versioned_name, reason = "vacuous_unknown_duid", missing = unique(scan.missing_keys)))
+        append!(build.vacuous, scan.dropped)
+        return
+    end
+    if scan.unskippable || (!isnothing(scan.skip_reason) && isempty(scan.terms))
+        push!(build.skipped, (constraint = versioned_name, reason = String(scan.skip_reason), missing = unique(scan.missing_keys)))
+        return
+    end
+    append!(build.dropped, scan.dropped)
+
+    sense = _constraint_sense(gencon_id, def.CONSTRAINTTYPE)
+    # GENCONID alone, not the version triple - fcas_requirements has no version to match
+    # against on recent data, so every version of a GENCONID gets the same attribution.
+    requirements = haskey(inputs.requirements, (gencon_id,)) ?
+        [FCASRequirement(r.REGIONID, r.BIDTYPE) for r in eachrow(inputs.requirements[(gencon_id,)])] :
+        FCASRequirement[]
+
+    constraint_rows = sort(inputs.invoked[version_key], :SETTLEMENTDATE)
+    default_rhs_mw = coalesce(def.CONSTRAINTVALUE, first(constraint_rows.RHS))
+    rhs_series_mw, invoked_series = _pad_to_grid(constraint_rows, inputs.grid, default_rhs_mw)
+    ismissing(def.GENERICCONSTRAINTWEIGHT) && push!(build.missing_weight, versioned_name)
+    gc = GenericConstraint(;
+        name = versioned_name,
+        sense = sense,
+        rhs = default_rhs_mw,
+        constraint_weight = coalesce(def.GENERICCONSTRAINTWEIGHT, 1.0),
+        description = coalesce(def.DESCRIPTION, ""),
+        gencon_id = gencon_id,
+        limit_type = def.LIMITTYPE,
+        source = def.SOURCE,
+        effective_date = def.EFFECTIVEDATE,
+        version_no = def.VERSIONNO,
+        terms = scan.terms,
+        fcas_requirements = requirements,
+    )
+    push!(
+        build.staged,
+        (
+            gc = gc, contributing_devices = unique(scan.devices), rhs_series = rhs_series_mw,
+            invoked_series = invoked_series,
+        ),
+    )
+    push!(build.added, versioned_name)
+    return
+end
+
+
+# The `$DUID` constraint rows of the fixed loadings of available devices of `sys`: unit offer data, not generic constraints.
+function _fixed_load_constraint_rows(sys, fixed)
+    available_duids = Set(get_name(d) for d in get_components(Device, sys) if get_available(d))
+    return @chain fixed begin
+        subset(:DUID => ByRow(in(available_duids)))
+        select(:DUID => ByRow(duid -> "\$" * duid) => :GENCONID, :INTERVAL_DATETIME => :SETTLEMENTDATE)
+        unique
+    end
+end
+
+
+# Throws an `ArgumentError` when an invoked stamp falls outside `grid`.
+function _check_invoked_on_grid(invoked, grid)
+    unaligned = setdiff(Set(invoked.SETTLEMENTDATE), Set(grid))
+    if !isempty(unaligned)
+        shown = sort(collect(unaligned))[1:min(3, length(unaligned))]
+        throw(
+            ArgumentError(
+                "nem constraints: $(length(unaligned)) invoked SETTLEMENTDATE(s) fall outside date_range's grid " *
+                    "(e.g. $(join(shown, ", "))); check that date_range's step matches the cache's real dispatch cadence",
+            ),
+        )
+    end
+    return
+end
+
+
+# The definitions and long-format terms of the constraint versions `gencon_versions`, with the built-in
+# Interconnector Zero constraints for versions GENCONDATA does not define.
+function _read_constraint_definitions(db, gencon_versions, date_range)
+    definitions = read_constraint_definitions(db, gencon_versions)
+    terms_long = read_constraint_terms(db, gencon_versions, date_range)
+    # Only versions GENCONDATA does not define: a published definition always wins.
+    undefined = antijoin(
+        gencon_versions, definitions;
+        on = [:GENCONID, :GENCONID_EFFECTIVEDATE => :EFFECTIVEDATE, :GENCONID_VERSIONNO => :VERSIONNO],
+        matchmissing = :notequal,
+    )
+    zero_definitions, zero_terms = _zero_flow_constraint_definitions(undefined)
+    if !isempty(zero_definitions)
+        definitions = vcat(definitions, zero_definitions; cols = :union)
+        terms_long = vcat(terms_long, zero_terms; cols = :union)
+    end
+    return definitions, terms_long
+end
+
+
+# Warns about what the build skipped, dropped or defaulted, and throws an `ArgumentError` on a region term
+# with no device. Returns the skipped-constraint report and the dropped terms.
+function _report_constraint_build(build::_ConstraintBuild, db, date_range, n_versions)
+    skipped_report = DataFrame(build.skipped)
+    if !isempty(build.skipped)
+        reason_counts = @chain skipped_report begin
+            groupby(:reason)
+            combine(nrow => :n)
+            sort(:reason)
+        end
+        @warn "nem constraints: skipped $(nrow(skipped_report)) of $n_versions invoked constraint versions (by reason: $(join(("$(r.reason)=$(r.n)" for r in eachrow(reason_counts)), ", "))); see get_skipped_constraints" reason_counts
+    end
+
+    # A dropped DUID registered in the window is a unit the build left out; one that is not was retired or not yet registered.
+    dropped = sort(DataFrame(vcat(build.dropped, build.vacuous)), :constraint; alg = MergeSort)
+    registered = Readers._registered_duids(db, dropped.key, date_range)
+    transform!(dropped, :key => ByRow(in(registered)) => :registered)
+
+    if !isempty(build.dropped)
+        @warn "nem constraints: built $(length(unique(getfield.(build.dropped, :constraint)))) constraint(s) without $(length(build.dropped)) unit term(s) whose DUID is absent from sys; see get_dropped_terms"
+    end
+    if !isempty(build.missing_weight)
+        @warn "nem constraints: $(length(build.missing_weight)) constraint(s) have a NULL GENERICCONSTRAINTWEIGHT and were given constraint_weight = 1.0: $(build.missing_weight)"
+    end
+    if !isempty(build.empty_region_terms)
+        # string(bid_type), not "$bid_type" - @scoped_enum overrides Base.show (see bid_types.jl).
+        detail = join(
+            (
+                "constraint=$(e.constraint_name) region=$(e.region) bid_type=$(string(e.bid_type))"
+                    for e in build.empty_region_terms
+            ), "; ",
+        )
+        throw(
+            ArgumentError(
+                "nem constraints: $(length(build.empty_region_terms)) RegionTerm(s) resolved to a region with no Generator/Storage in sys: $detail.",
+            ),
+        )
+    end
+    return skipped_report, dropped
+end
+
+
+# Writes the staged constraints and their series to `sys`.
+function _write_constraints!(sys, staged, start_date, resolution)
+    for entry in staged
+        _add_nem_service!(sys, entry.gc, entry.contributing_devices)
+        entry.gc.rhs = add_time_series!(
+            sys, entry.gc,
+            single_series(NEM_CONSTRAINT_SERIES.rhs, start_date, entry.rhs_series, resolution),
+        )
+        entry.gc.invoked = add_time_series!(
+            sys, entry.gc,
+            single_series(NEM_CONSTRAINT_SERIES.invoked, start_date, entry.invoked_series, resolution),
+        )
+    end
+    return
 end
 
 
@@ -206,248 +524,43 @@ call on the same system throws when a constraint is already attached.
 function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
     _require_cached(db, :DISPATCHCONSTRAINT)
     _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
+    # `date_range`'s N+1 timestamps label N interval starts, matching `read_fcas_bids`/`set_demand!`'s half-open convention.
+    grid = _dispatch_grid(date_range)
     invoked_all = read_invoked_constraints(db, date_range; intervention)
-    fixed = read_fixed_loads(db, date_range)
-    start_date = first(date_range)
-    missing_intervals = setdiff(collect(date_range)[1:(end - 1)], invoked_all.SETTLEMENTDATE)
-    # Fixed loadings are unit offer data, so their `$DUID` rows are not generic constraints.
-    available_duids = Set(get_name(d) for d in get_components(Device, sys) if get_available(d))
-    modelled = @chain fixed begin
-        subset(:DUID => ByRow(in(available_duids)))
-        select(:DUID => ByRow(duid -> "\$" * duid) => :GENCONID, :INTERVAL_DATETIME => :SETTLEMENTDATE)
-        unique
-    end
-    if DataFrames.isempty(invoked_all) && DataFrames.isempty(modelled)
+    modelled = _fixed_load_constraint_rows(sys, read_fixed_loads(db, date_range))
+    missing_intervals = setdiff(grid, invoked_all.SETTLEMENTDATE)
+    if isempty(invoked_all) && isempty(modelled)
         set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
         @warn "No constraints invoked over $date_range; nothing added."
         return String[], Dict{String, Symbol}()
     end
     invoked = antijoin(invoked_all, modelled; on = [:GENCONID, :SETTLEMENTDATE])
-    if DataFrames.isempty(invoked)
+    if isempty(invoked)
         set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
         return String[], Dict{String, Symbol}()
     end
-    # Grouped by the full (GENCONID, EFFECTIVEDATE, VERSIONNO) triple, not GENCONID alone: two
-    # versions must never be merged into one constraint's invoked or rhs series.
-    invoked_by_version = groupby(invoked, [:GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO])
-
-    # Drop the last point: `date_range`'s N+1 timestamps label N interval starts, matching
-    # `read_fcas_bids`/`set_demand!`'s half-open convention.
-    full_grid = collect(date_range)[1:(end - 1)]
-    resolution = step(date_range)
-
-    grid_set = Set(full_grid)
-    unaligned = setdiff(Set(invoked.SETTLEMENTDATE), grid_set)
-    if !isempty(unaligned)
-        shown = sort(collect(unaligned))[1:min(3, length(unaligned))]
-        throw(
-            ArgumentError(
-                "nem constraints: $(length(unaligned)) invoked SETTLEMENTDATE(s) fall outside date_range's grid " *
-                    "(e.g. $(join(shown, ", "))); check that date_range's step matches the cache's real dispatch cadence",
-            ),
-        )
-    end
+    _check_invoked_on_grid(invoked, grid)
 
     gencon_versions = unique(select(invoked, :GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO))
-    definitions = read_constraint_definitions(db, gencon_versions)
-    terms_long = read_constraint_terms(db, gencon_versions, date_range)
-
-    # Only versions GENCONDATA does not define: a published definition always wins.
-    undefined = antijoin(
-        gencon_versions, definitions;
-        on = [:GENCONID, :GENCONID_EFFECTIVEDATE => :EFFECTIVEDATE, :GENCONID_VERSIONNO => :VERSIONNO],
-        matchmissing = :notequal,
+    definitions, terms_long = _read_constraint_definitions(db, gencon_versions, date_range)
+    inputs = (;
+        definitions = groupby(definitions, [:GENCONID, :EFFECTIVEDATE, :VERSIONNO]),
+        terms = groupby(terms_long, [:GENCONID, :EFFECTIVEDATE, :VERSIONNO]),
+        # Grouped by the full (GENCONID, EFFECTIVEDATE, VERSIONNO) triple, not GENCONID alone: two
+        # versions must never be merged into one constraint's invoked or rhs series.
+        invoked = groupby(invoked, [:GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO]),
+        # Deliberately GENCONID alone: DISPATCH_FCAS_REQ_CONSTRAINT carries no version columns, so a
+        # requirement attaches to every version of its GENCONID.
+        requirements = groupby(read_constraint_fcas_requirements(db, date_range; intervention), :GENCONID),
+        grid,
     )
-    zero_definitions, zero_terms = _zero_flow_constraint_definitions(undefined)
-    if !isempty(zero_definitions)
-        definitions = vcat(definitions, zero_definitions; cols = :union)
-        terms_long = vcat(terms_long, zero_terms; cols = :union)
-    end
-    def_by_version = groupby(definitions, [:GENCONID, :EFFECTIVEDATE, :VERSIONNO])
-    terms_by_version = groupby(terms_long, [:GENCONID, :EFFECTIVEDATE, :VERSIONNO])
 
-    # Deliberately GENCONID alone, not the triple above: DISPATCH_FCAS_REQ_CONSTRAINT carries
-    # no version columns, so a requirement attaches to every version of its GENCONID.
-    reqs_long = read_constraint_fcas_requirements(db, date_range; intervention = intervention)
-    req_by_id = groupby(reqs_long, :GENCONID)
-
-    region_cache = Dict{Tuple{String, Bool}, Vector{Device}}()  # `_region_devices` scans every device
-    added = String[]
-    skipped_rows = @NamedTuple{constraint::String, reason::String, missing::Vector{String}}[]
-    DroppedRow = @NamedTuple{constraint::String, kind::String, key::String, bid_type::String, factor::Float64}
-    dropped_rows = DroppedRow[]  # terms dropped from built constraints
-    vacuous_rows = DroppedRow[]  # terms dropped from constraints skipped as vacuous
-    missing_weight = String[]
-    empty_region_terms = @NamedTuple{constraint_name::String, region::String, bid_type::BidType}[]
-    staged = @NamedTuple{
-        gc::GenericConstraint, contributing_devices::Vector{Device},
-        rhs_series::Vector{Float64}, invoked_series::Vector{Float64},
-    }[]
-
+    lookup = _TermLookup(sys)
+    build = _ConstraintBuild()
     for key in eachrow(gencon_versions)
-        gencon_id = key.GENCONID
-        eff = key.GENCONID_EFFECTIVEDATE
-        ver = key.GENCONID_VERSIONNO
-        version_key = (gencon_id, eff, ver)
-        versioned_name = "$(gencon_id)@$(string(eff))#$(ver)"
-
-        if !haskey(def_by_version, version_key)
-            push!(skipped_rows, (constraint = versioned_name, reason = "no_definition", missing = String[]))
-            continue
-        end
-        if !haskey(terms_by_version, version_key)
-            push!(skipped_rows, (constraint = versioned_name, reason = "no_terms", missing = String[]))
-            continue
-        end
-        def = only(eachrow(def_by_version[version_key]))
-        term_rows = terms_by_version[version_key]
-
-        resolved_terms = ConstraintTerm[]
-        contributing_devices = Device[]
-        skip_reason = nothing  # the kind of the first unresolved term
-        missing_keys = String[]
-        dropped_terms = DroppedRow[]
-        unskippable = false  # an unresolved term that forces a skip
-        for row in eachrow(term_rows)
-            # Once the constraint is bound to be skipped, keep scanning only to list every missing key.
-            if unskippable
-                _key_missing(sys, row) && push!(missing_keys, row.KEY)
-                continue
-            end
-            if row.TERM_KIND == "UNIT"
-                term = UnitTerm(row.KEY, BidType(row.BIDTYPE), row.FACTOR)
-                names = resolve_term_devices(sys, term)
-                if isnothing(names)
-                    isnothing(skip_reason) && (skip_reason = :unknown_duid)
-                    push!(missing_keys, row.KEY)
-                    push!(
-                        dropped_terms,
-                        (constraint = versioned_name, kind = "UNIT", key = row.KEY, bid_type = row.BIDTYPE, factor = row.FACTOR),
-                    )
-                    continue
-                end
-                push!(resolved_terms, term)
-                push!(contributing_devices, get_component(Device, sys, only(names)))
-            elseif row.TERM_KIND == "REGION"
-                bid_type = BidType(row.BIDTYPE)
-                region_devices = isnothing(get_component(Area, sys, row.KEY)) ? nothing :
-                    get!(() -> _region_devices(sys, row.KEY; loads = bid_type != BidType.ENERGY), region_cache, (row.KEY, bid_type != BidType.ENERGY))
-                names = isnothing(region_devices) ? nothing : String[get_name(d) for d in region_devices]
-                if isnothing(names)
-                    isnothing(skip_reason) && (skip_reason = :unknown_region)
-                    push!(missing_keys, row.KEY)
-                    unskippable = true  # a region aggregate is never zero, so its term cannot be dropped
-                    continue
-                end
-                isempty(names) && push!(
-                    empty_region_terms, (constraint_name = versioned_name, region = row.KEY, bid_type = bid_type),
-                )
-                push!(resolved_terms, RegionTerm(row.KEY, bid_type, row.FACTOR, names))
-                # Not a name-based re-lookup: `Device` is ambiguous by name across concrete
-                # types (e.g. an interconnector's own `AreaInterchange` vs. a same-named
-                # `Line`), so this reuses `_region_devices`'s own typed result directly.
-                append!(contributing_devices, region_devices)
-            else
-                term = InterconnectorTerm(row.KEY, row.FACTOR)
-                names = resolve_term_devices(sys, term)
-                if isnothing(names)
-                    isnothing(skip_reason) && (skip_reason = :unknown_interconnector)
-                    push!(missing_keys, row.KEY)
-                    unskippable = true  # a flow is not zero when unmodelled, so its term cannot be dropped
-                    continue
-                end
-                push!(resolved_terms, term)
-                push!(contributing_devices, get_component(AreaInterchange, sys, only(names)))
-            end
-        end
-        # Under :drop only unit terms are dropped, and a constraint left with no term is skipped.
-        # One whose terms were all dropped has a zero left-hand side: skipped as vacuous if satisfiable.
-        if !unskippable && skip_reason == :unknown_duid && isempty(resolved_terms) &&
-                _is_vacuous(gencon_id, def.CONSTRAINTTYPE, invoked_by_version[version_key].RHS)
-            push!(skipped_rows, (constraint = versioned_name, reason = "vacuous_unknown_duid", missing = unique(missing_keys)))
-            append!(vacuous_rows, dropped_terms)
-            continue
-        end
-        if unskippable || (!isnothing(skip_reason) && isempty(resolved_terms))
-            push!(skipped_rows, (constraint = versioned_name, reason = String(skip_reason), missing = unique(missing_keys)))
-            continue
-        end
-        append!(dropped_rows, dropped_terms)
-
-        sense = _constraint_sense(gencon_id, def.CONSTRAINTTYPE)
-
-        # GENCONID alone, not the version triple - fcas_requirements has no version to match
-        # against on recent data, so every version of a GENCONID gets the same attribution.
-        reqs = haskey(req_by_id, (gencon_id,)) ?
-            [FCASRequirement(r.REGIONID, r.BIDTYPE) for r in eachrow(req_by_id[(gencon_id,)])] :
-            FCASRequirement[]
-
-        constraint_rows = sort(invoked_by_version[version_key], :SETTLEMENTDATE)
-        default_rhs_mw = coalesce(def.CONSTRAINTVALUE, first(constraint_rows.RHS))
-        rhs_series_mw, invoked_series = _pad_to_grid(constraint_rows, full_grid, default_rhs_mw)
-        ismissing(def.GENERICCONSTRAINTWEIGHT) && push!(missing_weight, versioned_name)
-        gc = GenericConstraint(;
-            name = versioned_name,
-            sense = sense,
-            rhs = default_rhs_mw,
-            constraint_weight = coalesce(def.GENERICCONSTRAINTWEIGHT, 1.0),
-            description = coalesce(def.DESCRIPTION, ""),
-            gencon_id = gencon_id,
-            limit_type = def.LIMITTYPE,
-            source = def.SOURCE,
-            effective_date = def.EFFECTIVEDATE,
-            version_no = def.VERSIONNO,
-            terms = resolved_terms,
-            fcas_requirements = reqs,
-        )
-
-        push!(
-            staged,
-            (
-                gc = gc, contributing_devices = unique(contributing_devices), rhs_series = rhs_series_mw,
-                invoked_series = invoked_series,
-            ),
-        )
-        push!(added, versioned_name)
+        _stage_constraint!(build, lookup, inputs, key)
     end
-
-    skipped_report = DataFrame(skipped_rows)
-    if !isempty(skipped_rows)
-        reason_counts = @chain skipped_report begin
-            groupby(:reason)
-            combine(nrow => :n)
-            sort(:reason)
-        end
-        @warn "nem constraints: skipped $(nrow(skipped_report)) of $(nrow(gencon_versions)) invoked constraint versions (by reason: $(join(("$(r.reason)=$(r.n)" for r in eachrow(reason_counts)), ", "))); see get_skipped_constraints" reason_counts
-    end
-
-    # A dropped DUID registered in the window is a unit the build left out; one that is not was retired or not yet registered.
-    dropped = sort(DataFrame(vcat(dropped_rows, vacuous_rows)), :constraint; alg = MergeSort)
-    registered = Readers._registered_duids(db, dropped.key, date_range)
-    transform!(dropped, :key => ByRow(in(registered)) => :registered)
-
-    if !isempty(dropped_rows)
-        @warn "nem constraints: built $(length(unique(getfield.(dropped_rows, :constraint)))) constraint(s) without $(length(dropped_rows)) unit term(s) whose DUID is absent from sys; see get_dropped_terms"
-    end
-
-    if !isempty(missing_weight)
-        @warn "nem constraints: $(length(missing_weight)) constraint(s) have a NULL GENERICCONSTRAINTWEIGHT and were given constraint_weight = 1.0: $missing_weight"
-    end
-
-    if !isempty(empty_region_terms)
-        # string(bid_type), not "$bid_type" - @scoped_enum overrides Base.show (see bid_types.jl).
-        detail = join(
-            (
-                "constraint=$(e.constraint_name) region=$(e.region) bid_type=$(string(e.bid_type))"
-                    for e in empty_region_terms
-            ), "; ",
-        )
-        throw(
-            ArgumentError(
-                "nem constraints: $(length(empty_region_terms)) RegionTerm(s) resolved to a region with no Generator/Storage in sys: $detail.",
-            ),
-        )
-    end
+    skipped_report, dropped = _report_constraint_build(build, db, date_range, nrow(gencon_versions))
 
     # sys is mutated only past this point - every throw above leaves it untouched.
     set_build_report!(
@@ -455,21 +568,10 @@ function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
         NEMBuildReport(;
             skipped_constraints = skipped_report,
             missing_constraint_intervals = missing_intervals,
-            defaulted_constraint_weights = missing_weight,
+            defaulted_constraint_weights = build.missing_weight,
             dropped_terms = dropped,
         ),
     )
-    for entry in staged
-        _add_nem_service!(sys, entry.gc, entry.contributing_devices)
-        entry.gc.rhs = add_time_series!(
-            sys, entry.gc,
-            single_series(NEM_CONSTRAINT_SERIES.rhs, start_date, entry.rhs_series, resolution),
-        )
-        entry.gc.invoked = add_time_series!(
-            sys, entry.gc,
-            single_series(NEM_CONSTRAINT_SERIES.invoked, start_date, entry.invoked_series, resolution),
-        )
-    end
-
-    return added, Dict{String, Symbol}(r.constraint => Symbol(r.reason) for r in skipped_rows)
+    _write_constraints!(sys, build.staged, first(date_range), step(date_range))
+    return build.added, Dict{String, Symbol}(r.constraint => Symbol(r.reason) for r in build.skipped)
 end

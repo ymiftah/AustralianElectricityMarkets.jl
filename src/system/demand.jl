@@ -16,7 +16,7 @@ replaces both series.
 `nothing`.
 """
 function set_demand!(sys, db, date_range; kwargs...)
-    return set_demand!(sys, read_demand(db, date_range; kwargs...), date_range; resolution = get(kwargs, :resolution, Minute(5)))
+    return set_demand!(sys, read_demand(db, date_range; kwargs...), date_range; resolution = get(kwargs, :resolution, DISPATCH_INTERVAL))
 end
 
 
@@ -37,17 +37,18 @@ area lacks a row in `date_range` or has a non-finite value; a repeat call replac
 `nothing`.
 """
 function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
-    grid = DateTime(first(date_range)):resolution:(DateTime(last(date_range)) - resolution)
+    stamps = _dispatch_grid(date_range, resolution)
+    in_grid = Set(stamps)
     demand = @chain demand begin
-        subset(:SETTLEMENTDATE => ByRow(in(Set(grid))))
+        subset(:SETTLEMENTDATE => ByRow(in(in_grid)))
         transform(:REGIONID => ByRow(x -> x * " Load") => :name)
     end
     present = Set(zip(demand.SETTLEMENTDATE, demand.name))
-    required_names::Set{String} = union(
+    required_names = union(
         Set(get_name(load) for load in get_components(get_available, PowerLoad, sys)),
         Set(get_name(area) * " Load" for area in get_components(Area, sys)),
     )
-    missing_rows = [(name, t) for name in sort!(collect(required_names)), t in grid if !((t, name) in present)]
+    missing_rows = [(name, t) for name in sort!(collect(required_names)), t in stamps if !((t, name) in present)]
     isempty(missing_rows) || throw(
         ArgumentError(
             "missing regional demand inputs: $(join(string.(first(missing_rows, 5)), ", "))",
@@ -56,13 +57,12 @@ function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
     all(isfinite, demand.TOTALDEMAND) && all(isfinite, demand.LOSSDEMAND) ||
         throw(ArgumentError("regional demand inputs must be finite"))
     # One series pair per load; a load with no demand rows gets zeros.
-    stamps = collect(grid)
-    by_load = Dict(only(unique(g.name)) => g for g in groupby(demand, :name))
+    by_load = Dict(key.name => rows for (key, rows) in pairs(groupby(sort(demand, :SETTLEMENTDATE), :name)))
     for load in get_components(PowerLoad, sys)
         rows = get(by_load, get_name(load), nothing)
         max_active_power = with_units_base(() -> get_max_active_power(load), sys, "NATURAL_UNITS")
-        for (name, column) in (("loss_demand", :LOSSDEMAND), (NEM_SERIES.max_active_power, :TOTALDEMAND))
-            values = isnothing(rows) ? zeros(length(stamps)) : Float64.(sort(rows, :SETTLEMENTDATE)[!, column])
+        for (name, column) in ((NEM_SERIES.loss_demand, :LOSSDEMAND), (NEM_SERIES.max_active_power, :TOTALDEMAND))
+            values = isnothing(rows) ? zeros(length(stamps)) : Float64.(rows[!, column])
             replace_single_series!(
                 sys, load,
                 SingleTimeSeries(;

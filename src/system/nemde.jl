@@ -59,7 +59,7 @@ function AustralianElectricityMarkets.nem_system(
     )
     # 1. Validate the inputs
     _check_nemde_range(date_range)
-    resolution = Minute(5)
+    resolution = DISPATCH_INTERVAL
 
     # 2. Check the required tables are cached
     _check_required_tables_cached(db)
@@ -73,7 +73,7 @@ function AustralianElectricityMarkets.nem_system(
     # One interval before date_range for initial fast-start state; slice for in-range coverage checks.
     conditions = read_unit_conditions(db, (first(date_range) - resolution):resolution:last(date_range); intervention)
     demand = _nemde_energy_bids_with_coverage(
-        sys, db, date_range, units, offers, conditions[conditions.SETTLEMENTDATE .>= first(date_range), :];
+        sys, db, date_range, units, offers, subset(conditions, :SETTLEMENTDATE => ByRow(>=(first(date_range))); view = true);
         intervention, resolution,
     )
     AustralianElectricityMarkets._set_market_bids!(sys, offers, date_range; resolution)
@@ -102,14 +102,14 @@ end
 # Checks that `date_range` steps by five minutes over at least three stamps, and that its dispatch intervals (all
 # but the last two stamps) fall in one trading day, ending 04:00, and one financial year.
 function _check_nemde_range(date_range::StepRange{DateTime})
-    step(date_range) == Minute(5) || throw(
+    step(date_range) == DISPATCH_INTERVAL || throw(
         ArgumentError("NEMDEConfiguration: the date range must step by 5 minutes, got $date_range."),
     )
     length(date_range) >= 3 || throw(
         ArgumentError("NEMDEConfiguration: the date range needs at least three stamps, got $date_range."),
     )
     intervals = date_range[1:(end - 2)]
-    trading_day(stamp) = Date(stamp - Hour(4) - Minute(5))
+    trading_day(stamp) = Date(stamp - Hour(4) - DISPATCH_INTERVAL)
     trading_day(first(intervals)) == trading_day(last(intervals)) || throw(
         ArgumentError("NEMDEConfiguration: the dispatch intervals of $date_range span more than one trading day."),
     )
@@ -142,11 +142,11 @@ _required_bid_directions(device, coverage) = string.(energy_offer_sides(device))
 # A wholesale demand response unit bids GEN only; every other scheduled load, including one with no
 # period offer at all, is required on LOAD.
 _required_bid_directions(device::PSY.ControllableLoad, coverage) =
-    haskey(coverage, (PSY.get_name(device), "GEN")) ? ("GEN",) : string.(energy_offer_sides(device))
+    haskey(coverage, (get_name(device), "GEN")) ? ("GEN",) : string.(energy_offer_sides(device))
 
 
 """
-    _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention = 0, resolution = Minute(5))
+    _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention = 0, resolution = DISPATCH_INTERVAL)
 
 Reads regional demand over `date_range` and verifies that regional demand and energy offers cover
 every required interval for `sys`. Throws an `ArgumentError` on missing demand or incomplete energy
@@ -161,13 +161,13 @@ offers.
 - `dispatch`: `DISPATCHLOAD` rows over `date_range`.
 - `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
   pricing run).
-- `resolution`: dispatch interval spacing; defaults to five minutes.
+- `resolution`: dispatch interval spacing; defaults to [`DISPATCH_INTERVAL`](@ref).
 
 # Returns
 The regional demand `DataFrame` over `date_range`.
 """
-function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention::Integer = 0, resolution = Minute(5))
-    bids = offers[offers.BIDTYPE .== Ref(BidType.ENERGY), :]
+function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention::Integer = 0, resolution = DISPATCH_INTERVAL)
+    bids = subset(offers, :BIDTYPE => ByRow(==(BidType.ENERGY)); view = true)
     demand = read_demand(db, date_range; resolution, intervention)
     _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
     return demand
@@ -176,7 +176,7 @@ end
 
 function _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
     demand_stamps = Set(zip(demand.REGIONID, demand.SETTLEMENTDATE))
-    grid = collect(date_range)[1:(end - 1)]
+    grid = _dispatch_grid(date_range)
     missing_demand = [(region, t) for region in sort!(unique(units.REGIONID)), t in grid if !((region, t) in demand_stamps)]
     isempty(missing_demand) || throw(
         ArgumentError(
@@ -197,8 +197,8 @@ function _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, da
     for (duid, direction, t) in zip(bids.DUID, bids.DIRECTION, bids.INTERVAL_DATETIME)
         push!(get!(coverage, (duid, direction), Set{DateTime}()), t)
     end
-    for T in (PSY.Generator, PSY.ControllableLoad, PSY.Storage), device in PSY.get_components(T, sys)
-        name = PSY.get_name(device)
+    for device in _bidding_devices(sys)
+        name = get_name(device)
         name in required_names || continue
         registration = get_registration(device)
         is_non_scheduled(device) && continue

@@ -18,7 +18,7 @@ A tuple `(sys, units, gen_df)`, where `units` is from [`read_units`](@ref) and `
 generator table.
 """
 function _nem_network(db; date_range, nemde::Bool = false, time_series_in_memory = true, kwargs...)
-    @info "parsing buses"
+    @debug "parsing buses"
     interconnectors = read_interconnectors(db, date_range)
     bus_df = get_bus_dataframe(interconnectors)
     units = read_units(db, date_range)
@@ -31,18 +31,18 @@ function _nem_network(db; date_range, nemde::Bool = false, time_series_in_memory
         ),
     )
     unit_df = _map_unit_technology(units)
-    @info "parsing loads"
+    @debug "parsing loads"
     loads_df = get_load_dataframe(bus_df)
-    @info "parsing branches"
+    @debug "parsing branches"
     branch_df = get_branch_dataframe(bus_df, interconnectors)
-    @info "parsing generators"
+    @debug "parsing generators"
     gen_df = get_generators_dataframe(bus_df, unit_df)
-    @info "parsing batteries"
+    @debug "parsing batteries"
     batteries_df = get_batteries_dataframe(bus_df, unit_df)
-    @info "parsing scheduled loads"
+    @debug "parsing scheduled loads"
     scheduled_loads_df = get_scheduled_loads_dataframe(bus_df, units)
 
-    @info "parsing interconnectors/area interchanges / transmission interface"
+    @debug "parsing interconnectors/area interchanges / transmission interface"
     interfaces_df = get_interfaces_dataframe(interconnectors)
 
     sys = System(BASE_POWER; time_series_in_memory = time_series_in_memory, kwargs...)
@@ -93,7 +93,7 @@ its row of `units` ([`read_units`](@ref)) and its loss factors ([`read_loss_fact
 `ArgumentError` naming a device with no unit row, a unit with no loss factor, or an unknown schedule type.
 """
 function _set_registrations!(sys, units, factors)
-    devices = [d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)]
+    devices = collect(Device, _bidding_devices(sys))
     registrations = @chain units begin
         subset(:DUID => ByRow(in(Set(get_name.(devices)))))
         leftjoin(factors; on = :DUID)
@@ -146,5 +146,3 @@ function nem_network(db; date_range, time_series_in_memory = true, kwargs...)
     sys, units, _ = _nem_network(db; date_range, nemde = true, time_series_in_memory, kwargs...)
     return sys, units
 end
-
-export nem_network

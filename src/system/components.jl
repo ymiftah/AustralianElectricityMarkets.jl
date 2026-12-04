@@ -82,7 +82,7 @@ function get_bus_dataframe(interconnectors)
         sort!(:region)
     end
 
-    # Get a reference bus"_LOAD_BUS"
+    # The first region (alphabetically) holds the reference bus.
     ref_bus = first(regions.region)
     gen_buses = @chain regions begin
         insertcols!(
@@ -208,6 +208,10 @@ _with_dispatch_subtype(units) =
     hasproperty(units, :DISPATCHSUBTYPE) ? units : insertcols(units, :DISPATCHSUBTYPE => missing)
 
 
+# `value` per-unitised by `capacity`, zero where the capacity is not positive.
+_per_unit_of_capacity(value, capacity) = capacity > 0 ? value / capacity : 0.0
+
+
 """
     get_generators_dataframe(bus_df, units)
 
@@ -226,7 +230,6 @@ A `DataFrame` of generator attributes including `kind` (`:renewable`, `:hydro`, 
 """
 function get_generators_dataframe(bus_df, units)
     bus = select(bus_df, :bus_id, :name)
-    ramp(rate, capacity) = capacity > 0 ? rate / capacity : 0
     return @chain _with_dispatch_subtype(units) begin
         # Scheduled loads (some have a GENUNITS row) are built by `get_scheduled_loads_dataframe`.
         subset([:DISPATCHTYPE, :DISPATCHSUBTYPE] => ByRow((t, s) -> !isequal(t, "LOAD") || is_wholesale_demand_response(t, s)))
@@ -245,10 +248,10 @@ function get_generators_dataframe(bus_df, units)
             :REGIONID => :region,
             :DUID => :name,
             :REGISTEREDCAPACITY => :base_power,
-            [:MINCAPACITY, :REGISTEREDCAPACITY] => ByRow(ramp) => :min_active_power,
-            [:MAXCAPACITY, :REGISTEREDCAPACITY] => ByRow(ramp) => :max_active_power,
+            [:MINCAPACITY, :REGISTEREDCAPACITY] => ByRow(_per_unit_of_capacity) => :min_active_power,
+            [:MAXCAPACITY, :REGISTEREDCAPACITY] => ByRow(_per_unit_of_capacity) => :max_active_power,
             [:MAXRATEOFCHANGEUP, :MAXRATEOFCHANGEDOWN, :REGISTEREDCAPACITY] =>
-                ByRow((up, down, r) -> ismissing(up) ? nothing : (up = ramp(up, r), down = ramp(down, r))) => :ramp_limits,
+                ByRow((up, down, r) -> ismissing(up) ? nothing : (up = _per_unit_of_capacity(up, r), down = _per_unit_of_capacity(down, r))) => :ramp_limits,
             :STATIONID => :station_id,
             :STATIONNAME => :station_name,
             :TECHNOLOGY => :technology,
@@ -257,9 +260,9 @@ function get_generators_dataframe(bus_df, units)
         )
         insertcols!(:rating => 1.0, :available => true, :active_power => 0.0, :reactive_power => 0.0)
         leftjoin!(bus; on = :bus_name => :name)
-        transform!(:min_active_power => ByRow(x -> coalesce(x, 0)) => :min_active_power)
+        transform!(:min_active_power => ByRow(x -> coalesce(x, 0.0)) => :min_active_power)
         dropmissing!(:technology)
-        unique!(:name; keep = :first)
+        unique(:name)
     end
 end
 
@@ -288,7 +291,7 @@ function get_batteries_dataframe(bus_df, units)
             :REGIONID => ByRow(x -> x * GEN_SUFFIX) => :bus_name,
             :REGIONID => :region,
             :TECHNOLOGY => :prime_mover_type,
-            :TECHNOLOGY => ByRow(x -> StorageTech.LIB) => :storage_technology_type,  # Find source
+            :TECHNOLOGY => ByRow(x -> StorageTech.LIB) => :storage_technology_type,  # NEMWEB does not record battery chemistry: assumed lithium-ion.
             :MAXSTORAGECAPACITY => :storage_capacity,
             [:STORAGEIMPORTEFFICIENCYFACTOR, :STORAGEEXPORTEFFICIENCYFACTOR] => ByRow(tuple) => :efficiency,
             :MAXCAPACITY => :base_power,
@@ -301,10 +304,19 @@ function get_batteries_dataframe(bus_df, units)
             :storage_level_limits => (0.0, 1.0),
             :initial_storage_capacity_level => 0.5,
         )
-        dropmissing!
     end
-    unique!(batteries) # a battery registered more than once in the window keeps one row
-    return batteries
+    # A battery missing any of these (an unmapped region, no capacity) is left out.
+    required = [
+        :name, :available, :bus_name, :region, :prime_mover_type, :storage_technology_type,
+        :storage_capacity, :efficiency, :base_power, :bus_id,
+    ]
+    incomplete = batteries.name[.!completecases(batteries, required)]
+    isempty(incomplete) || @warn "get_batteries_dataframe: leaving out $(length(incomplete)) battery unit(s) with a missing value: $(join(incomplete, ", "))"
+    # A battery registered more than once in the window keeps one row.
+    return @chain batteries begin
+        dropmissing(required)
+        unique(:name)
+    end
 end
 
 
@@ -396,18 +408,18 @@ Adds one `Area` per region and the `ACBus` components of `bus_df` to `sys`.
 - `bus_df`: a `DataFrame` of bus data.
 """
 function _add_buses!(sys, bus_df)
-    areas = (Area(; name = row[:region]) for row in eachrow(unique(bus_df, :region)))
+    areas = (Area(; name = row.region) for row in eachrow(unique(bus_df, :region)))
     add_components!(sys, areas)
     buses = (
         ACBus(;
-            number = row[:bus_id],
-            name = row[:name],
-            base_voltage = row[:base_voltage],
-            bustype = row[:bustype],
-            angle = row[:angle],
-            magnitude = row[:magnitude],
-            area = get_component(Area, sys, row[:region]),
-            voltage_limits = (min = row[:voltage_limits_min], max = row[:voltage_limits_max]),
+            number = row.bus_id,
+            name = row.name,
+            base_voltage = row.base_voltage,
+            bustype = row.bustype,
+            angle = row.angle,
+            magnitude = row.magnitude,
+            area = get_component(Area, sys, row.region),
+            voltage_limits = (min = row.voltage_limits_min, max = row.voltage_limits_max),
             available = true,
         ) for row in eachrow(bus_df)
     )
@@ -427,15 +439,15 @@ Adds branches to the system.
 function _add_branches!(sys, branch_df)
     lines = (
         Line(;
-            name = row[:name],
+            name = row.name,
             available = true,
             active_power_flow = 0.0,
             reactive_power_flow = 0.0,
-            arc = Arc(; from = get_bus(sys, row[:bus_from]), to = get_bus(sys, row[:bus_to])),
-            r = row[:r], # Per-unit
-            x = row[:x], # Per-unit
-            b = (from = row[:b] / 2, to = row[:b] / 2), # Per-unit
-            rating = row[:rate], # Line rating of 200 MVA / System base of 100 MVA
+            arc = Arc(; from = get_bus(sys, row.bus_from), to = get_bus(sys, row.bus_to)),
+            r = row.r, # Per-unit
+            x = row.x, # Per-unit
+            b = (from = row.b / 2, to = row.b / 2), # Per-unit
+            rating = row.rate, # Line rating of 200 MVA / System base of 100 MVA
             angle_limits = (min = -0.7, max = 0.7),
         ) for row in eachrow(branch_df)
     )
@@ -455,14 +467,14 @@ Adds loads to the system.
 function _add_loads!(sys, loads_df)
     loads = (
         PowerLoad(;
-            name = row[:name],
-            available = row[:available],
-            bus = get_bus(sys, row[:bus_id]),
-            active_power = row[:active_power], # Per-unitized by device base_power
+            name = row.name,
+            available = row.available,
+            bus = get_bus(sys, row.bus_id),
+            active_power = row.active_power, # Per-unitized by device base_power
             reactive_power = 0.0, # Per-unitized by device base_power
             base_power = BASE_POWER, # MVA
-            max_active_power = row[:max_active_power], # 10 MW per-unitized by device base_power
-            max_reactive_power = row[:max_active_power],
+            max_active_power = row.max_active_power, # 10 MW per-unitized by device base_power
+            max_reactive_power = row.max_active_power,
         ) for row in eachrow(loads_df)
     )
     return add_components!(sys, loads)
@@ -512,36 +524,36 @@ function _fill_opex(df, variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_
 end
 
 
-# Generator of a `kind` from a row of `get_generators_dataframe`, with a zero operation cost.
-function _generator(::Val{:renewable}, row, bus)
-    return RenewableDispatch(;
-        name = row.name, available = row.available, bus, active_power = row.active_power,
-        reactive_power = row.reactive_power, rating = row.rating, prime_mover_type = row.technology,
-        reactive_power_limits = nothing, power_factor = 1.0,
-        operation_cost = RenewableGenerationCost(nothing), base_power = row.base_power,
-    )
-end
-
-function _generator(::Val{:hydro}, row, bus)
-    return HydroDispatch(;
-        name = row.name, available = row.available, bus, active_power = row.active_power,
-        reactive_power = row.reactive_power, rating = row.rating, prime_mover_type = row.technology,
-        active_power_limits = (min = row.min_active_power, max = row.max_active_power),
-        reactive_power_limits = nothing, ramp_limits = row.ramp_limits, time_limits = nothing,
-        operation_cost = HydroGenerationCost(nothing), base_power = row.base_power,
-    )
-end
-
-function _generator(::Val{:thermal}, row, bus)
-    return ThermalStandard(;
-        name = row.name, available = row.available, status = true, bus, active_power = row.active_power,
-        reactive_power = row.reactive_power, rating = row.rating,
-        active_power_limits = (min = row.min_active_power, max = row.max_active_power),
-        reactive_power_limits = nothing, ramp_limits = row.ramp_limits,
-        operation_cost = ThermalGenerationCost(nothing), base_power = row.base_power,
-        time_limits = (up = 8.0, down = 8.0), must_run = false, prime_mover_type = row.technology,
-        fuel = row.fuel_type,
-    )
+# Generator of a `kind` (`:renewable`, `:hydro` or `:thermal`) from a row of `get_generators_dataframe`, with a zero
+# operation cost.
+function _generator(kind::Symbol, row, bus)
+    if kind === :renewable
+        return RenewableDispatch(;
+            name = row.name, available = row.available, bus, active_power = row.active_power,
+            reactive_power = row.reactive_power, rating = row.rating, prime_mover_type = row.technology,
+            reactive_power_limits = nothing, power_factor = 1.0,
+            operation_cost = RenewableGenerationCost(nothing), base_power = row.base_power,
+        )
+    elseif kind === :hydro
+        return HydroDispatch(;
+            name = row.name, available = row.available, bus, active_power = row.active_power,
+            reactive_power = row.reactive_power, rating = row.rating, prime_mover_type = row.technology,
+            active_power_limits = (min = row.min_active_power, max = row.max_active_power),
+            reactive_power_limits = nothing, ramp_limits = row.ramp_limits, time_limits = nothing,
+            operation_cost = HydroGenerationCost(nothing), base_power = row.base_power,
+        )
+    elseif kind === :thermal
+        return ThermalStandard(;
+            name = row.name, available = row.available, status = true, bus, active_power = row.active_power,
+            reactive_power = row.reactive_power, rating = row.rating,
+            active_power_limits = (min = row.min_active_power, max = row.max_active_power),
+            reactive_power_limits = nothing, ramp_limits = row.ramp_limits,
+            operation_cost = ThermalGenerationCost(nothing), base_power = row.base_power,
+            time_limits = (up = 8.0, down = 8.0), must_run = false, prime_mover_type = row.technology,
+            fuel = row.fuel_type,
+        )
+    end
+    throw(ArgumentError("no generator type for kind $kind"))
 end
 
 
@@ -568,7 +580,7 @@ function _add_generation!(sys, gen_df; legacy_batteries::Bool = false)
     for row in eachrow(gen_df)
         kind = legacy_batteries && row.legacy_battery ? :thermal : row.kind
         kind === :other && continue
-        generator = _generator(Val(kind), row, get_bus(sys, row.bus_id))
+        generator = _generator(kind, row, get_bus(sys, row.bus_id))
         add_component!(sys, generator)
         add_supplemental_attribute!(sys, generator, stations[String(row.station_id)])
     end
@@ -576,25 +588,24 @@ function _add_generation!(sys, gen_df; legacy_batteries::Bool = false)
 end
 
 
-# Operation cost of a `kind` from a row of `_fill_opex!`'s output.
-function _isp_operation_cost(::Val{:renewable}, row, variable, fixed)
-    # ISP2025: wind and large-scale solar PV O&M are included in the fixed O&M costs, so the variable cost is 0.
-    return RenewableGenerationCost(; variable = CostCurve(LinearCurve(variable, 0.0)), fixed)
-end
-
-function _isp_operation_cost(::Val{:hydro}, row, variable, fixed)
-    return HydroGenerationCost(; variable = CostCurve(LinearCurve(variable)), fixed)
-end
-
-function _isp_operation_cost(::Val{:thermal}, row, variable, fixed)
-    return ThermalGenerationCost(;
-        variable = FuelCurve(;
-            value_curve = LinearCurve(row.marginal_heat_rate_GJ_per_MWH, row.no_load_heat_input_GJ_per_h),
-            fuel_cost = row.price_aud,
-            vom_cost = LinearCurve(variable),
-        ),
-        fixed, start_up = 100.0, shut_down = 100.0,
-    )
+# Operation cost of a `kind` (`:renewable`, `:hydro` or `:thermal`) from a row of `_fill_opex`'s output.
+function _isp_operation_cost(kind::Symbol, row, variable, fixed)
+    if kind === :renewable
+        # ISP2025: wind and large-scale solar PV O&M are included in the fixed O&M costs, so the variable cost is 0.
+        return RenewableGenerationCost(; variable = CostCurve(LinearCurve(variable, 0.0)), fixed)
+    elseif kind === :hydro
+        return HydroGenerationCost(; variable = CostCurve(LinearCurve(variable)), fixed)
+    elseif kind === :thermal
+        return ThermalGenerationCost(;
+            variable = FuelCurve(;
+                value_curve = LinearCurve(row.marginal_heat_rate_GJ_per_MWH, row.no_load_heat_input_GJ_per_h),
+                fuel_cost = row.price_aud,
+                vom_cost = LinearCurve(variable),
+            ),
+            fixed, start_up = 100.0, shut_down = 100.0,
+        )
+    end
+    throw(ArgumentError("no operation cost for kind $kind"))
 end
 
 
@@ -635,7 +646,7 @@ function _set_isp_generation_costs!(sys, gen_df)
     for row in eachrow(costs)
         variable = coalesce(row.variable_opex_aud_mwh, 0.0)
         fixed = coalesce(row.fixed_opex_aud_kw_year, 0.0) * row.base_power * 1000.0 / 8760.0
-        set_operation_cost!(get_component(Generator, sys, row.name), _isp_operation_cost(Val(row.kind), row, variable, fixed))
+        set_operation_cost!(get_component(Generator, sys, row.name), _isp_operation_cost(row.kind, row, variable, fixed))
     end
     return sys
 end
@@ -643,20 +654,20 @@ end
 function _add_batteries!(sys, batteries_df)
     battery_components = (
         EnergyReservoirStorage(;
-            name = row[:name],
-            available = row[:available],
-            bus = get_bus(sys, row[:bus_id]),
-            prime_mover_type = row[:prime_mover_type],
-            storage_technology_type = row[:storage_technology_type],
-            storage_capacity = row[:storage_capacity] / row[:base_power],
-            storage_level_limits = row[:storage_level_limits],
-            initial_storage_capacity_level = row[:initial_storage_capacity_level],
-            rating = row[:rating],
+            name = row.name,
+            available = row.available,
+            bus = get_bus(sys, row.bus_id),
+            prime_mover_type = row.prime_mover_type,
+            storage_technology_type = row.storage_technology_type,
+            storage_capacity = row.storage_capacity / row.base_power,
+            storage_level_limits = row.storage_level_limits,
+            initial_storage_capacity_level = row.initial_storage_capacity_level,
+            rating = row.rating,
             active_power = 0.0,
             reactive_power = 0,
             reactive_power_limits = (-1.0, 1.0),
-            efficiency = row[:efficiency],
-            base_power = row[:base_power],
+            efficiency = row.efficiency,
+            base_power = row.base_power,
             input_active_power_limits = (0.0, 1.0),
             output_active_power_limits = (0.0, 1.0),
         ) for row in eachrow(batteries_df)
@@ -683,18 +694,18 @@ The result of `add_components!`.
 function _add_scheduled_loads!(sys, scheduled_loads_df; nemde::Bool = false)
     loads = (
         InterruptiblePowerLoad(;
-            name = row[:name],
-            available = row[:available],
-            bus = get_bus(sys, row[:bus_id]),
+            name = row.name,
+            available = row.available,
+            bus = get_bus(sys, row.bus_id),
             active_power = 0.0,
             reactive_power = 0.0,
-            max_active_power = row[:max_active_power],
+            max_active_power = row.max_active_power,
             max_reactive_power = 0.0,
-            base_power = row[:base_power],
+            base_power = row.base_power,
             operation_cost = LoadCost(; variable = CostCurve(LinearCurve(0.0)), fixed = 0.0),
             # A run build records both flags on the load's registration instead.
-            ext = (!nemde && !row[:scheduled]) ?
-                Dict{String, Any}("non_scheduled" => true, "commissioned" => row[:commissioned]) :
+            ext = (!nemde && !row.scheduled) ?
+                Dict{String, Any}("non_scheduled" => true, "commissioned" => row.commissioned) :
                 Dict{String, Any}(),
         ) for row in eachrow(scheduled_loads_df)
     )

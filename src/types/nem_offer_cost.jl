@@ -168,6 +168,9 @@ get_fcas_bids(cost::NEMOfferCost) = cost.fcas
 # The side of the energy offer a bid direction is on: `LOAD` for load, `GEN` otherwise.
 _energy_offer_side(direction::BidDirection) = direction == BidDirection.LOAD ? OfferSide.LOAD : OfferSide.GEN
 
+# The bid direction of an energy offer side.
+_bid_direction(side::OfferSide) = side == OfferSide.LOAD ? BidDirection.LOAD : BidDirection.GEN
+
 # Replaces the entry of the same direction, or appends one.
 function _set_energy_bid!(cost::NEMOfferCost, bid::NEMEnergyBid)
     i = findfirst(b -> b.direction == bid.direction, cost.energy)

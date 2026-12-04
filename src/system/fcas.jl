@@ -1,4 +1,4 @@
-function _require_fcas_float(row, ::Val{field}) where {field}
+function _require_fcas_float(row, field::Symbol)
     value = getproperty(row, field)
     ismissing(value) && throw(
         ArgumentError(
