@@ -9,10 +9,13 @@ Transmission-connected loads that population does not locate: region, grid subst
 typical demand in MW. Queensland's are Powerlink's 2025 Transmission Annual Planning Report
 forecasts for winter 2026 (central scenario): its industrial group shared between the sites it
 names, and its coal seam gas, mining and rail groups split equally between their named
-substations found in the grid. The others are approximate public figures for each site.
+substations found in the grid. Cadia takes the rest of Transgrid's 2025 Transmission Annual Planning
+Report total for its major industrial customers (1,081 MW, Table A2.11) after Tomago. The others are
+approximate public figures for each site.
 """
 const MAJOR_INDUSTRIAL_LOADS = [
     (region = "NSW1", substation = "Tomago", mw = 930.0),
+    (region = "NSW1", substation = "Cadia Zone Substation", mw = 151.0),
     (region = "QLD1", substation = "Boyne Island", mw = 850.0),
     (region = "QLD1", substation = "Townsville Zinc", mw = 120.0),
     (region = "QLD1", substation = "Yarwun", mw = 128.0),

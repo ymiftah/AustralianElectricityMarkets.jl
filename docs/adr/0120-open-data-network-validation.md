@@ -587,6 +587,15 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
 - **Sampling (check).** Layer 4 samples every fourth day at 03:00, 09:00, 13:00 and 19:00. Sampling every
   three hours instead moves no regional correlation by more than 0.01 (Silverton 0.828 to 0.833 against
   AEMO's 0.896), so the remaining errors are not a sampling artefact and the cheaper sample stays.
+- **Cadia.** Flyers Creek wind farm read 0.951 against AEMO's 1.0047; its TNI shares Orange North's prefix,
+  whose load factor is 1.036, a node that imports. Transgrid's 2025 TAPR (Appendix 2) gives its major
+  industrial customers, taken out of the bulk supply point forecasts, as 1,081 MW in summer and winter
+  (tables A2.11 and A2.12), and lists no distributor supply point at Orange North. `MAJOR_INDUSTRIAL_LOADS`
+  held only Tomago (930 MW) in New South Wales; the remaining 151 MW now sits at Cadia Zone Substation, the
+  gold mine Orange North supplies. New South Wales rises from 0.80 to 0.82 (slope 1.09): Flyers Creek moves
+  from -0.054 to -0.018, Nyngan from -0.018 to -0.013, and Molong solar farm matches AEMO. Layer 3 does not
+  move. The same appendix gives Broken Hill's 22 kV supply point 39 MW of summer peak, against the few
+  megawatts its RIN zone substations place there.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
@@ -614,8 +623,8 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   (0.896 for wind against 0.844 for Broken Hill solar) reflects night-time flows in south-western New South
   Wales that the replay does not reproduce.
 
-As built, layer 4 now reads 0.80 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
-Tasmania and 0.85 in Victoria, with slopes of 1.07, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
+As built, layer 4 now reads 0.82 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
+Tasmania and 0.85 in Victoria, with slopes of 1.09, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
