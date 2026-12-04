@@ -50,7 +50,7 @@ function _area_loss_demand(sys::PSY.System, grid)
                     "demand needs every available load assigned to an area",
             ),
         )
-        PSY.has_time_series(load, PSY.SingleTimeSeries, "loss_demand") || throw(
+        PSY.has_time_series(load, PSY.SingleTimeSeries, NEM_SERIES.loss_demand) || throw(
             ArgumentError(
                 "loss demand coefficients: PowerLoad $(PSY.get_name(load)) has no \"loss_demand\" series; " *
                     "the demand must be written before the NEMDE inputs.",
@@ -60,7 +60,7 @@ function _area_loss_demand(sys::PSY.System, grid)
     # Stored values times the load's per-unit max power, so the result ignores the System's units setting.
     loads_demand = map(loads) do load
         scale = (PSY.get_base_power(load) / PSY.get_base_power(sys)) * load.max_active_power
-        demand = PSY.get_time_series_values(PSY.SingleTimeSeries, load, "loss_demand"; ignore_scaling_factors = true) .* scale
+        demand = PSY.get_time_series_values(PSY.SingleTimeSeries, load, NEM_SERIES.loss_demand; ignore_scaling_factors = true) .* scale
         return DataFrame(; area = PSY.get_name(PSY.get_area(PSY.get_bus(load))), stamp = collect(grid), demand)
     end
     return @chain reduce(vcat, loads_demand) begin

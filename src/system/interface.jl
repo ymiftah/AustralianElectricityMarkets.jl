@@ -20,8 +20,8 @@ function _add_nem_service!(sys::PSY.System, service::PSY.Service, devices)
 end
 
 
-function table_requirements(::NetworkConfiguration)
-    error("Not implemented")
+function table_requirements(configuration::NetworkConfiguration)
+    throw(ArgumentError("table_requirements is not implemented for $(typeof(configuration))"))
 end
 
 
@@ -46,8 +46,18 @@ A `PowerSystems.System` populated according to `network_configuration`.
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2))
 ```
 """
-function nem_system(db, network_configuration::T; kwargs...) where {T <: NetworkConfiguration}
-    return error("Not implemented for $(typeof(network_configuration))")
+function nem_system(db, network_configuration::NetworkConfiguration; kwargs...)
+    throw(ArgumentError("nem_system is not implemented for $(typeof(network_configuration))"))
+end
+
+"""
+    _dispatch_grid(date_range, resolution = step(date_range)) -> Vector{DateTime}
+
+The interval-ending stamps the run setters write: from the first stamp of `date_range` up to its
+last stamp less `resolution`, the exclusive end of the range.
+"""
+function _dispatch_grid(date_range, resolution = step(date_range))
+    return collect(DateTime(first(date_range)):resolution:(DateTime(last(date_range)) - resolution))
 end
 
 

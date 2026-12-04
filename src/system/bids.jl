@@ -7,7 +7,7 @@ availability band vectors, reversing band order when `load` is `true`. Intervals
 """
 function _offer_curves(present, prices, avail, load::Bool)
     n = length(prices)
-    length(avail) == n || throw(BoundsError(avail, n))
+    length(avail) == n || throw(DimensionMismatch("$n price bands but $(length(avail)) availability bands"))
     order = load ? (n:-1:1) : (1:n)
     reference = findfirst(present)
     curves = Vector{PiecewiseStepData}(undef, length(present))
@@ -32,17 +32,6 @@ function _same_prices(prices, a::Int, b::Int)
         isequal(column[a], column[b]) || return false
     end
     return true
-end
-
-
-"""
-    _dispatch_grid(date_range, resolution) -> Vector{DateTime}
-
-The interval-ending stamps the run setters write: from the first stamp of `date_range` up to its
-last stamp less `resolution`, the exclusive end of the range.
-"""
-function _dispatch_grid(date_range, resolution)
-    return collect(first(date_range):resolution:(last(date_range) - resolution))
 end
 
 
@@ -90,10 +79,10 @@ function _bid_on_grid(rows::AbstractDataFrame, grid)
 end
 
 # The offer curve of each row of `on_grid`, one bid on the dispatch grid (see [`_offer_curves`](@ref)).
-function _curves_on_grid(on_grid::AbstractDataFrame, direction::AbstractString)
+function _curves_on_grid(on_grid::AbstractDataFrame, direction::BidDirection)
     prices = Tuple(on_grid[!, c] for c in PRICE_BAND_COLUMNS)
     avail = Tuple(on_grid[!, c] for c in BAND_AVAIL_COLUMNS)
-    return _offer_curves(on_grid.HAS_ROW, prices, avail, direction == "LOAD")
+    return _offer_curves(on_grid.HAS_ROW, prices, avail, direction == BidDirection.LOAD)
 end
 
 # Whether every row of `rows` holds NULL in `column`, or zero where `zero_is_null` (a fixed load of 0 is none).
@@ -134,7 +123,7 @@ function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start
     end
     bid = NEMEnergyBid(;
         direction,
-        offer_curves = series(:offer_curves, _curves_on_grid(on_grid, string(direction))),
+        offer_curves = series(:offer_curves, _curves_on_grid(on_grid, direction)),
         max_avail = series(:max_avail, zero_filled(:MAXAVAIL)),
         roc_up = series(:roc_up, zero_filled(:ROCUP)),
         roc_down = series(:roc_down, zero_filled(:ROCDOWN)),
@@ -151,17 +140,17 @@ end
 function _fcas_trapezium_points(row)
     points = FCASTrapeziumPoints(
         (
-            _require_fcas_float(row, Val(:ENABLEMENTMIN)),
-            _require_fcas_float(row, Val(:LOWBREAKPOINT)),
-            _require_fcas_float(row, Val(:HIGHBREAKPOINT)),
-            _require_fcas_float(row, Val(:ENABLEMENTMAX)),
+            _require_fcas_float(row, :ENABLEMENTMIN),
+            _require_fcas_float(row, :LOWBREAKPOINT),
+            _require_fcas_float(row, :HIGHBREAKPOINT),
+            _require_fcas_float(row, :ENABLEMENTMAX),
         )
     )
     _validate_fcas_trapezium(
         FCASTrapezium(;
             enablement_min = points.enablement_min, low_breakpoint = points.low_breakpoint,
             high_breakpoint = points.high_breakpoint, enablement_max = points.enablement_max,
-            max_avail = _require_fcas_float(row, Val(:MAXAVAIL)),
+            max_avail = _require_fcas_float(row, :MAXAVAIL),
         ),
         () -> begin
             interval = hasproperty(row, :INTERVAL_DATETIME) ? " at $(row.INTERVAL_DATETIME)" : ""
@@ -172,30 +161,16 @@ function _fcas_trapezium_points(row)
 end
 
 
-# The validated trapezium of each row of `on_grid`, zero where there is no row. The first row with a missing
-# or out-of-order trapezium throws the error [`_fcas_trapezium_points`](@ref) gives it.
+# The validated trapezium points of each row of `on_grid`, zero where there is no row. The first row with a
+# missing or out-of-order trapezium throws the error of [`_fcas_trapezium_points`](@ref).
 function _trapezium_on_grid(on_grid::AbstractDataFrame)
-    columns = Tuple(on_grid[!, c] for c in (:ENABLEMENTMIN, :LOWBREAKPOINT, :HIGHBREAKPOINT, :ENABLEMENTMAX, :MAXAVAIL))
-    bad = _first_bad_trapezium(on_grid.HAS_ROW, columns...)
-    isnothing(bad) || _fcas_trapezium_points(NamedTuple(on_grid[bad, :]))
-    return _trapezium_values(on_grid.HAS_ROW, columns...)
-end
-
-# The first present row whose trapezium is missing a point, out of order or has a negative `MAXAVAIL`.
-function _first_bad_trapezium(present, emin, low, high, emax, avail)
-    return findfirst(eachindex(present)) do i
-        present[i] || return false
-        any(ismissing, (emin[i], low[i], high[i], emax[i], avail[i])) && return true
-        return !(emin[i] <= low[i] <= high[i] <= emax[i] && avail[i] >= 0)
+    fields = (:DUID, :DIRECTION, :INTERVAL_DATETIME, :ENABLEMENTMIN, :LOWBREAKPOINT, :HIGHBREAKPOINT, :ENABLEMENTMAX, :MAXAVAIL)
+    columns = NamedTuple{fields}(Tuple(on_grid[!, c] for c in fields))
+    present = on_grid.HAS_ROW
+    return map(eachindex(present)) do i
+        present[i] || return (0.0, 0.0, 0.0, 0.0)
+        return Tuple(_fcas_trapezium_points(map(column -> column[i], columns)))
     end
-end
-
-# The four trapezium points of each row, zero where the row is not present.
-function _trapezium_values(present, emin, low, high, emax, _)
-    return [
-        present[i] ? (Float64(emin[i]), Float64(low[i]), Float64(high[i]), Float64(emax[i])) : (0.0, 0.0, 0.0, 0.0)
-            for i in eachindex(present)
-    ]
 end
 
 
@@ -217,7 +192,7 @@ function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection
     series(f::Symbol, values) = _bid_field!(sys, device, field(f), values, start_date, resolution)
     bid = NEMFCASBid(;
         service, direction,
-        offer_curves = series(:offer_curves, _curves_on_grid(on_grid, string(direction))),
+        offer_curves = series(:offer_curves, _curves_on_grid(on_grid, direction)),
         max_avail = series(:max_avail, Float64.(coalesce.(on_grid.MAXAVAIL, 0.0))),
         trapezium = series(:trapezium, _trapezium_on_grid(on_grid)),
     )
@@ -251,7 +226,7 @@ end
 # `energy_offer_sides(device)` has no rows.
 function _bid_device_energy!(sys, device, groups, grid, start_date, resolution)
     name = get_name(device)
-    required = BidDirection.(string.(energy_offer_sides(device)))
+    required = _bid_direction.(energy_offer_sides(device))
     rows_of(direction::BidDirection) = get(groups, (name, BidType.ENERGY, string(direction)), nothing)
     on_grid_of(direction::BidDirection) = _bid_on_grid(rows_of(direction), grid)
     if any(d -> isnothing(rows_of(d)), required)
@@ -316,14 +291,14 @@ _is_nemde_system(sys) = any(has_nem_unit_data, get_components(Device, sys))
 # divided by `loss_factor` and its quantity capped at the stamp's `MAXAVAIL` (zero where there is no row).
 function _referred_curves_on_grid(on_grid, direction::BidDirection, loss_factor::Float64)
     max_avail = Float64.(coalesce.(on_grid.MAXAVAIL, 0.0))
-    return map(_curves_on_grid(on_grid, string(direction)), max_avail) do curve, cap
+    return map(_curves_on_grid(on_grid, direction), max_avail) do curve, cap
         return PiecewiseStepData(min.(get_x_coords(curve), cap), get_y_coords(curve) ./ loss_factor)
     end
 end
 
 
 """
-    _set_regional_market_bids!(sys, offers, factors, date_range; resolution = Minute(5)) -> NamedTuple
+    _set_regional_market_bids!(sys, offers, factors, date_range; resolution = DISPATCH_INTERVAL) -> NamedTuple
 
 Attaches loss-referred energy `MarketBidCost` curves from `offers` and `factors` to bidding units in
 a system without [`NEMUnitData`](@ref), marking units without a required direction unavailable.
@@ -332,7 +307,7 @@ Throws an `ArgumentError` if a bidding unit has no loss factor.
 # Returns
 `(; added = String[], excluded = Dict{String, Vector{String}}())`.
 """
-function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = Minute(5))
+function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = DISPATCH_INTERVAL)
     start_date = first(date_range)
     grid = _dispatch_grid(date_range, resolution)
     offers = @chain offers begin
@@ -344,10 +319,10 @@ function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, 
     groups = groupby(offers, [:DUID, :DIRECTION])
     loss_factor = Dict(String(r.DUID) => (gen = Float64(r.GEN_LOSS_FACTOR), load = Float64(r.LOAD_LOSS_FACTOR)) for r in eachrow(factors))
     unbid = String[]
-    for device in (d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys))
+    for device in _bidding_devices(sys)
         device isa ControllableLoad && is_non_scheduled_load(device) && continue
         name = get_name(device)
-        required = BidDirection.(string.(energy_offer_sides(device)))
+        required = _bid_direction.(energy_offer_sides(device))
         rows = [get(groups, (name, string(direction)), nothing) for direction in required]
         if any(isnothing, rows)
             set_available!(device, false)
@@ -389,10 +364,10 @@ end
 
 # Stores the bids of `offers`, the [`read_offers`](@ref) rows of `date_range`, as [`set_market_bids!`](@ref)
 # does.
-function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MARKETS, resolution::Dates.Period = Minute(5))
+function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MARKETS, resolution::Dates.Period = DISPATCH_INTERVAL)
     start_date = first(date_range)
     grid = _dispatch_grid(date_range, resolution)
-    devices = Device[d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)]
+    devices = collect(Device, _bidding_devices(sys))
     device_by_name = Dict{String, Device}(get_name(d) => d for d in devices)
     offers = @chain offers begin
         _aggregate_offers(resolution, date_range)
@@ -415,7 +390,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
         # A non-scheduled one-sided unit offering FCAS on its energy side is available for FCAS only.
         sides = energy_offer_sides(device)
         if is_non_scheduled(device) && is_commissioned(device) && length(sides) == 1 &&
-                direction == BidDirection(string(only(sides)))
+                direction == _bid_direction(only(sides))
             push!(fcas_only, get_name(device))
         end
     end
@@ -437,7 +412,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     # A non-scheduled unit has no energy bid; its energy availability is held at zero MW on the bid grid.
     for device in devices
         is_non_scheduled(device) && get_available(device) || continue
-        side = BidDirection(string(only(energy_offer_sides(device))))
+        side = _bid_direction(only(energy_offer_sides(device)))
         _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), start_date, resolution)
     end
 

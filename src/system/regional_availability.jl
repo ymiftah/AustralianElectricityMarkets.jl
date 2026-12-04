@@ -1,3 +1,20 @@
+# The per-unit availability of a unit in one interval: the first available of its own UIGF (renewables only),
+# its dispatch availability, the regional UIGF factor (renewables only) and full availability, within [0, 1].
+function _per_unit_availability(renewable, capacity, uigf, availability, regional, denominator)
+    capacity > 0 || return 0.0
+    # A region without a positive denominator has no capacity to scale by: full availability.
+    regional_factor = ismissing(regional) ? missing :
+        coalesce(denominator, 0.0) > 0 ? regional / denominator : 1.0
+    per_unit = coalesce(
+        renewable ? uigf / capacity : missing,
+        availability / capacity,
+        renewable ? regional_factor : missing,
+        1.0,
+    )
+    return clamp(per_unit, 0.0, 1.0)
+end
+
+
 """
     set_regional_availability!(sys, db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0)
 
@@ -33,7 +50,7 @@ function set_regional_availability!(
     floor(start, resolution) == start || throw(
         ArgumentError("the start $start is not a multiple of the resolution $resolution on the epoch grid"),
     )
-    stamps = collect(start:resolution:(DateTime(last(date_range)) - resolution))
+    stamps = _dispatch_grid(date_range, resolution)
     # The readers use only the first and last values, so the bounds pass as a pair.
     bounds = (start, DateTime(last(date_range)))
     uigf = read_uigf(db, bounds; resolution, intervention)
@@ -74,21 +91,8 @@ function set_regional_availability!(
         leftjoin(denominators, on = [:region, :fuel], matchmissing = :notequal)
         sort([:name, :SETTLEMENTDATE])
         transform(
-            [:renewable, :capacity, :UIGF, :AVAILABILITY, :regional_uigf, :denominator] => ByRow(
-                (renewable, capacity, uigf, availability, regional, denominator) -> begin
-                    capacity > 0 || return 0.0
-                    # A region without a positive denominator has no capacity to scale by: full availability.
-                    regional_factor = ismissing(regional) ? missing :
-                        coalesce(denominator, 0.0) > 0 ? regional / denominator : 1.0
-                    per_unit = coalesce(
-                        renewable ? uigf / capacity : missing,
-                        availability / capacity,
-                        renewable ? regional_factor : missing,
-                        1.0,
-                    )
-                    return clamp(per_unit, 0.0, 1.0)
-                end
-            ) => :per_unit,
+            [:renewable, :capacity, :UIGF, :AVAILABILITY, :regional_uigf, :denominator] =>
+                ByRow(_per_unit_availability) => :per_unit,
         )
     end
     for group in groupby(series, :name)

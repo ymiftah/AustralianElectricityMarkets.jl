@@ -28,9 +28,9 @@ are skipped with a warning; throws an `ArgumentError` if none remain.
 A `Dict{String, InterconnectorLossModel}` keyed by `INTERCONNECTORID`.
 """
 function interconnector_loss_models(db; as_of::Union{Date, DateTime})
-    params = read_interconnector_loss_parameters(db; as_of = as_of)
-    coefficients = read_interconnector_demand_coefficients(db; as_of = as_of)
-    breakpoints = read_interconnector_loss_breakpoints(db; as_of = as_of)
+    params = read_interconnector_loss_parameters(db; as_of)
+    coefficients = read_interconnector_demand_coefficients(db; as_of)
+    breakpoints = read_interconnector_loss_breakpoints(db; as_of)
 
     patches = @chain DataFrame(_DEMAND_COEFFICIENT_PATCHES) begin
         subset(:valid_from => ByRow(<=(Date(as_of))), :valid_until => ByRow(>(Date(as_of))))
@@ -38,7 +38,7 @@ function interconnector_loss_models(db; as_of::Union{Date, DateTime})
         semijoin(coefficients; on = :INTERCONNECTORID)
         antijoin(coefficients; on = [:INTERCONNECTORID, :REGIONID])
     end
-    demand_coefficients = @chain vcat(coefficients[:, [:INTERCONNECTORID, :REGIONID, :DEMANDCOEFFICIENT]], patches) begin
+    demand_coefficients = @chain vcat(select(coefficients, :INTERCONNECTORID, :REGIONID, :DEMANDCOEFFICIENT), patches) begin
         groupby(:INTERCONNECTORID)
         combine([:REGIONID, :DEMANDCOEFFICIENT] => ((r, c) -> Dict{String, Float64}(zip(r, c))) => :demand_coefficients)
     end
@@ -104,7 +104,7 @@ function attach_interconnector_losses!(sys, db; as_of::Union{Date, DateTime})
     added = String[]
     skipped = Dict{String, Symbol}()
     for area_interchange in get_components(PSY.AreaInterchange, sys)
-        name = PSY.get_name(area_interchange)
+        name = get_name(area_interchange)
         model = get(models, name, nothing)
         if isnothing(model)
             skipped[name] = :no_loss_model
@@ -145,7 +145,7 @@ outputs from NEMDE; a repeat call replaces earlier limits.
 `nothing`.
 """
 function attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
-    grid = DataFrame(SETTLEMENTDATE = collect(date_range)[1:(end - 1)])
+    grid = DataFrame(SETTLEMENTDATE = _dispatch_grid(date_range))
     published = read_interconnector_limits(db, date_range; kwargs...)
     isempty(get_components(AreaInterchange, sys)) && return
     devices = DataFrame(
