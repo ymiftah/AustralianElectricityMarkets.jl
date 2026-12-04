@@ -16,17 +16,15 @@ Base.@kwdef struct Variant
     min_line_kv::Float64 = 0.0
     x_scale::Dict{Float64, Float64} = Dict{Float64, Float64}()
     transformer_scale::Float64 = 1.0
-    open_lines::Set{String} = Set{String}()
 end
 
-"Branches of a variant: (from index, to index, reactance, region pair, label)."
+"Branches of a variant: (from index, to index, reactance, voltage, label, circuits)."
 function branches(inputs, v::Variant)
     idx = Dict(b => i for (i, b) in enumerate(inputs.buses.bus_id))
     region = inputs.buses.region
     out = NamedTuple{(:f, :t, :x, :kv, :label, :circuits), Tuple{Int, Int, Float64, Float64, String, Int}}[]
     for l in eachrow(inputs.lines)
         l.voltage_kv < v.min_line_kv && continue
-        l.line_id in v.open_lines && continue
         f, t = idx[l.from_bus], idx[l.to_bus]
         region[f] != region[t] && l.voltage_kv < v.open_border_kv && continue
         x = l.x_pu * get(v.x_scale, l.voltage_kv, 1.0)
@@ -51,7 +49,6 @@ function factorise(n, br)
     for i in 1:n
         push!(get!(comps, find(i), Int[]), i)
     end
-    B = spzeros(n, n)
     I, J, V = Int[], Int[], Float64[]
     for b in br
         y = 1 / b.x

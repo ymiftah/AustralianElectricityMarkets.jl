@@ -13,14 +13,12 @@ const Cache = AustralianElectricityMarkets.AustralianElectricityMarketsCache
 const grid_cache_path = Cache.grid_cache_path
 const grid_snapshots = Cache.grid_snapshots
 
-export HIVE, CONFIG, grid_snapshots, grid_db, grid_query, validation_dir, mmsdm_table, report_path, write_report, save_analysis,
-    md_table, pct, haversine_km, name_tokens, name_similarity, REGION_OF_STATE
+export HIVE, CONFIG, grid_snapshots, grid_query, mmsdm_table, write_report, save_analysis, md_table, pct, haversine_km,
+    name_similarity
 
 "Local NEMWEB and grid cache used by every validation script."
 const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
 const CONFIG = HiveConfiguration(; hive_location = HIVE)
-
-const REGION_OF_STATE = Dict("QLD" => "QLD1", "NSW" => "NSW1", "ACT" => "NSW1", "VIC" => "VIC1", "SA" => "SA1", "TAS" => "TAS1")
 
 """
     grid_db(; snapshot = nothing) -> DuckDB.DB
@@ -131,11 +129,7 @@ end
 
 pct(a, b) = b == 0 ? NaN : 100 * a / b
 
-function haversine_km(lon1, lat1, lon2, lat2)
-    φ1, φ2 = deg2rad(lat1), deg2rad(lat2)
-    a = sin((φ2 - φ1) / 2)^2 + cos(φ1) * cos(φ2) * sin(deg2rad(lon2 - lon1) / 2)^2
-    return 2 * 6371.0088 * asin(min(1.0, sqrt(a)))
-end
+const haversine_km = AustralianElectricityMarkets._haversine_km
 
 const _STOP_WORDS = Set(["substation", "sub", "station", "terminal", "switching", "switchyard", "zone", "ts", "zs", "kv", "the", "power", "transmission"])
 
