@@ -616,6 +616,15 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   chain Middle Ridge, Tangkam, Dalby, which closes a loop parallel to the 275/330 kV corridor from Braemar.
   Opening Tangkam to Dalby, as if the loop ran open, lowers Queensland from 0.85 to 0.83 and Oakey to
   0.842, so parallel flow on the loop is not the cause. Not adopted.
+- **Tasmania's west coast mines (sensitivity).** Savage River and Que carry no demand and Rosebery 0.9 MW. A
+  trial 20 MW at Savage River and 15 MW at Rosebery moves the western generators (Mackintosh, John Butters,
+  Bastyan, Granville Harbour) by about 0.004 each and leaves Tasmania's correlation at 0.85 (slope 0.69 to
+  0.71). Grange Resources' annual reports give no electricity volumes for Savage River or Port Latta. The
+  gain is too small to place unsourced loads. Not adopted.
+- **Central Queensland circuits (check).** AEMO lists 3 circuits Broadsound to Nebo and Nebo to Strathmore
+  where the grid has 4, and 2 Stanwell to Bouldercombe where it has 3. Extra circuits lower impedance and
+  would raise the northern factors, while Broadsound solar farm already reads 0.828 against AEMO's 0.925, so
+  they do not explain central Queensland's low factors.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
