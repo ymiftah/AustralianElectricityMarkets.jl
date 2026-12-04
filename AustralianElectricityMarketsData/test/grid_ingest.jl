@@ -268,7 +268,6 @@ end
 end
 
 @testset "postcode areas" begin
-    @test AEMData._percent_encode("a b='c'") == "a%20b%3D%27c%27"
     urls = String[]
     feature(i) = """{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"properties":{"poa_code_2021":"$(2000 + i)"}}"""
     fake_get = function (url; kwargs...)

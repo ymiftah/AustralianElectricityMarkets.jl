@@ -34,13 +34,8 @@ function _postcode_page_url(offset::Integer)::String
         "orderByFields" => "POA_CODE_2021", "resultOffset" => string(offset),
         "resultRecordCount" => string(POSTCODE_PAGE_SIZE), "f" => "geojson",
     ]
-    return "$(POSTCODE_LAYER_URL)/query?" * join(("$(k)=$(_percent_encode(v))" for (k, v) in query), "&")
+    return "$(POSTCODE_LAYER_URL)/query?" * join(("$(k)=$(HTTP.URIs.escapeuri(v))" for (k, v) in query), "&")
 end
-
-# Percent-encode a query value: every byte outside the RFC 3986 unreserved set.
-_percent_encode(s::AbstractString) = join(
-    (c in UInt8.(collect("-._~")) || UInt8('0') <= c <= UInt8('9') || UInt8('A') <= c <= UInt8('Z') || UInt8('a') <= c <= UInt8('z') ? string(Char(c)) : "%" * uppercase(string(c; base = 16, pad = 2)) for c in codeunits(s)),
-)
 
 """
     _download_postcodes(dest; http_get = HTTP.get)
@@ -49,33 +44,15 @@ Page through the NEM postcode areas of the ABS POA layer and write one GeoJSON F
 
 # Arguments
 - `dest`: output file path; its directory is created.
-- `http_get`: request function, `http_get(url; kwargs...)` returning a response with `status`
-  and `body`.
+- `http_get`: request function passed to [`_download_feature_pages`](@ref).
 
 # Returns
 - `String`: `dest`.
 """
 function _download_postcodes(dest::AbstractString; http_get = HTTP.get)::String
-    features = String[]
-    offset = 0
-    while true
-        response = http_get(
-            _postcode_page_url(offset);
-            headers = ["User-Agent" => _GRID_USER_AGENT], status_exception = false,
-            retry = false, readtimeout = 300,
-        )
-        response.status == 200 ||
-            throw(MissingDataError("ABS postcode layer answered HTTP $(response.status)"))
-        page = JSON3.read(response.body)
-        found = get(page, :features, nothing)
-        isnothing(found) && throw(MissingDataError("ABS postcode layer returned no features field"))
-        append!(features, JSON3.write(feature) for feature in found)
-        length(found) < POSTCODE_PAGE_SIZE && break
-        offset += length(found)
-    end
-    mkpath(dirname(dest))
-    write(dest, """{"type":"FeatureCollection","features":[""" * join(features, ",") * "]}")
-    return String(dest)
+    return _download_feature_pages(
+        _postcode_page_url, POSTCODE_PAGE_SIZE, dest, "ABS postcode layer"; http_get, readtimeout = 300,
+    )
 end
 
 """

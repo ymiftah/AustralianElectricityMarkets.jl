@@ -73,13 +73,7 @@ Read a raw grid table, or an empty frame when the table does not exist.
 - `DataFrame` of the table rows.
 """
 function _read_raw_table(con::DuckDB.DB, table::AbstractString)::DataFrame
-    found = DataFrame(
-        DuckDB.execute(
-            con,
-            "SELECT count(*) AS n FROM information_schema.tables WHERE upper(table_name) = '$(uppercase(table))'",
-        ),
-    )
-    found.n[1] == 0 && return DataFrame()
+    _has_table(con, table) || return DataFrame()
     return DataFrame(DuckDB.execute(con, "SELECT * FROM $table"))
 end
 
@@ -267,20 +261,6 @@ function _parse_osm_lines(frame::DataFrame; corrections = OSM_CIRCUIT_CORRECTION
 end
 
 """
-    _polyline_index(lons, lats) -> _PolylineIndex
-
-Index polylines held as vectors of coordinates.
-
-# Arguments
-- `lons`, `lats`: one coordinate vector per polyline.
-
-# Returns
-- `_PolylineIndex` over them.
-"""
-_polyline_index(lons::Vector{Vector{Float64}}, lats::Vector{Vector{Float64}}) =
-    _PolylineIndex(lons, lats)
-
-"""
     _fill_voltages!(ways, ga_lines::DataFrame) -> Int
 
 Give each voltage-less way the voltage of the GA line that lies within 200 m of at least 60% of
@@ -311,7 +291,7 @@ function _fill_voltages!(ways::Vector{_Way}, ga_lines::DataFrame)::Int
         push!(guids, string(ga_lines.ga_guid[r]))
     end
     isempty(lons) && return 0
-    index = _polyline_index(lons, lats)
+    index = _PolylineIndex(lons, lats)
     filled = 0
     for way in ways
         isnan(way.voltage_kv) || continue
@@ -376,7 +356,7 @@ struct _SubstationIndex
 end
 
 function _SubstationIndex(nodes::Vector{_Node}, ids = eachindex(nodes))
-    grid = _GridIndex{Int}(0.01)
+    grid = _GridIndex{Int}()
     for i in ids
         n = nodes[i]
         if length(n.ring_lons) >= 3
@@ -754,6 +734,43 @@ function _incident_segments(segs::Vector{_Seg})::Dict{Int, Vector{Int}}
 end
 
 """
+    _splice_segments!(segs, adj, n, s1, s2)
+
+Join segment `s2` onto segment `s1` across node `n`: `s1` runs between their far ends with the
+summed length, the merged OSM ids and `s2`'s name when it has none, and `s2` dies. A loop left
+from a node to itself dies too. `adj` is updated.
+
+# Arguments
+- `segs`: segments, modified in place.
+- `adj`: live segment positions per node, from [`_incident_segments`](@ref).
+- `n`: node position shared by the two segments.
+- `s1`, `s2`: positions of the segments in `segs`.
+
+# Returns
+- `nothing`.
+"""
+function _splice_segments!(segs::Vector{_Seg}, adj::Dict{Int, Vector{Int}}, n::Int, s1::Int, s2::Int)
+    seg1 = segs[s1]
+    seg2 = segs[s2]
+    x = seg1.a == n ? seg1.b : seg1.a
+    y = seg2.a == n ? seg2.b : seg2.a
+    seg1.a = x
+    seg1.b = y
+    seg1.length_km += seg2.length_km
+    seg1.osm_ids = unique(vcat(seg1.osm_ids, seg2.osm_ids))
+    ismissing(seg1.name) && (seg1.name = seg2.name)
+    seg2.alive = false
+    delete!(adj, n)
+    if x == y
+        seg1.alive = false
+        filter!(!in((s1, s2)), adj[x])
+    else
+        replace!(adj[y], s2 => s1)
+    end
+    return nothing
+end
+
+"""
     _contract_degree2!(segs, nodes) -> Tuple{Int, Int}
 
 Remove junctions of degree two between segments of the same voltage, cable flag and AC/DC kind,
@@ -783,25 +800,11 @@ function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Tuple{Int
             s1 != s2 && seg1.voltage_kv == seg2.voltage_kv &&
                 seg1.is_cable == seg2.is_cable && seg1.is_dc == seg2.is_dc
         ) || continue
-        x = seg1.a == n ? seg1.b : seg1.a
-        y = seg2.a == n ? seg2.b : seg2.a
-        seg1.a = x
-        seg1.b = y
         if seg1.circuits != seg2.circuits
             mismatched += 1
             seg2.length_km > seg1.length_km && (seg1.circuits = seg2.circuits)
         end
-        seg1.length_km += seg2.length_km
-        seg1.osm_ids = unique(vcat(seg1.osm_ids, seg2.osm_ids))
-        ismissing(seg1.name) && (seg1.name = seg2.name)
-        seg2.alive = false
-        delete!(adj, n)
-        if x == y
-            seg1.alive = false
-            filter!(!in((s1, s2)), adj[x])
-        else
-            replace!(adj[y], s2 => s1)
-        end
+        _splice_segments!(segs, adj, n, s1, s2)
         contracted += 1
     end
     return (contracted, mismatched)
@@ -888,6 +891,11 @@ function _merge_parallel!(segs::Vector{_Seg})::Int
     return merged
 end
 
+# Nodes touched by a live AC segment.
+function _ac_nodes(segs::Vector{_Seg})::Set{Int}
+    return Set{Int}(n for s in segs if s.alive && !s.is_dc for n in (s.a, s.b))
+end
+
 """
     _attach_dc_ends!(segs, nodes) -> Int
 
@@ -903,10 +911,7 @@ into the AC network.
 - `Int` number of DC ends moved.
 """
 function _attach_dc_ends!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
-    ac = Set{Int}()
-    for s in segs
-        s.alive && !s.is_dc && push!(ac, s.a, s.b)
-    end
+    ac = _ac_nodes(segs)
     moved = 0
     for s in segs
         (s.alive && s.is_dc) || continue
@@ -943,10 +948,7 @@ length, the concatenated OSM ids and the first name found; it is a cable when an
 """
 function _contract_dc_chains!(segs::Vector{_Seg})::Int
     adj = _incident_segments(segs)
-    ac_nodes = Set{Int}()
-    for seg in segs
-        seg.alive && !seg.is_dc && push!(ac_nodes, seg.a, seg.b)
-    end
+    ac_nodes = _ac_nodes(segs)
     contracted = 0
     for n in sort!([n for (n, inc) in adj if !(n in ac_nodes) && length(inc) == 2])
         inc = get(adj, n, Int[])
@@ -956,24 +958,10 @@ function _contract_dc_chains!(segs::Vector{_Seg})::Int
         seg1 = segs[s1]
         seg2 = segs[s2]
         (seg1.is_dc && seg2.is_dc) || continue
-        x = seg1.a == n ? seg1.b : seg1.a
-        y = seg2.a == n ? seg2.b : seg2.a
-        seg1.a = x
-        seg1.b = y
-        seg1.length_km += seg2.length_km
         seg1.voltage_kv = max(seg1.voltage_kv, seg2.voltage_kv)
         seg1.circuits = max(seg1.circuits, seg2.circuits)
         seg1.is_cable |= seg2.is_cable
-        seg1.osm_ids = unique(vcat(seg1.osm_ids, seg2.osm_ids))
-        ismissing(seg1.name) && (seg1.name = seg2.name)
-        seg2.alive = false
-        delete!(adj, n)
-        if x == y
-            seg1.alive = false
-            filter!(!in((s1, s2)), adj[x])
-        else
-            replace!(adj[y], s2 => s1)
-        end
+        _splice_segments!(segs, adj, n, s1, s2)
         contracted += 1
     end
     return contracted
@@ -1074,7 +1062,7 @@ function _add_ga_lines!(
     nrow(ga_lines) == 0 && return (0, 0)
     seen = Set{Int64}()
     keep = [w for w in ways if !(w.osm_id in seen) && (push!(seen, w.osm_id); true)]
-    osm_index = _polyline_index([w.lons for w in keep], [w.lats for w in keep])
+    osm_index = _PolylineIndex([w.lons for w in keep], [w.lats for w in keep])
     ga_index = _SubstationIndex(ga_only)
     promoted = Dict{Int, Int}()
     added = 0

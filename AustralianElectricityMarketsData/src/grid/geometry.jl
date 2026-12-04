@@ -87,31 +87,6 @@ function _point_segment_distance_km(
 end
 
 """
-    _point_polyline_distance_km(plon, plat, lons, lats) -> Float64
-
-Distance in km from a point to a polyline; `Inf` for an empty polyline.
-
-# Arguments
-- `plon`, `plat`: query point.
-- `lons`, `lats`: polyline vertices.
-
-# Returns
-- `Float64` distance in km.
-"""
-function _point_polyline_distance_km(
-        plon::Real, plat::Real, lons::AbstractVector, lats::AbstractVector
-    )::Float64
-    isempty(lons) && return Inf
-    length(lons) == 1 && return _haversine_km(plon, plat, lons[1], lats[1])
-    best = Inf
-    for i in 2:length(lons)
-        d = _point_segment_distance_km(plon, plat, lons[i - 1], lats[i - 1], lons[i], lats[i])
-        d < best && (best = d)
-    end
-    return best
-end
-
-"""
     _point_in_ring(lon, lat, ring_lons, ring_lats) -> Bool
 
 Even-odd point-in-polygon test; the ring may or may not repeat its first vertex.
@@ -168,9 +143,9 @@ function _point_ring_distance_km(
 end
 
 """
-    _GridIndex{T}(cell_deg = 0.01)
+    _GridIndex{T}()
 
-Uniform grid spatial index that buckets items of type `T` by longitude/latitude cell. Items
+Uniform grid spatial index that buckets items of type `T` by 0.01-degree longitude/latitude cell. Items
 inserted along a segment appear in every cell it crosses, so a radius query returns every item
 within the radius plus some neighbours that the caller filters by exact distance.
 
@@ -183,8 +158,7 @@ struct _GridIndex{T}
     cells::Dict{Tuple{Int, Int}, Vector{T}}
 end
 
-_GridIndex{T}(cell_deg::Real = 0.01) where {T} =
-    _GridIndex{T}(Float64(cell_deg), Dict{Tuple{Int, Int}, Vector{T}}())
+_GridIndex{T}() where {T} = _GridIndex{T}(0.01, Dict{Tuple{Int, Int}, Vector{T}}())
 
 """
     _cell_of(index::_GridIndex, lon, lat) -> Tuple{Int, Int}
@@ -300,13 +274,13 @@ function _candidates(index::_GridIndex{T}, lon::Real, lat::Real, radius_km::Real
 end
 
 """
-    _PolylineIndex(lons, lats; cell_deg = 0.01)
+    _PolylineIndex(lons, lats)
 
-Spatial index over a set of polylines, answering nearest-polyline queries within a radius.
+Spatial index over a set of polylines, on 0.01-degree cells, answering nearest-polyline queries
+within a radius.
 
 # Arguments
 - `lons`, `lats`: one vector of vertex coordinates per polyline.
-- `cell_deg`: grid cell size in degrees.
 
 # Fields
 - `lons`, `lats`: the polylines.
@@ -318,10 +292,8 @@ struct _PolylineIndex
     grid::_GridIndex{Tuple{Int, Int}}
 end
 
-function _PolylineIndex(
-        lons::Vector{Vector{Float64}}, lats::Vector{Vector{Float64}}; cell_deg::Real = 0.01
-    )
-    grid = _GridIndex{Tuple{Int, Int}}(cell_deg)
+function _PolylineIndex(lons::Vector{Vector{Float64}}, lats::Vector{Vector{Float64}})
+    grid = _GridIndex{Tuple{Int, Int}}()
     for k in eachindex(lons)
         lo = lons[k]
         la = lats[k]

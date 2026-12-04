@@ -91,9 +91,7 @@ function build_load_participation!(con::DuckDB.DB)
         groupby(DataFrame(rows), :bus_id; sort = true), :region => first => :region, :weight => sum => :weight,
         :method => (m -> "industrial" in m ? "industrial" : "dnsp" in m ? "dnsp" : first(m)) => :method,
     )
-    bus_id, region, weight, method = merged.bus_id, merged.region, merged.weight, merged.method
-    frame = DataFrame(bus_id = bus_id, region = region, weight = weight, method = method)
-    DuckDB.register_data_frame(con, frame, "_grid_stage")
+    DuckDB.register_data_frame(con, merged, "_grid_stage")
     try
         DuckDB.execute(
             con,

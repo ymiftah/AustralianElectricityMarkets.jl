@@ -35,14 +35,13 @@ end
                  population = _download_population, rin = _download_rin,
                  places = _download_places, oe_facilities = _download_oe_facilities)) -> String
 
-Download the OpenStreetMap (power features and place nodes), Geoscience Australia, OpenElectricity, ABS postcode area and census, and AER
-Category Analysis RIN inputs into
+Download the OpenStreetMap (power features and place nodes), Geoscience Australia,
+OpenElectricity, ABS postcode area and census, and AER Category Analysis RIN inputs into
 `<hive_location>/GRID/<snapshot>/raw/` and build the grid cache from them. The snapshot is the
 date of the first Overpass answer's `timestamp_osm_base`. With an `oe_api_key`, the
 OpenElectricity facilities (with plant boundaries) come from its API; without one, or when that
-download fails, from the published facility snapshot. Geoscience Australia, OpenElectricity and
-the postcode areas, their census persons, the place nodes and the RIN responses are optional: a failed download is logged and the build
-continues without it.
+download fails, from the published facility snapshot. Every input but OpenStreetMap's power
+features is optional: a failed download is logged and the build continues without it.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
@@ -82,70 +81,30 @@ function populate_grid(
         if isfile(target) && !force_new
             return _checked_grid_cache(target)
         end
-        try
-            for layer in _GA_LAYERS
-                fetch.ga(layer, joinpath(staging, "ga_$(layer).geojson"))
-            end
-        catch err
-            err isa InterruptException && rethrow()
-            @warn "Geoscience Australia layers unavailable; building without them" exception = err
-            for layer in _GA_LAYERS
-                rm(joinpath(staging, "ga_$(layer).geojson"); force = true)
-            end
+        ga_files = [joinpath(staging, "ga_$(layer).geojson") for layer in _GA_LAYERS]
+        _optional_download("Geoscience Australia layers unavailable; building without them", ga_files...) do
+            foreach(fetch.ga, _GA_LAYERS, ga_files)
         end
-        from_api = false
-        if !isnothing(oe_api_key) && hasproperty(fetch, :oe_facilities)
-            try
-                fetch.oe_facilities(joinpath(staging, "oe_facilities.json"), oe_api_key)
-                from_api = true
-            catch err
-                err isa InterruptException && rethrow()
-                @warn "OpenElectricity API facilities unavailable; using the published snapshot" exception = err
-                rm(joinpath(staging, "oe_facilities.json"); force = true)
-            end
+        oe_file = joinpath(staging, "oe_facilities.json")
+        from_api = !isnothing(oe_api_key) && hasproperty(fetch, :oe_facilities) &&
+            _optional_download("OpenElectricity API facilities unavailable; using the published snapshot", oe_file) do
+            fetch.oe_facilities(oe_file, oe_api_key)
         end
-        from_api || try
-            fetch.facilities(joinpath(staging, "facilities_nem.parquet"))
-        catch err
-            err isa InterruptException && rethrow()
-            @warn "OpenElectricity facilities unavailable; building without them" exception = err
-            rm(joinpath(staging, "facilities_nem.parquet"); force = true)
+        facilities_file = joinpath(staging, "facilities_nem.parquet")
+        from_api || _optional_download("OpenElectricity facilities unavailable; building without them", facilities_file) do
+            fetch.facilities(facilities_file)
         end
-        if hasproperty(fetch, :postcodes)
-            try
-                fetch.postcodes(joinpath(staging, "postcodes.geojson"))
-            catch err
-                err isa InterruptException && rethrow()
-                @warn "ABS postcode areas unavailable; building without them" exception = err
-                rm(joinpath(staging, "postcodes.geojson"); force = true)
-            end
+        for (key, file, message) in (
+                (:postcodes, "postcodes.geojson", "ABS postcode areas unavailable; building without them"),
+                (:population, "postcode_population.csv", "ABS census persons unavailable; load participation falls back to transformer capacity"),
+                (:places, "osm_places.json", "OpenStreetMap place nodes unavailable; census persons sit at postcode centroids"),
+            )
+            hasproperty(fetch, key) || continue
+            path = joinpath(staging, file)
+            _optional_download(() -> getproperty(fetch, key)(path), message, path)
         end
-        if hasproperty(fetch, :population)
-            try
-                fetch.population(joinpath(staging, "postcode_population.csv"))
-            catch err
-                err isa InterruptException && rethrow()
-                @warn "ABS census persons unavailable; load participation falls back to transformer capacity" exception = err
-                rm(joinpath(staging, "postcode_population.csv"); force = true)
-            end
-        end
-        if hasproperty(fetch, :places)
-            try
-                fetch.places(joinpath(staging, "osm_places.json"))
-            catch err
-                err isa InterruptException && rethrow()
-                @warn "OpenStreetMap place nodes unavailable; census persons sit at postcode centroids" exception = err
-                rm(joinpath(staging, "osm_places.json"); force = true)
-            end
-        end
-        if hasproperty(fetch, :rin)
-            try
-                fetch.rin(staging)
-            catch err
-                err isa InterruptException && rethrow()
-                @warn "AER RIN responses unavailable; load participation uses census persons only" exception = err
-            end
-        end
+        hasproperty(fetch, :rin) &&
+            _optional_download(() -> fetch.rin(staging), "AER RIN responses unavailable; load participation uses census persons only")
         raw_dir = joinpath(dirname(target), "raw")
         mkpath(dirname(target))
         rm(raw_dir; recursive = true, force = true)
@@ -153,6 +112,31 @@ function populate_grid(
         return build_grid_cache(config, raw_dir; snapshot, force_new = true)
     finally
         rm(staging; recursive = true, force = true)
+    end
+end
+
+"""
+    _optional_download(f, message, paths...)::Bool
+
+Call `f()`, and when it throws, log `message` with the error and delete `paths`.
+
+# Arguments
+- `f`: download function taking no arguments.
+- `message`: warning logged on failure.
+- `paths`: files the download may have left behind.
+
+# Returns
+- `Bool`: whether `f` succeeded.
+"""
+function _optional_download(f, message::AbstractString, paths::AbstractString...)::Bool
+    try
+        f()
+        return true
+    catch err
+        err isa InterruptException && rethrow()
+        @warn message exception = err
+        foreach(path -> rm(path; force = true), paths)
+        return false
     end
 end
 
@@ -254,14 +238,13 @@ end
 Create `table` from `frame`, keeping list columns as DuckDB lists.
 """
 function _write_grid_frame!(conn, frame::DataFrame, table::AbstractString)
-    # DuckDB.jl cannot register list columns: ship them as '[a,b]' text and cast in SQL.
     staged = DataFrame()
     selects = String[]
     for name in names(frame)
         column = frame[!, name]
         if eltype(column) <: AbstractVector
             sql_type = eltype(eltype(column)) <: Integer ? "BIGINT[]" : "DOUBLE[]"
-            staged[!, name] = String["[" * join(v, ",") * "]" for v in column]
+            staged[!, name] = String[_list_text(v) for v in column]
             push!(selects, "CAST(\"$(name)\" AS $(sql_type)) AS \"$(name)\"")
         else
             staged[!, name] = column
@@ -340,10 +323,10 @@ from `facilities_nem.parquet` (`code`, `facility_code`, `name`, `fueltech_id`, `
 answer carries `osm_way_id` and `boundary`. The table is empty when neither file is usable.
 """
 function _write_oe_facility!(conn, raw_dir::AbstractString)
+    columns = join(("$(n) $(t)" for (n, t) in pairs(_OE_FACILITY_COLUMNS)), ", ")
+    DuckDB.execute(conn, "CREATE TABLE OE_FACILITY ($(columns))")
     api = joinpath(raw_dir, "oe_facilities.json")
     if isfile(api)
-        columns = join(("$(n) $(t)" for (n, t) in pairs(_OE_FACILITY_COLUMNS)), ", ")
-        DuckDB.execute(conn, "CREATE TABLE OE_FACILITY ($(columns))")
         DuckDB.register_data_frame(conn, _oe_api_facility_rows(api), "_oe_stage")
         try
             DuckDB.execute(conn, "INSERT INTO OE_FACILITY SELECT * FROM _oe_stage")
@@ -353,43 +336,28 @@ function _write_oe_facility!(conn, raw_dir::AbstractString)
         return nothing
     end
     path = joinpath(raw_dir, "facilities_nem.parquet")
+    isfile(path) || return nothing
+    quoted = replace(path, "'" => "''")
     required = (
         "code", "facility_code", "name", "fueltech_id", "status_id", "capacity_registered",
         "longitude", "latitude",
     )
-    usable = false
-    if isfile(path)
-        quoted = replace(path, "'" => "''")
-        described = DataFrame(DuckDB.execute(conn, "DESCRIBE SELECT * FROM read_parquet('$(quoted)')"))
-        usable = all(c -> c in String.(described.column_name), required)
-        usable || @warn "facilities_nem.parquet lacks expected columns; OE_FACILITY left empty"
+    described = DataFrame(DuckDB.execute(conn, "DESCRIBE SELECT * FROM read_parquet('$(quoted)')"))
+    if !all(c -> c in String.(described.column_name), required)
+        @warn "facilities_nem.parquet lacks expected columns; OE_FACILITY left empty"
+        return nothing
     end
-    if usable
-        DuckDB.execute(
-            conn,
-            """
-            CREATE TABLE OE_FACILITY AS
-            SELECT facility_code::VARCHAR AS facility_code, code::VARCHAR AS unit_code,
-                   name::VARCHAR AS facility_name, fueltech_id::VARCHAR AS fueltech,
-                   status_id::VARCHAR AS status, capacity_registered::DOUBLE AS capacity_mw,
-                   longitude::DOUBLE AS lon, latitude::DOUBLE AS lat,
-                   NULL::VARCHAR AS osm_way_id, NULL::VARCHAR AS boundary
-            FROM read_parquet('$(replace(path, "'" => "''"))')
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-            """,
-        )
-    else
-        DuckDB.execute(
-            conn,
-            """
-            CREATE TABLE OE_FACILITY (
-                facility_code VARCHAR, unit_code VARCHAR, facility_name VARCHAR, fueltech VARCHAR,
-                status VARCHAR, capacity_mw DOUBLE, lon DOUBLE, lat DOUBLE, osm_way_id VARCHAR,
-                boundary VARCHAR
-            )
-            """,
-        )
-    end
+    DuckDB.execute(
+        conn,
+        """
+        INSERT INTO OE_FACILITY
+        SELECT facility_code::VARCHAR, code::VARCHAR, name::VARCHAR, fueltech_id::VARCHAR,
+               status_id::VARCHAR, capacity_registered::DOUBLE, longitude::DOUBLE, latitude::DOUBLE,
+               NULL::VARCHAR, NULL::VARCHAR
+        FROM read_parquet('$(quoted)')
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+        """,
+    )
     return nothing
 end
 

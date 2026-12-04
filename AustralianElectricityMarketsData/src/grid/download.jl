@@ -143,6 +143,50 @@ function _ga_page_url(layer::Integer, offset::Integer)::String
 end
 
 """
+    _download_feature_pages(page_url, page_size, dest, label; http_get = HTTP.get, readtimeout = 120)
+
+Page through an ArcGIS GeoJSON query, `page_url(offset)` for each offset, until a page holds fewer
+than `page_size` features, and write one merged GeoJSON FeatureCollection.
+
+# Arguments
+- `page_url`: function from a record offset to the URL of that page.
+- `page_size`: records requested per page.
+- `dest`: output file path; its directory is created.
+- `label`: name of the layer in error messages.
+- `http_get`: request function, `http_get(url; kwargs...)` returning a response with `status`
+  and `body`.
+- `readtimeout`: read timeout of each request in seconds.
+
+# Returns
+- `String`: `dest`.
+"""
+function _download_feature_pages(
+        page_url, page_size::Integer, dest::AbstractString, label::AbstractString;
+        http_get = HTTP.get, readtimeout::Integer = 120,
+    )::String
+    features = String[]
+    offset = 0
+    while true
+        response = http_get(
+            page_url(offset);
+            headers = ["User-Agent" => _GRID_USER_AGENT], status_exception = false,
+            retry = false, readtimeout,
+        )
+        response.status == 200 ||
+            throw(MissingDataError("$(label) answered HTTP $(response.status)"))
+        page = JSON3.read(response.body)
+        found = get(page, :features, nothing)
+        isnothing(found) && throw(MissingDataError("$(label) returned no features field"))
+        append!(features, JSON3.write(feature) for feature in found)
+        length(found) < page_size && break
+        offset += length(found)
+    end
+    mkpath(dirname(dest))
+    write(dest, """{"type":"FeatureCollection","features":[""" * join(features, ",") * "]}")
+    return String(dest)
+end
+
+"""
     _download_ga_layer(layer, dest; http_get = HTTP.get)
 
 Page through a Geoscience Australia layer and write one merged GeoJSON FeatureCollection.
@@ -150,33 +194,15 @@ Page through a Geoscience Australia layer and write one merged GeoJSON FeatureCo
 # Arguments
 - `layer`: layer number (0 substations, 1 power stations, 2 transmission lines).
 - `dest`: output file path; its directory is created.
-- `http_get`: request function, `http_get(url; kwargs...)` returning a response with `status`
-  and `body`.
+- `http_get`: request function passed to [`_download_feature_pages`](@ref).
 
 # Returns
 - `String`: `dest`.
 """
 function _download_ga_layer(layer::Integer, dest::AbstractString; http_get = HTTP.get)::String
-    features = String[]
-    offset = 0
-    while true
-        response = http_get(
-            _ga_page_url(layer, offset);
-            headers = ["User-Agent" => _GRID_USER_AGENT], status_exception = false,
-            retry = false, readtimeout = 120,
-        )
-        response.status == 200 ||
-            throw(MissingDataError("GA layer $(layer) answered HTTP $(response.status)"))
-        page = JSON3.read(response.body)
-        found = get(page, :features, nothing)
-        isnothing(found) && throw(MissingDataError("GA layer $(layer) returned no features field"))
-        append!(features, JSON3.write(feature) for feature in found)
-        length(found) < GA_PAGE_SIZE && break
-        offset += length(found)
-    end
-    mkpath(dirname(dest))
-    write(dest, """{"type":"FeatureCollection","features":[""" * join(features, ",") * "]}")
-    return String(dest)
+    return _download_feature_pages(
+        offset -> _ga_page_url(layer, offset), GA_PAGE_SIZE, dest, "GA layer $(layer)"; http_get,
+    )
 end
 
 """

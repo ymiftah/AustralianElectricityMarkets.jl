@@ -165,7 +165,7 @@ An `OSM_LINE` frame with no rows.
 function _empty_osm_line()::DataFrame
     frame = DataFrame()
     for (name, type) in _OSM_LINE_COLUMNS
-        frame[!, name] = name == :osm_id ? Int64[] : Union{Missing, String}[]
+        frame[!, name] = name == :osm_id ? type[] : Union{Missing, type}[]
     end
     frame.node_ids = Vector{Int64}[]
     frame.lons = Vector{Float64}[]

@@ -150,7 +150,6 @@ _gt_metric(report, name) = only(report[report.metric .== name, :value])
     @test _G._point_segment_distance_km(0.5, 0.01, 0.0, 0.0, 1.0, 0.0) ≈ 1.11195 atol = 0.001
     # past the segment end the distance is to the end point
     @test _G._point_segment_distance_km(1.01, 0.0, 0.0, 0.0, 1.0, 0.0) ≈ 1.11195 atol = 0.001
-    @test _G._point_polyline_distance_km(0.5, 0.01, [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]) ≈ 1.11195 atol = 0.001
 
     sl, sa = _G._sample_polyline([0.0, 0.0], [0.0, 0.1], 1.0)
     @test length(sl) == 13
