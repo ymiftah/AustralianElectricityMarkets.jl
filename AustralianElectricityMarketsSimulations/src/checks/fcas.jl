@@ -89,3 +89,43 @@ function check_fcas_services(template::PSI.ProblemTemplate, sys::PSY.System)
     )
     return
 end
+
+
+"""
+    check_fcas_requirement_factors(template, sys)
+
+Verifies that every available [`GenericConstraint`](@ref) modeled by `template` gives the regional FCAS terms it
+requires ([`get_fcas_requirements`](@ref)) a factor of 1. NEMDE requires FCAS terms in constraint equations to have
+factors of 1, and [`read_solved_fcas_prices`](@ref) sums the duals of these constraints without weighting them.
+
+# Arguments
+- `template`: `PSI.ProblemTemplate` whose `GenericConstraint` service models are checked.
+- `sys`: `PSY.System` to read the constraints from.
+
+# Returns
+`nothing`. Throws `ArgumentError` listing every offending term otherwise.
+"""
+function check_fcas_requirement_factors(template::PSI.ProblemTemplate, sys::PSY.System)
+    modeled = Set(
+        PSI.get_service_name(m) for m in values(PSI.get_service_models(template)) if PSI.get_component_type(m) == GenericConstraint
+    )
+    problems = String[]
+    for gc in PSY.get_components(GenericConstraint, sys)
+        PSY.get_available(gc) && PSY.get_name(gc) in modeled || continue
+        required = Set((get_region(r), get_service(r)) for r in get_fcas_requirements(gc))
+        for term in get_terms(gc)
+            term isa RegionTerm && (get_region(term), get_bid_type(term)) in required || continue
+            get_factor(term) == 1.0 || push!(
+                problems,
+                "GenericConstraint \"$(PSY.get_name(gc))\": the $(get_region(term)) $(get_bid_type(term)) term has factor $(get_factor(term)).",
+            )
+        end
+    end
+    isempty(problems) || throw(
+        ArgumentError(
+            "$(length(problems)) FCAS requirement term(s) have a factor other than 1, which NEMDE does not allow and " *
+                "the FCAS price reader does not weight:\n  " * join(problems, "\n  "),
+        ),
+    )
+    return
+end

@@ -41,7 +41,8 @@ end
 
 Aggregates [`NEMConstraintLimit`](@ref) duals in `\$/MWh` into regional FCAS prices by summing
 duals across built [`GenericConstraint`](@ref)s whose [`get_fcas_requirements`](@ref) match each
-`(region, service)` pair. Duals keep solver sign (non-negative for binding `>=`, non-positive for
+`(region, service)` pair, each dual taken once: the regional FCAS terms of these constraints have a factor of 1, as
+NEMDE requires, and [`check_fcas_requirement_factors`](@ref) refuses a build otherwise. Duals keep solver sign (non-negative for binding `>=`, non-positive for
 `<=`); warns if a constraint with FCAS requirements has no recorded dual.
 
 # Arguments

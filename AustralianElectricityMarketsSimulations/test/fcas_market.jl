@@ -1067,6 +1067,28 @@ end
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [weight * 20_300.0] rtol = 1.0e-6
 end
 
+@testset "a requirement term with a factor other than 1 is refused, as NEMDE requires unit factors" begin
+    bid_type = BidType.RAISEREG
+    function factor_toy(factor)
+        gcs = [("F_FACTOR", ConstraintSense.GE, 5.0, [RegionTerm("1", bid_type, factor, [TOY_CHEAP])], [bid_type])]
+        sys = fcas_requirement_toy_system([(bid_type, 10.0)], gcs)
+        template = fcas_toy_template(sys, ["1_RAISEREG"])
+        PSI.set_service_model!(
+            template, "F_FACTOR", PSI.ServiceModel(GenericConstraint, LinearFactorLimit, "F_FACTOR"; duals = [NEMConstraintLimit]),
+        )
+        return template, sys
+    end
+    @test isnothing(check_fcas_requirement_factors(factor_toy(1.0)...))
+    template, sys = factor_toy(2.0)
+    err = _caught(() -> check_fcas_requirement_factors(template, sys))
+    @test err isa ArgumentError
+    @test occursin("F_FACTOR", err.msg) && occursin("factor 2.0", err.msg)
+    # The run's pre-flight refuses it before a build.
+    model = PSI.DecisionModel(NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
+    err = _caught(() -> PSI.validate_template(model))
+    @test err isa ArgumentError && occursin("factor 2.0", err.msg)
+end
+
 @testset "a bidirectional Storage regulation unit enters a constraint through its net gen + load target" begin
     service_name = "1_RAISEREG"
     # Each side holds at most 10 MW; the cheaper load side (12) takes 10 and the generation side (15) the last MW.

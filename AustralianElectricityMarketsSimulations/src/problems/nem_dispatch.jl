@@ -83,8 +83,8 @@ end
     PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
 
 Validates `model`'s template against its system before building, resolving the Market Price Cap,
-running [`check_template_against_sys`](@ref), [`check_fcas_services`](@ref) and
-[`check_dispatch_envelope`](@ref), and pruning skipped `GenericConstraint` models on the model's
+running [`check_template_against_sys`](@ref), [`check_fcas_services`](@ref),
+[`check_fcas_requirement_factors`](@ref) and [`check_dispatch_envelope`](@ref), and pruning skipped `GenericConstraint` models on the model's
 copy of the template. Also verifies that the system has forecasts and unchanged availability
 since `nem_system`.
 
@@ -116,6 +116,7 @@ function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchPro
     facts = _template_fact_rows(sys, template; lookup)
     _check_blocked_constraints(_blocked_constraints(sys, template; facts))
     _prune_generic_constraint_models!(template, Set(r.constraint for r in facts))
+    check_fcas_requirement_factors(template, sys)
     check_dispatch_envelope(template, sys)
     PSI.validate_template_impl!(model)
     return
