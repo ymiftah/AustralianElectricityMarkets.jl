@@ -576,7 +576,7 @@ function PSI.construct_service!(
         ) : nothing
 
     groups = _fcas_offer_groups(name, devices, directions)
-    _build_scratch(container)[(:fcas_offer_groups, name)] = groups
+    _build_scratch(container).fcas_offer_groups[String(name)] = groups
     for group in groups
         names = [PSY.get_name(d) for (d, _) in group.offers]
         var = PSI.add_variable_container!(container, group.variable, FCASService, names, time_steps; meta = group.meta)
@@ -614,9 +614,9 @@ _fcas_side_meta(name::AbstractString, decremental::Bool) = decremental ? "$(name
 One capacity variable container of an `FCASService` and the offers summing to it: the container's
 `meta`, its capacity `variable` type and `offers`, a vector of `(device, decremental)`.
 """
-struct _FCASOfferGroup{D}
+struct _FCASOfferGroup{D, V <: PSI.VariableType}
     meta::String
-    variable::PSI.VariableType
+    variable::V
     offers::Vector{Tuple{D, Bool}}
 end
 
@@ -640,11 +640,16 @@ function _fcas_offer_groups(name::AbstractString, devices, directions::AbstractD
     single = Tuple{D, Bool}[
         (d, directions[PSY.get_name(d)] == FCASBidDirection.DECREMENTAL) for d in devices if directions[PSY.get_name(d)] != FCASBidDirection.BOTH
     ]
-    groups = _FCASOfferGroup{D}[]
-    isempty(single) || push!(groups, _FCASOfferGroup{D}(String(name), FCASCapacityVariable(), single))
+    groups = Union{_FCASOfferGroup{D, FCASCapacityVariable}, _FCASOfferGroup{D, FCASSideCapacityVariable}}[]
+    isempty(single) || push!(groups, _FCASOfferGroup{D, FCASCapacityVariable}(String(name), FCASCapacityVariable(), single))
     if !isempty(both)
         for decremental in (false, true)
-            push!(groups, _FCASOfferGroup{D}(_fcas_side_meta(name, decremental), FCASSideCapacityVariable(), Tuple{D, Bool}[(d, decremental) for d in both]))
+            push!(
+                groups,
+                _FCASOfferGroup{D, FCASSideCapacityVariable}(
+                    _fcas_side_meta(name, decremental), FCASSideCapacityVariable(), Tuple{D, Bool}[(d, decremental) for d in both],
+                ),
+            )
         end
     end
     return groups
@@ -701,7 +706,8 @@ end
 
 For an [`_fcas_offer_groups`](@ref) `group`, bounds each [`FCASOfferBandVariable`](@ref) by its
 [`FCASBandWidthParameter`](@ref) width and ties the bands' sum to the group's capacity variable
-([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`). Widths are per-unit of the system base.
+([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`); the width bounds are
+[`OfferBandWidthConstraint`](@ref) rows with meta `group.meta`. Widths are per-unit of the system base.
 
 # Returns
 `nothing`.
@@ -716,12 +722,15 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
     con = PSI.add_constraints_container!(
         container, FCASUnitConstraint(), FCASService, names, time_steps; meta = _fcas_unit_meta("offer_band", group.meta),
     )
+    width_con = PSI.add_constraints_container!(
+        container, OfferBandWidthConstraint(), FCASService, names, labels, time_steps; meta = group.meta,
+    )
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
         widths, multiplier = _fcas_parameter_refs(container, FCASBandWidthParameter, device, _fcas_offer_meta(bid_type, decremental))
         for t in time_steps
             for label in labels
-                JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
+                width_con[dname, label, t] = JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
             end
             con[dname, t] = JuMP.@constraint(jm, sum(bands[dname, label, t] for label in labels) == capacity[dname, t])
         end
@@ -784,7 +793,7 @@ function PSI.construct_service!(
     time_steps = PSI.get_time_steps(container)
     jm = PSI.get_jump_model(container)
 
-    groups = _build_scratch(container)[(:fcas_offer_groups, name)]
+    groups = _build_scratch(container).fcas_offer_groups[String(name)]
 
     # Contingency services carry the regulation targets: `RaiseReg` upper, `LowerReg` lower, swapped for a load.
     if !is_regulation

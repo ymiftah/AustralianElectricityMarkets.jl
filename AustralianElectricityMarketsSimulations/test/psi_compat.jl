@@ -179,3 +179,36 @@ end
     @test PSI.JuMP.normalized_coefficient(tg.constraint, tg.variable) ≈
         tg.scale * param[tg.param_row, tg.time_step] * mult[tg.multiplier_row, tg.time_step]
 end
+
+@testset "the parameter container shim applies to the NEM float parameters and PSI's own method to the rest" begin
+    # The shim stores Float64 where PSI's method stores JuMP parameter variables in a recurrent build; if a
+    # PowerSimulations bump makes it redundant or changes the private signature, these assertions fail.
+    sig(T) = Tuple{
+        PSI.OptimizationContainer, PSI.ParameterKey{T, ThermalStandard}, PSI.TimeSeriesAttributes{PSY.SingleTimeSeries},
+        Vector{String}, Vector{String}, Tuple{}, UnitRange{Int},
+    }
+    @test parentmodule(which(PSI._add_param_container!, sig(TieBreakScaleParameter))) === AEMS
+    @test parentmodule(which(PSI._add_param_container!, sig(EnergyBandWidthParameter))) === PSI
+    # Two tied first bands, so the tie-break scale parameter exists.
+    sys = nem_toy_system(
+        [
+            TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0), (0.0, 15_000.0)]; initial = 30.0, ramp_up = 100.0),
+            TOY_EXPENSIVE => toy_unit(100.0, [(40.0, 20.0), (0.0, 15_000.0)]; initial = 30.0, ramp_up = 100.0),
+        ],
+        50.0,
+    )
+    template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
+    set_nem_dispatch_models!(template, sys)
+    PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
+    model = toy_model(sys; template)
+    PSI.get_optimization_container(model).built_for_recurrent_solves = true
+    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    container = PSI.get_optimization_container(model)
+    @test PSI.built_for_recurrent_solves(container)
+    widths = PSI.get_parameter(container, PSI.ParameterKey(EnergyBandWidthParameter, ThermalStandard, "gen"))
+    @test eltype(PSI.get_parameter_array(widths)) == PSI.JuMP.VariableRef
+    # The shim registers its container through PSI's own accessor of the parameter containers.
+    registered = [k for k in keys(PSI.get_parameters(container)) if PSI.IS.Optimization.get_entry_type(k) <: AEMS.NEMFloatTimeSeriesParameter]
+    @test !isempty(registered)
+    @test all(k -> eltype(PSI.get_parameter_array(PSI.get_parameter(container, k))) == Float64, registered)
+end

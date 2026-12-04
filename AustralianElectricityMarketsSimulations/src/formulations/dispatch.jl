@@ -130,15 +130,16 @@ const _AVAILABILITY_PARAMETERS = (
     EnergyLimitTimeSeriesParameter, PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter,
 )
 
-# The `MAXAVAIL` series name `param` reads on `device`: its energy bid side's, per direction for a battery.
-function _availability_series_name(device, param)
-    side = if device isa PSY.Storage
-        param === PSI.ActivePowerInTimeSeriesParameter ? OfferSide.LOAD : OfferSide.GEN
-    else
-        only(energy_offer_sides(device))
-    end
-    return _max_avail_series_name(side)
+# The energy bid side `param` reads for a device type, as `energy_offer_sides` gives it: per direction for storage.
+_availability_side(::Type{<:PSY.Device}, _) = OfferSide.GEN
+_availability_side(::Type{<:PSY.ControllableLoad}, _) = OfferSide.LOAD
+_availability_side(::Type{<:PSY.Storage}, param) = param === PSI.ActivePowerInTimeSeriesParameter ? OfferSide.LOAD : OfferSide.GEN
+
+# The `MAXAVAIL` series name `param` reads on devices of type `T`: the name depends on the type alone.
+function _availability_series_name(::Type{T}, param) where {T <: PSY.Device}
+    return _max_avail_series_name(_availability_side(T, param))
 end
+_availability_series_name(device::PSY.Device, param) = _availability_series_name(typeof(device), param)
 
 
 const _RAMP_RATE_SERIES = (
@@ -206,7 +207,7 @@ function _add_energy_limit_parameters!(
     haskey(PSI.get_time_series_names(model), EnergyLimitTimeSeriesParameter) && PSI.add_parameters!(
         container, EnergyLimitTimeSeriesParameter, devices, model;
         meta = "max_avail",
-        time_series_name = _availability_series_name(first(devices), EnergyLimitTimeSeriesParameter),
+        time_series_name = _availability_series_name(T, EnergyLimitTimeSeriesParameter),
     )
     any(is_semi_scheduled, devices) && PSI.add_parameters!(
         container, EnergyLimitTimeSeriesParameter, devices, model;

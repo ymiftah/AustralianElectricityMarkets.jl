@@ -19,6 +19,16 @@ function _fast_start_run(container::PSI.OptimizationContainer)
 end
 
 
+# What the fast-start input readers keep by `(device name, series)`: a unit's fast-start bid, or the `(timestamps, values)`
+# of a whole-series read.
+const _FastStartSeriesCache = Dict{
+    Tuple{String, Union{String, Symbol}},
+    Union{
+        Nothing, AustralianElectricityMarkets.NEMEnergyBid,
+        Tuple{Vector{DateTime}, Union{Vector{Float64}, Vector{AustralianElectricityMarkets.FastStartProfile}}},
+    },
+}
+
 # The fast-start units of one device type in a fast-start run, with the normalized right-hand sides their
 # standard ramp rows were built with, indexed `[unit, t]`.
 struct _FastStartRows{T}
@@ -27,11 +37,11 @@ struct _FastStartRows{T}
     ramp_up::Matrix{Float64}
     ramp_down::Matrix{Float64}
     # Whole-series reads of the units' fast-start inputs, kept across the steps of the build (see `cached_window`).
-    cache::Dict{Any, Any}
+    cache::_FastStartSeriesCache
 end
 
 function _fast_start_rows(container::PSI.OptimizationContainer, ::Type{T}) where {T}
-    return get(_build_scratch(container), (_FastStartRows, T), nothing)
+    return get(_build_scratch(container).fast_start_rows, T, nothing)
 end
 
 # The meta PowerSimulations gives the `FixValueParameter` carrying a variable, computed as PowerSimulations does.
@@ -64,8 +74,8 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
         return Float64[JuMP.normalized_rhs(rows[name, t]) for name in names, t in time_steps]
     end
     run == "dispatch" && _add_fast_start_profile_rows!(container, T, names, time_steps)
-    _build_scratch(container)[(_FastStartRows, T)] = _FastStartRows{T}(
-        run, fast, standard("up"), standard("dn"), Dict{Any, Any}(),
+    _build_scratch(container).fast_start_rows[T] = _FastStartRows{T}(
+        run, fast, standard("up"), standard("dn"), _FastStartSeriesCache(),
     )
     _set_fast_start_rows!(container, T, PSI.get_initial_time(container))
     return

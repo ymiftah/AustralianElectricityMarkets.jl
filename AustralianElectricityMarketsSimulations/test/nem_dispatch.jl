@@ -16,8 +16,10 @@ const NEM_DISPATCH_HORIZON = Hour(1)
 
 # Bids and dispatch limits are all `SingleTimeSeries`; the transform below turns them into the
 # forecast windows the model reads.
-function nem_dispatch_system(; mutate! = identity, data_span = NEM_DISPATCH_HORIZON)
-    db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
+function nem_dispatch_system(;
+        mutate! = identity, data_span = NEM_DISPATCH_HORIZON,
+        db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file")),
+    )
     sys = first(nem_network(db; date_range = MOCK_DATE_RANGE))
     date_range = NEM_DISPATCH_START:NEM_DISPATCH_RESOLUTION:(NEM_DISPATCH_START + data_span)
     attach_demand!(sys, db, date_range; resolution = NEM_DISPATCH_RESOLUTION)
@@ -179,7 +181,42 @@ end
         end
     end
 
+    @testset "band-width bounds are registered rows of OfferBandWidthConstraint" begin
+        for (T, meta) in ((ThermalStandard, "gen"), (InterruptiblePowerLoad, "load"))
+            bands = PSI.get_variable(container, EnergyOfferBandVariable(), T, meta)
+            rows = PSI.get_constraint(container, OfferBandWidthConstraint(), T, meta)
+            @test axes(rows) == axes(bands)
+            @test all(c -> c isa JuMP.ConstraintRef, rows.data)
+            # Each row bounds its own band variable.
+            name, label = first(axes(rows, 1)), first(axes(rows, 2))
+            @test bands[name, label, 1] in keys(JuMP.constraint_object(rows[name, label, 1]).func.terms)
+        end
+    end
+
     @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+end
+
+@testset "a wholesale demand response unit is built as a generator that bids GEN only" begin
+    # WDR1 is a LOAD that bids GEN; with DISPATCHSUBTYPE = WDR it is registered as a generator.
+    wdr_db = damaged_cache(
+        AEM_TEST_HIVE_DIR, :DUDETAILSUMMARY,
+        ["ALTER TABLE input ADD COLUMN DISPATCHSUBTYPE VARCHAR", "UPDATE input SET DISPATCHSUBTYPE = 'WDR' WHERE DUID = 'WDR1'"],
+    )
+    sys = nem_dispatch_system(; db = wdr_db)
+    wdr = PSY.get_component(ThermalStandard, sys, "WDR1")
+    @test !isnothing(wdr) && isnothing(PSY.get_component(InterruptiblePowerLoad, sys, "WDR1"))
+    @test has_nem_unit_data(wdr)
+    @test AustralianElectricityMarkets.energy_offer_sides(wdr) == (OfferSide.GEN,)
+    model = nem_dispatch_model(sys)
+    @test build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    container = PSI.get_optimization_container(model)
+    @test "WDR1" in axes(PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen"), 1)
+    # It bids nothing on the load side, so no thermal unit gets consumption-side bands.
+    @test !PSI.has_container_key(container, EnergyOfferBandVariable, ThermalStandard, "load")
+    @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    # Dispatched on its GEN bid, its target is a non-negative load reduction.
+    dispatch = PSI.read_variable(PSI.OptimizationProblemResults(model), "ActivePowerVariable__ThermalStandard")
+    @test all(>=(-1.0e-9), dispatch[dispatch.name .== "WDR1", :value])
 end
 
 @testset "energy-limit preflight validates raw inputs before a build" begin

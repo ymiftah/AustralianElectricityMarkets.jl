@@ -59,6 +59,18 @@ struct NEMUnitConstraint <: PSI.ConstraintType end
 
 
 """
+    OfferBandWidthConstraint
+
+Constraint type of an offer band's cleared MW at most its live band width, `band <= multiplier * width`, one
+container per family. Indexed `(name, label, t)` for the energy offers of a device type (key meta `"gen"` or
+`"load"`, the offer's side) and for the offers of an [`FCASService`](@ref) (key meta the offer group's container meta), and
+`(name, direction, label, t)` for the link offers of an MNSP `PSY.AreaInterchange` (key meta `"mnsp"`). The widths are the
+[`EnergyBandWidthParameter`](@ref), [`FCASBandWidthParameter`](@ref) and [`MNSPBandWidthParameter`](@ref) parameters.
+"""
+struct OfferBandWidthConstraint <: PSI.ConstraintType end
+
+
+"""
     EnergyLimitTimeSeriesParameter
 
 Time-series parameter of an energy limit in system-base per-unit: the raw bid MAXAVAIL, with key meta
@@ -70,8 +82,8 @@ struct EnergyLimitTimeSeriesParameter <: PSI.TimeSeriesParameter end
 """
     FixedLoadTimeSeriesParameter
 
-Time-series parameter for a unit's participant fixed loading, as net injection in system-base
-per-unit.
+Time-series parameter for a unit's participant fixed loading in system-base per-unit: the net injection
+of a generator and the consumed MW of a load.
 """
 struct FixedLoadTimeSeriesParameter <: PSI.TimeSeriesParameter end
 
