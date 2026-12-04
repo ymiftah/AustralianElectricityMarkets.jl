@@ -562,7 +562,15 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   corridors that are themselves out of date: the separated lines are AEMO's Canberra to Yass (9) and Upper
   Tumut to Yass (02), where the junction had joined Canberra to Upper Tumut, whose line 01 (listed with no
   rating) now runs through Stockdill; and Brinkworth to Para, cut into Templers West, which AEMO's
-  constraints trip as "Brinkworth - Templers West". Circuit-km is unchanged.
+  constraints trip as "Brinkworth - Templers West". Circuit-km is unchanged. Pairing the circuits
+  across a shared section between two junctions, by the straighter of the two pairings when it is 20%
+  shorter, separated only three more sections of 49 and moved no metric; it was left out.
+- **Bango, the weakest layer 3 fit.** Cowra to Bango (999) on trip of Bango to Yass (9GL) fits at R² 0.21
+  because its two wind farms share one model bus: Bango 973's factor is 1.0 and Bango 999's -0.28. Lines 973
+  and 999 each run Cowra to Yass through their own wind farm switchyard; OSM draws the two circuits from
+  Cowra as separate ways but ends both in one substation polygon (w1046534016), so the build ties them at one
+  bus. Splitting a polygon into one bus per circuit would serve this one constraint; it is not done.
+  Without the two Bango points the remaining six factors fit the grid closely.
 
 As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.85 in
 Tasmania and 0.84 in Victoria, with slopes of 1.06, 0.64, 0.74, 0.68 and 0.87. Layer 3 resolves 34
