@@ -177,8 +177,12 @@ station.
   a missing file means none.
 
 # Returns
-A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score` and `method` (`"override"`,
-`"connection_point"`, `"boundary"`, `"matched"`, `"postcode"`, `"connection_voltage"` or `"fallback"`).
+A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score`, `method` (`"override"`,
+`"connection_point"`, `"boundary"`, `"matched"`, `"postcode"`, `"connection_voltage"` or `"fallback"`) and
+`connection_bus_name`, the bus of the unit's connection point (TNI) located as in step 2 from the TNI's
+own load location or, failing that, those of its code's first three characters (the substation), else
+`bus_name`. A unit on its own line to a shared substation
+injects at `bus_name`; AEMO's loss factors refer to `connection_bus_name`.
 """
 function unit_bus_map(
         db::AEMDB, units::DataFrame; snapshot::Union{Nothing, Date} = nothing,
@@ -318,6 +322,11 @@ function unit_bus_map(
     end
     _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
     result = DataFrame(rows)
+    # The bus of the unit's TNI (its own load location, else one sharing its code's substation prefix).
+    result.connection_bus_name = map(result.DUID, result.bus_name) do duid, bus_name
+        cp = get(connection, duid, nothing)
+        isnothing(cp) || !haskey(tni_bus, cp.tni) ? bus_name : buses.bus_name[bus_row[first(tni_bus[cp.tni])]]
+    end
     nfallback = count(==("fallback"), result.method)
     nfallback > 0 && @warn "unit_bus_map: $nfallback of $(nrow(result)) unit(s) have no bus within $(UNIT_BUS_MAX_DISTANCE_KM) km that clears the acceptance score and sit on their region's main bus"
     return result

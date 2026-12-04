@@ -449,12 +449,12 @@ end
     weight = Dict(zip(part.bus_id, part.weight))
     method = Dict(zip(part.bus_id, part.method))
     # NSW: the wind farm switchyard is closest to 2001 but serves no load; 2003 has no persons.
-    @test sort(collect(keys(weight))) == [2, 3, 7, 8, 9]
+    @test sort(collect(keys(weight))) == [2, 3, 6, 7, 8, 9]
     @test weight[2] ≈ 0.75 && weight[3] ≈ 0.25 && method[2] == "population"
-    # TAS: George Town carries Bell Bay's share at its lowest bus plus the persons nearest to it.
+    # TAS: Bell Bay's share is at George Town's highest bus; the persons nearest it at its lowest.
     share = 300.0 / AEMData.REGION_MEAN_DEMAND_MW["TAS1"]
-    @test method[7] == "industrial"
-    @test weight[7] ≈ share + (1 - share) * 50 / 250
+    @test method[6] == "industrial" && weight[6] ≈ share
+    @test method[7] == "population" && weight[7] ≈ (1 - share) * 50 / 250
     @test weight[8] ≈ (1 - share) * 200 / 250
     # VIC has no persons near its buses: it falls back to an equal share at its lowest voltage.
     @test weight[9] ≈ 1.0 && method[9] == "equal"

@@ -44,6 +44,7 @@ function load_inputs()
     placement = AEM.unit_bus_map(db, units)
     bus_id_of = Dict(zip(buses.bus_name, buses.bus_id))
     bus_of = Dict(r.DUID => bus_id_of[r.bus_name] for r in eachrow(placement))
+    connection_of = Dict(r.DUID => bus_id_of[r.connection_bus_name] for r in eachrow(placement))
     kind_of = Dict(String(r.DUID) => String(coalesce(r.DISPATCHTYPE, "GENERATOR")) for r in eachrow(units))
     stamps = join(["TIMESTAMP '" * Dates.format(t, "yyyy-mm-dd HH:MM:SS") * "'" for t in SAMPLE], ", ")
     month = Dates.format(MONTH, "yyyy-mm-dd")
@@ -79,7 +80,7 @@ function load_inputs()
     @info "units whose market region differs from their bus's region" nrow(relabelled)
     unmapped = setdiff(unique(dispatch.DUID), keys(bus_of))
     isempty(unmapped) || @info "DUIDs dispatched but not placed (ignored)" length(unmapped) first(unmapped, 10)
-    return (; buses, lines, transformers, dclinks, participation, bus_of, kind_of, region_of_unit, dispatch, flows, placement, relabelled)
+    return (; buses, lines, transformers, dclinks, participation, bus_of, connection_of, kind_of, region_of_unit, dispatch, flows, placement, relabelled)
 end
 
 

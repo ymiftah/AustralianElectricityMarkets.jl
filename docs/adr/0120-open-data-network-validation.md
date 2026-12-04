@@ -473,6 +473,32 @@ outside the repository, not built) cuts Queensland's mean absolute loss factor e
 from 0.48 to 0.63, but lowers its correlation from 0.66 to 0.59: the summed non-coincident peaks overweight
 the north, where Mt Stuart and Barron Gorge then exceed 1.
 
+### Network accuracy rounds (2026-12-04, continued)
+
+- **Powerlink's direct-connect loads.** The Queensland entries of `MAJOR_INDUSTRIAL_LOADS` now carry Powerlink's
+  2025 TAPR winter central forecasts for 2026 (Appendix D compendium, Table D.17): 898 MW of coal seam gas
+  compression shared by Columboola, Orana, Wandoan South and Kumbarilla Park, the industrial group (1,226 MW)
+  as Boyne Island 850, Sun Metals 120 and the rest at Yarwun and Gladstone South, 79 MW of mining at North
+  Goonyella and Eagle Downs, and 112 MW of rail supply over 15 substations. Industrial loads now sit on their
+  substation's highest-voltage bus (Boyne Island at 275 kV, not 132 kV). Queensland's correlation rises from
+  0.66 to 0.77 and its slope from 0.48 to 0.62; its mean absolute error falls from 0.059 to 0.039. The Surat
+  and Darling Downs units (Roma, Oakey, Braemar, Dulacca, Columboola) had led the errors.
+- **Loss factors read at the connection point.** AEMO's factor refers to the unit's TNI; losses on its own
+  line to the TNI are not part of it. Musselroe (168 MW) reaches Derby over 49 km of single-circuit 110 kV
+  line, and its factor was 0.73 against AEMO's 0.92. `unit_bus_map` now also returns `connection_bus_name`:
+  the bus of the unit's TNI, located as its placement step 2 does from the TNI's load location or those
+  sharing its code's first three characters (the substation code: TDE1 Musselroe and TDE2 Derby), else the
+  unit's own bus. 82 of 746 units read their factor elsewhere than they inject. Layer 4 injects at
+  `bus_name` and reads at `connection_bus_name`: Tasmania rises from 0.74 to 0.83 (slope 0.45 to 0.70),
+  New South Wales from 0.73 to 0.76 (slope 1.02). Hillston stays at its plant: Darlington Point, its TNI's
+  substation, is beyond the 60 km limit.
+- **OSM low-voltage tags.** `voltage=22000;415` gave a 415 kV bus at Tully that the fallback then placed a
+  solar farm on. `_parse_voltages` reads a value below 1000 as kV only when it is a nominal network voltage.
+
+As built, layer 4 now reads 0.76 in New South Wales, 0.76 in Queensland, 0.87 in South Australia, 0.83 in
+Tasmania and 0.77 in Victoria, with slopes of 1.02, 0.63, 0.68, 0.70 and 0.93. Layer 3 is unchanged (median
+R² 0.975).
+
 ### Report
 
 `benchmarking/report/grid_validation.qmd` renders the four layers as one report (network map, corridor
@@ -497,5 +523,6 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
   historic and forecast demand per connection point (fields `TGCP...`), Powerlink through its TAPR portal and
   as PDF tables. Use the coincident forecast where published, so remote connection points are not
   overweighted, and keep RIN and population within each connection point.
-- Queensland's and Tasmania's slopes (0.48, 0.45): Musselroe, Sun Metals solar, Roma and Oakey lead the errors.
+- Queensland's and South Australia's slopes (0.63, 0.68): the modelled factors still spread more widely than
+  AEMO's there.
 - Line-specific ratings from `NETWORK_STATICRATING` on matched corridors, as an option for congestion studies.

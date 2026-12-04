@@ -28,6 +28,8 @@ using Logging
         placement = unit_bus_map(db, units; overrides, connection_points = no_cp)
         by_duid = Dict(r.DUID => r for r in eachrow(placement))
         @test nrow(placement) == length(unique(units.DUID))
+        # Without connection points every unit is read where it sits.
+        @test placement.connection_bus_name == placement.bus_name
         @test (by_duid["BW04"].method, by_duid["BW04"].bus_name) == ("override", "s6_132kV")
         @test (by_duid["BW02"].method, by_duid["BW02"].bus_name) == ("matched", "s2_330kV")
         @test (by_duid["BW01"].method, by_duid["BW01"].bus_name) == ("matched", "s3_330kV")
@@ -85,6 +87,8 @@ using Logging
         # BW04's override fixes the bus of its TNI, which BW01 to BW03 share through CP_BAYSW.
         @test by_duid["BW04"].method == "override"
         @test all(by_duid[d].bus_name == "s6_132kV" && by_duid[d].method == "connection_point" for d in ("BW01", "BW02", "BW03"))
+        # A unit's connection bus is its TNI's bus, wherever the unit itself was placed.
+        @test by_duid["WDR1"].connection_bus_name == "s2_330kV" && by_duid["BW01"].connection_bus_name == "s6_132kV"
         @test only(filter(:DUID => ==("PUMP1"), unit_bus_map(db, units; overrides, connection_points = none))).method ==
             "fallback"
     end

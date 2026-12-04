@@ -5,13 +5,26 @@ const _PARTICIPATION_MAX_KV = 132.0
 """
     MAJOR_INDUSTRIAL_LOADS
 
-Transmission-connected industrial loads that population does not locate: region, grid substation
-name and typical demand in MW (approximate public figures for each site).
+Transmission-connected loads that population does not locate: region, grid substation name and
+typical demand in MW. Queensland's are Powerlink's 2025 Transmission Annual Planning Report
+forecasts for winter 2026 (central scenario): its industrial group shared between the sites it
+names, and its coal seam gas, mining and rail groups split equally between their named
+substations found in the grid. The others are approximate public figures for each site.
 """
 const MAJOR_INDUSTRIAL_LOADS = [
     (region = "NSW1", substation = "Tomago", mw = 930.0),
     (region = "QLD1", substation = "Boyne Island", mw = 850.0),
     (region = "QLD1", substation = "Townsville Zinc", mw = 120.0),
+    (region = "QLD1", substation = "Yarwun", mw = 128.0),
+    (region = "QLD1", substation = "Gladstone South", mw = 128.0),
+    [(region = "QLD1", substation = s, mw = 898.0 / 4) for s in ("Columboola", "Orana Substation", "Wandoan South", "Kumbarilla Park")]...,
+    [(region = "QLD1", substation = s, mw = 79.0 / 2) for s in ("North Goonyella", "Eagle Downs")]...,
+    [
+        (region = "QLD1", substation = s, mw = 112.0 / 15) for s in (
+                "Bolingbroke", "Coppabella", "Mackay Ports Substation", "Mindi", "Mt McLaren", "Peak Downs", "Wandoo", "Wotonga",
+                "Blackwater Transmission Substation", "Bluff", "Duaringa", "Grantleigh", "Gregory Substation", "Norwich Park", "Wycarbah",
+            )
+    ]...,
     (region = "VIC1", substation = "Alcoa Portland Aluminium Switchyard", mw = 480.0),
     (region = "TAS1", substation = "George Town Substation", mw = 300.0),
     (region = "TAS1", substation = "Risdon Substation", mw = 120.0),
@@ -35,7 +48,7 @@ const _NO_LOAD_TAGS = ("generation", "traction", "rail", "compensation", "conver
 
 Write `LOAD_PARTICIPATION`, the share of each region's demand at each bus. The
 [`MAJOR_INDUSTRIAL_LOADS`](@ref) found in the grid take their share of
-[`REGION_MEAN_DEMAND_MW`](@ref) at their substation's lowest bus (method `industrial`). The rest
+[`REGION_MEAN_DEMAND_MW`](@ref) at their substation's highest-voltage bus (method `industrial`). The rest
 goes to load sites: substations that serve load (not tagged as a generation, traction,
 compensation or switching site in OpenStreetMap), at their lowest bus of at most 132 kV. The
 zone substations of `DNSP_SUBSTATION` located in a region place the located share of the region's
@@ -142,6 +155,7 @@ function _population_weights(con::DuckDB.DB)
             con, """
             SELECT s.substation_id, s.name, s.lon, s.lat, s.kind, o.tag,
                    arg_min(b.bus_id, b.voltage_kv * 1e9 + b.bus_id) AS bus_id,
+                   arg_max(b.bus_id, b.voltage_kv * 1e9 - b.bus_id) AS top_bus_id,
                    arg_min(b.region, b.voltage_kv * 1e9 + b.bus_id) AS region,
                    min(b.voltage_kv) AS voltage_kv
             FROM NETWORK_SUBSTATION s JOIN NETWORK_BUS b USING (substation_id) $(tags)
@@ -179,7 +193,7 @@ function _population_weights(con::DuckDB.DB)
         isnothing(k) && continue
         share = load.mw / REGION_MEAN_DEMAND_MW[load.region]
         tally!(industrial_share, load.region, share)
-        push!(rows, (; bus_id = Int(sites.bus_id[k]), region = load.region, weight = share, method = "industrial"))
+        push!(rows, (; bus_id = Int(sites.top_bus_id[k]), region = load.region, weight = share, method = "industrial"))
     end
     # The located share of the reported zone substation demand is spread by it, the rest by persons.
     zone_part = Dict(

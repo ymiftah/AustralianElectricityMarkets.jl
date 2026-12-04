@@ -182,6 +182,7 @@ end
 
 @testset "grid attribute parsing" begin
     @test _G._parse_voltages("330000;132000") == [330.0, 132.0]
+    @test _G._parse_voltages("22000;415") ≈ [22.0, 0.415] && _G._parse_voltages("132") == [132.0]
     @test _G._circuits_per_voltage("2;1", missing, 2) == [2, 1]
     @test _G._circuits_per_voltage("3", missing, 2) == [1, 1]
     @test _G._circuits_per_voltage("4", missing, 2) == [2, 2]

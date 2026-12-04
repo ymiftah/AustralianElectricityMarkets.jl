@@ -115,11 +115,15 @@ mutable struct _Way
     ga_guid::Union{Missing, String}
 end
 
+# Nominal network voltages (kV) that OSM tags sometimes give without converting to volts.
+const _NOMINAL_KV = (6.6, 11.0, 12.7, 19.1, 22.0, 33.0, 44.0, 66.0, 88.0, 110.0, 132.0, 220.0, 275.0, 330.0, 500.0)
+
 """
     _parse_voltages(text) -> Vector{Float64}
 
 Voltages in kV from an OSM `voltage` tag such as `275000;132000`. Values of 1000 or more are
-volts; smaller values are taken as kV. Unparseable parts are skipped.
+volts; a smaller value is kV when it is a nominal network voltage (`132`, `66`), and volts
+otherwise (`415`, `240`). Unparseable parts are skipped.
 
 # Arguments
 - `text`: raw tag text, or `missing`.
@@ -132,7 +136,7 @@ function _parse_voltages(text)::Vector{Float64}
     out = Float64[]
     for part in split(String(text), ';')
         v = tryparse(Float64, strip(part))
-        v === nothing || v <= 0 || push!(out, v >= 1000 ? v / 1000 : v)
+        v === nothing || v <= 0 || push!(out, v >= 1000 || !(v in _NOMINAL_KV) ? v / 1000 : v)
     end
     return out
 end
