@@ -84,16 +84,6 @@ function _invariant_objective(container::PSI.OptimizationContainer)
 end
 
 
-# Values the argument stage computes for the model stage of the same build, held per container
-# (weakly, so a finished build's values go with it). Not in the settings `ext`, which the simulation
-# copies and serializes.
-const _BUILD_SCRATCH = WeakKeyDict{PSI.OptimizationContainer, Dict{Any, Any}}()
-
-function _build_scratch(container::PSI.OptimizationContainer)
-    return get!(() -> Dict{Any, Any}(), _BUILD_SCRATCH, container)
-end
-
-
 # The shared generic constraint containers (`formulations/generic_constraints.jl`) call these private PSI
 # internals: `_get_time_series_name`, `_to_is_interval`, `_set_parameter_at!`, `_set_multiplier_at!` and
 # `_update_parameter_values!`. The float parameter containers call `_add_param_container!` (below), `_get_ts_uuid`,

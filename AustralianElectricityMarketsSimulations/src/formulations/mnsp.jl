@@ -138,7 +138,9 @@ function PSI.calc_additional_axes(
         devices::Union{Vector{PSY.AreaInterchange}, IS.FlattenIteratorWrapper{PSY.AreaInterchange}},
         ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
     )
-    return (get(() -> _mnsp_band_labels(devices), _build_scratch(container), :mnsp_band_labels),)
+    scratch = _build_scratch(container)
+    isnothing(scratch.mnsp_band_labels) && (scratch.mnsp_band_labels = _mnsp_band_labels(devices))
+    return (scratch.mnsp_band_labels,)
 end
 
 
@@ -192,14 +194,14 @@ carrying MNSP offers.
 function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices, device_model, loss_models)
     mnsp = filter(_has_mnsp_offers, collect(devices))
     scratch = _build_scratch(container)
-    scratch[:mnsp_names] = Set(PSY.get_name.(mnsp))
+    scratch.mnsp_names = Set(PSY.get_name.(mnsp))
     isempty(mnsp) && return
     foreach(_require_mnsp_fixed_loads, mnsp)
     time_steps = PSI.get_time_steps(container)
     names = PSY.get_name.(mnsp)
     jm = PSI.get_jump_model(container)
     labels = _mnsp_band_labels(mnsp)
-    scratch[:mnsp_band_labels] = labels
+    scratch.mnsp_band_labels = labels
     directions = collect(MNSP_DIRECTIONS)
 
     for dir in MNSP_DIRECTIONS
@@ -272,7 +274,7 @@ end
 
 # The devices of `devices` whose offers `_add_mnsp_link_variables!` of this build modelled.
 function _modeled_mnsp(container::PSI.OptimizationContainer, devices)
-    names = get(() -> Set{String}(), _build_scratch(container), :mnsp_names)
+    names = _build_scratch(container).mnsp_names
     return [d for d in devices if PSY.get_name(d) in names]
 end
 
@@ -315,11 +317,11 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, directions, time_steps; meta,
     )
     band_con = container_for("band")
-    avail_con = container_for("max_avail")
-    direction_con = container_for("direction")
     width_con = PSI.add_constraints_container!(
         container, OfferBandWidthConstraint(), PSY.AreaInterchange, names, directions, labels, time_steps; meta = "mnsp",
     )
+    avail_con = container_for("max_avail")
+    direction_con = container_for("direction")
     loss_lb_con = container_for("loss|lb")
     loss_ub_con = container_for("loss|ub")
     link_con = PSI.add_constraints_container!(
