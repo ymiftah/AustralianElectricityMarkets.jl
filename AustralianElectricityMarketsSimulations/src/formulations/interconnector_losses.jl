@@ -268,6 +268,12 @@ function _loss_segment_axes(devices, loss_models::Dict{String, InterconnectorLos
 end
 
 
+# The row name of the boundary between segments `s` and `s + 1` of interconnector `name` in the `segment_order` containers.
+function _segment_order_row(name::AbstractString, s::Integer)
+    return string(name, "|", s)
+end
+
+
 """
     _add_loss_variables!(container, devices, loss_models)
 
@@ -365,13 +371,15 @@ function _add_loss_constraints!(
     ordered = !isempty(order_labels)
     if ordered
         full_var = PSI.get_variable(container, InterconnectorLossSegmentFullVariable(), PSY.AreaInterchange)
+        # One row per interconnector and segment boundary, so interconnectors with fewer segments leave no empty cells.
+        order_rows = [_segment_order_row(name, s) for name in device_names for s in 1:(n_segments[name] - 1)]
         order_ub = PSI.add_constraints_container!(
             container, InterconnectorLossConstraint(), PSY.AreaInterchange,
-            device_names, order_labels, time_steps; meta = "segment_order|ub",
+            order_rows, time_steps; meta = "segment_order|ub",
         )
         order_lb = PSI.add_constraints_container!(
             container, InterconnectorLossConstraint(), PSY.AreaInterchange,
-            device_names, order_labels, time_steps; meta = "segment_order|lb",
+            order_rows, time_steps; meta = "segment_order|lb",
         )
     end
     flow_seg_con = PSI.add_constraints_container!(
@@ -396,13 +404,13 @@ function _add_loss_constraints!(
         for t in time_steps
             if ordered
                 for s in 1:(n - 1)
-                    lbl, next = order_labels[s], segment_labels[s + 1]
-                    order_ub[name, lbl, t] = JuMP.@constraint(
+                    lbl, next, row = order_labels[s], segment_labels[s + 1], _segment_order_row(name, s)
+                    order_ub[row, t] = JuMP.@constraint(
                         jm,
                         seg_var[name, next, t] <=
                             (segments[s + 1].to_mw - segments[s + 1].from_mw) * full_var[name, lbl, t]
                     )
-                    order_lb[name, lbl, t] = JuMP.@constraint(
+                    order_lb[row, t] = JuMP.@constraint(
                         jm,
                         seg_var[name, lbl, t] >=
                             (segments[s].to_mw - segments[s].from_mw) * full_var[name, lbl, t]

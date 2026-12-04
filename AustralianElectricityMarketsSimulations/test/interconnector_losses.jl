@@ -36,6 +36,7 @@ function _loss_test_system(;
         negative_cost::Bool = false,
         mutate! = nothing,
         coefficients::Bool = true,
+        second_breakpoints::Union{Nothing, Vector{Float64}} = nothing,
     )
     sys = augmented_pscb_system()
     for gen in PSY.get_components(PSY.ThermalStandard, sys)
@@ -96,6 +97,23 @@ function _loss_test_system(;
     )
     ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
     PSY.add_supplemental_attribute!(sys, ic1, model)
+    if !isnothing(second_breakpoints)
+        # A second interconnector of the same pair, with a loss curve of another segment count.
+        ic2 = PSY.AreaInterchange(;
+            name = "IC2", available = true, active_power_flow = 0.0,
+            from_area = PSY.get_from_area(ic1), to_area = PSY.get_to_area(ic1), flow_limits = (from_to = 100.0, to_from = 100.0),
+        )
+        PSY.add_component!(sys, ic2)
+        PSY.add_supplemental_attribute!(
+            sys, ic2,
+            AEMS.InterconnectorLossModel(;
+                interconnector = "IC2", from_region = "1", to_region = "2",
+                from_region_loss_share = from_region_loss_share, loss_constant = loss_constant,
+                loss_flow_coefficient = loss_flow_coefficient * base_power, demand_coefficients = Dict{String, Float64}(),
+                breakpoints = second_breakpoints ./ base_power,
+            ),
+        )
+    end
     coefficients && AustralianElectricityMarkets._set_loss_demand_coefficients!(sys)
     # Regenerate the DeterministicSingleTimeSeries views removed above, on the fixture's own hourly grid; PSI
     # finds no load parameter to add when no PowerLoad carries one.
@@ -249,6 +267,32 @@ end
     # partially- or un-used one - no segment is used while a strictly cheaper one sits idle.
     first_not_full = findfirst(i -> !isapprox(segment_values[i], widths[i]; atol = 1.0e-6), 1:4)
     @test !isnothing(first_not_full) && all(isapprox(segment_values[i], 0.0; atol = 1.0e-6) for i in (first_not_full + 1):4)
+end
+
+@testset "segment_order rows exist per interconnector boundary, so interconnectors of unequal segment counts leave no empty cells" begin
+    # IC1 has four segments (three boundaries), IC2 two (one boundary).
+    sys = _loss_test_system(;
+        loss_flow_coefficient = 2.0e-4, breakpoints = [-100.0, -25.0, 0.0, 25.0, 100.0],
+        second_breakpoints = [-100.0, 0.0, 100.0], priced_supply_only = true,
+    )
+    model, _ = _solve_loss(sys)
+    container = PSI.get_optimization_container(model)
+    for bound in ("ub", "lb")
+        rows = PSI.get_constraint(container, AEMS.InterconnectorLossConstraint(), PSY.AreaInterchange, "segment_order|$bound")
+        @test sort(collect(axes(rows, 1))) == sort(["IC1|1", "IC1|2", "IC1|3", "IC2|1"])
+        # Every cell of the dense container is assigned, so a dense traversal (duals, readers) cannot hit an undefined reference.
+        @test all(idx -> isassigned(rows.data, idx), eachindex(rows.data))
+        @test all(c -> c isa PSI.JuMP.ConstraintRef, rows.data)
+    end
+    # PSI reads the duals of a constraint type over its whole container; this raised UndefRefError on a ragged one.
+    template = _loss_template(sys)
+    PSI.set_device_model!(
+        template, PSI.DeviceModel(PSY.AreaInterchange, AEMS.NEMInterconnectorLoss; duals = [AEMS.InterconnectorLossConstraint]),
+    )
+    dual_model = _decision_model(template, sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
+    @test PSI.build!(dual_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test PSI.solve!(dual_model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test !isempty(PSI.read_duals(PSI.get_optimization_container(dual_model)))
 end
 
 @testset "negative weighted price cannot burn energy on out-of-order segments" begin
