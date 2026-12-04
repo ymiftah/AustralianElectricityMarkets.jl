@@ -570,6 +570,11 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   and 999 each run Cowra to Yass through their own wind farm switchyard; OSM draws the two circuits from
   Cowra as separate ways but ends both in one substation polygon (w1046534016), so the build ties them at one
   bus. Splitting a polygon into one bus per circuit would serve this one constraint; it is not done.
+  Tried: sending the second circuit's two connector ways (1302640978, 1302640980) to a copy of the substation
+  gave two separate Cowra to Yass circuits, but the fit fell to R² 0.04 with Bango 999 on the copy and 0.13
+  (correlation -0.02) with Bango 973 on it, and layer 3's mean fell from 0.923 to 0.921, so it was reverted.
+  AEMO's factors do not behave as two independent radial circuits would, and its names cross: the 1.0 on
+  line 999 belongs to NBA21B, Bango 973.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
