@@ -124,6 +124,8 @@ against 0.1.3.
   setting; PSI's own balance slacks are no longer left off by an earlier build.
 - The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
   parameter attributes use its accessors where it has them.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
 
 ### Fixed
 
@@ -139,11 +141,6 @@ against 0.1.3.
 - `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
   registration row that a later archive closed could still map a connection point to a unit.
   `read_constraint_terms` now uses the registration predicate of `read_units`.
-
-### Changed
-
-- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
-  split into smaller steps. NEMDE system output is unchanged.
 
 ### Documentation
 
