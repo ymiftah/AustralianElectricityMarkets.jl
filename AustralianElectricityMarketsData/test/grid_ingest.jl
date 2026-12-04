@@ -488,6 +488,36 @@ end
     DBInterface.close!(db)
 end
 
+@testset "load participation at a transmission substation that steps down to distribution" begin
+    db = DuckDB.DB()
+    DuckDB.execute(
+        db, """CREATE TABLE NETWORK_SUBSTATION AS SELECT * FROM (VALUES
+        ('k', 'Karri', 'f1', 141.4, -32.0, 'substation'), ('l', 'Larch', 'f2', 141.5, -32.0, 'substation'),
+        ('m', 'Myrtle', 'f3', 143.0, -34.0, 'substation'))
+        t(substation_id, name, osm_feature_id, lon, lat, kind)""",
+    )
+    DuckDB.execute(
+        db, """CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES
+        (1, 'k', 220.0, 'NSW1'), (2, 'l', 220.0, 'NSW1'), (3, 'm', 132.0, 'NSW1')) t(bus_id, substation_id, voltage_kv, region)""",
+    )
+    DuckDB.execute(db, "CREATE TABLE NETWORK_TRANSFORMER (to_bus INTEGER, rating_mva DOUBLE)")
+    DuckDB.execute(
+        db, """CREATE TABLE OSM_SUBSTATION AS SELECT * FROM (VALUES
+        ('f1', 'transmission', '220000;22000'), ('f2', 'transmission', '220000;33000'), ('f3', 'zone', '132000;11000'))
+        t(feature_id, substation, voltage)""",
+    )
+    DuckDB.execute(
+        db, """CREATE TABLE POSTCODE_AREA AS SELECT * FROM (VALUES
+        ('2880', 141.49, -32.0, 1.0, 300.0), ('2715', 143.0, -34.0, 1.0, 100.0)) t(postcode, lon, lat, area_km2, population)""",
+    )
+    AEMData.build_load_participation!(db)
+    part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
+    # Karri's 22 kV side serves the persons beside Larch, whose 33 kV side is a collector, not distribution.
+    @test part.bus_id == [1, 3]
+    @test part.weight ≈ [0.75, 0.25]
+    DBInterface.close!(db)
+end
+
 # A template 5.4 workbook: one subtransmission substation, then zone substations, the last unnamed.
 function _rin_test_workbook(path, zones)
     strings = String[]

@@ -43,6 +43,9 @@ const REGION_MEAN_DEMAND_MW = Dict("NSW1" => 7500.0, "QLD1" => 6300.0, "VIC1" =>
 # OpenStreetMap substation tags of sites that serve no distributed load.
 const _NO_LOAD_TAGS = ("generation", "traction", "rail", "compensation", "converter", "switching", "transition", "switchyard")
 
+# Distribution voltages (V) that mark a transmission-only substation of the grid as supplying load below it.
+const _DISTRIBUTION_VOLTAGES = ("19100", "22000", "66000")
+
 """
     build_load_participation!(con::DuckDB.DB) -> Nothing
 
@@ -50,7 +53,8 @@ Write `LOAD_PARTICIPATION`, the share of each region's demand at each bus. The
 [`MAJOR_INDUSTRIAL_LOADS`](@ref) found in the grid take their share of
 [`REGION_MEAN_DEMAND_MW`](@ref) at their substation's highest-voltage bus (method `industrial`). The rest
 goes to load sites: substations that serve load (not tagged as a generation, traction,
-compensation or switching site in OpenStreetMap), at their lowest bus of at most 132 kV. The
+compensation or switching site in OpenStreetMap), at their lowest bus of at most 132 kV, or at their lowest
+bus when OpenStreetMap tags them with a distribution voltage (19.1, 22 or 66 kV) below the grid. The
 zone substations of `DNSP_SUBSTATION` located in a region place the located share of the region's
 reported zone substation demand at the site nearest each (method `dnsp`); census persons in
 `POSTCODE_AREA` place the remainder, each postcode at its nearest site (method `population`).
@@ -145,15 +149,18 @@ function _population_weights(con::DuckDB.DB)
         DataFrame(DuckDB.execute(con, "SELECT region, mw, lon, lat FROM DNSP_SUBSTATION WHERE mw > 0")) :
         DataFrame(region = String[], mw = Float64[], lon = Float64[], lat = Float64[])
     isempty(areas) && isempty(zones) && return rows
-    tags = _has_table(con, "OSM_SUBSTATION") ?
-        "LEFT JOIN (SELECT feature_id, any_value(substation) AS tag FROM OSM_SUBSTATION GROUP BY feature_id) o " *
+    has_osm = _has_table(con, "OSM_SUBSTATION")
+    osm_voltage = has_osm && "voltage" in DataFrame(DuckDB.execute(con, "DESCRIBE OSM_SUBSTATION")).column_name ?
+        "any_value(voltage)" : "CAST(NULL AS VARCHAR)"
+    tags = has_osm ?
+        "LEFT JOIN (SELECT feature_id, any_value(substation) AS tag, $(osm_voltage) AS osm_voltage FROM OSM_SUBSTATION GROUP BY feature_id) o " *
         "ON s.osm_feature_id = o.feature_id" :
-        "LEFT JOIN (SELECT CAST(NULL AS VARCHAR) AS feature_id, CAST(NULL AS VARCHAR) AS tag) o ON false"
+        "LEFT JOIN (SELECT CAST(NULL AS VARCHAR) AS feature_id, CAST(NULL AS VARCHAR) AS tag, CAST(NULL AS VARCHAR) AS osm_voltage) o ON false"
     # Each substation's lowest bus, with its name, position, kind and OpenStreetMap tag.
     sites = DataFrame(
         DuckDB.execute(
             con, """
-            SELECT s.substation_id, s.name, s.lon, s.lat, s.kind, o.tag,
+            SELECT s.substation_id, s.name, s.lon, s.lat, s.kind, o.tag, o.osm_voltage,
                    arg_min(b.bus_id, b.voltage_kv * 1e9 + b.bus_id) AS bus_id,
                    arg_max(b.bus_id, b.voltage_kv * 1e9 - b.bus_id) AS top_bus_id,
                    arg_min(b.region, b.voltage_kv * 1e9 + b.bus_id) AS region,
@@ -163,7 +170,8 @@ function _population_weights(con::DuckDB.DB)
             GROUP BY ALL ORDER BY s.substation_id"""
         )
     )
-    serves(r) = r.kind == "substation" && r.voltage_kv <= _PARTICIPATION_MAX_KV &&
+    steps_down(r) = any(in(_DISTRIBUTION_VOLTAGES), split(coalesce(r.osm_voltage, ""), ';'))
+    serves(r) = r.kind == "substation" && (r.voltage_kv <= _PARTICIPATION_MAX_KV || steps_down(r)) &&
         !any(t -> occursin(t, lowercase(coalesce(r.tag, ""))), _NO_LOAD_TAGS)
     load_sites = filter(serves, sites)
     isempty(load_sites) && return rows

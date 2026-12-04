@@ -587,6 +587,15 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   to 0.71 but lowers the correlation from 0.85 to 0.71; three groups (north, central, south) give 0.73 and
   0.71. Either way about 4% of the state's load moves from the south to the central zone, and AEMO's factors
   fit the existing split better. Not adopted.
+- **Transmission substations that supply distribution directly.** A load site needed a bus at 132 kV or
+  below, so Broken Hill STS (220/22 kV in OSM, its 22 kV side below the grid) served nothing, and Broken
+  Hill's zone substations went to the nearest NSW site hundreds of kilometres away. A substation whose OSM
+  voltage tag includes 19.1, 22 or 66 kV now serves load at its lowest bus; 33 kV is left out, as it is the
+  collector voltage of wind and solar farms. Broken Hill and Balranald take their own demand, and Happy
+  Valley (275/66 kV) south Adelaide's. No layer moves at two decimals: Silverton wind farm, 0.07 below AEMO,
+  rises from 0.825 to 0.828, as Broken Hill's distribution demand is a few megawatts. AEMO's factor there
+  (0.896 for wind against 0.844 for Broken Hill solar) reflects night-time flows in south-western New South
+  Wales that the replay does not reproduce.
 
 As built, layer 4 now reads 0.80 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
 Tasmania and 0.85 in Victoria, with slopes of 1.07, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
