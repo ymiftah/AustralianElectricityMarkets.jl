@@ -558,8 +558,10 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
 - Layer 3 over interconnector constraints (`SPDINTERCONNECTORCONSTRAINT`) and outage constraints.
 - Tasmania's north-west mining loads (Savage River, Port Latta, Rosebery, Mt Lyell) are not in
   `MAJOR_INDUSTRIAL_LOADS`; the north-west generators read 0.02 to 0.05 below AEMO and the central highlands
-  0.03 to 0.04 above. TasNetworks' 2025 Annual Planning Report would give their connection point demand, but
-  its site serves a captcha to scripts, as AEMO's connection point forecast pages answer 403.
+  0.03 to 0.04 above. TasNetworks withholds their demand as confidential (2015 Annual Planning Report, Table
+  6-8: Que, Rosebery and Savage River are mostly transmission-connected customers; Rosebery's firm capacity is
+  36 MVA, Port Latta's 2014 maximum demand 20.5 MVA); its 2025 report serves a captcha to scripts, and AEMO's
+  connection point forecast pages answer 403.
 - The Tarrone to Macarthur wind farm 500 kV line (GA, 14 km) is missing: OSM does not map the wind farm's
   substation, and GA lines must end at one.
 - Place units by TNI where AEMO's TNI is a single site (Kiata with Diapur; Snowtown North now sits at 275 kV
