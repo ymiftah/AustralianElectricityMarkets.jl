@@ -447,7 +447,7 @@ function _write_isp_scenario!(
         push!(
             inventory,
             (
-                scenario, table, stored, ncol(frame), _isp_columns_json(names(frame)),
+                scenario, table, stored, ncol(frame), JSON3.write(names(frame)),
                 source, digest,
             ),
         )
@@ -501,37 +501,6 @@ function _isp_table_columns(conn, schema::AbstractString, table::AbstractString)
         ),
     )
     return String.(columns.column_name)
-end
-
-"""
-    _isp_columns_json(columns) -> String
-
-JSON array of a table's column names.
-
-# Arguments
-- `columns`: column names.
-
-# Returns
-- `String` the JSON array.
-"""
-function _isp_columns_json(columns)::String
-    return "[" * join([_isp_json_string(c) for c in columns], ",") * "]"
-end
-
-"""
-    _isp_json_string(value::AbstractString) -> String
-
-JSON string literal for `value`.
-
-# Arguments
-- `value`: the string to encode.
-
-# Returns
-- `String` the quoted and escaped JSON literal.
-"""
-function _isp_json_string(value::AbstractString)::String
-    escaped = replace(value, "\\" => "\\\\", "\"" => "\\\"")
-    return "\"" * escaped * "\""
 end
 
 """

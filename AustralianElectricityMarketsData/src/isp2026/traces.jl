@@ -280,7 +280,7 @@ function _isp_scan_trace_files(root::AbstractString, scenarios)::Vector{Dict{Str
                 "row_count" => count,
                 "column_count" => length(header),
                 "columns" => header,
-                "columns_json" => _isp_columns_json(header),
+                "columns_json" => JSON3.write(header),
                 "lookup_key" => lowercase(family * "/" * basename(path)),
                 "table_name" => "f_" * digest,
             ),
@@ -466,47 +466,21 @@ function _isp_resolve_trace_references(conn, scenarios, lookup, physical)
                 continue
             end
             row.class_name == "Data File" || continue
-            if ismissing(row.data_id)
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has no data",
-                )
-                continue
+            problem = if ismissing(row.data_id)
+                "has no data"
+            elseif ismissing(row.property_id)
+                "has no property"
+            elseif ismissing(row.membership_id)
+                "has no membership"
+            elseif ismissing(row.data_file_object_id)
+                "has no owner object"
+            elseif row.property_name != "Filename"
+                "has property $(row.property_name), expected Filename"
+            elseif ismissing(row.value)
+                "has no filename"
             end
-            if ismissing(row.property_id)
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has no property",
-                )
-                continue
-            end
-            if ismissing(row.membership_id)
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has no membership",
-                )
-                continue
-            end
-            if ismissing(row.data_file_object_id)
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has no owner object",
-                )
-                continue
-            end
-            if row.property_name != "Filename"
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has property " *
-                        "$(row.property_name), expected Filename",
-                )
-                continue
-            end
-            if ismissing(row.value)
-                push!(
-                    problems,
-                    "$(scenario): Data File text $(row.filename_data_id) has no filename",
-                )
+            if !isnothing(problem)
+                push!(problems, "$(scenario): Data File text $(row.filename_data_id) $(problem)")
                 continue
             end
             relative = _isp_normalise_trace_path(row.value)
@@ -602,7 +576,9 @@ function _write_isp_traces!(conn, root::AbstractString, scenarios)
     _isp_create_trace_meta_tables!(conn)
     DuckDB.execute(conn, "CREATE SCHEMA traces")
     lookup, physical = _isp_trace_lookup(files)
-
+    checks = DataFrame(
+        table_schema = String[], table_name = String[], actual_count = Int64[], expected_count = Int64[],
+    )
     if !isempty(files)
         for digest in sort!(collect(keys(physical)))
             entry = physical[digest]
@@ -628,6 +604,7 @@ function _write_isp_traces!(conn, root::AbstractString, scenarios)
                         "$(entry["columns"])"
                 ),
             )
+            push!(checks, ("traces", table, stored, entry["row_count"]))
         end
 
         trace_files = DataFrame(
@@ -654,17 +631,6 @@ function _write_isp_traces!(conn, root::AbstractString, scenarios)
         _isp_create_trace_bindings_view!(conn, String(scenario))
     end
 
-    checks = DataFrame(
-        table_schema = String[],
-        table_name = String[],
-        actual_count = Int64[],
-        expected_count = Int64[],
-    )
-    for digest in sort!(collect(keys(physical)))
-        entry = physical[digest]
-        actual = _isp_table_count(conn, "traces", entry["table_name"])
-        push!(checks, ("traces", entry["table_name"], actual, entry["row_count"]))
-    end
     isempty(checks) ||
         _insert_frame(conn, checks, "cache_meta", "row_count_checks")
     return nothing

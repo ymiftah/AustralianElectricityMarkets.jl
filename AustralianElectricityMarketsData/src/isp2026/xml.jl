@@ -19,11 +19,8 @@ Read a PLEXOS `MasterDataSet` XML export into one `DataFrame` per `t_*` table.
 
 The export is a flat relational dump: the root element's children are the records, and each
 record's children are its scalar fields. Records of the same table may carry different field
-sets (an absent optional field is simply not emitted), so each frame's columns are the union
-over its records, with `missing` where a field was absent. Every value stays a `String` —
-numeric and timestamp casting happens in SQL where the precedence rules live.
-
-The whole 42 MB ISP file parses eagerly in ~1.7 s / ~441 MiB, so no streaming is used.
+sets, so each frame's columns are the union over its records, with `missing` where a field
+was absent. Every value stays a `String`.
 
 # Arguments
 - `path`: path to the XML file.
@@ -112,14 +109,6 @@ function _record_fields(record)
 end
 
 function _rows_to_dataframe(rows::Vector{Dict{String, Union{String, Missing}}})
-    columns = String[]
-    seen = Set{String}()
-    for row in rows, key in keys(row)
-        if !(key in seen)
-            push!(seen, key)
-            push!(columns, key)
-        end
-    end
-    sort!(columns)
+    columns = sort!(collect(reduce(union!, (keys(row) for row in rows); init = Set{String}())))
     return DataFrame([col => [get(row, col, missing) for row in rows] for col in columns])
 end
