@@ -14,9 +14,9 @@ function _registered_duids(db, duids, date_range)
             db,
             """
             SELECT DISTINCT DUID FROM $summary
-            WHERE $(_latest_archive_sql(summary))
+            WHERE archive_month = (SELECT max(archive_month) FROM $summary)
               AND DUID IN (SELECT DUID FROM wanted_duids)
-              AND $(_registered_sql())
+              AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             """,
             [through, as_of],
         )
@@ -56,15 +56,12 @@ function read_units(db, date_range)
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
     dudetail = read_hive(db, :DUDETAIL)
     summary = read_hive(db, :DUDETAILSUMMARY)
-    op_status_source = read_hive(db, :STATIONOPERATINGSTATUS)
-    genunits_source = read_hive(db, :GENUNITS)
-    dualloc_source = read_hive(db, :DUALLOC)
     units = _query(
         db,
         """
         WITH dudetail AS (
             SELECT * EXCLUDE (archive_month) FROM $dudetail
-            WHERE $(_latest_archive_sql(dudetail))
+            WHERE archive_month = (SELECT max(archive_month) FROM $dudetail)
         ),
         -- The earliest registration row overlapping the range, with the span and changes over all of them.
         summary AS (
@@ -77,14 +74,13 @@ function read_units(db, date_range)
                        OR coalesce(min(SCHEDULE_TYPE) OVER (PARTITION BY DUID) <> max(SCHEDULE_TYPE) OVER (PARTITION BY DUID), false)
                    ) AS CHANGES_IN_RANGE
             FROM $summary
-            WHERE $(_latest_archive_sql(summary))
-              AND $(_registered_sql())
+            WHERE archive_month = (SELECT max(archive_month) FROM $summary)
+              AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             QUALIFY row_number() OVER (PARTITION BY DUID ORDER BY START_DATE ASC) = 1
         ),
-        station_status AS (SELECT * FROM $op_status_source),
         commissioned_max AS (
             SELECT STATIONID, max(EFFECTIVEDATE) AS EFFECTIVEDATE, max(archive_month) AS archive_month
-            FROM station_status
+            FROM $(read_hive(db, :STATIONOPERATINGSTATUS))
             WHERE STATUS = 'COMMISSIONED'
             GROUP BY STATIONID
         ),
@@ -92,25 +88,27 @@ function read_units(db, date_range)
         station_names AS (
             SELECT STATIONID, STATIONNAME, POSTCODE
             FROM $(read_hive(db, :STATION))
-            $(_latest_partition_sql("STATIONID"))
+            QUALIFY row_number() OVER (PARTITION BY STATIONID ORDER BY archive_month DESC) = 1
         ),
         op_status AS (
             SELECT DISTINCT o.STATIONID, o.STATUS, s.STATIONNAME, s.POSTCODE
-            FROM station_status o
+            FROM $(read_hive(db, :STATIONOPERATINGSTATUS)) o
             INNER JOIN commissioned_max m
               ON o.STATIONID = m.STATIONID AND o.EFFECTIVEDATE = m.EFFECTIVEDATE AND o.archive_month = m.archive_month
             LEFT JOIN station_names s ON o.STATIONID = s.STATIONID
         ),
+        gu_raw AS (SELECT * FROM $(read_hive(db, :GENUNITS))),
         genunits_raw AS (
             SELECT GENSETID, first(CO2E_ENERGY_SOURCE) AS CO2E_ENERGY_SOURCE, first(CO2E_EMISSIONS_FACTOR) AS CO2E_EMISSIONS_FACTOR
-            FROM $genunits_source
-            WHERE $(_latest_archive_sql(genunits_source))
+            FROM gu_raw
+            WHERE archive_month = (SELECT max(archive_month) FROM gu_raw)
             GROUP BY GENSETID
         ),
+        dl_raw AS (SELECT * FROM $(read_hive(db, :DUALLOC))),
         dualloc AS (
             SELECT DISTINCT GENSETID, DUID
-            FROM $dualloc_source
-            WHERE $(_latest_archive_sql(dualloc_source))
+            FROM dl_raw
+            WHERE archive_month = (SELECT max(archive_month) FROM dl_raw)
         ),
         -- One row per DUID: DUALLOC lists legacy GENSETID-named DUIDs and multi-genset DUIDs.
         genunits AS (
@@ -141,7 +139,7 @@ function read_units(db, date_range)
         db,
         """
         SELECT DISTINCT DUID FROM $summary
-        WHERE $(_latest_archive_sql(summary))
+        WHERE archive_month = (SELECT max(archive_month) FROM $summary)
           AND (END_DATE IS NULL OR year(END_DATE) = 2999) AND START_DATE < ?
         """,
         [through],
