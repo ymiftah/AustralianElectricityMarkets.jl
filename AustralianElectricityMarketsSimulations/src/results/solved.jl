@@ -9,7 +9,7 @@ end
 
 
 """
-    read_solved_prices(results, sys::PSY.System) -> DataFrame
+    read_solved_prices(results, sys::PSY.System; resolution = nothing) -> DataFrame
 
 Reads solved regional prices in `\$/MWh` from the `CopperPlateBalanceConstraint` duals of
 `results`, one row per region and interval. Throws an error if any regional price dual is not
@@ -19,15 +19,20 @@ finite.
 - `results`: `PSI.OptimizationProblemResults` of a model, or `PSI.SimulationProblemResults` of a
   simulation (its realized duals).
 - `sys`: the `System` the model was built from.
+- `resolution`: interval length converting per-interval duals to `\$/MWh`; defaults to the
+  resolution recorded on `results`, or [`DISPATCH_INTERVAL`](@ref) for a single-interval solve that
+  records none.
 
 # Returns
 A `DataFrame` with `SETTLEMENTDATE`, `REGIONID` and `ROP`, matching the `prices` table of
 [`read_published_interval`](@ref AustralianElectricityMarkets.read_published_interval).
 """
 function read_solved_prices(
-        results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System,
+        results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System;
+        resolution::Union{Nothing, Dates.Period} = nothing,
     )
-    scale = PSY.get_base_power(sys) * interval_hours(DISPATCH_INTERVAL)
+    resolution = something(resolution, PSI.get_resolution(results), DISPATCH_INTERVAL)
+    scale = PSY.get_base_power(sys) * interval_hours(resolution)
     prices = @chain _read_balance_duals(results) begin
         select(:DateTime => :SETTLEMENTDATE, :name => :REGIONID, :value => ByRow(v -> v / scale) => :ROP)
     end
@@ -130,7 +135,8 @@ function read_solved_interval(results, sys::PSY.System)
     dispatch_keys = PSI.VariableKey[k for T in keys(_DISPATCH_SIGNS) for k in keys_of(T, nothing)]
     frames = _read_variable_frames(results, [dispatch_keys; interchange_keys])
 
-    prices = read_solved_prices(results, sys)
+    resolution = something(PSI.get_resolution(results), DISPATCH_INTERVAL)
+    prices = read_solved_prices(results, sys; resolution)
     signed = [transform(frames[k], :value => (v -> _DISPATCH_SIGNS[PSI.IS.Optimization.get_entry_type(k)] .* v) => :value) for k in dispatch_keys]
     dispatch = @chain reduce(vcat, signed; init = DataFrame(DateTime = DateTime[], name = String[], value = Float64[])) begin
         groupby([:DateTime, :name])
@@ -151,6 +157,6 @@ function read_solved_interval(results, sys::PSY.System)
             rename(:DateTime => :SETTLEMENTDATE, :name => :INTERCONNECTORID)
         end
     end
-    fcas_prices = read_solved_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
+    fcas_prices = read_solved_fcas_prices(results, sys; resolution)
     return (; prices, dispatch, interconnectors, fcas_prices)
 end

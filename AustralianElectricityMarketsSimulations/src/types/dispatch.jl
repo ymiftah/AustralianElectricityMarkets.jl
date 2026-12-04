@@ -82,8 +82,8 @@ struct EnergyLimitTimeSeriesParameter <: PSI.TimeSeriesParameter end
 """
     FixedLoadTimeSeriesParameter
 
-Time-series parameter for a unit's participant fixed loading, as net injection in system-base
-per-unit.
+Time-series parameter for a unit's participant fixed loading in system-base per-unit: the net injection
+of a generator and the consumed MW of a load.
 """
 struct FixedLoadTimeSeriesParameter <: PSI.TimeSeriesParameter end
 
