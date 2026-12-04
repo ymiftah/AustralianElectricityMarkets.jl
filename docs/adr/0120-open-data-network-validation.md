@@ -492,11 +492,23 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   `bus_name` and reads at `connection_bus_name`: Tasmania rises from 0.74 to 0.83 (slope 0.45 to 0.70),
   New South Wales from 0.73 to 0.76 (slope 1.02). Hillston stays at its plant: Darlington Point, its TNI's
   substation, is beyond the 60 km limit.
+- **Connection bus checks.** Resolving TNI substations up to 200 km away moved Pelican Point's factor to Port
+  Pirie, Hornsdale's and The Bluff's to Berri and Tarong North's to Tennyson (three-letter codes are not
+  substation codes in South Australia or for every Queensland TNI); South Australia fell from 0.87 to 0.79,
+  so the 80 km limit of placement stays. Reading the factor where a unit's radial spur meets the meshed grid,
+  without names, scores about the same (mean absolute error 0.0225 against 0.0224) and so does using the TNI
+  only for units on a spur (0.0228); the named TNI stays, although it reads Callide B and C at Calliope
+  River rather than Calvale.
+- **Placement overrides.** Carwarp Solar Farm (CRWARP1), absent from OpenElectricity, had fallen to
+  Hazelwood 500 kV: it is now on Red Cliffs 220 kV. Sun Metals Solar Farm's TNI QTZS is "Townsville South
+  (KZ)", the Korea Zinc refinery, not Townsville South: it is now on Townsville Zinc 132 kV. Victoria rises
+  from 0.77 to 0.82; the Sun Metals farm stays at 0.86 against AEMO's 1.02, while AEMO gives Mt Stuart, 15 km
+  away, 0.95.
 - **OSM low-voltage tags.** `voltage=22000;415` gave a 415 kV bus at Tully that the fallback then placed a
   solar farm on. `_parse_voltages` reads a value below 1000 as kV only when it is a nominal network voltage.
 
-As built, layer 4 now reads 0.76 in New South Wales, 0.76 in Queensland, 0.87 in South Australia, 0.83 in
-Tasmania and 0.77 in Victoria, with slopes of 1.02, 0.63, 0.68, 0.70 and 0.93. Layer 3 is unchanged (median
+As built, layer 4 now reads 0.76 in New South Wales, 0.77 in Queensland, 0.87 in South Australia, 0.83 in
+Tasmania and 0.82 in Victoria, with slopes of 1.01, 0.63, 0.69, 0.70 and 0.92. Layer 3 is unchanged (median
 R² 0.975).
 
 ### Report

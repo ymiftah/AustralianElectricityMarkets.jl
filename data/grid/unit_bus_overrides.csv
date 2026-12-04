@@ -3,3 +3,5 @@ APD01,w480180757_500kV,Portland aluminium smelter load; connects at the Alcoa Po
 BLNKVIC,w146579820_500kV,Basslink MNSP unit at the Loy Yang converter; station postcode 3000 is an office address
 BLNKTAS,w104720150_220kV,Basslink MNSP unit at the George Town converter; station postcode 3000 is an office address
 CROWLWF1,w751742419_220kV,Crowlands Terminal Station is 16 km from the OpenElectricity point (TNI VCWL)
+CRWARP1,w483430155_220kV,Carwarp Solar Farm (TNI VCPT) is not in OpenElectricity; it connects at 220 kV south of Red Cliffs Terminal Station, the nearest 220 kV substation
+SMCSF1,w172246489_132kV,Sun Metals Solar Farm TNI QTZS is "Townsville South (KZ)": the Sun Metals (Korea Zinc) refinery substation, not Townsville South
