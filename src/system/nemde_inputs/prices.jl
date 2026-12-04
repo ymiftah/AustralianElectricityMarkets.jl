@@ -48,27 +48,27 @@ prices; throws `ArgumentError` if prices vary across dispatch intervals or an FC
 """
 function _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys))
     # The final stamp of the grid is not a dispatch interval.
-    dispatch(curves) = curves[1:(end - 1)]
+    without_final_stamp(curves) = curves[1:(end - 1)]
     for device in _bidding_devices(sys)
         cost = nem_offer_cost(device)
         isnothing(cost) && continue
         for bid in copy(get_energy_bids(cost))
             side = _energy_offer_side(bid.direction)
-            view = _energy_offer_view(device, side)
-            isnothing(view) && continue
-            prices = _day_band_prices(dispatch(view.curves), "$(PSY.get_name(device)) ENERGY $(side)")
+            offer_view = _energy_offer_view(device, side)
+            isnothing(offer_view) && continue
+            prices = _day_band_prices(without_final_stamp(offer_view.curves), "$(PSY.get_name(device)) ENERGY $(side)")
             _set_energy_bid!(cost, _with_band_prices(bid, prices))
         end
         for bid in copy(get_fcas_bids(cost))
             isnothing(_fcas_bid_side(device, bid)) && continue
             curves = _values_on_grid(device, bid.offer_curves, grid; field = :offer_curves)
-            prices = _day_band_prices(dispatch(curves), "$(PSY.get_name(device)) $(bid.service) $(bid.direction)")
+            prices = _day_band_prices(without_final_stamp(curves), "$(PSY.get_name(device)) $(bid.service) $(bid.direction)")
             _set_fcas_bid!(cost, _with_band_prices(bid, prices))
         end
     end
     for device in PSY.get_components(PSY.AreaInterchange, sys), bid in collect(PSY.get_supplemental_attributes(NEMMNSPBid, device))
         # A static curve is its own prices.
-        curves = bid.offer_curves isa PSY.PiecewiseStepData ? [bid.offer_curves] : dispatch(_values_on_grid(device, bid.offer_curves, grid))
+        curves = bid.offer_curves isa PSY.PiecewiseStepData ? [bid.offer_curves] : without_final_stamp(_values_on_grid(device, bid.offer_curves, grid))
         prices = _day_band_prices(curves, "$(PSY.get_name(device)) MNSP $(bid.direction)")
         PSY.remove_supplemental_attribute!(sys, device, bid)
         PSY.add_supplemental_attribute!(sys, device, _with_band_prices(bid, prices))
@@ -77,7 +77,24 @@ function _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys))
 end
 
 # `bid` with its `band_prices` replaced.
-function _with_band_prices(bid, prices::NTuple{10, Float64})
-    fields = (f for f in fieldnames(typeof(bid)) if f ∉ (:band_prices, :internal))
-    return typeof(bid)(; (f => getfield(bid, f) for f in fields)..., band_prices = prices)
+function _with_band_prices(bid::NEMEnergyBid, prices::NTuple{10, Float64})
+    return NEMEnergyBid(;
+        direction = bid.direction, offer_curves = bid.offer_curves, max_avail = bid.max_avail, roc_up = bid.roc_up,
+        roc_down = bid.roc_down, fixed_load = bid.fixed_load, minimum_load = bid.minimum_load,
+        fast_start_profile = bid.fast_start_profile, band_prices = prices,
+    )
+end
+
+function _with_band_prices(bid::NEMFCASBid, prices::NTuple{10, Float64})
+    return NEMFCASBid(;
+        service = bid.service, direction = bid.direction, offer_curves = bid.offer_curves,
+        max_avail = bid.max_avail, trapezium = bid.trapezium, band_prices = prices,
+    )
+end
+
+function _with_band_prices(bid::NEMMNSPBid, prices::NTuple{10, Float64})
+    return NEMMNSPBid(;
+        direction = bid.direction, offer_curves = bid.offer_curves, max_avail = bid.max_avail,
+        ramp_up = bid.ramp_up, fixed_load = bid.fixed_load, band_prices = prices,
+    )
 end

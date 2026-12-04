@@ -1,6 +1,6 @@
 # The typed records every NEM dispatch device must carry, with the name each is reported by.
 const _NEM_DEVICE_RECORDS = (
-    (get_registration, "registration"), (get_telemetry, "telemetry"), (get_observed_state, "observed state"),
+    (:registration, "registration"), (:telemetry, "telemetry"), (:observed_state, "observed state"),
 )
 
 
@@ -31,13 +31,9 @@ end
 function _check_nemde_device_records(sys)
     missing_inputs = String[]
     _foreach_nem_dispatch_device(sys) do device
-        for (getter, what) in _NEM_DEVICE_RECORDS
-            try
-                getter(device)
-            catch error
-                error isa ArgumentError || rethrow()
-                push!(missing_inputs, "$(PSY.get_name(device)) has no $what")
-            end
+        unit = nem_unit_data(device)
+        for (field, what) in _NEM_DEVICE_RECORDS
+            isnothing(getproperty(unit, field)) && push!(missing_inputs, "$(get_name(device)) has no $what")
         end
         return
     end
@@ -90,7 +86,7 @@ function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString =
         ),
     )
     # A vacuous constraint (zero left-hand side, satisfiable) cannot bind; every other skip is an error.
-    skipped = filter(:reason => !=(:vacuous_unknown_duid), get_skipped_constraints(sys))
+    skipped = subset(get_skipped_constraints(sys), :reason => ByRow(!=(:vacuous_unknown_duid)))
     isempty(skipped.constraint) || throw(
         ArgumentError(
             "$caller: incomplete constraint inputs: $(nrow(skipped)) invoked GENCONID version(s) could not be built: " *
@@ -100,7 +96,7 @@ function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString =
         ),
     )
     # A dropped term of a unit not registered over the range (retired or not yet registered) contributes zero.
-    dropped = filter(r -> r.registered && in_scope(r.constraint), get_dropped_terms(sys))
+    dropped = subset(get_dropped_terms(sys), [:registered, :constraint] => ByRow((registered, constraint) -> registered && in_scope(constraint)))
     isempty(dropped.constraint) || throw(
         ArgumentError(
             "$caller: incomplete constraint terms: " *
@@ -117,7 +113,7 @@ end
 function _check_nemde_mnsp_structure(sys)
     incomplete = String[]
     for device in get_components(AreaInterchange, sys)
-        PSY.get_available(device) || continue
+        get_available(device) || continue
         registrations = get_supplemental_attributes(NEMInterconnectorRegistration, device)::Vector{NEMInterconnectorRegistration}
         (isempty(registrations) || only(registrations).kind != InterconnectorKind.MNSP) && continue
         name = get_name(device)

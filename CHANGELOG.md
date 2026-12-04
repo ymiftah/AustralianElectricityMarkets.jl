@@ -103,6 +103,18 @@ against 0.1.3.
 - A battery's zero AGC regulation enablement limit is applied, as NEMDE does, instead of being read
   as absent (`scale_fcas_trapezium(...; zero_enablement_limits)`).
 
+### Fixed
+
+- The ISP OPEX fill of `RegionalNetworkConfiguration` generators overwrote every unit of a
+  `(kind, isp_technology)` group with the group median instead of filling only the missing
+  values, flattening the variable, fixed and thermal cost parameters. Present values are now kept
+  and missing ones are filled by prime-mover median, then group median, then kind median.
+
+### Changed
+
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
+
 ### Documentation
 
 - The documentation follows the Explanation, Tutorials, How-to and Reference layout. It adds an

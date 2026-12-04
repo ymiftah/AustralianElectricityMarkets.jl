@@ -58,7 +58,7 @@ function observed_unit_states(device, stamps::AbstractVector{DateTime})::Vector{
     previous_target = _values_on_grid(device, observed.previous_target, stamps)
     max_avail = _fast_start_max_avail(device, stamps)
     unobserved = _unobserved_stamp_mask(device, stamps)
-    previous = _unobserved_stamp_mask(device, stamps .- Minute(5))
+    previous = _unobserved_stamp_mask(device, stamps .- DISPATCH_INTERVAL)
     states = Vector{NEMUnitState}(undef, length(stamps))
     for i in eachindex(stamps)
         if isfinite(mode[i])

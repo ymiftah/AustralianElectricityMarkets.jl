@@ -157,6 +157,33 @@
         @test get_fixed(renewable) ≈ 319.634703196347
     end
 
+    @testset "OPEX fill keeps present values and fills only missing ones" begin
+        fill_opex = AustralianElectricityMarkets.RegionModel._fill_opex
+        generators = DataFrame(
+            name = ["A", "B", "C", "D", "E"],
+            kind = fill(:thermal, 5),
+            technology = [PrimeMovers.ST, PrimeMovers.ST, PrimeMovers.GT, PrimeMovers.GT, PrimeMovers.CT],
+            price_aud = [1.0, missing, 3.0, missing, missing],
+            no_load_heat_input_GJ_per_h = fill(missing, 5),
+            marginal_heat_rate_GJ_per_MWH = fill(missing, 5),
+        )
+        variable = DataFrame(
+            unit = ["A", "B", "C", "D"], variable_opex_aud_mwh = [4.0, missing, 10.0, missing],
+            isp_technology = ["coal", "coal", "gas", "gas"],
+        )
+        fixed = DataFrame(unit = ["A"], fixed_opex_aud_kw_year = [7.0])
+        pm_variable = DataFrame(primemover = [PrimeMovers.GT], variable_opex_aud_mwh_pm = [20.0])
+        pm_fixed = DataFrame(primemover = [PrimeMovers.GT], fixed_opex_aud_kw_year_pm = [50.0])
+        filled = sort(fill_opex(generators, variable, fixed, pm_variable, pm_fixed), :name)
+        # Own value wins (A, C), then the prime-mover median (D), then the (kind, technology) group median (B),
+        # then the kind median (E, which has no technology).
+        @test filled.variable_opex_aud_mwh == [4.0, 4.0, 10.0, 20.0, 7.0]
+        @test filled.fixed_opex_aud_kw_year == [7.0, 7.0, 50.0, 50.0, 28.5]
+        @test filled.price_aud == [1.0, 1.0, 3.0, 3.0, 2.0]
+        @test all(ismissing, filled.marginal_heat_rate_GJ_per_MWH)
+        @test filled.name == generators.name
+    end
+
     @testset "ISP technology coverage in PM_MAPPING" begin
         # The ISP readers return
         # raw isp_technology strings (that package does not depend on PowerSystems); the
