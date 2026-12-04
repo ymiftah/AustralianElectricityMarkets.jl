@@ -9,8 +9,10 @@ import PowerSystems as PSY
 function nodal_dispatch_system(hive, n; demand_factor = 1.0)
     db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
     date_range = DateTime(2025, 1, 1, 0, 5):Minute(5):(DateTime(2025, 1, 1, 0, 5) + Minute(5) * n)
+    # The shipped overrides name buses of the real grid, which the mock grid lacks.
+    cfg = NodalNetworkConfiguration(; overrides = joinpath(mktempdir(), "no_overrides.csv"))
     sys = with_logger(NullLogger()) do
-        nem_system(db, NodalNetworkConfiguration(); date_range)
+        nem_system(db, cfg; date_range)
     end
     demand_factor == 1.0 || scale_nodal_demand!(sys, demand_factor)
     PSY.transform_single_time_series!(sys, Minute(5), Minute(5))
