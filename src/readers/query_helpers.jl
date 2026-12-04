@@ -97,7 +97,7 @@ otherwise the physical run where the interval has one. Binds the `intervention` 
 """
 function _intervention_qualify_sql()
     return """QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-        ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END"""
+    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END"""
 end
 
 
