@@ -580,6 +580,13 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   0.81 to 0.85 and Victoria from 0.84 to 0.85: Sun Metals moves from -0.16 to -0.09, Nyngan from -0.047 to
   -0.018 and Oaklands Hill from -0.055 to -0.029; Gunning moves from +0.010 to +0.017. A validation change:
   the grid is untouched.
+- **Powerlink zone energy (experiment).** Powerlink's 2025 TAPR (Chapter 2, Table 2.13) gives 2024/25
+  delivered energy for its 12 zones, and its zone maximum demands (tables 2.14 and 2.15) are coincident with
+  the state peak. Rescaling Queensland's participation so each zone (each bus taking the zone of its nearest
+  named Appendix D connection point, 74 of 78 located) carries its share of energy raises the slope from 0.65
+  to 0.71 but lowers the correlation from 0.85 to 0.71; three groups (north, central, south) give 0.73 and
+  0.71. Either way about 4% of the state's load moves from the south to the central zone, and AEMO's factors
+  fit the existing split better. Not adopted.
 
 As built, layer 4 now reads 0.80 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
 Tasmania and 0.85 in Victoria, with slopes of 1.07, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
