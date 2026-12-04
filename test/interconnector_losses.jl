@@ -129,15 +129,15 @@ let
         added = [
             (
                 INTERCONNECTORID = "IC1", REGIONID = "NSW1", DEMANDCOEFFICIENT = 1.6981e-6,
-                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 2, 1),
+                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 1, 15),
             ),
             (
                 INTERCONNECTORID = "IC1", REGIONID = "VIC1", DEMANDCOEFFICIENT = 0.0,
-                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 2, 1),
+                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 1, 15),
             ),
             (
                 INTERCONNECTORID = "IC_ABSENT", REGIONID = "NSW1", DEMANDCOEFFICIENT = 1.0,
-                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 2, 1),
+                valid_from = Date(2025, 1, 1), valid_until = Date(2025, 1, 15),
             ),
         ]
         append!(patches, added)
@@ -147,7 +147,7 @@ let
             # Fills a region the table omits, never overrides a cached one.
             @test inside["NSW1"] == 1.6981e-6
             @test inside["VIC1"] != 0.0
-            @test !haskey(coefficients(Date(2025, 2, 1)), "NSW1")
+            @test !haskey(coefficients(Date(2025, 1, 15)), "NSW1")
             # A patch for an interconnector with no cached coefficients adds no model.
             @test !haskey(interconnector_loss_models(db; as_of), "IC_ABSENT")
         finally
