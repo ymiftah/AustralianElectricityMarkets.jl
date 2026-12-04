@@ -16,8 +16,10 @@ const NEM_DISPATCH_HORIZON = Hour(1)
 
 # Bids and dispatch limits are all `SingleTimeSeries`; the transform below turns them into the
 # forecast windows the model reads.
-function nem_dispatch_system(; mutate! = identity, data_span = NEM_DISPATCH_HORIZON)
-    db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
+function nem_dispatch_system(;
+        mutate! = identity, data_span = NEM_DISPATCH_HORIZON,
+        db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file")),
+    )
     sys = first(nem_network(db; date_range = MOCK_DATE_RANGE))
     date_range = NEM_DISPATCH_START:NEM_DISPATCH_RESOLUTION:(NEM_DISPATCH_START + data_span)
     attach_demand!(sys, db, date_range; resolution = NEM_DISPATCH_RESOLUTION)
@@ -179,8 +181,6 @@ end
         end
     end
 
-    @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
-end
     @testset "band-width bounds are registered rows of OfferBandWidthConstraint" begin
         for (T, meta) in ((ThermalStandard, "gen"), (InterruptiblePowerLoad, "load"))
             bands = PSI.get_variable(container, EnergyOfferBandVariable(), T, meta)
@@ -213,6 +213,11 @@ end
     @test "WDR1" in axes(PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen"), 1)
     # It bids nothing on the load side, so no thermal unit gets consumption-side bands.
     @test !PSI.has_container_key(container, EnergyOfferBandVariable, ThermalStandard, "load")
+    @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    # Dispatched on its GEN bid, its target is a non-negative load reduction.
+    dispatch = PSI.read_variable(PSI.OptimizationProblemResults(model), "ActivePowerVariable__ThermalStandard")
+    @test all(>=(-1.0e-9), dispatch[dispatch.name .== "WDR1", :value])
+end
 
 @testset "energy-limit preflight validates raw inputs before a build" begin
     sys = nem_dispatch_system(; mutate! = s -> flatten_series!(s, "ER02", AustralianElectricityMarkets.bid_series_name(BidType.ENERGY, :max_avail, AustralianElectricityMarkets.BidDirection.GEN), -1.0))

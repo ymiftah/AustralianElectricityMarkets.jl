@@ -26,8 +26,9 @@ end
 
 # Checks the parameter array of `key` and returns it with the rows of `name` and time step `t`.
 function _target_rows(container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, t::Int) where {T, U}
-    PSI.get_rebuild_model(PSI.get_settings(container)) &&
-        error("$T does not support models built with rebuild_model = true")
+    PSI.get_rebuild_model(PSI.get_settings(container)) && throw(
+        ArgumentError("$T does not support models built with rebuild_model = true: its coefficients and bounds are set in place between steps."),
+    )
     param_container = PSI.get_parameter(container, key)
     param_array = PSI.get_parameter_array(param_container)
     (param_array isa JuMP.Containers.DenseAxisArray && ndims(param_array) == 2) ||

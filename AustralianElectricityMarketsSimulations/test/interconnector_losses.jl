@@ -498,6 +498,15 @@ end
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.FAILED
 end
 
+@testset "a model built with rebuild_model = true refuses the coefficient parameters with an ArgumentError" begin
+    sys = _loss_test_system()
+    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2), rebuild_model = true)
+    PSI.set_output_dir!(model, mktempdir())
+    err = _caught(() -> PSI.build_impl!(model))
+    @test err isa ArgumentError
+    @test occursin("LossDemandCoefficientParameter", err.msg) && occursin("rebuild_model = true", err.msg)
+end
+
 @testset "no available AreaInterchange builds without loss variables" begin
     sys = _loss_test_system()
     foreach(d -> PSY.set_available!(d, false), PSY.get_components(PSY.AreaInterchange, sys))
