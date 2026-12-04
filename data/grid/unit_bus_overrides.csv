@@ -3,10 +3,10 @@ APD01,w480180757_500kV,Portland aluminium smelter load; connects at the Alcoa Po
 BLNKVIC,w146579820_500kV,Basslink MNSP unit at the Loy Yang converter; station postcode 3000 is an office address
 BLNKTAS,w104720150_220kV,Basslink MNSP unit at the George Town converter; station postcode 3000 is an office address
 CROWLWF1,w751742419_220kV,Crowlands Terminal Station is 16 km from the OpenElectricity point (TNI VCWL)
-CRWARP1,w483430155_220kV,Carwarp Solar Farm (TNI VCPT) is not in OpenElectricity; it connects at 220 kV south of Red Cliffs Terminal Station, the nearest 220 kV substation
-SMCSF1,w172246489_132kV,Sun Metals Solar Farm TNI QTZS is "Townsville South (KZ)": the Sun Metals (Korea Zinc) refinery substation, not Townsville South
-GOESF1,w205163985_220kV,Goorambat East Solar Farm (TNI VGET) is not in OpenElectricity and has no postcode; it cuts into the Glenrowan to Shepparton 220 kV line, 12 km from Glenrowan Terminal Station
-GUSF1,r5447642_132kV,Gunsynd Solar Farm (TNI QBLG) is not in OpenElectricity and has no postcode; it connects at 132 kV near Goondiwindi, whose 132 kV substation is Waggamba
-KABANWF1,w196583889_275kV,Kaban Wind Farm (TNI QTMW) is not in OpenElectricity and has no postcode; it connects to the Chalumbin to Woree 275 kV line near Ravenshoe, 28 km from Chalumbin
+CRWARP1,w483430155_220kV,"Carwarp Solar Farm (TNI VCPT) is not in OpenElectricity; it connects at 220 kV south of Red Cliffs Terminal Station, the nearest 220 kV substation"
+SMCSF1,w172246489_132kV,"Sun Metals Solar Farm TNI QTZS is ""Townsville South (KZ)"": the Sun Metals (Korea Zinc) refinery substation, not Townsville South"
+GOESF1,w205163985_220kV,"Goorambat East Solar Farm (TNI VGET) is not in OpenElectricity and has no postcode; it cuts into the Glenrowan to Shepparton 220 kV line, 12 km from Glenrowan Terminal Station"
+GUSF1,r5447642_132kV,"Gunsynd Solar Farm (TNI QBLG) is not in OpenElectricity and has no postcode; it connects at 132 kV near Goondiwindi, whose 132 kV substation is Waggamba"
+KABANWF1,w196583889_275kV,"Kaban Wind Farm (TNI QTMW) is not in OpenElectricity and has no postcode; it connects to the Chalumbin to Woree 275 kV line near Ravenshoe, 28 km from Chalumbin"
 ROWALLAN,J2426206994_220kV,Rowallan Power Station (TNI TFI) is not in OpenElectricity and has no postcode; the 220 kV junction 7.5 km away is the nearest grid point of the Mersey-Forth scheme
-ROYALLA1,w232106017_132kV,Royalla Solar Farm (TNI ACA, 11 kV) is not in OpenElectricity and has no postcode; Theodore Zone Substation is 5 km away
+ROYALLA1,w232106017_132kV,"Royalla Solar Farm (TNI ACA, 11 kV) is not in OpenElectricity and has no postcode; Theodore Zone Substation is 5 km away"
