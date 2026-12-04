@@ -469,38 +469,45 @@ function _add_loads!(sys, loads_df)
 end
 
 
-_fill_missing_median(x) = all(ismissing.(x)) ? missing : median(skipmissing(x))
+# Median of the non-missing values of `x`, `missing` when there are none.
+_group_median(x) = all(ismissing, x) ? missing : median(skipmissing(x))
+
+# `x` with its missing values replaced by the median of its non-missing values.
+_fill_group_median(x) = coalesce.(x, _group_median(x))
 
 
 """
-    _fill_opex!(df, variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians)
+    _fill_opex(df, variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians) -> DataFrame
 
-Fills the OPEX columns of the generators `df` (with a `:kind` column) in place and returns it, taking for
-each missing value the first available of:
+A copy of the generators `df` (with `:kind` and `:isp_technology` columns) with the OPEX columns joined
+and filled, taking for each missing value the first available of:
 1. the unit's own value (`:name => :unit`);
 2. the prime-mover median (`:technology => :primemover`);
 3. the median of its `kind` and `isp_technology` group;
 4. the median of its `kind`.
 
-The thermal heat-rate and fuel-price columns are filled by steps 3 and 4 only.
+Values that are present are never replaced. The thermal heat-rate and fuel-price columns are filled
+by steps 3 and 4 only.
 """
-function _fill_opex!(df, variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians)
-    leftjoin!(df, variable_opex_df; on = :name => :unit)
-    leftjoin!(df, select(fixed_opex_df, :unit, :fixed_opex_aud_kw_year); on = :name => :unit)
-    leftjoin!(df, pm_var_medians; on = :technology => :primemover)
-    leftjoin!(df, pm_fix_medians; on = :technology => :primemover)
-    df.variable_opex_aud_mwh = coalesce.(df.variable_opex_aud_mwh, df.variable_opex_aud_mwh_pm)
-    df.fixed_opex_aud_kw_year = coalesce.(df.fixed_opex_aud_kw_year, df.fixed_opex_aud_kw_year_pm)
-    select!(df, Not([:variable_opex_aud_mwh_pm, :fixed_opex_aud_kw_year_pm]))
+function _fill_opex(df, variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians)
     median_cols = [
         :variable_opex_aud_mwh, :fixed_opex_aud_kw_year,
         :price_aud, :no_load_heat_input_GJ_per_h, :marginal_heat_rate_GJ_per_MWH,
     ]
     return @chain df begin
+        leftjoin(variable_opex_df; on = :name => :unit)
+        leftjoin(select(fixed_opex_df, :unit, :fixed_opex_aud_kw_year); on = :name => :unit)
+        leftjoin(pm_var_medians; on = :technology => :primemover)
+        leftjoin(pm_fix_medians; on = :technology => :primemover)
+        transform(
+            [:variable_opex_aud_mwh, :variable_opex_aud_mwh_pm] => ByRow(coalesce) => :variable_opex_aud_mwh,
+            [:fixed_opex_aud_kw_year, :fixed_opex_aud_kw_year_pm] => ByRow(coalesce) => :fixed_opex_aud_kw_year,
+        )
+        select(Not([:variable_opex_aud_mwh_pm, :fixed_opex_aud_kw_year_pm]))
         groupby([:kind, :isp_technology])
-        transform(median_cols .=> _fill_missing_median .=> median_cols)
+        transform(median_cols .=> _fill_group_median .=> median_cols)
         groupby(:kind)
-        transform(median_cols .=> _fill_missing_median .=> median_cols)
+        transform(median_cols .=> _fill_group_median .=> median_cols)
     end
 end
 
@@ -623,7 +630,7 @@ function _set_isp_generation_costs!(sys, gen_df)
     costs = @chain gen_df begin
         subset(:kind => ByRow(!=(:other)))
         leftjoin(affine_heatrates; on = :name => :unit, makeunique = true)
-        _fill_opex!(variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians)
+        _fill_opex(variable_opex_df, fixed_opex_df, pm_var_medians, pm_fix_medians)
     end
     for row in eachrow(costs)
         variable = coalesce(row.variable_opex_aud_mwh, 0.0)
