@@ -575,6 +575,15 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   (correlation -0.02) with Bango 973 on it, and layer 3's mean fell from 0.923 to 0.921, so it was reverted.
   AEMO's factors do not behave as two independent radial circuits would, and its names cross: the 1.0 on
   line 999 belongs to NBA21B, Bango 973.
+- **Resistance from AEMO's line ratings (experiment).** Powerlink builds 275 kV lines with single and
+  twin Sulphur conductors (Strathmore to Ross twin, Ross to Chalumbin single), so one per-kilometre
+  resistance per voltage over- and understates lines by up to two. On the 144 lines matched to exactly one
+  AEMO corridor with ratings, resistance was scaled by the table's per-circuit rating over AEMO's, then by
+  that ratio to the power 1.4 (resistance falls faster than ampacity rises with conductor area). Both gave
+  the same correlations: New South Wales 0.81 (from 0.80), South Australia 0.92 (0.90), Victoria 0.86
+  (0.85), Tasmania 0.84 (0.85), Queensland unchanged at 0.85, with slopes falling (South Australia 0.71
+  and 0.69, Tasmania 0.66 and 0.65); layer 3 did not move. A conductor signal would grow with the
+  physical exponent, and Queensland's slope, the target, did not change. Not adopted.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
