@@ -611,6 +611,11 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   Australia rises to 0.91 (slope 0.77), Lake Bonney to -0.038 and Canunda to -0.027; layer 3 does not move.
   The same appendix gives the other South East connection points (Blanche 37 MW, Keith 25, Mount Gambier 24,
   Kincraig 23, Penola West 12), but as 2011/12 peaks they would repeat the non-coincident peak problem.
+- **Darling Downs 110 kV loop (experiment).** Oakey power station reads 0.852 against AEMO's 0.977, the
+  largest Queensland error, and most Darling Downs units read 0.03 to 0.10 low. Oakey sits on the 110 kV
+  chain Middle Ridge, Tangkam, Dalby, which closes a loop parallel to the 275/330 kV corridor from Braemar.
+  Opening Tangkam to Dalby, as if the loop ran open, lowers Queensland from 0.85 to 0.83 and Oakey to
+  0.842, so parallel flow on the loop is not the cause. Not adopted.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
