@@ -682,7 +682,7 @@ To measure the effect of time-series storage, we ran the `{julia} n_ab_int` samp
 
 ```{julia}
 #| label: tbl-overheads
-#| tbl-cap: "Comparison of disk-backed (HDF5) versus in-memory time-series storage across `{julia} n_ab_int` intervals on one persistent worker (one HiGHS thread). Per-interval columns report means over warm days (days 2 onward); the first day includes Julia just-in-time compilation on first use."
+#| tbl-cap: "Comparison of disk-backed (HDF5) versus in-memory time-series storage on one persistent worker (one HiGHS thread). Per-interval columns report means over warm days (days 2 onward); the first day includes Julia just-in-time compilation on first use."
 let
     t = select(
         ab, :mode, :run_wall_s, :package_load_s, :first_day_s, :warm_per_interval_s,

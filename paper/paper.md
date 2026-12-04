@@ -113,9 +113,9 @@ registry until the fork changes are released upstream.
 *Market data is stored as Parquet files queried through `DuckDB`.* No database
 server is needed, and the cache can be local or in object storage. Inside a
 simulation, time series are held in memory instead of an HDF5 file. In a
-measurement on REPLACE_AB_N intervals, this made a warm interval
-REPLACE_AB_WARM times faster, with a largest difference in solved regional
-prices of REPLACE_AB_DIFF \$/MWh between the two storage modes.
+measurement on 19 intervals, this made a warm interval 3.5 times faster (8.9 s
+against 31.0 s), and the 95 solved regional prices were identical in the two
+storage modes.
 
 # Research impact statement
 
@@ -124,14 +124,14 @@ against published market outcomes. *[Author to add any publication, study,
 external user or integration that uses the software. JOSS requires evidence
 that the software is used for research.]*
 
-The benchmark solves REPLACE_N_INT five-minute intervals of 2025, one drawn at
+The benchmark solves 1000 five-minute intervals of 2025, one drawn at
 random from each of 1000 equal-count strata of the system demand distribution,
-each starting from AEMO's observed initial state. Of REPLACE_N_PRICES regional
-energy prices, REPLACE_EXACT agree with the published NEMDE price within 0.001
-\$/MWh; the mean signed error is REPLACE_MEAN \$/MWh and the median is
-REPLACE_MEDIAN \$/MWh. Unit dispatch targets agree within 0.01 MW for
-REPLACE_DISP of unit-intervals, and FCAS prices within 0.001 \$/MWh for
-REPLACE_FCAS of prices. `Nempy` reports a mean error of 0.138 \$/MWh on 1000
+each starting from AEMO's observed initial state. Of 5000 regional
+energy prices, 99.3% agree with the published NEMDE price within 0.001
+\$/MWh; the mean signed error is 0.006 \$/MWh and the median is
+0.0000 \$/MWh. Unit dispatch targets agree within 0.01 MW for
+99.95% of unit-intervals, and FCAS prices within 0.001 \$/MWh for
+99.49% of prices. `Nempy` reports a mean error of 0.138 \$/MWh on 1000
 uniformly drawn intervals of the second half of 2024 [@nempy_benchmark]; the
 two samples differ in period, sampling design and inputs, so this is not a
 like-for-like comparison.
@@ -140,7 +140,7 @@ Three limitations apply. The figures are a second solve of the sample, made
 after four corrections that were diagnosed on the same sample, so they are not
 an out-of-sample validation. The model does not implement AEMO's re-run of
 over-constrained intervals [@aemo_dispatch_procedure], which accounts for the
-largest FCAS price error in the sample. For REPLACE_DEGEN of REPLACE_N_PROBE
+largest FCAS price error in the sample. For 197 of 272
 differing energy and FCAS prices, a perturbation test finds the published price
 to be an optimal price of the model within 0.0001 MW of its operating point;
 the other differences are not diagnosed.
@@ -149,7 +149,7 @@ The benchmark report, with its code, is in the repository
 (`benchmarking/report/ldc_benchmark_revised.qmd`), and the repository includes
 a script that checks a run against accuracy thresholds
 (`benchmarking/check_thresholds.jl`). The figures above are from a run at
-commit REPLACE_COMMIT on REPLACE_RUN_DATE. *[Author to archive the run outputs
+commit `311f3a3` on 1 December 2026. *[Author to archive the run outputs
 and rendered report and cite the archive DOI here, so that reviewers can
 reproduce the figures.]*
 
