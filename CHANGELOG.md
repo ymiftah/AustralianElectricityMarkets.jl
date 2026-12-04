@@ -102,6 +102,30 @@ against 0.1.3.
   gains `previous_target`, and `read_unit_conditions` returns `TOTALCLEARED`.
 - A battery's zero AGC regulation enablement limit is applied, as NEMDE does, instead of being read
   as absent (`scale_fcas_trapezium(...; zero_enablement_limits)`).
+- `check_fcas_requirement_factors` refuses, before a build, an FCAS requirement constraint whose
+  regional FCAS term has a factor other than 1, which NEMDE does not allow and
+  `read_solved_fcas_prices` does not weight.
+- `OfferBandWidthConstraint` registers the band-width bounds of energy, FCAS and MNSP offers in PSI
+  constraint containers, so PSI duals, conflict reports and numerical-bounds checks see them.
+- `Base.close(::AEMDB)` closes the DuckDB connection of an `AEMDB` (Cache package).
+- Tests for models built with `rebuild_model = true`, wholesale demand response units, and the
+  state a closed-loop fast-start run carries between intervals.
+
+### Changed
+
+- The `"segment_order|ub"` and `"segment_order|lb"` rows of `InterconnectorLossConstraint` are indexed
+  `("<interconnector>|<s>", t)`, one row per interconnector and segment boundary, so interconnectors
+  with different numbers of loss segments leave no unassigned cells. The model is unchanged.
+- `read_solved_prices` takes a `resolution` keyword, and it and `read_solved_interval` use the
+  resolution recorded on the results instead of a fixed five minutes.
+- A closed-loop or other model built with `rebuild_model = true` now fails with an `ArgumentError`
+  for the constraint coefficient and bound parameters.
+- A rebuild of a NEM dispatch model after changing the `"area_balance_slacks"` setting follows the
+  setting; PSI's own balance slacks are no longer left off by an earlier build.
+- The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
+  parameter attributes use its accessors where it has them.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
 
 ### Fixed
 
@@ -117,11 +141,6 @@ against 0.1.3.
 - `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
   registration row that a later archive closed could still map a connection point to a unit.
   `read_constraint_terms` now uses the registration predicate of `read_units`.
-
-### Changed
-
-- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
-  split into smaller steps. NEMDE system output is unchanged.
 
 ### Documentation
 

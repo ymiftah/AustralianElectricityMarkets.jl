@@ -56,10 +56,10 @@ end
 # The build's lookup, kept in the build scratch so every constraint of the build shares it.
 function _constraint_lookup(container::PSI.OptimizationContainer, sys::PSY.System)
     scratch = _build_scratch(container)
-    lookup = get(scratch, :component_lookup, nothing)
-    lookup isa _ConstraintComponentLookup && lookup.system === sys && return lookup
+    lookup = scratch.component_lookup
+    !isnothing(lookup) && lookup.system === sys && return lookup
     lookup = _ConstraintComponentLookup(sys)
-    scratch[:component_lookup] = lookup
+    scratch.component_lookup = lookup
     return lookup
 end
 
@@ -265,11 +265,11 @@ Later calls in the same build are silent.
 """
 function _warn_absent_fcas_services(container::PSI.OptimizationContainer, lookup::_ConstraintComponentLookup, sys::PSY.System)
     scratch = _build_scratch(container)
-    get(scratch, :absent_fcas_warned, false) && return
-    scratch[:absent_fcas_warned] = true
+    scratch.absent_fcas_warned && return
+    scratch.absent_fcas_warned = true
     union_names = Set{String}()
     affected = 0
-    for row in _build_scratch(container)[:constraint_parameters]
+    for row in scratch.constraint_parameters
         gc = PSY.get_component(GenericConstraint, sys, row.name)
         absent = _absent_fcas_services(lookup, gc)
         isempty(absent) && continue
@@ -468,10 +468,11 @@ function _stash_constraint_parameters!(
         series[T] = (; uuid, row)
     end
     scratch = _build_scratch(container)
-    if pop!(scratch, :constraints_built, false)
-        delete!(scratch, :constraint_parameters)
+    if scratch.constraints_built
+        scratch.constraints_built = false
+        scratch.constraint_parameters = _ConstraintParameterRow[]
     end
-    push!(get!(Vector{_ConstraintParameterRow}, scratch, :constraint_parameters), (; name = PSY.get_name(gc), series))
+    push!(scratch.constraint_parameters, (; name = PSY.get_name(gc), series))
     return
 end
 
@@ -572,9 +573,9 @@ function PSI.construct_service!(
         network_model::PSI.NetworkModel,
     )
     scratch = _build_scratch(container)
-    if !get(scratch, :constraints_built, false)
-        scratch[:constraints_built] = true
-        _add_generic_constraint_containers!(container, sys, scratch[:constraint_parameters], model)
+    if !scratch.constraints_built
+        scratch.constraints_built = true
+        _add_generic_constraint_containers!(container, sys, scratch.constraint_parameters, model)
     end
     gc = PSY.get_component(GenericConstraint, sys, PSI.get_service_name(model))
     lookup = _constraint_lookup(container, sys)
@@ -603,7 +604,7 @@ function _update_constraint_parameters!(
     array = PSI.get_parameter_array(param_container)
     attributes = PSI.get_attributes(param_container)
     sys = PSI.get_system(model)
-    for name in keys(attributes.component_name_to_ts_uuid)
+    for name in PSI.get_component_names(attributes)
         gc = PSY.get_component(GenericConstraint, sys, name)
         isnothing(gc) && error("GenericConstraint \"$name\" is no longer in the system; cannot update parameter $key")
         PSI._update_parameter_values!(array, T(), attributes, gc, model, input)

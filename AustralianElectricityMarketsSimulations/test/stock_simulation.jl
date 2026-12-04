@@ -854,7 +854,7 @@ end
     @test PSI.build!(first_sim; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT
     @test PSI.execute!(first_sim) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     old_container = PSI.get_optimization_container(model)
-    @test haskey(AEMS._build_scratch(old_container), :closed_loop_entries)
+    @test !isempty(AEMS._build_scratch(old_container).closed_loop_entries)
 
     # The first battery leaves the device model's set, so the ramp parameter's columns change for the second.
     PSI.set_device_model!(
@@ -868,9 +868,9 @@ end
     @test PSI.build!(rebuilt; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT
     container = PSI.get_optimization_container(model)
     @test container !== old_container
-    @test !haskey(AEMS._build_scratch(container), :closed_loop_entries)
+    @test isempty(AEMS._build_scratch(container).closed_loop_entries)
     @test PSI.execute!(rebuilt) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-    @test haskey(AEMS._build_scratch(container), :closed_loop_entries)
+    @test !isempty(AEMS._build_scratch(container).closed_loop_entries)
 
     key = PSI.ParameterKey(RampRateTimeSeriesParameter, EnergyReservoirStorage, "up")
     param = PSI.get_parameter(container, key)

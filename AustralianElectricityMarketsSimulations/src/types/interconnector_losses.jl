@@ -57,7 +57,8 @@ its first `|`:
   [`LossDemandCoefficientParameter`](@ref). Indexed `(interconnector name, t)`.
 - `"segment_order|ub"` and `"segment_order|lb"`: contiguous segment fill. Segment `s + 1` may carry flow only when
   segment `s` is full (`ub`), and segment `s` is full when its fill indicator is on (`lb`). Indexed
-  `(interconnector name, segment label, t)`.
+  `("<interconnector name>|<s>", t)`, one row per segment boundary `s` of each interconnector, so
+  interconnectors with fewer segments have fewer rows.
 """
 struct InterconnectorLossConstraint <: PSI.ConstraintType end
 

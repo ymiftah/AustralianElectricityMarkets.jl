@@ -14,6 +14,19 @@ function aem_connect(config::HiveConfiguration = HiveConfiguration())
 end
 
 """
+    close(db::AEMDB)
+
+Close the DuckDB connection of `db`. Closing an already closed `db` does nothing.
+
+# Returns
+`nothing`.
+"""
+function Base.close(db::AEMDB)
+    DBInterface.close!(db.db)
+    return
+end
+
+"""
     local_tmp_dir() -> String
 
 Shared scratch directory, under the system tempdir, for DuckDB's spill files

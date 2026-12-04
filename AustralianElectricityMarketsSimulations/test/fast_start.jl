@@ -12,11 +12,11 @@ const FS_MINIMUM_LOAD = 230.0
 # `ramp_up` MW/min, beside Park City; `profile = nothing` gives Alta no fast-start profile.
 function fast_start_system(;
         alta_price = 10.0, alta_initial = 0.0, mode = 0, mode_time = 0.0, ramp_up = 100.0, load_mw = 250.0,
-        profile = FS_PROFILE,
+        profile = FS_PROFILE, park_ramp_up = 100.0,
     )
     units = [
         TOY_CHEAP => toy_unit(400.0, [(400.0, alta_price)]; initial = alta_initial, ramp_up, ramp_down = 100.0),
-        TOY_EXPENSIVE => toy_unit(500.0, [(500.0, 50.0)]; initial = 200.0, ramp_up = 100.0, ramp_down = 100.0),
+        TOY_EXPENSIVE => toy_unit(500.0, [(500.0, 50.0)]; initial = 200.0, ramp_up = park_ramp_up, ramp_down = 100.0),
     ]
     mutate! = (sys, stamps) -> begin
         isnothing(profile) && return
@@ -33,10 +33,10 @@ function fast_start_system(;
     return nem_toy_system(units, load_mw; horizon = TOY_RESOLUTION, mutate!)
 end
 
-# The realized table `key` of `results` as `name => value` at the first interval.
-function fs_values(results, key)
+# The realized table `key` of `results` as `name => value` at the first interval, or at `at`.
+function fs_values(results, key, at = TOY_START)
     frame = PSI.read_realized_variable(results, key)
-    return Dict(r.name => r.value for r in eachrow(frame) if r.DateTime == TOY_START)
+    return Dict(r.name => r.value for r in eachrow(frame) if r.DateTime == at)
 end
 
 # The area price of `results` at the first interval, from the balance dual, in $/MWh.
@@ -163,7 +163,26 @@ end
 
 @testset "both runs build and run closed loop over two steps" begin
     out = fs_problem(fast_start_system(); steps = 2, problem = NEMClosedLoopDispatchProblem)
-    @test fs_values(out.dispatch_results, FS_POWER)[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
+    for t in (TOY_START, TOY_START + TOY_RESOLUTION)
+        run2 = fs_values(out.dispatch_results, FS_POWER, t)
+        @test run2[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
+        @test run2[TOY_EXPENSIVE] ≈ 250.0 atol = TOY_TOLERANCE
+        @test fs_values(out.commitment_results, FS_POWER, t)[TOY_CHEAP] ≈ 250.0 atol = TOY_TOLERANCE
+    end
+end
+
+@testset "a closed-loop fast-start run carries the first interval's dispatch into the second" begin
+    # Alta leaves mode 2 and ramps from its minimum loading to 230 + 10 x 3 MW in both intervals. Park City, from 200 MW
+    # at 4 MW/min, can reach 220 MW in the first interval and 230 MW only from the 220 MW it was dispatched at.
+    sys = fast_start_system(; alta_initial = FS_MINIMUM_LOAD / 3, mode = 2, mode_time = 1.0, ramp_up = 10.0, load_mw = 490.0, park_ramp_up = 4.0)
+    out = fs_problem(sys; steps = 2, problem = NEMClosedLoopDispatchProblem)
+    for (t, park) in ((TOY_START, 220.0), (TOY_START + TOY_RESOLUTION, 230.0))
+        run2 = fs_values(out.dispatch_results, FS_POWER, t)
+        @test run2[TOY_CHEAP] ≈ FS_MINIMUM_LOAD + 10.0 * 3 atol = 1.0e-6
+        @test run2[TOY_EXPENSIVE] ≈ park atol = 1.0e-6
+        # The commitment run has no ramp rows for Alta, which takes the whole of its 400 MW.
+        @test fs_values(out.commitment_results, FS_POWER, t)[TOY_CHEAP] ≈ 400.0 atol = 1.0e-6
+    end
 end
 
 @testset "the sequence rejects a fast_start_run and a shared name" begin

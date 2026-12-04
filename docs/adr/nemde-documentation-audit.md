@@ -48,6 +48,7 @@ Sources for CVP factors: AEMO *Schedule of Constraint Violation Penalty Factors*
 | s5 pre-conditions (availability, enablement, sign, stranding) | [0017](0017-fcas-market-formulation.md) | Follows; daily and profiled energy tests are not implemented (`unverified`) |
 | Loads swap regulation sides | [0038](0038-load-fcas-offers.md) | Follows AEMO; departs from nempy's ramp row |
 | Prices are the duals of the requirement constraints | [0024](0024-fcas-terms-in-generic-constraints.md) | Follows |
+| FCAS terms in constraint equations have factors of 1 (*Constraint Formulation Guidelines* s5.4; *Constraint Implementation Guidelines* s4.1.1) | [0024](0024-fcas-terms-in-generic-constraints.md) | Follows; the FCAS price reader sums the duals unweighted, and `check_fcas_requirement_factors` refuses a requirement term with another factor. All 38,190 regional FCAS rows of `SPDREGIONCONSTRAINT` in the local cache have factor 1 |
 | Very fast markets from 9 October 2023 | [0041](0041-one-second-fcas-markets.md) | Follows |
 
 ## Interconnectors and losses

@@ -198,6 +198,32 @@ end
     @test !PSI.has_container_key(optout_container, AEMS.AreaBalanceSlack, PSY.Area, AEMS.AREA_BALANCE_DEFICIT)
 end
 
+@testset "rebuilding a model after changing area_balance_slacks follows the setting in both directions" begin
+    sys = nem_toy_system(
+        [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
+    )
+    function slack_kinds(model)
+        container = PSI.get_optimization_container(model)
+        return (
+            own = PSI.has_container_key(container, AEMS.AreaBalanceSlack, PSY.Area, AEMS.AREA_BALANCE_DEFICIT),
+            psi = PSI.has_container_key(container, PSI.SystemBalanceSlackUp, PSY.Area),
+        )
+    end
+    for (before, after) in ((true, false), (false, true))
+        model = PSI.DecisionModel(
+            AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START,
+            area_balance_slacks = before,
+        )
+        @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+        @test slack_kinds(model) == (own = before, psi = !before)
+        PSI.get_ext(PSI.get_settings(model))["area_balance_slacks"] = after
+        @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+        @test slack_kinds(model) == (own = after, psi = !after)
+        # The template asked for PSI's own slacks, so its network model has them on exactly when the setting is off.
+        @test PSI.get_use_slacks(PSI.get_network_model(PSI.get_template(model))) == !after
+    end
+end
+
 @testset "an area-balance model with PSI's own slacks keeps PSI's slack cost" begin
     sys = nem_toy_system(
         [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
