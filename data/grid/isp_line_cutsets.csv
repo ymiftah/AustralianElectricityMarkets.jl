@@ -1,0 +1,10 @@
+isp_line,substation_id,note
+NSW1-QLD1,w172887491,"IASR flow path NNSW-SQ, Dumaresq-Bulli Creek 330 kV (NNSW end)"
+NSW1-QLD1,w172887193,"IASR flow path NNSW-SQ, Dumaresq-Bulli Creek 330 kV (SQ end)"
+N-Q-MNSP1,w171581686,"IASR flow path NNSW-SQ (Terranora), Terranora-Mudgeeraba 110 kV (NNSW end)"
+N-Q-MNSP1,w45020488,"IASR flow path NNSW-SQ (Terranora), Terranora-Mudgeeraba 110 kV (SQ end)"
+N-Q-MNSP1,w1234515211,"IASR flow path NNSW-SQ (Terranora): Terranora and Tweed Heads load, NNSW side island"
+N-Q-MNSP1,J11458657936,"IASR flow path NNSW-SQ (Terranora): Terranora and Tweed Heads load, NNSW side island"
+N-Q-MNSP1,J11464373496,"IASR flow path NNSW-SQ (Terranora): Gold Coast load, SQ side island"
+N-Q-MNSP1,J11464373518,"IASR flow path NNSW-SQ (Terranora): Gold Coast load, SQ side island"
+N-Q-MNSP1,w626769164,"IASR flow path NNSW-SQ (Terranora): Gold Coast load, SQ side island"

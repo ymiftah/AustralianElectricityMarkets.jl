@@ -104,3 +104,52 @@ end
         @test_throws ArgumentError read_iasr_flow_paths(joinpath(dir, "missing.xlsx"))
     end
 end
+
+@testset "populate_iasr" begin
+    mktempdir() do root
+        model = write_isp_cache_fixture(joinpath(root, "model"))
+        config = HiveConfiguration(; hive_location = joinpath(root, "cache"))
+        workbook = write_mock_iasr(joinpath(root, "iasr.xlsx"))
+        @test_throws ArgumentError populate_iasr(config, workbook) # no ISP cache yet
+        path = build_isp_cache(config, model)
+        @test populate_iasr(config, workbook) == path
+        query(sql) = begin
+            db = DuckDB.DB(path; readonly = true)
+            try
+                return DataFrame(DuckDB.execute(db, sql))
+            finally
+                DuckDB.close(db)
+            end
+        end
+        @test query("SELECT count(*) AS n FROM iasr.transfer_capability").n == [24]
+        @test query("SELECT flow_path FROM iasr.loss_equations ORDER BY flow_path").flow_path == ["SQ-CQ", "TAS-SEV"]
+        @test query("SELECT count(*) AS n FROM iasr.flow_paths").n == [2]
+        @test query("SELECT isp_node FROM iasr.reference_nodes ORDER BY isp_node").isp_node == ["CQ", "NQ", "SNSW"]
+        links = query("SELECT * FROM iasr.line_flow_paths")
+        @test sort(links.flow_path[links.plexos_line .== "CNSW-SNW"]) == ["CNSW-SNW-NTH", "CNSW-SNW-STH"]
+        @test !("Marinus" in links.plexos_line)
+        @test links == iasr_line_flow_paths()
+        meta = query("SELECT * FROM cache_meta.iasr_source")
+        @test meta.workbook == ["iasr.xlsx"] && length(only(meta.sha256)) == 64
+        @test query("SELECT layout_version FROM cache_meta.cache").layout_version == [2] # the layout check still passes
+        @test build_isp_cache(config, model) == path
+
+        # Idempotent: an existing schema is kept, without reading the workbook, unless force_new.
+        @test populate_iasr(config, joinpath(root, "absent.xlsx")) == path
+        @test nrow(query("SELECT * FROM cache_meta.iasr_source")) == 1
+        @test_throws ArgumentError populate_iasr(config, joinpath(root, "absent.xlsx"); force_new = true)
+        @test query("SELECT count(*) AS n FROM iasr.flow_paths").n == [2]
+        populate_iasr(config, workbook; force_new = true)
+        @test nrow(query("SELECT * FROM cache_meta.iasr_source")) == 1
+
+        # A failure inside the transaction leaves the cache unchanged.
+        bad = write_mock_iasr(joinpath(root, "bad.xlsx"))
+        db = DuckDB.DB(path)
+        DuckDB.execute(db, "DROP SCHEMA iasr CASCADE")
+        DuckDB.execute(db, "DELETE FROM cache_meta.iasr_source")
+        DuckDB.close(db)
+        @test !AustralianElectricityMarketsData._has_iasr_schema(path)
+        populate_iasr(config, bad)
+        @test AustralianElectricityMarketsData._has_iasr_schema(path)
+    end
+end

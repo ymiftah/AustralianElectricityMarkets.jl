@@ -63,6 +63,17 @@ function _read_isp_node_overrides(path::AbstractString)
     return Dict{String, String}(zip(overrides.substation_id, overrides.isp_node))
 end
 
+# ISP line => substations of its cut-set, from the `isp_line,substation_id,note` CSV at `path`.
+function _read_isp_line_cutsets(path::AbstractString)
+    cutsets = Dict{String, Set{String}}()
+    isfile(path) || return cutsets
+    table = CSV.read(path, DataFrame; types = Dict(:isp_line => String, :substation_id => String), stringtype = String)
+    for r in eachrow(table)
+        push!(get!(cutsets, r.isp_line, Set{String}()), r.substation_id)
+    end
+    return cutsets
+end
+
 # The bus map over already-read grid and ISP tables; `placement` is the output of `unit_bus_map`.
 function _isp_node_bus_map(buses, lines, transformers, placement, nodes, unit_nodes, node_overrides)
     node_region = Dict{String, String}(String(n) => _isp_region_id(r) for (n, r) in zip(nodes.node, nodes.region) if !ismissing(r))

@@ -5,8 +5,10 @@
 #   QLD1 : 7 Halys 330, 8 Tarong 330 (BW03 has no coordinates)
 #   SA1  : 9 Davenport 330, 10 Davenport 132 (BW04 is overridden onto bus 10)
 #   TAS1 : 11 George Town 220, 12 Palmerston 220, 13 Palmerston 110 (ER01 sits at Palmerston)
-# With `parallel_vic_line`, line L8 runs in parallel with L2 (Melbourne to Moorabool) with twice its reactance.
-function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3), parallel_vic_line::Bool = false)
+# With `parallel_vic_line`, line L8 runs in parallel with L2 (Melbourne to Moorabool) with twice its reactance. With
+# `qld_tie`, line L9 joins Sydney West 132 to Tarong, a second NSW to QLD tie beside L4 (Sydney West to Halys). With
+# `tas_tie`, line L10 joins Palmerston 220 to Moorabool, an AC branch beside the DC link of mock interconnector IC2.
+function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3), parallel_vic_line::Bool = false, qld_tie::Bool = false, tas_tie::Bool = false)
     dir = joinpath(hive_location, "GRID", Dates.format(snapshot, dateformat"yyyy-mm-dd"))
     mkpath(dir)
     path = joinpath(dir, "grid.duckdb")
@@ -40,6 +42,12 @@ function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(20
     )
     if parallel_vic_line
         push!(lines, ("L8", "line 8", 4, 6, 330.0, 100.0, 2, false, 0.002, 0.02, 0.02, 500.0, "OSM"))
+    end
+    if qld_tie
+        push!(lines, ("L9", "line 9", 2, 8, 330.0, 100.0, 2, false, 0.002, 0.02, 0.02, 300.0, "OSM"))
+    end
+    if tas_tie
+        push!(lines, ("L10", "line 10", 12, 6, 220.0, 100.0, 2, false, 0.002, 0.05, 0.02, 100.0, "OSM"))
     end
     transformers = DataFrame(
         transformer_id = ["T$i" for i in 1:4], from_bus = [1, 4, 9, 12], to_bus = [2, 5, 10, 13],
@@ -79,8 +87,12 @@ end
 # An ISP cache whose `step_change` schema matches the mock grid: eight nodes over the five regions, seven
 # lines (six AC and Basslink between Palmerston and Moorabool), and Generator/Battery objects named after
 # DUIDs. Hand-written PLEXOS tables with the columns the topology readers query, plus a few data rows
-# (line flows and losses, node loads, unit capacities, timeslices) for the validation script.
-function write_mock_isp(hive_location::AbstractString)
+# (line flows and losses, node loads, unit capacities, timeslices) for the validation script. With `iasr` the
+# database also has the `iasr` schema of `populate_iasr`: NSW_INT maps to two flow paths and has a loss equation
+# under its own name, NSW-VIC has asymmetric limits and a loss equation, VIC_INT has no reverse limit at peak
+# demand and a prose loss equation, TAS_INT has no loss row, Basslink (DC) maps to TAS-SEV, and NSW-QLD and
+# Orphan map to nothing.
+function write_mock_isp(hive_location::AbstractString; iasr::Bool = true, extra_lines::Bool = false)
     dir = joinpath(hive_location, "ISP", "2026")
     mkpath(dir)
     path = joinpath(dir, "isp.duckdb")
@@ -96,6 +108,9 @@ function write_mock_isp(hive_location::AbstractString)
         "VIC_INT" => ("V_MEL", "V_MOO"), "TAS_INT" => ("T_GT", "T_PAL"), "Basslink" => ("T_PAL", "V_MOO"),
         "Orphan" => ("N_BAY", "V_MEL"),
     ]
+    # `extra_lines`: NSW-QLD2 beside NSW-QLD on one node pair, and Aaa and IC2 beside Basslink (whose DC link has the
+    # interconnector id IC2, so it belongs to IC2 although Aaa sorts first).
+    extra_lines && append!(isp_lines, ["NSW-QLD2" => ("N_SYD", "Q_HAL"), "Aaa" => ("T_PAL", "V_MOO"), "IC2" => ("T_PAL", "V_MOO")])
     units = [("Generator", "Bw02", "N_BAY"), ("Battery", "BW01", "V_MEL"), ("Generator", "BW04", "S_DAV"), ("Generator", "ER01", "T_PAL"), ("Generator", "NOT_A_DUID", "Q_HAL")]
     append!(
         objects, [("Region", r) for r in regions], [("Node", n) for (n, _) in nodes], [("Line", l) for (l, _) in isp_lines], [(c, u) for (c, u, _) in units],
@@ -218,8 +233,48 @@ function write_mock_isp(hive_location::AbstractString)
             DuckDB.execute(db, "CREATE TABLE step_change.$table AS SELECT * FROM isp_df")
             DuckDB.unregister_table(db, "isp_df")
         end
+        if iasr
+            DuckDB.execute(db, "CREATE SCHEMA iasr")
+            for (table, df) in pairs(mock_iasr_tables())
+                DuckDB.register_data_frame(db, df, "isp_df")
+                DuckDB.execute(db, "CREATE TABLE iasr.$table AS SELECT * FROM isp_df")
+                DuckDB.unregister_table(db, "isp_df")
+            end
+        end
     finally
         DuckDB.close(db)
     end
     return path
+end
+
+# The tables of the `iasr` schema of the mock ISP cache, as `populate_iasr` writes them. Limits are
+# (peak_demand, summer_typical, winter_reference) per direction.
+function mock_iasr_tables()
+    conditions = ["peak_demand", "summer_typical", "winter_reference"]
+    capability = DataFrame(flow_path = String[], direction = String[], condition = String[], limit_mw = Union{Float64, Missing}[], note = Union{String, Missing}[])
+    for (path, forward, reverse) in [
+                ("NSW_INT-NTH", [600, 700, 800], [500, 550, 580]), ("NSW_INT-STH", [300, 300, 300], [200, 200, 200]),
+                ("NSW-VIC", [1500, 1600, 1700], [900, 1000, 1100]), ("VIC_INT", [2200, 2200, 2200], [missing, 2100, 2100]),
+                ("TAS_INT", [350, 350, 350], [400, 400, 400]), ("TAS-SEV", [594, 594, 594], [478, 478, 478]),
+            ], (direction, limits) in (("forward", forward), ("reverse", reverse)), (condition, limit) in zip(conditions, limits)
+        push!(capability, (path, direction, condition, ismissing(limit) ? missing : Float64(limit), missing))
+    end
+    losses = DataFrame(
+        flow_path = ["NSW_INT", "NSW-VIC", "VIC_INT", "TAS-SEV"], from_node = ["A", "A", "A", "A"], to_node = ["B", "B", "B", "B"],
+        loss_equation = ["= -0.01 *X + 2e-05*X^2", "= -0.02 *X + 4e-05*X^2", "prose", "prose"], mlf_equation = fill("", 4),
+        linear_coefficient = Union{Float64, Missing}[-0.01, -0.02, missing, missing],
+        quadratic_coefficient = Union{Float64, Missing}[2.0e-5, 4.0e-5, missing, missing],
+        constant = Union{Float64, Missing}[0.0, 0.0, missing, missing],
+        from_loss_proportion = fill(0.5, 4), to_loss_proportion = fill(0.5, 4),
+    )
+    links = DataFrame(
+        plexos_line = ["NSW_INT", "NSW_INT", "NSW-VIC", "VIC_INT", "TAS_INT", "Basslink"],
+        flow_path = ["NSW_INT-NTH", "NSW_INT-STH", "NSW-VIC", "VIC_INT", "TAS_INT", "TAS-SEV"],
+    )
+    return (
+        transfer_capability = capability, loss_equations = losses,
+        flow_paths = DataFrame(flow_path = ["NSW-VIC"], definition = ["x"]),
+        reference_nodes = DataFrame(region = ["New South Wales"], subregion_name = ["Central NSW"], isp_node = ["CNSW"], reference_node = ["Sydney West 330 kV"]),
+        line_flow_paths = links,
+    )
 end

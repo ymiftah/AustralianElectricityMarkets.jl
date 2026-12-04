@@ -12,7 +12,7 @@ using DataFrames
 using SHA
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
-    local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS
+    local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS, ISP_IASR_SCHEMA, ISP_IASR_TABLES
 using XML
 import XLSX
 
@@ -21,6 +21,7 @@ export ARCHIVE_MONTH_PARTITION
 export HiveConfiguration, AEMDB, aem_connect
 export ISPArchive, ISPRelease, ISPReleaseError, ISP_RELEASE_2026, acquire_isp_archives, isp_archives_dir
 export isp_cache_path, isp_scenario_schema, isp_cache, populate_isp, build_isp_cache
+export populate_iasr, iasr_line_flow_paths
 export read_iasr_transfer_capability, read_iasr_loss_equations, read_iasr_flow_paths, read_iasr_reference_nodes
 export grid_cache_path, grid_snapshots, populate_grid, build_grid_cache, grid_cache
 public build_network!, build_load_participation!, MAJOR_INDUSTRIAL_LOADS, REGION_MEAN_DEMAND_MW, RIN_DNSPS
@@ -40,6 +41,7 @@ include("isp2026/download.jl")
 include("isp2026/cache.jl")
 include("isp2026/traces.jl")
 include("isp2026/iasr.jl")
+include("isp2026/iasr_cache.jl")
 include("grid/geometry.jl")
 include("grid/download.jl")
 include("grid/osm.jl")

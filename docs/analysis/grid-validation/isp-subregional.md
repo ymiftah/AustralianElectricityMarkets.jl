@@ -8,32 +8,32 @@ IASR workbook: `~/.nemdb_cache/ISP/2026/archives/2026-isp-inputs-and-assumptions
 
 ## Structure
 
-The system has 15 buses, 16 AC lines and 2 HVDC lines. 0 ISP line(s) have no crossing nodal branch. 0 nodal branch(es) cross between node pairs that no ISP line joins (listed below). 0 bus(es) took the reference node of their region because no label reached them.
+The system has 15 buses, 14 AC lines and 3 HVDC lines. 1 ISP line(s) have no crossing nodal branch: Marinus. These have neither a crossing branch nor a DC link and are not built. DC link(s) with both ends in one ISP node are internal to it and not built: Directlink (N-Q-MNSP1) in NNSW. 0 nodal branch(es) cross between node pairs that no ISP line joins (listed below). 0 bus(es) took the reference node of their region because no label reached them.
 
 ### ISP lines
 
-Rating is the unscaled sum of the crossing branch ratings; x and r the parallel equivalents (per unit on the system base).
+Rating is the unscaled sum of the crossing branch ratings; x and r the parallel equivalents (per unit on the system base). Where several ISP lines join one node pair, each crossing branch (`branch_substations`) is assigned to the line whose cut-set (`data/grid/isp_line_cutsets.csv`) holds one of its end substations, so the branch sets are disjoint. A DC link joins the ISP line named like its interconnector. An ISP line named like a NEMWEB MNSP interconnector is built as a controllable HVDC line whether or not a nodal DC link crosses it; the AC branches the cut-set file assigns to it carry the MNSP flow, are absorbed by it and enter no AC equivalent (`flag`), and a branch that matches no cut-set never goes to an MNSP line. The system uses the IASR limits (`line_limits = :iasr`, condition `summer_typical`) and resistances (`losses = :iasr`) as set in the sections below.
 
-| isp_line | node_from | node_to | crossing_branches | dc_links | voltages_kv | rating_mva | x_pu | r_pu | flag |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CNSW-NNSW | CNSW | NNSW | 4 | 0 | 330, 132 | 2917.3278 | 0.0164 | 0.0017 |  |
-| CNSW-SNW | CNSW | SNW | 17 | 0 | 66, 330, 132 | 14245.9793 | 0.0012 | 0.0002 |  |
-| CQ-GG | CQ | GG | 6 | 0 | 275, 132 | 4574.9004 | 0.0051 | 0.0006 |  |
-| CQ-NQ | CQ | NQ | 3 | 0 | 275, 132 | 3860.4295 | 0.0112 | 0.0015 |  |
-| CSA-NSA | CSA | NSA | 3 | 0 | 275 | 2857.8838 | 0.0114 | 0.0014 |  |
-| EnergyConnect | SNSW | CSA | 1 | 0 | 330 | 2629.2531 | 0.0481 | 0.0045 |  |
-| MEL-WNV | MEL | WNV | 8 | 0 | 66, 500, 330, 220 | 10385.0302 | 0.0012 | 0.0001 |  |
-| Marinus | TAS | SEV | 0 | 1 |  | 0.0 |  |  | DC link only |
-| N-Q-MNSP1 | NNSW | SQ | 6 | 0 | 66, 330, 110 | 1581.3624 | 0.0005 | 0.0001 |  |
-| NSW1-QLD1 | NNSW | SQ | 6 | 0 | 66, 330, 110 | 1581.3624 | 0.0005 | 0.0001 |  |
-| SESA-CSA | SESA | CSA | 2 | 0 | 275, 132 | 1572.9793 | 0.0117 | 0.0015 |  |
-| SEV-MEL | SEV | MEL | 7 | 0 | 66, 500, 220 | 15237.1974 | 0.0027 | 0.0002 |  |
-| SNSW-CNSW | SNSW | CNSW | 9 | 0 | 66, 330, 132 | 5827.7967 | 0.0045 | 0.0005 |  |
-| SQ-CQ | SQ | CQ | 8 | 0 | 275, 132 | 4580.6162 | 0.0058 | 0.0009 |  |
-| T-V-MNSP1 | TAS | SEV | 0 | 1 |  | 0.0 |  |  | DC link only |
-| V-S-MNSP1 | WNV | CSA | 0 | 1 |  | 0.0 |  |  | DC link only |
-| V-SA | WNV | SESA | 1 | 0 | 275 | 1428.9419 | 0.0197 | 0.0024 |  |
-| VIC1-NSW1 | WNV | SNSW | 9 | 0 | 66, 330, 220 | 6310.2075 | 0.0001 | 0.0 |  |
+| isp_line | node_from | node_to | crossing_branches | dc_links | voltages_kv | branch_substations | rating_mva | x_pu | r_pu | flag |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CNSW-NNSW | CNSW | NNSW | 4 | 0 | 330, 132 | r9712294-w323252296, r9712294-w698994075, w99848705-w167694320, w99848705-w204894935 | 2917.3278 | 0.0164 | 0.0017 |  |
+| CNSW-SNW | CNSW | SNW | 17 | 0 | 66, 330, 132 | J2470859598-w698994075, J5783176416-J896741057, J678997484-w200566122, J678997484-w854391898, r6116415-w167694320, w160295596-w172620016, w172609354-w170294651, w172739944-w160295596, w24028364-w167694320, w243736783-w172620016, w267376696-J2728384145, w323252296-J4105179772, w323252296-w561635179, w45378183-w167694317, w67959727-w259650309, w683127374-J8077623042, w697503093-w168227360 | 14245.9793 | 0.0012 | 0.0002 |  |
+| CQ-GG | CQ | GG | 6 | 0 | 275, 132 | w119995150-w171170697, w171170697-w171728751, w171483749-w759433641, w171486427-w432510474, w432510474-w171728751, w69034090-w610807803 | 4574.9004 | 0.0051 | 0.0006 |  |
+| CQ-NQ | CQ | NQ | 3 | 0 | 275, 132 | J2152737978-w288176202, w121646942-w166113109, w171486427-w166113109 | 3860.4295 | 0.0112 | 0.0015 |  |
+| CSA-NSA | CSA | NSA | 3 | 0 | 275 | J6749131209-w164764363, w120511705-w164764363, w164764363-w170036971 | 2857.8838 | 0.0114 | 0.0014 |  |
+| EnergyConnect | SNSW | CSA | 1 | 0 | 330 | w172740336-w1171085387 | 2629.2531 | 0.0481 | 0.0045 |  |
+| MEL-WNV | MEL | WNV | 8 | 0 | 66, 500, 330, 220 | J2454878254-w237469213, w23647798-w49455810, w244141232-w312889671, w244141232-w49455810, w246066680-w246068803, w286063160-w64943050, w496003699-w218987025, w56234037-w64943050 | 10385.0302 | 0.0012 | 0.0001 |  |
+| Marinus | TAS | SEV | 0 | 0 |  |  | 0.0 |  |  | NOT BUILT: NO CROSSING BRANCH |
+| N-Q-MNSP1 | NNSW | SQ | 0 | 0 | 66, 110 | J11464373496-w1234515211, w171581686-J11464373518, w45020488-w171581686 | 0.0 |  |  | HVDC (MNSP); 3 branch(es) absorbed by MNSP |
+| NSW1-QLD1 | NNSW | SQ | 3 | 0 | 66, 330 | r5447641-w366294530, w172887193-w172887491, w366059308-w366252364 | 2720.7054 | 0.0223 | 0.0022 |  |
+| SESA-CSA | SESA | CSA | 2 | 0 | 275, 132 | w75514732-w172998381, w75514732-w224209320 | 1572.9793 | 0.0117 | 0.0015 |  |
+| SEV-MEL | SEV | MEL | 7 | 0 | 66, 500, 220 | J3282108758-J5002829333, w229887636-w570175005, w348778201-w570175005, w480009927-J256835240, w480009927-w48955336, w480009927-w570175005, w64943050-w480009927 | 15237.1974 | 0.0027 | 0.0002 |  |
+| SNSW-CNSW | SNSW | CNSW | 9 | 0 | 66, 330, 132 | J1345328077-w160295596, r6754997-w1046534016, w1303472061-w160295596, w1311170383-w1311426819, w164280399-w243736783, w168227360-w931703186, w480673876-w149985564, w655511723-J12016463379, w697990447-w697990451 | 5827.7967 | 0.0045 | 0.0005 |  |
+| SQ-CQ | SQ | CQ | 8 | 0 | 275, 132 | w1453174374-w171735144, w170990862-w171002668, w170990862-w171728751, w171728751-w175017770, w173139255-J1827218289, w173139255-w171735144, w173551375-w171735144, w544496526-w119995150 | 4580.6162 | 0.0058 | 0.0009 |  |
+| T-V-MNSP1 | TAS | SEV | 0 | 1 |  |  | 0.0 |  |  | HVDC (MNSP) |
+| V-S-MNSP1 | WNV | CSA | 0 | 1 |  |  | 0.0 |  |  | HVDC (MNSP) |
+| V-SA | WNV | SESA | 1 | 0 | 275 | w169673123-w164675939 | 1428.9419 | 0.0197 | 0.0024 |  |
+| VIC1-NSW1 | WNV | SNSW | 9 | 0 | 66, 330, 220 | J12060765581-J12060717538, J12060765581-w1301752258, J12060765581-w483430155, w108712269-w179898706, w173102134-w179898706, w174875093-w286063160, w222128864-w500429993, w483430155-w172740336, w500430013-w500429992 | 6310.2075 | 0.0001 | 0.0 |  |
 
 ### Nodal branches crossing node pairs without an ISP line
 
@@ -63,64 +63,64 @@ None.
 
 ## Line ratings
 
-Per ISP line and condition: the PLEXOS `Max Flow` and `Min Flow` (MW) in force at the horizon date, the IASR "Network capability" forward and reverse limit of the mapped flow path(s) (summed when a line maps to two, as `CNSW-SNW` to its north and south paths) and `rating_mva`, the unscaled sum of the crossing nodal branch ratings. `plexos_matches_iasr` is `yes` when `Max Flow` equals the forward and `-Min Flow` the reverse limit within 0.5 MW. `rating_over_iasr_max` is `rating_mva` over the larger of the two IASR limits; `rating_over_plexos_max` the same over the larger PLEXOS flow. `Marinus` is a future project with no existing IASR flow path.
+Per ISP line and condition: the PLEXOS `Max Flow` and `Min Flow` (MW) in force at the horizon date, the IASR "Network capability" forward and reverse limit of the mapped flow path(s) (summed when a line maps to two, as `CNSW-SNW` to its north and south paths) and `rating_mva`, the unscaled sum of the crossing nodal branch ratings, for information. `system_source`, `system_rating_mva`, `system_forward` and `system_reverse` are the value in the system built with `line_limits = :iasr` for the condition `summer_typical` (other conditions are blank): the source is `iasr`, `thermal` (no IASR value, the security factor times `rating_mva`) or `interconnector` (a DC link without IASR limits); the rating of an AC line is the larger of its two directional limits, which are the IASR forward and reverse limits (blank for `thermal`). DC links carry both limits in their active power limits. `plexos_matches_iasr` is `yes` when `Max Flow` equals the forward and `-Min Flow` the reverse limit within 0.5 MW. `rating_over_iasr_max` is `rating_mva` over the larger of the two IASR limits; `rating_over_plexos_max` the same over the larger PLEXOS flow. `Marinus` is a future project with no existing IASR flow path.
 
-| line | condition | plexos_max_flow | plexos_min_flow | iasr_paths | iasr_forward | iasr_reverse | plexos_matches_iasr | rating_mva | rating_over_plexos_max | rating_over_iasr_max |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CQ-NQ | peak_demand | 1200.0 | -800.0 | CQ-NQ | 1200.0 | 800.0 | yes | 3860.429 | 3.217 | 3.217 |
-| CQ-NQ | summer_typical | 1200.0 | -800.0 | CQ-NQ | 1200.0 | 800.0 | yes | 3860.429 | 3.217 | 3.217 |
-| CQ-NQ | winter_reference | 1400.0 | -800.0 | CQ-NQ | 1400.0 | 800.0 | yes | 3860.429 | 2.757 | 2.757 |
-| CQ-GG | peak_demand | 700.0 | -750.0 | CQ-GG | 700.0 | 750.0 | yes | 4574.9 | 6.1 | 6.1 |
-| CQ-GG | summer_typical | 700.0 | -750.0 | CQ-GG | 700.0 | 750.0 | yes | 4574.9 | 6.1 | 6.1 |
-| CQ-GG | winter_reference | 1050.0 | -1100.0 | CQ-GG | 1050.0 | 1100.0 | yes | 4574.9 | 4.159 | 4.159 |
-| SQ-CQ | peak_demand | 415.0 | -2100.0 | SQ-CQ | 415.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
-| SQ-CQ | summer_typical | 415.0 | -2100.0 | SQ-CQ | 415.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
-| SQ-CQ | winter_reference | 850.0 | -2100.0 | SQ-CQ | 850.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
-| CNSW-NNSW | peak_demand | 910.0 | -930.0 | CNSW-NNSW | 910.0 | 930.0 | yes | 2917.328 | 3.137 | 3.137 |
-| CNSW-NNSW | summer_typical | 910.0 | -930.0 | CNSW-NNSW | 910.0 | 930.0 | yes | 2917.328 | 3.137 | 3.137 |
-| CNSW-NNSW | winter_reference | 910.0 | -1025.0 | CNSW-NNSW | 910.0 | 1025.0 | yes | 2917.328 | 2.846 | 2.846 |
-| SNSW-CNSW | peak_demand | 2700.0 | -2320.0 | SNSW-CNSW | 2700.0 | 2320.0 | yes | 5827.797 | 2.158 | 2.158 |
-| SNSW-CNSW | summer_typical | 2700.0 | -2320.0 | SNSW-CNSW | 2700.0 | 2320.0 | yes | 5827.797 | 2.158 | 2.158 |
-| SNSW-CNSW | winter_reference | 2950.0 | -2590.0 | SNSW-CNSW | 2950.0 | 2590.0 | yes | 5827.797 | 1.976 | 1.976 |
-| CSA-NSA | peak_demand | 1070.0 | -1150.0 | CSA-NSA | 1070.0 | 1150.0 | yes | 2857.884 | 2.485 | 2.485 |
-| CSA-NSA | summer_typical | 1070.0 | -1150.0 | CSA-NSA | 1070.0 | 1150.0 | yes | 2857.884 | 2.485 | 2.485 |
-| CSA-NSA | winter_reference | 1230.0 | -1200.0 | CSA-NSA | 1230.0 | 1200.0 | yes | 2857.884 | 2.323 | 2.323 |
-| SESA-CSA | peak_demand | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1572.979 | 1.991 | 1.991 |
-| SESA-CSA | summer_typical | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1572.979 | 1.991 | 1.991 |
-| SESA-CSA | winter_reference | 800.0 | -820.0 | SESA-CSA | 800.0 | 820.0 | yes | 1572.979 | 1.918 | 1.918 |
-| MEL-WNV | peak_demand | 3000.0 | -2300.0 | MEL-WNV | 3000.0 | 2300.0 | yes | 10385.03 | 3.462 | 3.462 |
-| MEL-WNV | summer_typical | 3000.0 | -2550.0 | MEL-WNV | 3000.0 | 2550.0 | yes | 10385.03 | 3.462 | 3.462 |
-| MEL-WNV | winter_reference | 3000.0 | -4880.0 | MEL-WNV | 3000.0 | 4880.0 | yes | 10385.03 | 2.128 | 2.128 |
-| SEV-MEL | peak_demand | 7100.0 | -7100.0 | SEV-MEL | 7100.0 | 7100.0 | yes | 15237.197 | 2.146 | 2.146 |
-| SEV-MEL | summer_typical | 7430.0 | -7430.0 | SEV-MEL | 7430.0 | 7430.0 | yes | 15237.197 | 2.051 | 2.051 |
-| SEV-MEL | winter_reference | 8170.0 | -8170.0 | SEV-MEL | 8170.0 | 8170.0 | yes | 15237.197 | 1.865 | 1.865 |
-| NSW1-QLD1 | peak_demand | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 1581.362 | 1.091 | 1.091 |
-| NSW1-QLD1 | summer_typical | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 1581.362 | 1.091 | 1.091 |
-| NSW1-QLD1 | winter_reference | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 1581.362 | 1.091 | 1.091 |
-| N-Q-MNSP1 | peak_demand | 0.0 | -130.0 | NNSW-SQ (Terranora) | 0.0 | 130.0 | yes | 1581.362 | 12.164 | 12.164 |
-| N-Q-MNSP1 | summer_typical | 50.0 | -150.0 | NNSW-SQ (Terranora) | 50.0 | 150.0 | yes | 1581.362 | 10.542 | 10.542 |
-| N-Q-MNSP1 | winter_reference | 50.0 | -200.0 | NNSW-SQ (Terranora) | 50.0 | 200.0 | yes | 1581.362 | 7.907 | 7.907 |
-| VIC1-NSW1 | peak_demand | 870.0 | -400.0 | WNV-SNSW | 870.0 | 400.0 | yes | 6310.208 | 7.253 | 7.253 |
-| VIC1-NSW1 | summer_typical | 1000.0 | -400.0 | WNV-SNSW | 1000.0 | 400.0 | yes | 6310.208 | 6.31 | 6.31 |
-| VIC1-NSW1 | winter_reference | 1000.0 | -400.0 | WNV-SNSW | 1000.0 | 400.0 | yes | 6310.208 | 6.31 | 6.31 |
-| V-SA | peak_demand | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
-| V-SA | summer_typical | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
-| V-SA | winter_reference | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
-| V-S-MNSP1 | peak_demand | 165.0 | -100.0 | WNV-CSA (Murraylink) | 165.0 | 100.0 | yes | 0.0 | 0.0 | 0.0 |
-| V-S-MNSP1 | summer_typical | 220.0 | -200.0 | WNV-CSA (Murraylink) | 220.0 | 200.0 | yes | 0.0 | 0.0 | 0.0 |
-| V-S-MNSP1 | winter_reference | 220.0 | -200.0 | WNV-CSA (Murraylink) | 220.0 | 200.0 | yes | 0.0 | 0.0 | 0.0 |
-| T-V-MNSP1 | peak_demand | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
-| T-V-MNSP1 | summer_typical | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
-| T-V-MNSP1 | winter_reference | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
-| EnergyConnect | peak_demand | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
-| EnergyConnect | summer_typical | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
-| EnergyConnect | winter_reference | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
-| CNSW-SNW | peak_demand | 7280.0 | -7030.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7030.0 | 7030.0 | no | 14245.979 | 1.957 | 2.026 |
-| CNSW-SNW | summer_typical | 7280.0 | -7030.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7030.0 | 7030.0 | no | 14245.979 | 1.957 | 2.026 |
-| CNSW-SNW | winter_reference | 7700.0 | -7450.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7450.0 | 7450.0 | no | 14245.979 | 1.85 | 1.912 |
-| Marinus | peak_demand | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
-| Marinus | summer_typical | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
-| Marinus | winter_reference | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
+| line | condition | system_source | system_rating_mva | system_forward | system_reverse | plexos_max_flow | plexos_min_flow | iasr_paths | iasr_forward | iasr_reverse | plexos_matches_iasr | rating_mva | rating_over_plexos_max | rating_over_iasr_max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CNSW-NNSW | peak_demand |  |  |  |  | 910.0 | -930.0 | CNSW-NNSW | 910.0 | 930.0 | yes | 2917.328 | 3.137 | 3.137 |
+| CNSW-NNSW | summer_typical | iasr | 930.0 | 910.0 | 930.0 | 910.0 | -930.0 | CNSW-NNSW | 910.0 | 930.0 | yes | 2917.328 | 3.137 | 3.137 |
+| CNSW-NNSW | winter_reference |  |  |  |  | 910.0 | -1025.0 | CNSW-NNSW | 910.0 | 1025.0 | yes | 2917.328 | 2.846 | 2.846 |
+| CNSW-SNW | peak_demand |  |  |  |  | 7280.0 | -7030.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7030.0 | 7030.0 | no | 14245.979 | 1.957 | 2.026 |
+| CNSW-SNW | summer_typical | iasr | 7030.0 | 7030.0 | 7030.0 | 7280.0 | -7030.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7030.0 | 7030.0 | no | 14245.979 | 1.957 | 2.026 |
+| CNSW-SNW | winter_reference |  |  |  |  | 7700.0 | -7450.0 | CNSW-SNW-NTH + CNSW-SNW-STH | 7450.0 | 7450.0 | no | 14245.979 | 1.85 | 1.912 |
+| CQ-GG | peak_demand |  |  |  |  | 700.0 | -750.0 | CQ-GG | 700.0 | 750.0 | yes | 4574.9 | 6.1 | 6.1 |
+| CQ-GG | summer_typical | iasr | 750.0 | 700.0 | 750.0 | 700.0 | -750.0 | CQ-GG | 700.0 | 750.0 | yes | 4574.9 | 6.1 | 6.1 |
+| CQ-GG | winter_reference |  |  |  |  | 1050.0 | -1100.0 | CQ-GG | 1050.0 | 1100.0 | yes | 4574.9 | 4.159 | 4.159 |
+| CQ-NQ | peak_demand |  |  |  |  | 1200.0 | -800.0 | CQ-NQ | 1200.0 | 800.0 | yes | 3860.429 | 3.217 | 3.217 |
+| CQ-NQ | summer_typical | iasr | 1200.0 | 1200.0 | 800.0 | 1200.0 | -800.0 | CQ-NQ | 1200.0 | 800.0 | yes | 3860.429 | 3.217 | 3.217 |
+| CQ-NQ | winter_reference |  |  |  |  | 1400.0 | -800.0 | CQ-NQ | 1400.0 | 800.0 | yes | 3860.429 | 2.757 | 2.757 |
+| CSA-NSA | peak_demand |  |  |  |  | 1070.0 | -1150.0 | CSA-NSA | 1070.0 | 1150.0 | yes | 2857.884 | 2.485 | 2.485 |
+| CSA-NSA | summer_typical | iasr | 1150.0 | 1070.0 | 1150.0 | 1070.0 | -1150.0 | CSA-NSA | 1070.0 | 1150.0 | yes | 2857.884 | 2.485 | 2.485 |
+| CSA-NSA | winter_reference |  |  |  |  | 1230.0 | -1200.0 | CSA-NSA | 1230.0 | 1200.0 | yes | 2857.884 | 2.323 | 2.323 |
+| EnergyConnect | peak_demand |  |  |  |  | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
+| EnergyConnect | summer_typical | iasr | 150.0 | 150.0 | 150.0 | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
+| EnergyConnect | winter_reference |  |  |  |  | 150.0 | -150.0 | SNSW-CSA | 150.0 | 150.0 | yes | 2629.253 | 17.528 | 17.528 |
+| MEL-WNV | peak_demand |  |  |  |  | 3000.0 | -2300.0 | MEL-WNV | 3000.0 | 2300.0 | yes | 10385.03 | 3.462 | 3.462 |
+| MEL-WNV | summer_typical | iasr | 3000.0 | 3000.0 | 2550.0 | 3000.0 | -2550.0 | MEL-WNV | 3000.0 | 2550.0 | yes | 10385.03 | 3.462 | 3.462 |
+| MEL-WNV | winter_reference |  |  |  |  | 3000.0 | -4880.0 | MEL-WNV | 3000.0 | 4880.0 | yes | 10385.03 | 2.128 | 2.128 |
+| Marinus | peak_demand |  |  |  |  | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
+| Marinus | summer_typical |  |  |  |  | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
+| Marinus | winter_reference |  |  |  |  | 0.0 | 0.0 |  |  |  | n/a | 0.0 |  |  |
+| N-Q-MNSP1 | peak_demand |  |  |  |  | 0.0 | -130.0 | NNSW-SQ (Terranora) | 0.0 | 130.0 | yes | 0.0 | 0.0 | 0.0 |
+| N-Q-MNSP1 | summer_typical | iasr | 150.0 | 50.0 | 150.0 | 50.0 | -150.0 | NNSW-SQ (Terranora) | 50.0 | 150.0 | yes | 0.0 | 0.0 | 0.0 |
+| N-Q-MNSP1 | winter_reference |  |  |  |  | 50.0 | -200.0 | NNSW-SQ (Terranora) | 50.0 | 200.0 | yes | 0.0 | 0.0 | 0.0 |
+| NSW1-QLD1 | peak_demand |  |  |  |  | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
+| NSW1-QLD1 | summer_typical | iasr | 1450.0 | 950.0 | 1450.0 | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
+| NSW1-QLD1 | winter_reference |  |  |  |  | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
+| SESA-CSA | peak_demand |  |  |  |  | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1572.979 | 1.991 | 1.991 |
+| SESA-CSA | summer_typical | iasr | 790.0 | 750.0 | 790.0 | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1572.979 | 1.991 | 1.991 |
+| SESA-CSA | winter_reference |  |  |  |  | 800.0 | -820.0 | SESA-CSA | 800.0 | 820.0 | yes | 1572.979 | 1.918 | 1.918 |
+| SEV-MEL | peak_demand |  |  |  |  | 7100.0 | -7100.0 | SEV-MEL | 7100.0 | 7100.0 | yes | 15237.197 | 2.146 | 2.146 |
+| SEV-MEL | summer_typical | iasr | 7430.0 | 7430.0 | 7430.0 | 7430.0 | -7430.0 | SEV-MEL | 7430.0 | 7430.0 | yes | 15237.197 | 2.051 | 2.051 |
+| SEV-MEL | winter_reference |  |  |  |  | 8170.0 | -8170.0 | SEV-MEL | 8170.0 | 8170.0 | yes | 15237.197 | 1.865 | 1.865 |
+| SNSW-CNSW | peak_demand |  |  |  |  | 2700.0 | -2320.0 | SNSW-CNSW | 2700.0 | 2320.0 | yes | 5827.797 | 2.158 | 2.158 |
+| SNSW-CNSW | summer_typical | iasr | 2700.0 | 2700.0 | 2320.0 | 2700.0 | -2320.0 | SNSW-CNSW | 2700.0 | 2320.0 | yes | 5827.797 | 2.158 | 2.158 |
+| SNSW-CNSW | winter_reference |  |  |  |  | 2950.0 | -2590.0 | SNSW-CNSW | 2950.0 | 2590.0 | yes | 5827.797 | 1.976 | 1.976 |
+| SQ-CQ | peak_demand |  |  |  |  | 415.0 | -2100.0 | SQ-CQ | 415.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
+| SQ-CQ | summer_typical | iasr | 2100.0 | 415.0 | 2100.0 | 415.0 | -2100.0 | SQ-CQ | 415.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
+| SQ-CQ | winter_reference |  |  |  |  | 850.0 | -2100.0 | SQ-CQ | 850.0 | 2100.0 | yes | 4580.616 | 2.181 | 2.181 |
+| T-V-MNSP1 | peak_demand |  |  |  |  | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
+| T-V-MNSP1 | summer_typical | iasr | 594.0 | 594.0 | 478.0 | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
+| T-V-MNSP1 | winter_reference |  |  |  |  | 594.0 | -478.0 | TAS-SEV | 594.0 | 478.0 | yes | 0.0 | 0.0 | 0.0 |
+| V-S-MNSP1 | peak_demand |  |  |  |  | 165.0 | -100.0 | WNV-CSA (Murraylink) | 165.0 | 100.0 | yes | 0.0 | 0.0 | 0.0 |
+| V-S-MNSP1 | summer_typical | iasr | 220.0 | 220.0 | 200.0 | 220.0 | -200.0 | WNV-CSA (Murraylink) | 220.0 | 200.0 | yes | 0.0 | 0.0 | 0.0 |
+| V-S-MNSP1 | winter_reference |  |  |  |  | 220.0 | -200.0 | WNV-CSA (Murraylink) | 220.0 | 200.0 | yes | 0.0 | 0.0 | 0.0 |
+| V-SA | peak_demand |  |  |  |  | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
+| V-SA | summer_typical | iasr | 650.0 | 650.0 | 650.0 | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
+| V-SA | winter_reference |  |  |  |  | 650.0 | -650.0 | WNV-SESA | 650.0 | 650.0 | yes | 1428.942 | 2.198 | 2.198 |
+| VIC1-NSW1 | peak_demand |  |  |  |  | 870.0 | -400.0 | WNV-SNSW | 870.0 | 400.0 | yes | 6310.208 | 7.253 | 7.253 |
+| VIC1-NSW1 | summer_typical | iasr | 1000.0 | 1000.0 | 400.0 | 1000.0 | -400.0 | WNV-SNSW | 1000.0 | 400.0 | yes | 6310.208 | 6.31 | 6.31 |
+| VIC1-NSW1 | winter_reference |  |  |  |  | 1000.0 | -400.0 | WNV-SNSW | 1000.0 | 400.0 | yes | 6310.208 | 6.31 | 6.31 |
 
 ## Node demand
 
@@ -168,28 +168,28 @@ Like-for-like columns first: `registered_matched_mw` sums `REGISTEREDCAPACITY` o
 
 ## Line losses
 
-`r_pu` is the reduced resistance of the ISP line on the system base of 100.0 MVA. The IASR loss equation is loss = a F + b F^2 (F and loss in MW); a lossy line of resistance r has loss r F^2 / S, so the resistance implied by the quadratic coefficient is `iasr_r_pu` = 100.0 b. `r_over_iasr_r` is `r_pu` over `iasr_r_pu`; `iasr_a` is the linear coefficient, for information. `iasr_nodes_agree` checks the ISP line's from and to node against the IASR table. The IASR equations of Terranora, Murraylink and Basslink are prose and have no coefficient. PLEXOS `Loss Incr`, `Loss Incr Back` and `Loss Base` are shown only where non-zero on some line.
+`r_pu` is the reduced resistance of the ISP line on the system base of 100.0 MVA. The IASR loss equation is loss = a F + b F^2 (F and loss in MW); a lossy line of resistance r has loss r F^2 / S, so the resistance implied by the quadratic coefficient is `iasr_r_pu` = 100.0 b. `r_pu` and `r_over_iasr_r` are the reduced resistance and its ratio to `iasr_r_pu`, for information; `loss_source` is `iasr` when the system's AC line takes `iasr_r_pu` (`losses = :iasr`) and `reduced` otherwise, `system_r_pu` its resistance and `system_over_iasr_r` the ratio. `iasr_a` is the linear coefficient, which an AC branch cannot represent; it is kept in the line's `ext`, for information. `iasr_nodes_agree` checks the ISP line's from and to node against the IASR table. The IASR equations of Terranora, Murraylink and Basslink are prose and have no coefficient. PLEXOS `Loss Incr`, `Loss Incr Back` and `Loss Base` are shown only where non-zero on some line.
 
-| isp_line | r_pu | iasr_path | iasr_nodes_agree | iasr_b | iasr_r_pu | r_over_iasr_r | iasr_a | Loss Incr | Loss Incr Back | Loss Base | Marginal Loss Factor |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CNSW-NNSW | 0.001712 | CNSW-NNSW | yes | 7.9e-5 | 0.007901 | 0.216656 | -0.0626 | 0.0 | 0.0 | 0.0 | 1.0 |
-| CNSW-SNW | 0.000177 | CNSW-SNW | yes | 1.4e-5 | 0.001433 | 0.123705 | -0.0695 | 0.0 | 0.0 | 0.0 | 1.0 |
-| CQ-GG | 0.000638 | CQ-GG | yes | 4.6e-5 | 0.004552 | 0.140152 | 0.0031 | 0.0 | 0.0 | 0.0 | 1.0 |
-| CQ-NQ | 0.001548 | CQ-NQ | yes | 6.1e-5 | 0.006089 | 0.254231 | 0.0298 | 0.0 | 0.0 | 0.0 | 1.0 |
-| CSA-NSA | 0.001379 | CSA-NSA | yes | 3.2e-5 | 0.003218 | 0.428444 | -0.0098 | 0.0 | 0.0 | 0.0 | 1.0 |
-| EnergyConnect | 0.004506 | SNSW-CSA | yes | 9.9e-5 | 0.00992 | 0.454204 | 0.0287 | 0.0 | 0.0 | 0.0 | 1.0 |
-| MEL-WNV | 0.000148 | MEL-WNV | yes | 8.0e-6 | 0.000813 | 0.181791 | -0.007 | 0.0 | 0.0 | 0.0 | 1.0 |
-| Marinus |  |  | n/a |  |  |  |  | 0.0 | 0.0 | 0.0 | 1.0 |
-| N-Q-MNSP1 | 0.000114 | NNSW-SQ (Terranora) | yes |  |  |  |  | -0.0013 | -0.0013 | 0.0 | 1.0 |
-| NSW1-QLD1 | 0.000114 | NNSW-SQ | yes | 4.8e-5 | 0.004812 | 0.023693 | 0.039 | 0.0 | 0.0 | 0.0 | 1.0 |
-| SESA-CSA | 0.00155 | SESA-CSA | yes | 0.000127 | 0.012719 | 0.121827 | 0.015 | 0.0 | 0.0 | 0.0 | 1.0 |
-| SEV-MEL | 0.000235 | SEV-MEL | yes | 3.0e-6 | 0.000306 | 0.767348 | 0.0076 | 0.0 | 0.0 | 0.0 | 1.0 |
-| SNSW-CNSW | 0.000478 | SNSW-CNSW | yes | 3.3e-5 | 0.003316 | 0.144062 | -0.0475 | 0.0 | 0.0 | 0.0 | 1.0 |
-| SQ-CQ | 0.00093 | SQ-CQ | yes | 4.5e-5 | 0.004476 | 0.207692 | -0.0441 | 0.0 | 0.0 | 0.0 | 1.0 |
-| T-V-MNSP1 |  | TAS-SEV | yes |  |  |  |  | -0.00392 | -0.00392 | 4.0 | 0.9852 |
-| V-S-MNSP1 |  | WNV-CSA (Murraylink) | yes |  |  |  |  | 0.0039 | 0.0039 | 0.0 | 1.0 |
-| V-SA | 0.002393 | WNV-SESA | yes | 3.9e-5 | 0.0039 | 0.613491 | 0.0232 | 0.0 | 0.0 | 0.0 | 1.0 |
-| VIC1-NSW1 | 1.5e-5 | WNV-SNSW | yes | 6.0e-5 | 0.005975 | 0.002555 | -0.1453 | 0.0 | 0.0 | 0.0 | 1.0 |
+| isp_line | r_pu | loss_source | system_r_pu | iasr_path | iasr_nodes_agree | iasr_b | iasr_r_pu | r_over_iasr_r | system_over_iasr_r | iasr_a | Loss Incr | Loss Incr Back | Loss Base | Marginal Loss Factor |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CNSW-NNSW | 0.001712 | iasr | 0.007901 | CNSW-NNSW | yes | 7.9e-5 | 0.007901 | 0.216656 | 1.0 | -0.0626 | 0.0 | 0.0 | 0.0 | 1.0 |
+| CNSW-SNW | 0.000177 | iasr | 0.001433 | CNSW-SNW | yes | 1.4e-5 | 0.001433 | 0.123705 | 1.0 | -0.0695 | 0.0 | 0.0 | 0.0 | 1.0 |
+| CQ-GG | 0.000638 | iasr | 0.004552 | CQ-GG | yes | 4.6e-5 | 0.004552 | 0.140152 | 1.0 | 0.0031 | 0.0 | 0.0 | 0.0 | 1.0 |
+| CQ-NQ | 0.001548 | iasr | 0.006089 | CQ-NQ | yes | 6.1e-5 | 0.006089 | 0.254231 | 1.0 | 0.0298 | 0.0 | 0.0 | 0.0 | 1.0 |
+| CSA-NSA | 0.001379 | iasr | 0.003218 | CSA-NSA | yes | 3.2e-5 | 0.003218 | 0.428444 | 1.0 | -0.0098 | 0.0 | 0.0 | 0.0 | 1.0 |
+| EnergyConnect | 0.004506 | iasr | 0.00992 | SNSW-CSA | yes | 9.9e-5 | 0.00992 | 0.454204 | 1.0 | 0.0287 | 0.0 | 0.0 | 0.0 | 1.0 |
+| MEL-WNV | 0.000148 | iasr | 0.000813 | MEL-WNV | yes | 8.0e-6 | 0.000813 | 0.181791 | 1.0 | -0.007 | 0.0 | 0.0 | 0.0 | 1.0 |
+| Marinus |  |  |  |  | n/a |  |  |  |  |  | 0.0 | 0.0 | 0.0 | 1.0 |
+| N-Q-MNSP1 |  |  |  | NNSW-SQ (Terranora) | yes |  |  |  |  |  | -0.0013 | -0.0013 | 0.0 | 1.0 |
+| NSW1-QLD1 | 0.002223 | iasr | 0.004812 | NNSW-SQ | yes | 4.8e-5 | 0.004812 | 0.46182 | 1.0 | 0.039 | 0.0 | 0.0 | 0.0 | 1.0 |
+| SESA-CSA | 0.00155 | iasr | 0.012719 | SESA-CSA | yes | 0.000127 | 0.012719 | 0.121827 | 1.0 | 0.015 | 0.0 | 0.0 | 0.0 | 1.0 |
+| SEV-MEL | 0.000235 | iasr | 0.000306 | SEV-MEL | yes | 3.0e-6 | 0.000306 | 0.767348 | 1.0 | 0.0076 | 0.0 | 0.0 | 0.0 | 1.0 |
+| SNSW-CNSW | 0.000478 | iasr | 0.003316 | SNSW-CNSW | yes | 3.3e-5 | 0.003316 | 0.144062 | 1.0 | -0.0475 | 0.0 | 0.0 | 0.0 | 1.0 |
+| SQ-CQ | 0.00093 | iasr | 0.004476 | SQ-CQ | yes | 4.5e-5 | 0.004476 | 0.207692 | 1.0 | -0.0441 | 0.0 | 0.0 | 0.0 | 1.0 |
+| T-V-MNSP1 |  |  |  | TAS-SEV | yes |  |  |  |  |  | -0.00392 | -0.00392 | 4.0 | 0.9852 |
+| V-S-MNSP1 |  |  |  | WNV-CSA (Murraylink) | yes |  |  |  |  |  | 0.0039 | 0.0039 | 0.0 | 1.0 |
+| V-SA | 0.002393 | iasr | 0.0039 | WNV-SESA | yes | 3.9e-5 | 0.0039 | 0.613491 | 1.0 | 0.0232 | 0.0 | 0.0 | 0.0 | 1.0 |
+| VIC1-NSW1 | 1.5e-5 | iasr | 0.005975 | WNV-SNSW | yes | 6.0e-5 | 0.005975 | 0.002555 | 1.0 | -0.1453 | 0.0 | 0.0 | 0.0 | 1.0 |
 
 ## IASR reference nodes
 

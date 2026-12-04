@@ -16,7 +16,7 @@ export isp_cache_path, isp_scenario_schema
 export grid_cache_path, grid_snapshots
 # Shared with AustralianElectricityMarketsData and AustralianElectricityMarkets.
 public DataSource, get_filesystem, islocal, parse_hive_root, local_tmp_dir, new_duckdb_connection, cached_months,
-    TABLE_SPECS, GRID_TABLES, grid_root
+    TABLE_SPECS, GRID_TABLES, grid_root, ISP_IASR_SCHEMA, ISP_IASR_TABLES
 
 "The Hive partition column of every cached table: the first day of the NEMWEB archive month."
 const ARCHIVE_MONTH_PARTITION = "archive_month"

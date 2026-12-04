@@ -69,16 +69,21 @@ end
 # Default location of the manual substation -> ISP node assignments, in the package root.
 const DEFAULT_ISP_NODE_OVERRIDES = joinpath(dirname(@__DIR__), "data", "grid", "isp_node_overrides.csv")
 
+# Default location of the cut-set substations of the ISP lines that share a node pair, in the package root.
+const DEFAULT_ISP_LINE_CUTSETS = joinpath(dirname(@__DIR__), "data", "grid", "isp_line_cutsets.csv")
+
 """
     ISPSubregionalConfiguration(; snapshot = nothing, scenario = :step_change, security_factor = 0.7,
         overrides = DEFAULT_UNIT_BUS_OVERRIDES, node_overrides = DEFAULT_ISP_NODE_OVERRIDES,
-        connection_points = DEFAULT_CONNECTION_POINTS)
+        line_cutsets = DEFAULT_ISP_LINE_CUTSETS, connection_points = DEFAULT_CONNECTION_POINTS, line_limits = :iasr, condition = :summer_typical,
+        losses = :iasr)
 
 Configures an energy-only system on the sub-regional topology of the ISP PLEXOS model: one `ACBus` per ISP
 node and one `Line` per ISP line, whose reactance is the parallel equivalent of the nodal branches of the
 grid cache that cross between its two nodes. Units are placed on nodes through [`unit_bus_map`](@ref) and
-[`isp_node_bus_map`](@ref). Flow limits of the lines are a placeholder rating that the Portfolio package
-overlays. Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
+[`isp_node_bus_map`](@ref). By default the flow limits of the lines are the IASR transfer capability of one
+system condition and their resistance reproduces the IASR quadratic loss term, both read from the IASR tables
+of the ISP cache (see [`nem_system`](@ref AustralianElectricityMarkets.nem_system)). Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
 
 # Fields
 - `snapshot::Union{Nothing, Date}`: grid cache snapshot; the latest one when `nothing`.
@@ -87,7 +92,16 @@ overlays. Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.
 - `overrides::String`: path of the `DUID,bus_name,note` CSV of [`unit_bus_map`](@ref).
 - `node_overrides::String`: path of the `substation_id,isp_node,note` CSV that assigns the buses of a
   substation to an ISP node regardless of the seeds.
+- `line_cutsets::String`: path of the `isp_line,substation_id,note` CSV that lists the cut-set substations of ISP
+  lines sharing a node pair, so that each crossing nodal branch is assigned to one of them.
 - `connection_points::String`: path of the connection point CSV of [`unit_bus_map`](@ref).
+- `line_limits::Symbol`: `:iasr` rates each line at the larger of the IASR forward and reverse transfer
+  capability of its flow path(s) and limits DC links to them; `:thermal` rates it at `security_factor` times
+  the summed nodal ratings.
+- `condition::Symbol`: system condition of the IASR limits, `:peak_demand`, `:summer_typical` or
+  `:winter_reference`; one static condition applies to the whole horizon.
+- `losses::Symbol`: `:iasr` sets the resistance of each AC line to the quadratic coefficient of its IASR loss
+  equation times the system base power; `:reduced` keeps the parallel equivalent of the nodal resistances.
 
 # Example
 ```julia
@@ -100,5 +114,9 @@ Base.@kwdef struct ISPSubregionalConfiguration <: NetworkConfiguration
     security_factor::Float64 = 0.7
     overrides::String = DEFAULT_UNIT_BUS_OVERRIDES
     node_overrides::String = DEFAULT_ISP_NODE_OVERRIDES
+    line_cutsets::String = DEFAULT_ISP_LINE_CUTSETS
     connection_points::String = DEFAULT_CONNECTION_POINTS
+    line_limits::Symbol = :iasr
+    condition::Symbol = :summer_typical
+    losses::Symbol = :iasr
 end

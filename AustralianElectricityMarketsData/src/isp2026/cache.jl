@@ -1,7 +1,7 @@
 # ── ISP cache database ───────────────────────────────────────────────────────
 
 const _ISP_CACHE_LAYOUT = 2
-const _ISP_RESERVED_SCHEMAS = ("cache_meta", "traces", "main", "information_schema", "pg_catalog")
+const _ISP_RESERVED_SCHEMAS = ("cache_meta", "traces", "iasr", "main", "information_schema", "pg_catalog")
 const _ISP_STALE_BUILD_SECONDS = 3600
 
 """

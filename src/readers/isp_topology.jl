@@ -95,3 +95,89 @@ function read_isp_unit_nodes(db::AEMDB; scenario::Symbol = :step_change)::DataFr
     end
     return reduce(vcat, parts)
 end
+
+# Runs `sql` on the IASR schema of the ISP cache, opened read-only; `missing` when the cache has no such schema.
+function _iasr_query(db::AEMDB, sql::AbstractString)::Union{DataFrame, Missing}
+    schema = AustralianElectricityMarketsCache.ISP_IASR_SCHEMA
+    path = isp_cache_path(db.config)
+    isfile(path) || throw(ArgumentError("no ISP cache database at $path; build it with the ISP cache build of AustralianElectricityMarketsData."))
+    conn = DuckDB.DB(path; readonly = true)
+    try
+        found = DataFrame(DuckDB.execute(conn, "SELECT count(*) AS n FROM information_schema.schemata WHERE schema_name = '$schema'"))
+        only(found.n) == 0 && return missing
+        return DataFrame(DuckDB.execute(conn, sql))
+    finally
+        DuckDB.close(conn)
+    end
+end
+
+"""
+    read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
+
+Reads the IASR flow path transfer capability of each PLEXOS line of the ISP model from the `iasr` schema of the ISP
+cache, joined through `iasr.line_flow_paths`. A line that maps to several flow paths (CNSW-SNW) takes the sum of
+their limits, and a limit that is missing for any of them is missing. A line with no IASR flow path (Marinus) has no
+row. The schema is loaded by `populate_iasr` of AustralianElectricityMarketsData.
+
+# Arguments
+- `db::AEMDB`: an `AEMDB` connection; the ISP cache is looked up under its `hive_location`.
+
+# Returns
+`missing` when the cache has no `iasr` schema, else a `DataFrame` with `line`, `condition` (`"peak_demand"`,
+`"summer_typical"` or `"winter_reference"`), `forward_mw` and `reverse_mw` (flow in the direction of the IASR flow
+path, `missing` when the workbook gives none) and `flow_paths` (the IASR paths, joined by `" + "`), ordered by
+line and condition.
+"""
+function read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
+    raw = _iasr_query(
+        db, """
+        SELECT m.plexos_line AS line, t.flow_path, t.condition, t.direction, t.limit_mw
+        FROM iasr.line_flow_paths m JOIN iasr.transfer_capability t ON t.flow_path = m.flow_path
+        ORDER BY m.plexos_line, t.condition, t.flow_path, t.direction
+        """
+    )
+    ismissing(raw) && return missing
+    total(x) = any(ismissing, x) ? missing : sum(x)
+    out = @chain raw begin
+        groupby([:line, :condition])
+        combine(
+            :flow_path => (p -> join(unique(String.(p)), " + ")) => :flow_paths,
+            [:direction, :limit_mw] => ((d, l) -> total(l[d .== "forward"])) => :forward_mw,
+            [:direction, :limit_mw] => ((d, l) -> total(l[d .== "reverse"])) => :reverse_mw,
+        )
+        select(:line, :condition, :forward_mw, :reverse_mw, :flow_paths)
+        sort([:line, :condition])
+    end
+    return out
+end
+
+"""
+    read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
+
+Reads the IASR loss equation `loss = a F + b F^2 + c` (MW, `F` the flow in MW) of each PLEXOS line of the ISP model
+from the `iasr` schema of the ISP cache, joined through `iasr.line_flow_paths`. A line with one flow path takes the
+loss equation of that path; a line with several (CNSW-SNW) takes the path whose name equals the line name, if any.
+The coefficients are `missing` where the line has no such loss equation or where the IASR gives the equation as
+prose (Basslink, Murraylink, Terranora).
+
+# Arguments
+- `db::AEMDB`: an `AEMDB` connection; the ISP cache is looked up under its `hive_location`.
+
+# Returns
+`missing` when the cache has no `iasr` schema, else a `DataFrame` with `line`, `flow_path` (the path whose equation
+applies, `missing` if none), `linear_coefficient`, `quadratic_coefficient` and `constant`, one row per line that
+maps to a flow path, ordered by line.
+"""
+function read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
+    out = _iasr_query(
+        db, """
+        WITH mapped AS (
+            SELECT plexos_line AS line, count(*) AS n_paths, min(flow_path) AS path FROM iasr.line_flow_paths GROUP BY plexos_line
+        ), keyed AS (SELECT line, CASE WHEN n_paths = 1 THEN path ELSE line END AS key FROM mapped)
+        SELECT k.line, e.flow_path, e.linear_coefficient, e.quadratic_coefficient, e.constant
+        FROM keyed k LEFT JOIN iasr.loss_equations e ON e.flow_path = k.key
+        ORDER BY k.line
+        """
+    )
+    return out
+end

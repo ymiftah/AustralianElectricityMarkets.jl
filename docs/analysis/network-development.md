@@ -33,7 +33,7 @@ flowchart LR
 | `RegionalNetworkConfiguration` (v0.2) | 2 per region | placeholder lines, `AreaInterchange` | energy-only regional dispatch |
 | `NEMDEConfiguration` (v0.2) | regional | interconnectors with NEMDE loss models | NEMDE replica |
 | `NodalNetworkConfiguration` | one per substation and voltage | lines, transformers, 3 HVDC links | DC nodal dispatch, congestion studies |
-| `ISPSubregionalConfiguration` | 15 ISP nodes | 18 ISP lines, reactance reduced from the nodal grid | ISP capacity expansion (Portfolio) |
+| `ISPSubregionalConfiguration` | 15 ISP nodes | 18 ISP lines, reactance reduced from the nodal grid, IASR limits and losses | ISP capacity expansion (Portfolio) |
 
 ## Timeline
 
@@ -77,7 +77,9 @@ flowchart LR
   `isp.duckdb` (`cache.jl`).
 - `AustralianElectricityMarketsPortfolio` resolves PLEXOS properties with date, band, tag and timeslice
   precedence (`isp_properties.jl`). It has its own manifest because PSIP needs HTTP 1.x.
-- AEM reads only the ISP topology (`src/readers/isp_topology.jl`); flow limits and losses stay with Portfolio.
+- AEM reads the ISP topology and the IASR line limits and losses `populate_iasr` stores in the cache
+  (`src/readers/isp_topology.jl`): the ISP sub-regional lines are rated at the IASR transfer limits and take their
+  resistance from the IASR quadratic loss term, not from the nodal grid. PLEXOS property resolution stays with Portfolio.
 
 ## Step 2: choosing the data sources
 
@@ -267,6 +269,7 @@ flowchart LR
     RD --> NM["isp_node_bus_map<br/>seed buses by ISP unit memberships,<br/>propagate by reactance distance"]
     ISPDB[("isp.duckdb")] --> NM
     NM --> LE["isp_line_equivalents<br/>parallel x and r of crossing branches,<br/>summed ratings"]
+    ISPDB -. "IASR limits and losses" .-> NS2
     LE --> NS2["nem_system(db, ISPSubregionalConfiguration(); date_range)"]
     NS2 --> S2["System: 15 ACBus, 18 Line,<br/>units on their ISP node"]
     S2 --> PF["Portfolio: ISP flow limits, losses,<br/>augmentation options"]

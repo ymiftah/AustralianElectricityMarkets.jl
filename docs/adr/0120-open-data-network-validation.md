@@ -713,6 +713,44 @@ substations and 13 disconnected 66 kV islands):
   IASR equation covers losses between sub-regional reference nodes, including the intra-node network the reduction
   drops, so the losses of a sub-regional model also come from IASR, not from the reduced r.
 
+Decision from these results: `ISPSubregionalConfiguration` takes line limits and losses from the IASR by default
+(`line_limits = :iasr`, `losses = :iasr`, `condition = :summer_typical`; the former values stay behind `:thermal` and
+`:reduced`):
+
+- `populate_iasr` stores the IASR tables and the PLEXOS line to flow path map (`iasr.line_flow_paths`, a constant in
+  AEMData) in the ISP cache, so AEM reads them with the other ISP tables and hard-codes no map. CNSW-SNW takes the
+  sum of its northern and southern limits and the loss equation of the path of its own name.
+- An AC `Line` is rated at the larger of the IASR forward and reverse limit, with no security factor, since the IASR
+  limits are already stability and N-1 limits. A `Line` has one rating. `MonitoredLine.flow_limits` has two, but the
+  pinned PowerSimulations collapses them to their minimum (`get_min_max_limits`, with a warning when they differ)
+  and the nodal template sets no model for `MonitoredLine`, so it would not help. The directional limits are kept in
+  the line's `ext` instead, and the direction with the lower limit is not enforced. Asymmetry is large on some lines
+  (SQ-CQ 415 forward and 2100 reverse, VIC1-NSW1 1000 and 400).
+- The resistance of an AC line is `b` times the system base power, so its quadratic loss equals the IASR term
+  `b F^2`. The reactance stays the reduced one: the IASR has none. The linear term `a` (negative on most paths,
+  since the equation is referenced to a sub-regional reference node) has no place in a branch and is kept in `ext`.
+- DC links take the IASR forward limit for from-to flow and the reverse limit for to-from flow as active power
+  limits. Their loss stays zero: the IASR equations of Basslink, Murraylink and Terranora are prose, and the PLEXOS
+  `Loss Incr` and `Loss Base` of the MNSP lines are not read by AEM.
+- One static condition applies to the whole horizon; time-varying conditions are not represented.
+- Parallel ISP lines on one node pair no longer share every crossing branch (QNI and Terranora had the same six
+  branches, so Terranora's 50 MW forward limit bound QNI in parallel). `data/grid/isp_line_cutsets.csv` lists the
+  cut-set substations of each such line (NNSW-SQ: Dumaresq and Bulli Creek for NSW1-QLD1; Terranora, Mudgeeraba and
+  the Terranora 66 kV islands for N-Q-MNSP1), and a branch goes to the line whose cut-set holds one of its end
+  substations. Two 66 kV NSW-QLD ties match no cut-set and go to the AC line (below). The
+  only other parallel pair, TAS-SEV (Basslink and Marinus), has no AC branch.
+- An ISP line named like a NEMWEB MNSP interconnector (`ICTYPE = MNSP` or a link in `MNSP_INTERCONNECTOR`, which
+  still lists Directlink and Murraylink) is a controllable `TwoTerminalGenericHVDCLine` with its IASR limits, whether
+  or not a nodal DC link joins it, as in NEMDE (Directlink controls the Terranora flow) and the ISP PLEXOS transport
+  model. As an AC branch beside QNI at the Terranora reactance it would carry nearly all the DC flow of the pair and
+  its 50 MW limit would bind QNI. The AC branches its cut-set claims carry the MNSP's flow, are absorbed by the
+  line and enter no AC equivalent; a branch that matches no cut-set never goes to an MNSP line (the two 66 kV
+  NSW-QLD ties go to NSW1-QLD1). The HVDC line follows the direction of the ISP line, so the IASR forward limit
+  applies to its from-to flow whichever way the nodal DC link is drawn. DC losses stay zero.
+- A nodal DC link joins the ISP line named like its interconnector id, so Basslink is T-V-MNSP1 and Murraylink
+  V-S-MNSP1. Directlink has both ends in NNSW and is internal to the node. Marinus has neither a branch nor a
+  DC link and is not built.
+
 The root test group `grid_isp` runs the script on the mock hive without a workbook.
 
 ## Next
