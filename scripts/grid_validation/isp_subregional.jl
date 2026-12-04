@@ -4,16 +4,19 @@
 # `ISPSubregionalConfiguration` labels every grid bus with an ISP node and reduces the nodal branches that cross
 # each ISP line to one equivalent. This script reads the same ISP cache (`populate_isp(config, source_dir)` builds
 # it) and checks, with no fitting: the structure of the reduction, the line ratings against PLEXOS `Max Flow` and
-# `Min Flow`, the node demand shares against the node `Load`, the node capacities against ISP generators and
-# batteries, the line loss coefficients beside the reduced resistances, and the bus labelling of units held out
-# of the seeds. `hive` defaults to `AEM_HIVE` or `~/.nemdb_cache`, `report` to
-# `docs/analysis/grid-validation/isp-subregional.md` and `date` to 2025-01-15; further `key=path` arguments
-# (`overrides`, `node_overrides`, `connection_points`) replace the shipped CSVs, for a test grid.
+# `Min Flow` and the IASR flow path transfer capability, the node capacities against ISP generators and batteries,
+# the IASR loss equations beside the reduced resistances, the IASR sub-regional reference nodes against the bus
+# labelling, and the bus labelling of units held out of the seeds. `hive` defaults to `AEM_HIVE` or
+# `~/.nemdb_cache`, `report` to `docs/analysis/grid-validation/isp-subregional.md` and `date` to 2025-01-15; further
+# `key=path` arguments replace the shipped CSVs for a test grid (`overrides`, `node_overrides`, `connection_points`)
+# or set the IASR workbook (`iasr`, default `<hive>/ISP/2026/archives/2026-isp-inputs-and-assumptions-workbook.xlsm`;
+# the IASR sections are skipped when it is absent).
 module ISPSubregionalValidation
 
     include(joinpath(@__DIR__, "common.jl"))
     using .GridValidation
     using AustralianElectricityMarkets
+    using AustralianElectricityMarketsData: read_iasr_flow_paths, read_iasr_loss_equations, read_iasr_reference_nodes, read_iasr_transfer_capability
     using Chain
     using DataFrames
     using Dates
@@ -26,7 +29,32 @@ module ISPSubregionalValidation
     const HORIZON = Date(2026, 7, 1)
     const HELD_OUT_SHARE = 0.2
     const HELD_OUT_SEED = 2026
-    const LINE_PROPERTIES = ["Max Flow", "Min Flow", "Loss Incr", "Loss Incr Back", "Loss Base", "Marginal Loss Factor"]
+    const LINE_PROPERTIES = ["Loss Incr", "Loss Incr Back", "Loss Base", "Marginal Loss Factor"]
+    const IASR_FILE = joinpath("ISP", "2026", "archives", "2026-isp-inputs-and-assumptions-workbook.xlsm")
+    # The PLEXOS line `Max Flow` and `Min Flow` rows are tagged to a timeslice named `<region> <suffix>`.
+    const CONDITION_OF_SUFFIX = ["Hot Day" => "peak_demand", "Typical Summer" => "summer_typical", "Winter" => "winter_reference"]
+    # PLEXOS line => IASR flow paths of the transfer capability table (limits are summed when there are several) and
+    # the flow path of the loss table. Marinus is a future project, absent from the existing flow paths.
+    const IASR_LINE_MAP = [
+        (line = "CQ-NQ", paths = ["CQ-NQ"], loss = "CQ-NQ"),
+        (line = "CQ-GG", paths = ["CQ-GG"], loss = "CQ-GG"),
+        (line = "SQ-CQ", paths = ["SQ-CQ"], loss = "SQ-CQ"),
+        (line = "CNSW-NNSW", paths = ["CNSW-NNSW"], loss = "CNSW-NNSW"),
+        (line = "SNSW-CNSW", paths = ["SNSW-CNSW"], loss = "SNSW-CNSW"),
+        (line = "CSA-NSA", paths = ["CSA-NSA"], loss = "CSA-NSA"),
+        (line = "SESA-CSA", paths = ["SESA-CSA"], loss = "SESA-CSA"),
+        (line = "MEL-WNV", paths = ["MEL-WNV"], loss = "MEL-WNV"),
+        (line = "SEV-MEL", paths = ["SEV-MEL"], loss = "SEV-MEL"),
+        (line = "NSW1-QLD1", paths = ["NNSW-SQ"], loss = "NNSW-SQ"),
+        (line = "N-Q-MNSP1", paths = ["NNSW-SQ (Terranora)"], loss = "NNSW-SQ (Terranora)"),
+        (line = "VIC1-NSW1", paths = ["WNV-SNSW"], loss = "WNV-SNSW"),
+        (line = "V-SA", paths = ["WNV-SESA"], loss = "WNV-SESA"),
+        (line = "V-S-MNSP1", paths = ["WNV-CSA (Murraylink)"], loss = "WNV-CSA (Murraylink)"),
+        (line = "T-V-MNSP1", paths = ["TAS-SEV"], loss = "TAS-SEV"),
+        (line = "EnergyConnect", paths = ["SNSW-CSA"], loss = "SNSW-CSA"),
+        (line = "CNSW-SNW", paths = ["CNSW-SNW-NTH", "CNSW-SNW-STH"], loss = "CNSW-SNW"),
+        (line = "Marinus", paths = String[], loss = ""),
+    ]
 
     # ---------------------------------------------------------------------------------------------------------------
     # PLEXOS property resolution over the raw cache tables.
@@ -120,12 +148,12 @@ module ISPSubregionalValidation
         plexos_properties(path, schema, class, names, at; band = 1) -> DataFrame
 
     Resolve the numeric properties `names` of every object of PLEXOS class `class` at date `at` from the
-    scenario `schema` of the ISP cache at `path`. The rule follows the Portfolio package's `resolve_property`:
-    properties are those of the object's membership in the System collection; a record applies when its band is
-    `band`, its date window holds at `at` and it is untagged or tagged to a timeslice active in the month of `at`;
-    a timeslice-tagged record beats an untagged one, then the latest `date_from` wins, then the smallest data id;
-    with no applicable record the property default is used. Values tagged to a Data File or Variable (traces) are
-    not read: their `source` is `trace`.
+    scenario `schema` of the ISP cache at `path`. Properties are those of the object's membership in the System
+    collection; a record applies when its band is `band` (a record without a band row is band 1), its date window
+    holds at `at` and it is untagged or tagged to a timeslice active in the month of `at`; a timeslice-tagged record
+    beats an untagged one, then the latest `date_from` wins, then the smallest data id; with no applicable record the
+    property default is used. Values tagged to a Data File or Variable (traces) are not read: their `source` is
+    `trace`. Line `Max Flow` and `Min Flow` are not resolved here: see [`plexos_line_limits`](@ref).
 
     The result has one row per object and name: `object`, `property`, `value`, `source` (`record`, `default (...)` or
     `trace`) and `n_records`, the number of rows the object holds for the property.
@@ -181,6 +209,57 @@ module ISPSubregionalValidation
             push!(rows, (; object = String(object), property = name, resolved...))
         end
         return DataFrame(rows)
+    end
+
+    """
+        plexos_line_limits(path, schema, at) -> DataFrame
+
+    The `Max Flow` and `Min Flow` of every PLEXOS line in force at date `at`, per system condition. Each row of these
+    properties is tagged to a timeslice object named `<region> Hot Day`, `<region> Typical Summer` or
+    `<region> Winter`, which gives the condition (`peak_demand`, `summer_typical`, `winter_reference`). Per line,
+    property and condition the rows with no `date_from` or one not after `at` (and no `date_to` before it) apply, and
+    the latest `date_from` wins, an undated row being the earliest. Columns: `line`, `condition`, `max_flow`,
+    `min_flow` (MW, `missing` when no row applies).
+    """
+    function plexos_line_limits(path::AbstractString, schema::AbstractString, at::Date)::DataFrame
+        rows = _isp_sql(
+            path, schema, """
+            SELECT o.name AS line, p.name AS property, TRY_CAST(d.value AS DOUBLE) AS value, tob.name AS timeslice,
+                   CAST(df.date AS TIMESTAMP) AS date_from, CAST(dt.date AS TIMESTAMP) AS date_to
+            FROM {schema}.t_data d
+            JOIN {schema}.t_membership m ON m.membership_id = d.membership_id
+            JOIN {schema}.t_collection col ON col.collection_id = m.collection_id
+            JOIN {schema}.t_class pc ON pc.class_id = col.parent_class_id
+            JOIN {schema}.t_class cc ON cc.class_id = m.child_class_id
+            JOIN {schema}.t_property p ON p.property_id = d.property_id
+            JOIN {schema}.t_object o ON o.object_id = m.child_object_id
+            JOIN {schema}.t_tag tg ON tg.data_id = d.data_id
+            JOIN {schema}.t_object tob ON tob.object_id = tg.object_id
+            JOIN {schema}.t_class tc ON tc.class_id = tob.class_id AND tc.name = 'Timeslice'
+            LEFT JOIN {schema}.t_date_from df ON df.data_id = d.data_id
+            LEFT JOIN {schema}.t_date_to dt ON dt.data_id = d.data_id
+            WHERE pc.name = 'System' AND cc.name = 'Line' AND p.name IN ('Max Flow', 'Min Flow')"""
+        )
+        stamp = DateTime(at)
+        condition_of(name) = something(findfirst(p -> endswith(name, first(p)), CONDITION_OF_SUFFIX), 0)
+        found = Dict{Tuple{String, String, String}, Tuple{DateTime, Float64}}()
+        for r in eachrow(rows)
+            ismissing(r.value) && continue
+            k = condition_of(r.timeslice)
+            k == 0 && continue
+            (!ismissing(r.date_from) && r.date_from > stamp) && continue
+            (!ismissing(r.date_to) && r.date_to < stamp) && continue
+            key = (String(r.line), String(r.property), last(CONDITION_OF_SUFFIX[k]))
+            rank = ismissing(r.date_from) ? DateTime(0) : DateTime(r.date_from)
+            haskey(found, key) && first(found[key]) >= rank && continue
+            found[key] = (rank, r.value)
+        end
+        out = DataFrame(line = String[], condition = String[], max_flow = Union{Float64, Missing}[], min_flow = Union{Float64, Missing}[])
+        for line in sort(unique(String(r.line) for r in eachrow(rows))), (_, condition) in CONDITION_OF_SUFFIX
+            get_value(p) = haskey(found, (line, p, condition)) ? last(found[(line, p, condition)]) : missing
+            push!(out, (line, condition, get_value("Max Flow"), get_value("Min Flow")))
+        end
+        return out
     end
 
     # One column per property of `plexos_properties`, values and sources.
@@ -262,8 +341,8 @@ module ISPSubregionalValidation
         return (; lines, unmatched, per_node)
     end
 
-    # Per node: region share of demand from LOAD_PARTICIPATION against the PLEXOS Load.
-    function demand_table(db, t, load::DataFrame, snapshot)
+    # Per node: the region share of demand that the nodal LOAD_PARTICIPATION weights give.
+    function demand_table(db, t, snapshot)
         participation = leftjoin(t.buses, read_load_participation(db; snapshot); on = [:bus_id, :region], makeunique = true)
         dropmissing!(participation, :weight)
         participation.node = [t.node_of[n] for n in participation.bus_name]
@@ -271,25 +350,11 @@ module ISPSubregionalValidation
         out = leftjoin(select(t.nodes, :node, :region), model; on = :node)
         out.model_share = coalesce.(out.model_share, 0.0)
         out.region = [ismissing(r) ? "" : AEM._isp_region_id(r) for r in out.region]
-        out = leftjoin(out, rename(select(load, :object, :value, :source), :object => :node, :value => :plexos_load, :source => :load_source); on = :node)
-        out.plexos_share = Vector{Union{Missing, Float64}}(missing, nrow(out))
-        out.status = fill("", nrow(out))
         for g in groupby(out, :region)
-            total_model = sum(g.model_share)
-            resolved = all(!ismissing, g.plexos_load) && all(==("record"), g.load_source)
-            # Per-node status first; the region is compared only when every node has a numeric Load.
-            if resolved && sum(g.plexos_load) > 0
-                g.plexos_share .= g.plexos_load ./ sum(g.plexos_load)
-                g.status .= "compared"
-            else
-                for i in 1:nrow(g)
-                    g.status[i] = g.load_source[i] == "trace" ? "Load is a trace: not compared" : ismissing(g.plexos_load[i]) ? "no Load: not compared" : "region has unresolved nodes: not compared"
-                end
-            end
-            g.model_share .= total_model > 0 ? g.model_share ./ total_model : g.model_share
+            total = sum(g.model_share)
+            g.model_share .= total > 0 ? g.model_share ./ total : g.model_share
         end
-        out.difference = [ismissing(p) ? missing : m - p for (m, p) in zip(out.model_share, out.plexos_share)]
-        return select(sort(out, :node), :node, :region, :model_share, :plexos_load, :plexos_share, :difference, :status)
+        return select(sort(out, :node), :node, :region, :model_share)
     end
 
     # Registered MW of units placed on each node against the summed ISP capacity of existing generators and batteries.
@@ -308,7 +373,6 @@ module ISPSubregionalValidation
                 push!(capacity, (r.object, class, unit_nodes[(r.object, class)], r.value * n))
             end
         end
-        plexos = combine(groupby(capacity, :node), :mw => sum => :plexos_mw, nrow => :plexos_objects)
         isp_duids = Set(lowercase.(t.unit_nodes.unit))
         bus_node = t.node_of
         mw = Dict(String(d) => _capacity(u) for (d, u) in zip(units.DUID, eachrow(units)))
@@ -320,17 +384,30 @@ module ISPSubregionalValidation
         placed.generator = [get(Dict(String(d) => String(coalesce(k, "")) for (d, k) in zip(units.DUID, units.DISPATCHTYPE)), d, "") == "GENERATOR" for d in placed.duid]
         placed.matches_isp = [lowercase(d) in isp_duids for d in placed.duid]
         placed = placed[placed.generator .& (placed.node .!= ""), :]
+        # DG_ and RT_ units are synthetic placeholders without an ISP counterpart.
+        placed.synthetic = startswith.(placed.duid, "DG_") .| startswith.(placed.duid, "RT_")
         registered = combine(
-            groupby(placed, :node), :mw => sum => :registered_mw, nrow => :units,
-            [:mw, :matches_isp] => ((m, k) -> sum(m[k])) => :registered_matched_mw,
+            groupby(placed, :node), nrow => :units,
+            [:mw, :synthetic] => ((m, k) -> sum(m[.!k])) => :registered_mw,
+            [:mw, :synthetic] => ((m, k) -> sum(m[k])) => :synthetic_mw,
+            [:mw, :matches_isp, :synthetic] => ((m, k, y) -> sum(m[k .& .!y])) => :registered_matched_mw,
+        )
+        placed_names = Set(lowercase.(placed.duid[.!placed.synthetic]))
+        capacity.matched = [lowercase(u) in placed_names for u in capacity.unit]
+        plexos = combine(
+            groupby(capacity, :node), :mw => sum => :plexos_mw, nrow => :plexos_objects,
+            [:mw, :matched] => ((m, k) -> sum(m[k])) => :plexos_matched_mw,
         )
         out = leftjoin(select(t.nodes, :node), registered; on = :node)
         out = leftjoin(out, plexos; on = :node)
-        for c in (:registered_mw, :units, :registered_matched_mw, :plexos_mw, :plexos_objects)
+        for c in (:units, :registered_mw, :synthetic_mw, :registered_matched_mw, :plexos_objects, :plexos_mw, :plexos_matched_mw)
             out[!, c] = coalesce.(out[!, c], 0)
         end
-        out.registered_over_plexos = [p > 0 ? r / p : missing for (r, p) in zip(out.registered_mw, out.plexos_mw)]
-        return select(sort(out, :node), :node, :units, :registered_mw, :registered_matched_mw, :plexos_objects, :plexos_mw, :registered_over_plexos)
+        out.matched_over_plexos = [p > 0 ? r / p : missing for (r, p) in zip(out.registered_matched_mw, out.plexos_matched_mw)]
+        return select(
+            sort(out, :node), :node, :units, :registered_matched_mw, :plexos_matched_mw, :matched_over_plexos,
+            :registered_mw, :synthetic_mw, :plexos_objects, :plexos_mw,
+        )
     end
 
     function _capacity(u)::Float64
@@ -381,16 +458,92 @@ module ISPSubregionalValidation
         return DataFrame(rows)
     end
 
+    # Per ISP line and condition: PLEXOS limits in force, the IASR limits of the mapped flow paths (summed when a line
+    # maps to several) and the summed nodal rating. `capability` is `nothing` without the IASR workbook.
+    function line_limit_table(limits::DataFrame, eq::DataFrame, capability::Union{Nothing, DataFrame})
+        rating = Dict(zip(eq.isp_line, eq.rating_mva))
+        iasr_limit(paths, direction, condition) = isempty(paths) ? missing : sum(
+                only(capability.limit_mw[(capability.flow_path .== p) .& (capability.direction .== direction) .& (capability.condition .== condition)]) for p in paths
+            )
+        out = DataFrame(
+            line = String[], condition = String[], plexos_max_flow = Union{Float64, Missing}[], plexos_min_flow = Union{Float64, Missing}[],
+            iasr_paths = String[], iasr_forward = Union{Float64, Missing}[], iasr_reverse = Union{Float64, Missing}[],
+            plexos_matches_iasr = String[], rating_mva = Union{Float64, Missing}[],
+            rating_over_plexos_max = Union{Float64, Missing}[], rating_over_iasr_max = Union{Float64, Missing}[],
+        )
+        for m in IASR_LINE_MAP, g in groupby(limits[limits.line .== m.line, :], :condition)
+            r = only(eachrow(g))
+            fwd = isnothing(capability) ? missing : iasr_limit(m.paths, "forward", r.condition)
+            rev = isnothing(capability) ? missing : iasr_limit(m.paths, "reverse", r.condition)
+            agree = ismissing(fwd) || ismissing(rev) || ismissing(r.max_flow) || ismissing(r.min_flow) ? "n/a" : (abs(r.max_flow - fwd) <= 0.5 && abs(-r.min_flow - rev) <= 0.5 ? "yes" : "no")
+            rt = get(rating, m.line, missing)
+            plexos_max = ismissing(r.max_flow) || ismissing(r.min_flow) ? missing : max(r.max_flow, -r.min_flow)
+            iasr_max = ismissing(fwd) || ismissing(rev) ? missing : max(fwd, rev)
+            ratio(num, den) = ismissing(num) || ismissing(den) || den <= 0 ? missing : num / den
+            push!(out, (m.line, r.condition, r.max_flow, r.min_flow, join(m.paths, " + "), fwd, rev, agree, rt, ratio(rt, plexos_max), ratio(rt, iasr_max)))
+        end
+        return out
+    end
+
+    # Per ISP line: reduced resistance against the IASR quadratic loss coefficient. With loss = a F + b F^2 (MW) a lossy
+    # line of resistance r on base S has loss r F^2 / S, so the implied r is b S.
+    function loss_table(eq::DataFrame, losses::Union{Nothing, DataFrame}, plexos_loss::DataFrame, base_mva::Real)
+        out = select(eq, :isp_line, :node_from, :node_to, :r_pu)
+        map_of = Dict(m.line => m.loss for m in IASR_LINE_MAP)
+        out.iasr_path = [get(map_of, l, "") for l in out.isp_line]
+        if !isnothing(losses)
+            by_path = Dict(zip(losses.flow_path, eachrow(losses)))
+            row(p) = get(by_path, p, nothing)
+            out.iasr_nodes_agree = [isnothing(row(p)) ? "n/a" : ((row(p).from_node, row(p).to_node) == (a, b) ? "yes" : "no") for (p, a, b) in zip(out.iasr_path, out.node_from, out.node_to)]
+            out.iasr_b = [isnothing(row(p)) ? missing : row(p).quadratic_coefficient for p in out.iasr_path]
+            out.iasr_r_pu = [ismissing(b) ? missing : base_mva * b for b in out.iasr_b]
+            out.r_over_iasr_r = [ismissing(i) || i <= 0 || ismissing(r) ? missing : r / i for (r, i) in zip(out.r_pu, out.iasr_r_pu)]
+            out.iasr_a = [isnothing(row(p)) ? missing : row(p).linear_coefficient for p in out.iasr_path]
+        end
+        out = leftjoin(out, plexos_loss; on = :isp_line => :object)
+        for c in names(plexos_loss, Not(:object))
+            all(v -> ismissing(v) || v == 0, out[!, c]) && select!(out, Not(c))
+        end
+        return select(out, Not(:node_from, :node_to))
+    end
+
+    # Per IASR reference node: the buses at substations whose name contains the reference substation (case-insensitive)
+    # and the ISP node label they carry; the bus nearest the IASR voltage is the one judged.
+    function reference_node_table(t, substations::DataFrame, reference_nodes::DataFrame)
+        names_lower = lowercase.(coalesce.(substations.name, ""))
+        out = DataFrame(
+            isp_node = String[], reference_node = String[], substations = Int[], buses = Int[], bus_labels = String[],
+            nearest_bus = String[], nearest_label = String[], status = String[],
+        )
+        for r in eachrow(reference_nodes)
+            m = match(r"^(.*?)\s+(\d+(?:\.\d+)?)\s*kV$", r.reference_node)
+            base, kv = isnothing(m) ? (r.reference_node, NaN) : (String(m.captures[1]), parse(Float64, m.captures[2]))
+            subs = substations[occursin.(lowercase(base), names_lower), :]
+            buses = t.buses[in.(t.buses.substation_id, Ref(Set(subs.substation_id))), :]
+            if nrow(buses) == 0
+                push!(out, (r.isp_node, r.reference_node, nrow(subs), 0, "", "", "", "no substation match"))
+                continue
+            end
+            labels = [t.node_of[b] for b in buses.bus_name]
+            counts = sort(collect(Dict(l => count(==(l), labels) for l in unique(labels))); by = p -> (-last(p), first(p)))
+            nearest = isnan(kv) ? 1 : argmin(abs.(buses.voltage_kv .- kv))
+            status = labels[nearest] == r.isp_node ? "ok" : "label differs"
+            push!(out, (r.isp_node, r.reference_node, nrow(subs), nrow(buses), join(["$l:$n" for (l, n) in counts], ", "), "$(buses.bus_name[nearest]) @ $(round(Int, buses.voltage_kv[nearest])) kV", labels[nearest], status))
+        end
+        return out
+    end
+
     # ---------------------------------------------------------------------------------------------------------------
     # Report.
 
     """
-        main(; hive, report, date) -> String
+        main(; hive, report, date, configuration, iasr) -> String
 
     Run every check on the grid and ISP caches under `hive` and write the markdown `report` (by default
-    `docs/analysis/grid-validation/isp-subregional.md`). Returns the report path.
+    `docs/analysis/grid-validation/isp-subregional.md`). `iasr` is the path of the IASR workbook, by default the one
+    under `hive`; the IASR sections are skipped when no such file exists. Returns the report path.
     """
-    function main(; hive::AbstractString = HIVE, report::Union{Nothing, AbstractString} = nothing, date::Date = Date(2025, 1, 15), configuration = nothing)::String
+    function main(; hive::AbstractString = HIVE, report::Union{Nothing, AbstractString} = nothing, date::Date = Date(2025, 1, 15), configuration = nothing, iasr::Union{Nothing, AbstractString} = nothing)::String
         config = HiveConfiguration(; hive_location = hive, filesystem = "file")
         path = AEM.AustralianElectricityMarketsCache.isp_cache_path(config)
         isfile(path) || error("no ISP cache at $path; run `populate_isp(config, source_dir)` (AustralianElectricityMarketsData) first")
@@ -408,28 +561,24 @@ module ISPSubregionalValidation
         n_bus = length(PSY.get_components(PSY.ACBus, sys))
         structure = structure_tables(db, t)
 
-        lineprops = plexos_properties(path, schema, "Line", LINE_PROPERTIES, HORIZON)
-        wide(name) = rename(_wide(lineprops, name), :value => Symbol(name), :source => Symbol(name * " source"))
+        iasr_path = something(iasr, joinpath(hive, IASR_FILE))
+        have_iasr = isfile(iasr_path)
+        capability = have_iasr ? read_iasr_transfer_capability(iasr_path) : nothing
+        loss_equations = have_iasr ? read_iasr_loss_equations(iasr_path) : nothing
+        reference_nodes = have_iasr ? read_iasr_reference_nodes(iasr_path) : nothing
         eq = structure.lines
-        ratings = @chain eq begin
-            select(:isp_line, :rating_mva)
-            leftjoin(select(wide("Max Flow"), :object => :isp_line, Symbol("Max Flow"), Symbol("Max Flow source"), :n_records => :n_max_flow_records); on = :isp_line)
-            leftjoin(select(wide("Min Flow"), :object => :isp_line, Symbol("Min Flow"), Symbol("Min Flow source")); on = :isp_line)
+        ratings = line_limit_table(plexos_line_limits(path, schema, HORIZON), eq, capability)
+        lineprops = plexos_properties(path, schema, "Line", LINE_PROPERTIES, HORIZON)
+        plexos_loss = DataFrame(object = sort(unique(lineprops.object)))
+        for name in LINE_PROPERTIES
+            col = _wide(lineprops, name)
+            plexos_loss = leftjoin(plexos_loss, select(col, :object, :value => Symbol(name)); on = :object)
         end
-        # A default of 1e30 means PLEXOS leaves the flow unlimited, so there is no rating to compare.
-        ratings.reduced_over_max_flow = [ismissing(f) || f <= 0 || f >= 1.0e29 || r == 0 ? missing : r / f for (r, f) in zip(ratings.rating_mva, ratings[!, "Max Flow"])]
-        ratings = select(ratings, :isp_line, :rating_mva, "Max Flow", "Max Flow source", "Min Flow", "Min Flow source", :reduced_over_max_flow, :n_max_flow_records)
+        base_mva = PSY.get_base_power(sys)
+        loss = loss_table(eq, loss_equations, plexos_loss, base_mva)
+        references = have_iasr ? reference_node_table(t, read_grid_substations(db; cfg.snapshot), reference_nodes) : nothing
 
-        loss = @chain eq begin
-            select(:isp_line, :r_pu)
-            leftjoin(select(wide("Loss Incr"), :object => :isp_line, Symbol("Loss Incr")); on = :isp_line)
-            leftjoin(select(wide("Loss Incr Back"), :object => :isp_line, Symbol("Loss Incr Back")); on = :isp_line)
-            leftjoin(select(wide("Loss Base"), :object => :isp_line, Symbol("Loss Base")); on = :isp_line)
-            leftjoin(select(wide("Marginal Loss Factor"), :object => :isp_line, Symbol("Marginal Loss Factor")); on = :isp_line)
-        end
-
-        nodeload = plexos_properties(path, schema, "Node", ["Load"], HORIZON)
-        demand = demand_table(db, t, _wide(nodeload, "Load"), cfg.snapshot)
+        demand = demand_table(db, t, cfg.snapshot)
         capacity = capacity_table(db, t, units, cfg.scenario, path, schema)
         held = held_out_table(t)
 
@@ -441,11 +590,15 @@ module ISPSubregionalValidation
             "Generated by `scripts/grid_validation/isp_subregional.jl` on $(today()). `nem_system(db, ISPSubregionalConfiguration(); date_range)` " *
                 "over $(first(date_range)) to $(last(date_range)) on scenario `$(cfg.scenario)`; PLEXOS properties resolved at $HORIZON, the start of the first ISP year.",
             "",
-            "PLEXOS property rule: the property rows of an object's System membership; a row applies when its band is 1, its date window holds at the " *
-                "horizon date and it is untagged or tagged to a timeslice active in the horizon month (an `Include` of -1 whose `M<months>` expression, or " *
-                "own name `M<month>`, contains the month). A timeslice-tagged row beats an untagged one, then the latest `date_from` wins, then the " *
-                "smallest data id; with no applicable row the property default applies. Rows tagged to a Data File or Variable (traces) are not read and " *
-                "are reported as `trace`. This is the precedence of the Portfolio package's `resolve_property`.",
+            "PLEXOS line limits: `Max Flow` and `Min Flow` rows of a Line are each tagged to a timeslice object (`<region> Hot Day`, `<region> Typical Summer`, " *
+                "`<region> Winter`, which are the IASR peak demand, summer typical and winter reference conditions). Per line, property and condition the rows with no " *
+                "`date_from`, or one not after the horizon date, apply, and the latest `date_from` wins (an undated row is the earliest). Other properties (loss " *
+                "coefficients, generator and battery capacity) are the rows of the object's System membership whose band is 1 (a row without a band row is band 1), whose date " *
+                "window holds at the horizon and that are untagged or tagged to a timeslice active in the horizon month; a timeslice-tagged row beats an untagged one, " *
+                "then the latest `date_from` wins, then the smallest data id; with no applicable row the property default applies. Rows tagged to a Data File or Variable " *
+                "are traces and are not read.",
+            "",
+            have_iasr ? "IASR workbook: `$(replace(iasr_path, homedir() => "~"))`." : "IASR workbook not found at `$(replace(iasr_path, homedir() => "~"))`: the IASR comparisons are skipped.",
             "",
             "## Structure",
             "",
@@ -471,34 +624,50 @@ module ISPSubregionalValidation
             "",
             md_table(structure.per_node)...,
             "",
-            "## Line ratings against PLEXOS",
+            "## Line ratings",
             "",
-            "`Max Flow` and `Min Flow` (MW) of each ISP line at the horizon date, band 1; `n_max_flow_records` counts the dated, banded or tagged rows behind the value. " *
-                "`reduced_over_max_flow` is the summed nodal rating over `Max Flow`, blank where either is missing, zero or the unlimited default of 1e30. A `source` of `record` is a resolved data row, `default` the property default.",
+            "Per ISP line and condition: the PLEXOS `Max Flow` and `Min Flow` (MW) in force at the horizon date, the IASR \"Network capability\" forward and reverse limit of the mapped flow path(s) " *
+                "(summed when a line maps to two, as `CNSW-SNW` to its north and south paths) and `rating_mva`, the unscaled sum of the crossing nodal branch ratings. " *
+                "`plexos_matches_iasr` is `yes` when `Max Flow` equals the forward and `-Min Flow` the reverse limit within 0.5 MW. `rating_over_iasr_max` is `rating_mva` over the larger of the two IASR limits; " *
+                "`rating_over_plexos_max` the same over the larger PLEXOS flow. `Marinus` is a future project with no existing IASR flow path.",
             "",
             md_table(ratings; digits = 3)...,
             "",
             "## Node demand",
             "",
-            "`model_share` is the share of its region's demand that the nodal `LOAD_PARTICIPATION` weights summed over the node's buses give; " *
-                "`plexos_share` is the node `Load` over the sum of `Load` of the region's nodes. A region is compared only when every one of its nodes has a numeric " *
-                "`Load` at the horizon; a `Load` tagged to a Data File or Variable is a trace, which this check does not read.",
+            "`model_share` is the share of its region's demand that the nodal `LOAD_PARTICIPATION` weights summed over the node's buses give. It is not compared with the ISP: the node `Load` is tagged to a Data File " *
+                "(`Traces\\demand\\<node>_RefYear_...`), and the demand traces are a separate AEMO publication, not in the release archives.",
             "",
             md_table(demand; digits = 3)...,
             "",
             "## Node capacity",
             "",
-            "`registered_mw` sums `REGISTEREDCAPACITY` of the generating units (`DISPATCHTYPE = GENERATOR`) placed on the node's buses; `registered_matched_mw` only of those whose DUID " *
-                "equals an ISP object name. `plexos_mw` sums `Max Capacity` (generators) and `Max Power` (batteries) times `Units` over the ISP objects on the node, " *
-                "keeping those with `Units` above zero at the horizon date (the ISP's candidate and retired objects carry `Units` of zero or a later date).",
+            "Like-for-like columns first: `registered_matched_mw` sums `REGISTEREDCAPACITY` of the placed generating units (`DISPATCHTYPE = GENERATOR`) whose DUID equals an ISP object name, " *
+                "and `plexos_matched_mw` the `Max Capacity` (generators) and `Max Power` (batteries) times `Units` of the ISP objects on the node whose name is such a placed DUID " *
+                "(objects with `Units` above zero at the horizon date). `matched_over_plexos` is their ratio. The remaining columns are information: `registered_mw` is all placed generators except the synthetic " *
+                "`DG_` and `RT_` placeholders, which `synthetic_mw` sums, and `plexos_mw` all ISP objects on the node.",
             "",
             md_table(capacity; digits = 3)...,
             "",
             "## Line losses",
             "",
-            "PLEXOS loss coefficients of each ISP line beside the reduced resistance; no fitting.",
+            "`r_pu` is the reduced resistance of the ISP line on the system base of $base_mva MVA. The IASR loss equation is loss = a F + b F^2 (F and loss in MW); a lossy line of resistance r has loss r F^2 / S, " *
+                "so the resistance implied by the quadratic coefficient is `iasr_r_pu` = $base_mva b. `r_over_iasr_r` is `r_pu` over `iasr_r_pu`; `iasr_a` is the linear coefficient, for information. " *
+                "`iasr_nodes_agree` checks the ISP line's from and to node against the IASR table. The IASR equations of Terranora, Murraylink and Basslink are prose and have no coefficient. " *
+                "PLEXOS `Loss Incr`, `Loss Incr Back` and `Loss Base` are shown only where non-zero on some line.",
             "",
-            md_table(loss; digits = 5)...,
+            md_table(loss; digits = 6)...,
+            "",
+            "## IASR reference nodes",
+            "",
+            have_iasr ? join(
+                    [
+                        "For each ISP node, the grid buses at substations whose name contains the IASR sub-regional reference substation (case-insensitive) and the ISP node label they carry " *
+                        "(`bus_labels` counts per label). The bus nearest the IASR voltage is judged: `ok` when it carries the node, `label differs` otherwise.",
+                        "",
+                        join(md_table(references), "\n"),
+                    ], "\n"
+                ) : "Skipped: no IASR workbook.",
             "",
             "## Held-out node assignment",
             "",
@@ -525,8 +694,9 @@ if abspath(PROGRAM_FILE) == @__FILE__
     hive = length(args) >= 1 ? args[1] : ISPSubregionalValidation.HIVE
     report = length(args) >= 2 ? args[2] : nothing
     date = length(args) >= 3 ? Date(args[3]) : Date(2025, 1, 15)
-    # Optional `overrides=`, `node_overrides=` and `connection_points=` paths replace the shipped CSVs (a test grid).
+    # Optional `overrides=`, `node_overrides=` and `connection_points=` paths replace the shipped CSVs (a test grid); `iasr=` is the workbook.
     options = Dict(Symbol(first(p)) => last(p) for p in split.(args[min(4, end + 1):end], "="))
+    iasr = pop!(options, :iasr, nothing)
     configuration = ISPSubregionalConfiguration(; options...)
-    ISPSubregionalValidation.main(; hive, report, date, configuration)
+    ISPSubregionalValidation.main(; hive, report, date, configuration, iasr)
 end

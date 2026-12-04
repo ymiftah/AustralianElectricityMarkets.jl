@@ -155,25 +155,29 @@ using Logging
         include(joinpath(@__DIR__, "..", "..", "scripts", "grid_validation", "isp_subregional.jl"))
         V = ISPSubregionalValidation
         path = AustralianElectricityMarkets.AustralianElectricityMarketsCache.isp_cache_path(HiveConfiguration(hive_location = hive, filesystem = "file"))
-        props = V.plexos_properties(path, "step_change", "Line", ["Max Flow", "Min Flow"], Date(2026, 7, 1))
-        value(o, p) = only(r for r in eachrow(props) if r.object == o && r.property == p)
-        @test value("Basslink", "Max Flow").value == 500.0 # the latest open-ended record wins over the expired one
-        @test value("NSW_INT", "Min Flow").value == -1000.0
-        @test value("Orphan", "Max Flow").value == 100.0 # tagged to the Winter timeslice, active in July
-        @test ismissing(value("VIC_INT", "Min Flow").value) == false && value("VIC_INT", "Min Flow").value == -2400.0
-        @test value("NSW-QLD", "Min Flow").source == "default (no record)"
-        summer = V.plexos_properties(path, "step_change", "Line", ["Max Flow"], Date(2026, 1, 15))
-        @test only(r for r in eachrow(summer) if r.object == "Orphan").source == "default (no applicable record)"
+        limits = V.plexos_line_limits(path, "step_change", Date(2026, 7, 1))
+        limit(l, c) = only(r for r in eachrow(limits) if r.line == l && r.condition == c)
+        @test limit("Basslink", "peak_demand").max_flow == 500.0 # the latest dated row in force wins over the baseline and the later one
+        @test limit("Basslink", "winter_reference").min_flow == -478.0
+        @test limit("NSW_INT", "summer_typical").min_flow == -1000.0
+        @test limit("NSW-QLD", "peak_demand").min_flow == -1450.0 # the 2041 row is not in force yet
+        @test limit("Orphan", "winter_reference").max_flow == 100.0
+        @test ismissing(limit("NSW_INT", "peak_demand").max_flow) == false && ismissing(limit("Orphan", "peak_demand").min_flow)
+        @test only(r for r in eachrow(V.plexos_line_limits(path, "step_change", Date(2031, 1, 1))) if r.line == "Basslink" && r.condition == "peak_demand").max_flow == 900.0
+        props = V.plexos_properties(path, "step_change", "Line", ["Loss Incr"], Date(2026, 7, 1))
+        @test only(r for r in eachrow(props) if r.object == "VIC_INT").value == 0.03
         load = V.plexos_properties(path, "step_change", "Node", ["Load"], Date(2026, 7, 1))
         @test only(r for r in eachrow(load) if r.object == "V_MEL").source == "trace"
+        @test only(r for r in eachrow(load) if r.object == "N_BAY").value == 400.0 # the band 2 record is ignored
         report = joinpath(mktempdir(), "isp.md")
         V.main(; hive, report, date = Date(2025, 1, 1), configuration = cfg)
         text = read(report, String)
-        for heading in ["## Structure", "## Line ratings against PLEXOS", "## Node demand", "## Node capacity", "## Line losses", "## Held-out node assignment"]
+        for heading in ["## Structure", "## Line ratings", "## Node demand", "## Node capacity", "## Line losses", "## IASR reference nodes", "## Held-out node assignment"]
             @test occursin(heading, text)
         end
         @test occursin("| Orphan | N_BAY | V_MEL | 0 |", text) && occursin("NO CROSSING BRANCH", text)
-        @test occursin("Load is a trace: not compared", text)
+        @test occursin("IASR workbook not found", text) && occursin("Skipped: no IASR workbook.", text)
+        @test occursin("not in the release archives", text)
         @test_throws ErrorException V.main(; hive = mktempdir(), report, date = Date(2025, 1, 1))
     end
 

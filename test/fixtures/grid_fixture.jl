@@ -99,6 +99,7 @@ function write_mock_isp(hive_location::AbstractString)
     units = [("Generator", "Bw02", "N_BAY"), ("Battery", "BW01", "V_MEL"), ("Generator", "BW04", "S_DAV"), ("Generator", "ER01", "T_PAL"), ("Generator", "NOT_A_DUID", "Q_HAL")]
     append!(
         objects, [("Region", r) for r in regions], [("Node", n) for (n, _) in nodes], [("Line", l) for (l, _) in isp_lines], [(c, u) for (c, u, _) in units],
+        [(c, "$r $k") for r in ("NSW", "VIC") for (c, k) in (("Timeslice", "Hot Day"), ("Timeslice", "Typical Summer"), ("Timeslice", "Winter"))],
         [("Timeslice", "Winter"), ("Timeslice", "Summer"), ("Data File", "V_MEL_load")],
     )
     object_id = Dict(o => i for (i, o) in enumerate(objects))
@@ -155,14 +156,25 @@ function write_mock_isp(hive_location::AbstractString)
         isnothing(text_value) || push!(text, (class_id = class_id[class], data_id = id, value = text_value))
         return
     end
-    for (l, v) in ["NSW_INT" => "1000", "NSW-VIC" => "2000", "NSW-QLD" => "600", "VIC_INT" => "2500", "TAS_INT" => "400"]
-        put("Line", "Lines", l, "Max Flow", v)
+    # As in the ISP cache, Max Flow and Min Flow are tagged to one timeslice per condition and have no band row.
+    function flow!(line, region, max_flow, min_flow = nothing; from = nothing, to = nothing)
+        for k in ("Hot Day", "Typical Summer", "Winter")
+            isnothing(max_flow) || put("Line", "Lines", line, "Max Flow", max_flow; from, to, tagged = ("Timeslice", "$region $k"))
+            isnothing(min_flow) || put("Line", "Lines", line, "Min Flow", min_flow; from, to, tagged = ("Timeslice", "$region $k"))
+        end
+        return
     end
-    put("Line", "Lines", "Basslink", "Max Flow", "478"; from = "2020-01-01 00:00:00", to = "2025-12-31 00:00:00")
-    put("Line", "Lines", "Basslink", "Max Flow", "500"; from = "2026-01-01 00:00:00")
-    put("Line", "Lines", "Orphan", "Max Flow", "100"; tagged = ("Timeslice", "Winter"))
-    put("Line", "Lines", "NSW_INT", "Min Flow", "-1000"; band_id = 1)
-    put("Line", "Lines", "VIC_INT", "Min Flow", "-2400")
+    for (l, v) in ["NSW_INT" => "1000", "NSW-VIC" => "2000", "NSW-QLD" => "600", "TAS_INT" => "400"]
+        flow!(l, "NSW", v, nothing)
+    end
+    flow!("VIC_INT", "VIC", "2500", "-2400")
+    flow!("NSW_INT", "NSW", nothing, "-1000")
+    flow!("NSW-QLD", "NSW", nothing, "-3150"; from = "2041-07-01 00:00:00") # a later augmentation, not in force at the horizon
+    flow!("NSW-QLD", "NSW", nothing, "-1450")
+    flow!("Basslink", "VIC", "478"; to = "2025-12-31 00:00:00") # an expired baseline
+    flow!("Basslink", "VIC", "500", "-478"; from = "2026-01-01 00:00:00")
+    flow!("Basslink", "VIC", "900"; from = "2030-01-01 00:00:00")
+    flow!("Orphan", "NSW", "100", nothing)
     put("Line", "Lines", "VIC_INT", "Loss Incr", "0.03")
     put("Line", "Lines", "VIC_INT", "Loss Incr Back", "0.03")
     put("Line", "Lines", "NSW_INT", "Loss Base", "0.002")
@@ -171,6 +183,7 @@ function write_mock_isp(hive_location::AbstractString)
         put("Node", "Nodes", n, "Load", v)
     end
     put("Node", "Nodes", "V_MEL", "Load", "0"; tagged = ("Data File", "V_MEL_load"))
+    put("Node", "Nodes", "N_BAY", "Load", "999"; band_id = 2) # a banded record is not band 1
     for (u, v) in ["Bw02" => "700", "BW04" => "300", "ER01" => "100", "NOT_A_DUID" => "50"]
         put("Generator", "Generators", u, "Max Capacity", v)
     end
