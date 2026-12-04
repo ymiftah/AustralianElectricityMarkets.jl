@@ -203,12 +203,12 @@ fig
 #| tbl-cap: "Build report of the grid snapshot."
 mdtable(DataFrame(
     item = ["OpenStreetMap lines read", "Lines dropped without a voltage", "Way ends joined to a way beside them",
-        "Shared-tower segments merged", "Spans with a different circuit count bridged", "Dangling line ends snapped to a substation",
+        "Shared-tower segments merged", "Lines sharing towers into a substation separated", "Spans with a different circuit count bridged", "Dangling line ends snapped to a substation",
         "Dangling line ends left unresolved", "Components dropped (outside the NEM main grid and Tasmania)", "Buses", "Lines",
         "Transformers", "HVDC links", "Circuit-km at 500 kV", "Circuit-km at 330 kV", "Circuit-km at 275 kV",
         "Circuit-km at 220 kV", "Circuit-km at 132 kV", "Circuit-km at 110 kV", "Circuit-km at 66 kV"],
     value = [build[k] for k in ["osm_lines_read", "lines_dropped_no_voltage", "way_ends_joined", "parallel_segments_merged",
-        "circuit_gaps_bridged", "dangling_ends_snapped", "dangling_ends_unresolved",
+        "shared_tower_junctions_separated", "circuit_gaps_bridged", "dangling_ends_snapped", "dangling_ends_unresolved",
         "components_dropped", "buses", "lines", "transformers", "dclinks", "circuit_km_500", "circuit_km_330", "circuit_km_275",
         "circuit_km_220", "circuit_km_132", "circuit_km_110", "circuit_km_66"]],
 ))

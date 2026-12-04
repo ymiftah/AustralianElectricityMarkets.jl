@@ -808,6 +808,48 @@ function _contract_degree2!(segs::Vector{_Seg}, nodes::Vector{_Node})::Tuple{Int
 end
 
 """
+    _split_shared_tower_junctions!(segs, nodes) -> Int
+
+Separate the circuits that meet at a junction where two AC segments join a third carrying exactly
+their summed circuits to a substation: lines that share towers into a substation, not a tee. Each
+branch becomes its own segment to that substation, over its length plus the shared section's.
+
+# Arguments
+- `segs`: segments, modified in place.
+- `nodes`: node vector.
+
+# Returns
+- `Int` number of junctions separated.
+"""
+function _split_shared_tower_junctions!(segs::Vector{_Seg}, nodes::Vector{_Node})::Int
+    adj = _incident_segments(segs)
+    split = 0
+    for n in sort!(collect(keys(adj)))
+        nodes[n].kind == "junction" || continue
+        inc = adj[n]
+        length(inc) == 3 || continue
+        group = segs[inc]
+        all(g -> !g.is_dc && g.a != g.b && g.voltage_kv == group[1].voltage_kv && g.is_cable == group[1].is_cable, group) || continue
+        k = findfirst(g -> 2 * g.circuits == sum(h -> h.circuits, group), group)
+        isnothing(k) && continue
+        trunk = group[k]
+        far = trunk.a == n ? trunk.b : trunk.a
+        nodes[far].kind == "junction" && continue
+        for (i, g) in enumerate(group)
+            i == k && continue
+            g.a == n ? (g.a = far) : (g.b = far)
+            g.length_km += trunk.length_km
+            g.osm_ids = unique(vcat(g.osm_ids, trunk.osm_ids))
+            ismissing(g.name) && (g.name = trunk.name)
+        end
+        trunk.alive = false
+        adj = _incident_segments(segs)
+        split += 1
+    end
+    return split
+end
+
+"""
     _merge_parallel!(segs) -> Int
 
 Merge live AC segments between the same two nodes, of the same voltage and cable kind and with
@@ -1306,15 +1348,18 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     metric!("substations_bypassed", bypasses, "multi-circuit way passing a substation: one circuit enters, the rest bypass it")
     mismatched = last(_contract_degree2!(segs, nodes))
     merged = 0
+    separated = 0
     while true
         m = _merge_parallel!(segs)
         merged += m
-        m > 0 || break
         contracted, mis = _contract_degree2!(segs, nodes)
         mismatched += mis
-        contracted > 0 || break
+        t = _split_shared_tower_junctions!(segs, nodes)
+        separated += t
+        m + contracted + t > 0 || break
     end
     metric!("parallel_segments_merged", merged, "circuits of shared-tower ways merged into one segment")
+    metric!("shared_tower_junctions_separated", separated, "two lines sharing towers into a substation, joined by OSM where they meet")
     metric!("circuit_gaps_bridged", mismatched, "degree-two junction between different circuit counts; the longer side's kept")
     snapped, unresolved = _snap_dangling!(segs, nodes, index)
     metric!("dangling_ends_snapped", snapped)

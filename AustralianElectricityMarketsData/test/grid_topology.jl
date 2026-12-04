@@ -485,6 +485,38 @@ end
     DBInterface.close!(db)
 end
 
+@testset "grid lines sharing towers into a substation" begin
+    db = DuckDB.DB()
+    subs = [
+        _gt_substation("n1", "Pine", 150.0, -33.0, "NSW"; ring = false),
+        _gt_substation("n2", "Quail", 150.0, -33.4, "NSW"; ring = false),
+        _gt_substation("n3", "Rowan", 150.4, -33.2, "NSW"; ring = false),
+    ]
+    _gt_stage!(
+        db, "OSM_SUBSTATION", _gt_frame(subs),
+        Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+    )
+    ways = [
+        # Pine and Quail lines meet at node 20 and share double-circuit towers into Rowan
+        _gt_way(1, [101, 20], [150.0, 150.2], [-33.0, -33.2]; voltage = "330000", circuits = "1"),
+        _gt_way(2, [102, 20], [150.0, 150.2], [-33.4, -33.2]; voltage = "330000", circuits = "1"),
+        _gt_way(3, [20, 103], [150.2, 150.4], [-33.2, -33.2]; voltage = "330000", circuits = "2"),
+    ]
+    _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+    _G.build_network!(db)
+    report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+    @test _gt_metric(report, "shared_tower_junctions_separated") == 1
+    lines = _gt_query(
+        db, """SELECT f.substation_id AS f, t.substation_id AS t, l.circuits, l.length_km FROM NETWORK_LINE l
+        JOIN NETWORK_BUS f ON f.bus_id = l.from_bus JOIN NETWORK_BUS t ON t.bus_id = l.to_bus ORDER BY 1, 2"""
+    )
+    @test sort([sort([r.f, r.t]) for r in eachrow(lines)]) == [["n1", "n3"], ["n2", "n3"]]
+    @test all(==(1), lines.circuits)
+    shared = _G._haversine_km(150.2, -33.2, 150.4, -33.2)
+    @test lines.length_km[1] ≈ _G._haversine_km(150.0, -33.0, 150.2, -33.2) + shared rtol = 1.0e-6
+    DBInterface.close!(db)
+end
+
 @testset "grid short multi-way stub on a single-circuit line" begin
     db = DuckDB.DB()
     subs = [

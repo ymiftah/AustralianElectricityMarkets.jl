@@ -547,9 +547,25 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   mainland regions do not change at two decimals, layer 2 moves by 0.1 MW and layer 3 not at all. TasNetworks'
   RIN response was checked first: its spatial maximum demand lists only 13 Hobart subtransmission
   substations (227 MW) and no zone substation, too few to place the state.
+- **Lines sharing towers into a substation.** Where two single-circuit lines join double-circuit towers
+  for the last stretch into a substation, OSM ends both on the shared section's first node, and the
+  build tied them together there: Calvale to Wurdong (871) and the Calliope River to Wurdong line met at
+  one junction 2.4 km from Wurdong, a path from Calvale to Calliope River that does not exist. A
+  junction where two segments join a third carrying exactly their summed circuits to a substation is now
+  separated, each line running on to the substation; a turn-in, a line cut into a substation over a
+  double-circuit section, is the same shape and comes out right. 296 junctions are separated, 109 of them
+  at 220 kV and above; a junction whose shared section ends at another junction is left, as the circuits
+  cannot be paired. The metrics hardly move: layer 4 keeps its correlations (Victoria's slope 0.91 to
+  0.87), layer 3's mean R² stays 0.923, the Calliope River constraints rise from 0.83 to 0.84 and 0.85,
+  and two South Australian constraints that bound once fall from 0.97 to 0.94 now that they trip
+  Brinkworth to Templers West and Blyth West to Munno Para instead of a junction. Layer 1 loses two AEMO
+  corridors that are themselves out of date: the separated lines are AEMO's Canberra to Yass (9) and Upper
+  Tumut to Yass (02), where the junction had joined Canberra to Upper Tumut, whose line 01 (listed with no
+  rating) now runs through Stockdill; and Brinkworth to Para, cut into Templers West, which AEMO's
+  constraints trip as "Brinkworth - Templers West". Circuit-km is unchanged.
 
 As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.85 in
-Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.75, 0.69 and 0.91. Layer 3 resolves 34
+Tasmania and 0.84 in Victoria, with slopes of 1.06, 0.64, 0.74, 0.68 and 0.87. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
