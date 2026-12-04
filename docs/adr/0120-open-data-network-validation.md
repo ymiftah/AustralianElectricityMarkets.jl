@@ -629,6 +629,12 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   spreadsheets on the DAPR map pages, which answer 403 to scripts, as do the 2025 report PDFs. The copy of
   Energex's 2022 DAPR on the AER site leaves Appendix D (substation forecasts) to the map site. Queensland's
   weights stay on population and Powerlink's industrial groups.
+- **Black Range series compensation (experiment).** Layer 1 counts South East to Tailem Bend 275 kV as missing
+  because the grid routes both circuits through Black Range, the series capacitor station near Willalooka
+  added by the Heywood upgrade. ElectraNet's layout drawing for it (AER Heywood review, Attachment H, January
+  2014) is "a concept for 50% of line reactance". Halving the reactance of both sections moves Lake Bonney
+  by 0.0014, leaves South Australia at 0.91, and moves the layer 3 mean from 0.9229 to 0.9231: little South
+  East flow takes the parallel 132 kV path. Not adopted.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
