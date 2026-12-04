@@ -1,21 +1,20 @@
 """
     _registered_duids(db, duids, date_range) -> Set{String}
 
-The DUIDs of `duids` that `DUDETAILSUMMARY` (latest archive) registers at some dispatch interval
+The DUIDs of `duids` that `DUDETAILSUMMARY` (the archive of `date_range`) registers at some dispatch interval
 of the half-open `date_range`, whose last interval is `last(date_range) - Minute(5)`.
 """
 function _registered_duids(db, duids, date_range)
     isempty(duids) && return Set{String}()
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
-    summary = read_hive(db, :DUDETAILSUMMARY)
+    summary = _read_hive_snapshot(db, :DUDETAILSUMMARY, as_of, through)
     wanted = DataFrame(DUID = unique(String.(duids)))
     registered = _with_registered(db, wanted, "wanted_duids") do
         return _query(
             db,
             """
             SELECT DISTINCT DUID FROM $summary
-            WHERE archive_month = (SELECT max(archive_month) FROM $summary)
-              AND DUID IN (SELECT DUID FROM wanted_duids)
+            WHERE DUID IN (SELECT DUID FROM wanted_duids)
               AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             """,
             [through, as_of],
@@ -54,14 +53,18 @@ units = read_units(db, DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2))
 """
 function read_units(db, date_range)
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
-    dudetail = read_hive(db, :DUDETAIL)
-    summary = read_hive(db, :DUDETAILSUMMARY)
+    # Every table is read from its archive of the range, never from one published after it.
+    snapshot(table) = _read_hive_snapshot(db, table, as_of, through)
+    dudetail = snapshot(:DUDETAIL)
+    summary = snapshot(:DUDETAILSUMMARY)
+    op_status_source = snapshot(:STATIONOPERATINGSTATUS)
+    genunits_source = snapshot(:GENUNITS)
+    dualloc_source = snapshot(:DUALLOC)
     units = _query(
         db,
         """
         WITH dudetail AS (
             SELECT * EXCLUDE (archive_month) FROM $dudetail
-            WHERE archive_month = (SELECT max(archive_month) FROM $dudetail)
         ),
         -- The earliest registration row overlapping the range, with the span and changes over all of them.
         summary AS (
@@ -74,41 +77,36 @@ function read_units(db, date_range)
                        OR coalesce(min(SCHEDULE_TYPE) OVER (PARTITION BY DUID) <> max(SCHEDULE_TYPE) OVER (PARTITION BY DUID), false)
                    ) AS CHANGES_IN_RANGE
             FROM $summary
-            WHERE archive_month = (SELECT max(archive_month) FROM $summary)
-              AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
+            WHERE START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
             QUALIFY row_number() OVER (PARTITION BY DUID ORDER BY START_DATE ASC) = 1
         ),
+        station_status AS (SELECT * FROM $op_status_source),
         commissioned_max AS (
             SELECT STATIONID, max(EFFECTIVEDATE) AS EFFECTIVEDATE, max(archive_month) AS archive_month
-            FROM $(read_hive(db, :STATIONOPERATINGSTATUS))
+            FROM station_status
             WHERE STATUS = 'COMMISSIONED'
             GROUP BY STATIONID
         ),
-        -- One row per STATIONID: a station's name or postcode can change across archive months.
         station_names AS (
             SELECT STATIONID, STATIONNAME, POSTCODE
-            FROM $(read_hive(db, :STATION))
+            FROM $(snapshot(:STATION))
             QUALIFY row_number() OVER (PARTITION BY STATIONID ORDER BY archive_month DESC) = 1
         ),
         op_status AS (
             SELECT DISTINCT o.STATIONID, o.STATUS, s.STATIONNAME, s.POSTCODE
-            FROM $(read_hive(db, :STATIONOPERATINGSTATUS)) o
+            FROM station_status o
             INNER JOIN commissioned_max m
               ON o.STATIONID = m.STATIONID AND o.EFFECTIVEDATE = m.EFFECTIVEDATE AND o.archive_month = m.archive_month
             LEFT JOIN station_names s ON o.STATIONID = s.STATIONID
         ),
-        gu_raw AS (SELECT * FROM $(read_hive(db, :GENUNITS))),
         genunits_raw AS (
             SELECT GENSETID, first(CO2E_ENERGY_SOURCE) AS CO2E_ENERGY_SOURCE, first(CO2E_EMISSIONS_FACTOR) AS CO2E_EMISSIONS_FACTOR
-            FROM gu_raw
-            WHERE archive_month = (SELECT max(archive_month) FROM gu_raw)
+            FROM $genunits_source
             GROUP BY GENSETID
         ),
-        dl_raw AS (SELECT * FROM $(read_hive(db, :DUALLOC))),
         dualloc AS (
             SELECT DISTINCT GENSETID, DUID
-            FROM dl_raw
-            WHERE archive_month = (SELECT max(archive_month) FROM dl_raw)
+            FROM $dualloc_source
         ),
         -- One row per DUID: DUALLOC lists legacy GENSETID-named DUIDs and multi-genset DUIDs.
         genunits AS (
@@ -139,8 +137,7 @@ function read_units(db, date_range)
         db,
         """
         SELECT DISTINCT DUID FROM $summary
-        WHERE archive_month = (SELECT max(archive_month) FROM $summary)
-          AND (END_DATE IS NULL OR year(END_DATE) = 2999) AND START_DATE < ?
+        WHERE (END_DATE IS NULL OR year(END_DATE) = 2999) AND START_DATE < ?
         """,
         [through],
     )

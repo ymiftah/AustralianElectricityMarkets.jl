@@ -31,11 +31,6 @@ function _check_nemde_resolution(sys::PSY.System)
 end
 
 
-# The NEM devices of `sys` that can carry offers.
-_bidding_devices(sys::PSY.System) = Iterators.flatten(
-    (PSY.get_components(T, sys) for T in (PSY.Generator, PSY.ControllableLoad, PSY.Storage)),
-)
-
 # The grid every single time series of `sys` sits on: their shared first timestamp, length and resolution.
 function _nemde_grid(sys::PSY.System)
     initial, n = PSY.check_time_series_consistency(sys, PSY.SingleTimeSeries)
@@ -113,13 +108,25 @@ The [`NEMMNSPBid`](@ref) of the MNSP `device` for `direction`, or `nothing` when
 `Union{Nothing, NEMMNSPBid}`.
 """
 function mnsp_bid(device::PSY.AreaInterchange, direction::AbstractString)
-    dir = direction == "forward" ? MNSPDirection.FORWARD :
-        direction == "reverse" ? MNSPDirection.REVERSE :
-        throw(ArgumentError("MNSP direction must be \"forward\" or \"reverse\", got \"$direction\""))
-    bids = [b for b in (PSY.get_supplemental_attributes(NEMMNSPBid, device)::Vector{NEMMNSPBid}) if b.direction == dir]
+    direction == "forward" && return mnsp_bid(device, MNSPDirection.FORWARD)
+    direction == "reverse" && return mnsp_bid(device, MNSPDirection.REVERSE)
+    throw(ArgumentError("MNSP direction must be \"forward\" or \"reverse\", got \"$direction\""))
+end
+
+"""
+    mnsp_bid(device::PSY.AreaInterchange, direction::MNSPDirection) -> Union{Nothing, NEMMNSPBid}
+
+The [`NEMMNSPBid`](@ref) of the MNSP `device` for `direction`, or `nothing` when it has none. Throws
+`ArgumentError` when the device carries more than one bid for that direction.
+"""
+function mnsp_bid(device::PSY.AreaInterchange, direction::MNSPDirection)
+    bids = [b for b in (PSY.get_supplemental_attributes(NEMMNSPBid, device)::Vector{NEMMNSPBid}) if b.direction == direction]
     isempty(bids) && return nothing
     length(bids) == 1 || throw(
-        ArgumentError("AreaInterchange \"$(PSY.get_name(device))\" carries $(length(bids)) NEMMNSPBid for its $direction link; it requires one."),
+        ArgumentError(
+            "AreaInterchange \"$(PSY.get_name(device))\" carries $(length(bids)) NEMMNSPBid for its " *
+                "$(lowercase(string(direction))) link; it requires one.",
+        ),
     )
     return only(bids)
 end

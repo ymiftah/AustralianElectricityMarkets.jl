@@ -1,3 +1,6 @@
+"Length of one NEM dispatch interval."
+const DISPATCH_INTERVAL = Dates.Minute(5)
+
 const PM_MAPPING = Dict(
     "Steam Sub Critical" => PrimeMovers.ST,
     "Steam Super Critical" => PrimeMovers.ST,

@@ -240,10 +240,8 @@ function create_mock_data(hive_root::String; complete_inputs::Bool = false)
         ), :DUDETAILSUMMARY
     )
 
-    # 6. STATION. Includes a second, later archive_month partition renaming
-    # BAYSW — real NEMWEB STATION data does this over time. Exercises
-    # read_units()'s STATIONID -> STATIONNAME "latest archive_month wins"
-    # resolution (rather than fanning out into duplicate rows per DUID).
+    # 6. STATION. Includes a second, later archive_month partition renaming BAYSW, as real NEMWEB
+    # STATION data does over time. A January read must take the January name, one row per DUID.
     save_hive(
         vcat(
             DataFrame(
@@ -1002,9 +1000,11 @@ end
 Copies the mock hive at `src_dir` to `dst_dir`, then adds a version effective 2025-07-01 to
 `INTERCONNECTORCONSTRAINT` (IC1: `MAXMWIN` 300 instead of 500) and `DUDETAILSUMMARY` (BW01:
 `CONNECTIONPOINTID` `CP_NEW` instead of `CP_BAYSW`, closing the old row at that date), so that
-"latest" and "as of 2025-03-01" resolve differently. Each of the three tables also gets an
-older `2024-12` archive holding a stale, still-open version that the latest archive supersedes,
-so a read that does not restrict to the latest archive resolves it wrongly.
+"as of 2025-08-01" and "as of 2025-03-01" resolve differently. The snapshot is repeated as the
+archive of 2019-01 and of each month from 2025-03 to 2025-08, the months the tests read. Each of
+the three tables also gets an older `2024-12` archive holding a stale, still-open version and a
+later `2025-09` archive that rewrites BW01, so a read that takes an archive outside its date range
+resolves it wrongly.
 """
 function create_versioned_static_data(src_dir::String, dst_dir::String)
     cp(src_dir, dst_dir; force = true)
@@ -1032,7 +1032,11 @@ function create_versioned_static_data(src_dir::String, dst_dir::String)
         stale.VERSIONNO .= 9
         stale.MAXMWIN .= 111.0
         stale.archive_month .= "2024-12"
-        return vcat(df, new, stale)
+        revised = copy(new)
+        revised.EFFECTIVEDATE .= DateTime(2025, 2, 1)
+        revised.MAXMWIN .= 222.0
+        revised.archive_month .= "2025-09"
+        return vcat(df, new, stale, revised)
     end
     rewrite("DUDETAILSUMMARY") do df
         df = copy(df)
@@ -1048,7 +1052,10 @@ function create_versioned_static_data(src_dir::String, dst_dir::String)
         stale.END_DATE .= missing
         stale.CONNECTIONPOINTID .= "CP_STALE"
         stale.archive_month .= "2024-12"
-        return vcat(df, new, stale)
+        revised = vcat(df[old, :], new)
+        revised.CONNECTIONPOINTID .= "CP_REVISED"
+        revised.archive_month .= "2025-09"
+        return vcat(df, new, stale, revised)
     end
     rewrite("DUDETAIL") do df
         stale = copy(df[df.DUID .== "BW01", :])
@@ -1056,10 +1063,25 @@ function create_versioned_static_data(src_dir::String, dst_dir::String)
         stale.VERSIONNO .= 9
         stale.REGISTEREDCAPACITY .= 1.0
         stale.archive_month .= "2024-12"
-        return vcat(df, stale)
+        revised = copy(df[df.DUID .== "BW01", :])
+        revised.REGISTEREDCAPACITY .= 777.0
+        revised.archive_month .= "2025-09"
+        return vcat(df, stale, revised)
     end
-    return DuckDB.disconnect(conn)
+    DuckDB.disconnect(conn)
+    # The registration tables are read from the archive of the date range: repeat the snapshot in each month read.
+    months = ["2019-01"; ["2025-0$m" for m in 3:8]]
+    for table in VERSIONED_SNAPSHOT_TABLES, month in months
+        cp(joinpath(dst_dir, table, "archive_month=2025-01"), joinpath(dst_dir, table, "archive_month=$month"))
+    end
+    return
 end
+
+# The tables whose every monthly archive holds the whole table, read from the archive of the date range.
+const VERSIONED_SNAPSHOT_TABLES = (
+    "DUDETAIL", "DUDETAILSUMMARY", "GENUNITS", "DUALLOC", "STATION", "STATIONOPERATINGSTATUS",
+    "INTERCONNECTOR", "INTERCONNECTORCONSTRAINT",
+)
 
 
 # The interconnector results the interval readers need, added to a mock hive.

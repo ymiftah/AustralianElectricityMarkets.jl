@@ -37,7 +37,7 @@ function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5),
     lower = ceil(start_date, resolution) - resolution
     upper = ceil(end_date, resolution) - resolution
     window = (lower, end_date)
-    summary = read_hive(db, :DUDETAILSUMMARY)
+    summary = _read_hive_snapshot(db, :DUDETAILSUMMARY, start_date, max(start_date, end_date - Minute(5)))
     bucket = _ceil_timestamp_sql("r.SETTLEMENTDATE", resolution)
     return _query(
         db,
@@ -46,7 +46,6 @@ function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5),
             SELECT DUID, REGIONID, START_DATE, END_DATE
             FROM $summary
             WHERE DISPATCHTYPE = 'BIDIRECTIONAL'
-              AND archive_month = (SELECT max(archive_month) FROM $summary)
         ),
         load_run AS (
             SELECT * FROM $(read_hive(db, :DISPATCHLOAD, window))

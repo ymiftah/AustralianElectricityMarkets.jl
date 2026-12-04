@@ -159,6 +159,11 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 - `read_hive` uses `union_by_name = true`, so old partitions read back `NULL` for newly added columns.
   `DUDETAILSUMMARY.DISPATCHSUBTYPE` is one: without it, wholesale demand response units are left
   unavailable instead of being built as generators.
+- Registration tables whose every monthly archive holds the whole table (`DUDETAILSUMMARY`, `DUDETAIL`,
+  `GENUNITS`, `DUALLOC`, `STATION`, `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and
+  `INTERCONNECTORCONSTRAINT` in `read_interconnectors`) are read from the archive of the `date_range`
+  (`_read_hive_snapshot`), never from the newest one on disk, so a past build does not change when
+  later archives are cached. Each simulated month needs its own archive of these tables populated.
 - DuckDB.jl cannot prepare multiple statements at once: issue `INSTALL httpfs` and `LOAD httpfs`
   as separate `DuckDB.execute` calls.
 - PSY component types that get serialized must live in the **top-level** `AustralianElectricityMarkets`

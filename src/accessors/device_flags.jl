@@ -120,6 +120,11 @@ function nem_dispatch_devices(sys)
     return devices
 end
 
+# The devices of `sys` that can carry offers: generators, controllable loads and storage.
+_bidding_devices(sys::PSY.System) = Iterators.flatten(
+    (PSY.get_components(T, sys) for T in (PSY.Generator, PSY.ControllableLoad, PSY.Storage)),
+)
+
 # Calls `f` on each available device of type `T` in `sys` that carries NEM unit data, in order.
 function _foreach_nem_dispatch_device_of(f::F, ::Type{T}, sys::PSY.System) where {F, T}
     for device in get_components(get_available, T, sys)

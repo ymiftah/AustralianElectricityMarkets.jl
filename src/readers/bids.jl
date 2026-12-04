@@ -42,8 +42,8 @@ end
 """
     read_loss_factors(db, date_range) -> DataFrame
 
-Reads each unit's connection-point loss factors from the earliest `DUDETAILSUMMARY` row (latest
-archive) registered during `date_range`. Warns when a unit's factors change within the range.
+Reads each unit's connection-point loss factors from the earliest `DUDETAILSUMMARY` row (in the
+archive of `date_range`) registered during `date_range`. Warns when a unit's factors change within the range.
 
 # Arguments
 - `db`: an `AEMDB` connection.
@@ -57,14 +57,13 @@ A `DataFrame` with `DUID`, `GEN_LOSS_FACTOR` (`SECONDARY_TLF * DISTRIBUTIONLOSSF
 """
 function read_loss_factors(db, date_range)
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
-    source = read_hive(db, :DUDETAILSUMMARY)
+    source = _read_hive_snapshot(db, :DUDETAILSUMMARY, as_of, through)
     factors = _query(
         db,
         """
         WITH registered AS (
             SELECT * FROM $source
-            WHERE archive_month = (SELECT max(archive_month) FROM $source)
-              AND START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
+            WHERE START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
         ),
         -- NULL counts as a value, so a NULL to number change in SECONDARY_TLF is caught.
         changed AS (

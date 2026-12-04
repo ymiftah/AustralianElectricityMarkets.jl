@@ -32,6 +32,7 @@ Names of the per-component `SingleTimeSeries` attached for derived NEMDE inputs:
 
 - `ramp_up_rate`, `ramp_down_rate`: dispatch ramp rates in system-base per-unit per minute.
 - `max_active_power`: upper dispatch limit as a multiplier of `max_active_power`.
+- `loss_demand`: a load's regional demand for the interchange loss factors, as a multiplier of `max_active_power`.
 - `loss_demand_coefficient`: demand term of an interchange's loss factor.
 
 See also [`NEM_TELEMETRY_SERIES`](@ref), [`NEM_OBSERVED_SERIES`](@ref),
@@ -41,6 +42,7 @@ const NEM_SERIES = (
     ramp_up_rate = "ramp_up_rate",
     ramp_down_rate = "ramp_down_rate",
     max_active_power = "max_active_power",
+    loss_demand = "loss_demand",
     loss_demand_coefficient = "loss_demand_coefficient",
 )
 

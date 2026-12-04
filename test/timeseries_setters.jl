@@ -171,7 +171,7 @@
             )
             hive_db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
             err = (@test_throws ArgumentError read_uigf(hive_db, date_range; resolution)).value
-            @test occursin("DUDETAILSUMMARY is not cached", err.msg)
+            @test occursin("DUDETAILSUMMARY has no cached partition", err.msg)
 
             save_table(
                 hive, DataFrame(
@@ -596,6 +596,8 @@
             mkpath(table_dir)
             DuckDB.register_data_frame(conn, df, "tmp_table")
             DuckDB.execute(conn, "COPY (SELECT * FROM tmp_table) TO '$table_dir' (FORMAT 'PARQUET', PARTITION_BY (archive_month))")
+            # The July reads take the archive of July.
+            cp(joinpath(table_dir, "archive_month=2025-01"), joinpath(table_dir, "archive_month=2025-07"))
             return aem_connect(HiveConfiguration(hive_location = dir, filesystem = "file"))
         end
         fy_change = DateTime(2025, 7, 1)
