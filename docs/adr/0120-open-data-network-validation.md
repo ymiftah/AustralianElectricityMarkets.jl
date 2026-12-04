@@ -596,6 +596,11 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   from -0.054 to -0.018, Nyngan from -0.018 to -0.013, and Molong solar farm matches AEMO. Layer 3 does not
   move. The same appendix gives Broken Hill's 22 kV supply point 39 MW of summer peak, against the few
   megawatts its RIN zone substations place there.
+- **Transgrid bulk supply points (experiment).** The same appendix gives summer maximum demand for about
+  100 bulk supply points (tables A2.1 to A2.9, 13.7 GW). Rescaling New South Wales's non-industrial weights
+  so each supply point's area (each bus to its nearest located supply point, 13.5 GW located) carries its
+  share lowers the correlation from 0.82 to 0.81 (0.80 before Wagga Wagga was located): the forecasts are
+  non-coincident peaks, as Powerlink's were. Not adopted.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
