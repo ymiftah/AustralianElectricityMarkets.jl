@@ -522,6 +522,13 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   `unit_bus_map` reads `connection_bus_name` from it before its own rules; placement does not use it. New
   South Wales rises from 0.76 to 0.80 (slope 1.08) and Queensland from 0.79 to 0.81: Hillston's factor moves
   from 0.73 to 0.86 against AEMO's 0.87, Barcaldine's from 0.87 to 0.95 against 0.96.
+- **Eyre Peninsula circuits.** Cathedral Rocks and Mt Millar read 0.07 to 0.09 below AEMO. ElectraNet's Eyre
+  Peninsula Link (2023) replaced the single 1967 line from Cultana through Middleback and Yadnarie to Port
+  Lincoln with double circuits (Cultana to Yadnarie built for 275 kV, run at 132 kV; Eyre Peninsula Upgrade
+  PACR, 2025, and the project's EPBC compliance report), but OSM still tags its three ways `cables=3`, and
+  AEMO's `NETWORK_EQUIPMENTDETAIL` lists one circuit ID per section. `OSM_CIRCUIT_CORRECTIONS` in the grid
+  build sets those ways to two circuits. South Australia rises from 0.87 to 0.90 and its slope from 0.69 to
+  0.75; layers 2 and 3 do not change.
 - **Layer 3 resolution.** Descriptions that ended a trip at ";" ("Jindera trip; Feedback"), wrote "overload on",
   named the ends only in brackets behind Powerlink codes ("757 or 758 (T174 Terranora to H4 Mudgeeraba)") or
   read "for no contingencies" now parse. A named end with no bus at the line's voltage in the constraint's
@@ -532,8 +539,8 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   fits, the tripped 275 kV lines of South Australia among them. The Terranora to Mudgeeraba constraint now
   resolves but has no placed unit; the tripped Emerald to Comet 66 kV line and Liddell East are not in the grid.
 
-As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.87 in South Australia, 0.83 in
-Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.69, 0.70 and 0.91. Layer 3 resolves 34
+As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.83 in
+Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.75, 0.70 and 0.91. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
@@ -553,9 +560,6 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
   `MAJOR_INDUSTRIAL_LOADS`; the north-west generators read 0.02 to 0.05 below AEMO and the central highlands
   0.03 to 0.04 above. TasNetworks' 2025 Annual Planning Report would give their connection point demand, but
   its site serves a captcha to scripts, as AEMO's connection point forecast pages answer 403.
-- The Eyre Peninsula Link (Cultana to Yadnarie, built for 275 kV) carries larger conductor than the 132 kV
-  default; AEMO's line list agrees with OSM's single circuits, so Cathedral Rocks and Mt Millar reading 0.07
-  to 0.09 below AEMO points at resistance, for which no published value was found.
 - The Tarrone to Macarthur wind farm 500 kV line (GA, 14 km) is missing: OSM does not map the wind farm's
   substation, and GA lines must end at one.
 - Place units by TNI where AEMO's TNI is a single site (Kiata with Diapur; Snowtown North now sits at 275 kV

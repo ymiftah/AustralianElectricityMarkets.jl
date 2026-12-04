@@ -204,19 +204,30 @@ function _is_dc_way(frequency, name)::Bool
     return any(occursin(first(link), lowered) for link in _KNOWN_DC_LINKS)
 end
 
+# Circuit counts of OSM ways whose tags predate a rebuild, by way id. ElectraNet's Eyre Peninsula Link (2023)
+# replaced the single Cultana to Yadnarie to Port Lincoln line with double circuits (Eyre Peninsula Upgrade
+# PACR, 2025); OSM still tags the ways `cables=3`.
+const OSM_CIRCUIT_CORRECTIONS = Dict{Int64, Int}(
+    167924819 => 2, # Middleback to Cultana 132 kV
+    598928360 => 2, # Yadnarie to Middleback 132 kV
+    165169361 => 2, # Port Lincoln Terminal to Yadnarie 132 kV
+)
+
 """
-    _parse_osm_lines(frame::DataFrame) -> Tuple{Vector{_Way}, Int}
+    _parse_osm_lines(frame::DataFrame; corrections = OSM_CIRCUIT_CORRECTIONS) -> Tuple{Vector{_Way}, Int}
 
 Turn `OSM_LINE` rows into ways, one per voltage of a multi-voltage tag. A way without a usable
-voltage keeps `NaN` for later filling from GA.
+voltage keeps `NaN` for later filling from GA. A way listed in `corrections` takes its circuit
+count from there instead of its tags.
 
 # Arguments
 - `frame`: the `OSM_LINE` rows.
+- `corrections`: circuit count by OSM way id.
 
 # Returns
 - `Tuple` of the ways and the number of OSM rows without a voltage.
 """
-function _parse_osm_lines(frame::DataFrame)::Tuple{Vector{_Way}, Int}
+function _parse_osm_lines(frame::DataFrame; corrections = OSM_CIRCUIT_CORRECTIONS)::Tuple{Vector{_Way}, Int}
     ways = _Way[]
     without_voltage = 0
     nrow(frame) == 0 && return (ways, 0)
@@ -238,13 +249,15 @@ function _parse_osm_lines(frame::DataFrame)::Tuple{Vector{_Way}, Int}
         counts = _circuits_per_voltage(
             cols["circuits"][r], cols["cables"][r], max(length(voltages), 1)
         )
+        osm_id = Int64(cols["osm_id"][r])
+        haskey(corrections, osm_id) && fill!(counts, corrections[osm_id])
         is_cable = _text(cols["power"][r]) == "cable"
         is_dc = _is_dc_way(cols["frequency"][r], name)
         for (k, kv) in enumerate(isempty(voltages) ? [NaN] : voltages)
             push!(
                 ways,
                 _Way(
-                    Int64(cols["osm_id"][r]), name, kv, counts[k], is_cable, is_dc, nodes,
+                    osm_id, name, kv, counts[k], is_cable, is_dc, nodes,
                     lons, lats, _text(cols["state"][r]), "OSM", missing,
                 ),
             )

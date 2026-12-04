@@ -188,6 +188,11 @@ end
     @test _G._circuits_per_voltage("4", missing, 2) == [2, 2]
     @test _G._circuits_per_voltage(missing, "6", 1) == [2]
     @test _G._circuits_per_voltage(missing, missing, 1) == [1]
+    # A listed way takes its corrected circuit count over its tags.
+    frame = _gt_frame([_gt_way(7, [1, 2], [150.0, 150.1], [-33.0, -33.0]; voltage = "132000;66000", circuits = "1;1")])
+    corrected, _ = _G._parse_osm_lines(frame; corrections = Dict{Int64, Int}(7 => 2))
+    @test [w.circuits for w in corrected] == [2, 2]
+    @test [w.circuits for w in first(_G._parse_osm_lines(frame))] == [1, 1]
     @test _G._is_dc_way("0", missing)
     @test _G._is_dc_way(missing, "Murraylink cable")
     @test !_G._is_dc_way("50", "Alpha-Bravo")
