@@ -504,6 +504,13 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   (KZ)", the Korea Zinc refinery, not Townsville South: it is now on Townsville Zinc 132 kV. Victoria rises
   from 0.77 to 0.82; the Sun Metals farm stays at 0.86 against AEMO's 1.02, while AEMO gives Mt Stuart, 15 km
   away, 0.95.
+- **Plants left on the fallback bus.** Five plants have neither OpenElectricity coordinates nor a postcode and
+  had fallen to their region's fallback bus: Kaban Wind Farm (152 MW, far north Queensland) sat at
+  Millmerran, Goorambat East Solar Farm (250 MW) at Hazelwood 500 kV. They are now overridden to the nearest
+  substation at their connection voltage: Chalumbin 275 kV, Glenrowan 220 kV, Waggamba 132 kV for Gunsynd,
+  the 220 kV tee nearest Rowallan and Theodore 132 kV for Royalla. Queensland rises from 0.77 to 0.79 and
+  Victoria from 0.82 to 0.84. The other 114 fallback units are reserve traders, dummy generators, virtual
+  power plants and aggregated demand response, with no site.
 - **OSM low-voltage tags.** `voltage=22000;415` gave a 415 kV bus at Tully that the fallback then placed a
   solar farm on. `_parse_voltages` reads a value below 1000 as kV only when it is a nominal network voltage.
 
@@ -517,8 +524,8 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   fits, the tripped 275 kV lines of South Australia among them. The Terranora to Mudgeeraba constraint now
   resolves but has no placed unit; the tripped Emerald to Comet 66 kV line and Liddell East are not in the grid.
 
-As built, layer 4 now reads 0.76 in New South Wales, 0.77 in Queensland, 0.87 in South Australia, 0.83 in
-Tasmania and 0.82 in Victoria, with slopes of 1.01, 0.63, 0.69, 0.70 and 0.92. Layer 3 resolves 34
+As built, layer 4 now reads 0.76 in New South Wales, 0.79 in Queensland, 0.87 in South Australia, 0.83 in
+Tasmania and 0.84 in Victoria, with slopes of 1.01, 0.62, 0.69, 0.70 and 0.91. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
