@@ -151,6 +151,32 @@ using Logging
         @test by_name["N_SYD Load"] ./ by_name["N_BAY Load"] ≈ fill(0.6 / 0.4, length(stamps))
     end
 
+    @testset "validation script" begin
+        include(joinpath(@__DIR__, "..", "..", "scripts", "grid_validation", "isp_subregional.jl"))
+        V = ISPSubregionalValidation
+        path = AustralianElectricityMarkets.AustralianElectricityMarketsCache.isp_cache_path(HiveConfiguration(hive_location = hive, filesystem = "file"))
+        props = V.plexos_properties(path, "step_change", "Line", ["Max Flow", "Min Flow"], Date(2026, 7, 1))
+        value(o, p) = only(r for r in eachrow(props) if r.object == o && r.property == p)
+        @test value("Basslink", "Max Flow").value == 500.0 # the latest open-ended record wins over the expired one
+        @test value("NSW_INT", "Min Flow").value == -1000.0
+        @test value("Orphan", "Max Flow").value == 100.0 # tagged to the Winter timeslice, active in July
+        @test ismissing(value("VIC_INT", "Min Flow").value) == false && value("VIC_INT", "Min Flow").value == -2400.0
+        @test value("NSW-QLD", "Min Flow").source == "default (no record)"
+        summer = V.plexos_properties(path, "step_change", "Line", ["Max Flow"], Date(2026, 1, 15))
+        @test only(r for r in eachrow(summer) if r.object == "Orphan").source == "default (no applicable record)"
+        load = V.plexos_properties(path, "step_change", "Node", ["Load"], Date(2026, 7, 1))
+        @test only(r for r in eachrow(load) if r.object == "V_MEL").source == "trace"
+        report = joinpath(mktempdir(), "isp.md")
+        V.main(; hive, report, date = Date(2025, 1, 1), configuration = cfg)
+        text = read(report, String)
+        for heading in ["## Structure", "## Line ratings against PLEXOS", "## Node demand", "## Node capacity", "## Line losses", "## Held-out node assignment"]
+            @test occursin(heading, text)
+        end
+        @test occursin("| Orphan | N_BAY | V_MEL | 0 |", text) && occursin("NO CROSSING BRANCH", text)
+        @test occursin("Load is a trace: not compared", text)
+        @test_throws ErrorException V.main(; hive = mktempdir(), report, date = Date(2025, 1, 1))
+    end
+
     @testset "configuration" begin
         default = ISPSubregionalConfiguration()
         @test default.scenario == :step_change && default.security_factor == 0.7 && default.snapshot === nothing

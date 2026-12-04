@@ -7,7 +7,6 @@ using AustralianElectricityMarkets
 using DataFrames
 using Dates
 using DuckDB
-using Printf
 
 const Cache = AustralianElectricityMarkets.AustralianElectricityMarketsCache
 const grid_cache_path = Cache.grid_cache_path

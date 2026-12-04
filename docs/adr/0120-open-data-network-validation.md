@@ -672,6 +672,34 @@ constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% abov
 recall, placement by method, metered against modelled flows, constraint fits), from the analysis files
 the layer scripts write to `<hive>/GRID/validation/analysis/`.
 
+### ISP layer: the ISP sub-regional aggregation (`isp_subregional.jl`)
+
+`ISPSubregionalConfiguration` ([0119](0119-open-data-nodal-network.md)) was tested only on a synthetic fixture. The
+script `scripts/grid_validation/isp_subregional.jl [hive [report [date]]]` checks it against the ISP 2026 PLEXOS
+cache (`populate_isp(config, source_dir)` builds it; without it the script stops with that instruction) and writes
+`docs/analysis/grid-validation/isp-subregional.md`. There are no results yet. Its checks, none of which fits a
+parameter:
+
+- Structure: bus, line and HVDC counts of `nem_system`; per ISP line the crossing nodal branches, their voltages,
+  summed rating and the equivalent x and r; ISP lines with no crossing branch; buses per node by labelling method,
+  buses that fell back to their region's reference node; nodal branches crossing node pairs that no ISP line joins.
+- Ratings: the summed nodal rating of each ISP line against PLEXOS `Max Flow` and `Min Flow`.
+- Demand and capacity: the `LOAD_PARTICIPATION` share of each node against its `Load` share of the region (a `Load`
+  that is a Data File trace is reported, not compared); registered MW of units placed on each node against
+  `Max Capacity` (generators) and `Max Power` (batteries) times `Units` of the ISP objects on it, keeping objects
+  with `Units` above zero at the horizon date.
+- Losses: `Loss Incr`, `Loss Incr Back`, `Loss Base` and `Marginal Loss Factor` beside the reduced resistance.
+- Held-out assignment: per region a fixed-seed 20% of the seed units are removed from the placement, the bus labelling
+  is recomputed and the share of held-out units whose bus takes their PLEXOS node is counted, separately for buses
+  that no other seed or override still labels (the independent test of the reactance propagation).
+
+The script reads the raw PLEXOS tables itself. A property row applies at the horizon date (2026-07-01, the start of
+the first ISP year) when its band is 1, its date window holds and it is untagged or tagged to a timeslice active in
+that month; a timeslice-tagged row beats an untagged one, then the latest `date_from`, then the smallest data id;
+otherwise the property default applies. This is the precedence of the Portfolio package's `resolve_property`, which
+cannot be loaded beside AEM (separate environments), and a trace-tagged row is reported as `trace`. The root test
+group `grid_isp` runs the script on the mock hive.
+
 ## Next
 
 - Split merged double-circuit ways where AEMO lists the circuits between different substations (South

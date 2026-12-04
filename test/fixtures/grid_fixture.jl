@@ -78,13 +78,14 @@ end
 
 # An ISP cache whose `step_change` schema matches the mock grid: eight nodes over the five regions, seven
 # lines (six AC and Basslink between Palmerston and Moorabool), and Generator/Battery objects named after
-# DUIDs. Hand-written PLEXOS tables with the columns the topology readers query.
+# DUIDs. Hand-written PLEXOS tables with the columns the topology readers query, plus a few data rows
+# (line flows and losses, node loads, unit capacities, timeslices) for the validation script.
 function write_mock_isp(hive_location::AbstractString)
     dir = joinpath(hive_location, "ISP", "2026")
     mkpath(dir)
     path = joinpath(dir, "isp.duckdb")
     rm(path; force = true)
-    classes = ["System", "Region", "Node", "Line", "Generator", "Battery"]
+    classes = ["System", "Region", "Node", "Line", "Generator", "Battery", "Timeslice", "Data File"]
     class_id = Dict(c => i for (i, c) in enumerate(classes))
     objects = Tuple{String, String}[("System", "NEM")]
     regions = ["NSW", "VIC", "QLD", "SA", "TAS"]
@@ -96,11 +97,16 @@ function write_mock_isp(hive_location::AbstractString)
         "Orphan" => ("N_BAY", "V_MEL"),
     ]
     units = [("Generator", "Bw02", "N_BAY"), ("Battery", "BW01", "V_MEL"), ("Generator", "BW04", "S_DAV"), ("Generator", "ER01", "T_PAL"), ("Generator", "NOT_A_DUID", "Q_HAL")]
-    append!(objects, [("Region", r) for r in regions], [("Node", n) for (n, _) in nodes], [("Line", l) for (l, _) in isp_lines], [(c, u) for (c, u, _) in units])
+    append!(
+        objects, [("Region", r) for r in regions], [("Node", n) for (n, _) in nodes], [("Line", l) for (l, _) in isp_lines], [(c, u) for (c, u, _) in units],
+        [("Timeslice", "Winter"), ("Timeslice", "Summer"), ("Data File", "V_MEL_load")],
+    )
     object_id = Dict(o => i for (i, o) in enumerate(objects))
     collections = [
         ("System", "Nodes", "Node"), ("Node", "Region", "Region"), ("Region", "Reference Node", "Node"),
         ("Line", "Node From", "Node"), ("Line", "Node To", "Node"), ("Generator", "Nodes", "Node"), ("Battery", "Nodes", "Node"),
+        ("System", "Lines", "Line"), ("System", "Generators", "Generator"), ("System", "Batteries", "Battery"),
+        ("System", "Timeslices", "Timeslice"), ("System", "Data Files", "Data File"),
     ]
     collection_id = Dict(c => i for (i, c) in enumerate(collections))
     memberships = NamedTuple[]
@@ -124,6 +130,54 @@ function write_mock_isp(hive_location::AbstractString)
     for (c, u, n) in units
         link((c, u), "Nodes", ("Node", n))
     end
+    for o in objects
+        collection = get(Dict("Line" => "Lines", "Generator" => "Generators", "Battery" => "Batteries", "Timeslice" => "Timeslices", "Data File" => "Data Files"), o[1], nothing)
+        isnothing(collection) || link(("System", "NEM"), collection, o)
+    end
+    # PLEXOS properties live on the System membership of the object's class.
+    properties = [
+        ("Max Flow", "Lines", "1e30"), ("Min Flow", "Lines", "-1e30"), ("Loss Incr", "Lines", "0"), ("Loss Incr Back", "Lines", "0"),
+        ("Loss Base", "Lines", "0"), ("Marginal Loss Factor", "Lines", "1"), ("Load", "Nodes", "0"), ("Max Capacity", "Generators", "0"),
+        ("Units", "Generators", "1"), ("Max Power", "Batteries", "0"), ("Units", "Batteries", "1"), ("Include", "Timeslices", "0"),
+    ]
+    child_class = Dict("Lines" => "Line", "Nodes" => "Node", "Generators" => "Generator", "Batteries" => "Battery", "Timeslices" => "Timeslice")
+    property_id = Dict((n, c) => i for (i, (n, c, _)) in enumerate(properties))
+    data = NamedTuple[]
+    date_from, date_to, band, tag, text = NamedTuple[], NamedTuple[], NamedTuple[], NamedTuple[], NamedTuple[]
+    function put(class, collection, object, property, value; from = nothing, to = nothing, band_id = nothing, tagged = nothing, text_value = nothing)
+        membership = only(m for m in memberships if m.collection_id == collection_id[("System", collection, class)] && m.child_object_id == object_id[(class, object)])
+        id = length(data) + 1
+        push!(data, (data_id = id, membership_id = membership.membership_id, property_id = property_id[(property, collection)], value = value))
+        isnothing(from) || push!(date_from, (data_id = id, date = from))
+        isnothing(to) || push!(date_to, (data_id = id, date = to))
+        isnothing(band_id) || push!(band, (data_id = id, band_id = band_id))
+        isnothing(tagged) || push!(tag, (data_id = id, object_id = object_id[tagged], action_id = 0))
+        isnothing(text_value) || push!(text, (class_id = class_id[class], data_id = id, value = text_value))
+        return
+    end
+    for (l, v) in ["NSW_INT" => "1000", "NSW-VIC" => "2000", "NSW-QLD" => "600", "VIC_INT" => "2500", "TAS_INT" => "400"]
+        put("Line", "Lines", l, "Max Flow", v)
+    end
+    put("Line", "Lines", "Basslink", "Max Flow", "478"; from = "2020-01-01 00:00:00", to = "2025-12-31 00:00:00")
+    put("Line", "Lines", "Basslink", "Max Flow", "500"; from = "2026-01-01 00:00:00")
+    put("Line", "Lines", "Orphan", "Max Flow", "100"; tagged = ("Timeslice", "Winter"))
+    put("Line", "Lines", "NSW_INT", "Min Flow", "-1000"; band_id = 1)
+    put("Line", "Lines", "VIC_INT", "Min Flow", "-2400")
+    put("Line", "Lines", "VIC_INT", "Loss Incr", "0.03")
+    put("Line", "Lines", "VIC_INT", "Loss Incr Back", "0.03")
+    put("Line", "Lines", "NSW_INT", "Loss Base", "0.002")
+    put("Line", "Lines", "NSW-QLD", "Marginal Loss Factor", "0.98")
+    for (n, v) in ["N_SYD" => "600", "N_BAY" => "400", "Q_HAL" => "1000", "S_DAV" => "500", "T_GT" => "100", "T_PAL" => "200"]
+        put("Node", "Nodes", n, "Load", v)
+    end
+    put("Node", "Nodes", "V_MEL", "Load", "0"; tagged = ("Data File", "V_MEL_load"))
+    for (u, v) in ["Bw02" => "700", "BW04" => "300", "ER01" => "100", "NOT_A_DUID" => "50"]
+        put("Generator", "Generators", u, "Max Capacity", v)
+    end
+    put("Generator", "Generators", "ER01", "Units", "0")
+    put("Battery", "Batteries", "BW01", "Max Power", "200")
+    put("Timeslice", "Timeslices", "Winter", "Include", "-1"; text_value = "M4-10")
+    put("Timeslice", "Timeslices", "Summer", "Include", "-1"; text_value = "M1-3,11,12")
     tables = Dict(
         "t_class" => DataFrame(class_id = 1:length(classes), name = classes),
         "t_collection" => DataFrame(
@@ -132,6 +186,16 @@ function write_mock_isp(hive_location::AbstractString)
         ),
         "t_object" => DataFrame(object_id = 1:length(objects), class_id = [class_id[o[1]] for o in objects], name = [o[2] for o in objects]),
         "t_membership" => DataFrame(memberships),
+        "t_property" => DataFrame(
+            property_id = 1:length(properties), name = [p[1] for p in properties], collection_id = [collection_id[("System", p[2], child_class[p[2]])] for p in properties],
+            default_value = [p[3] for p in properties], is_multi_band = fill(false, length(properties)), max_band_id = fill(1, length(properties)),
+        ),
+        "t_data" => DataFrame(data),
+        "t_date_from" => DataFrame(date_from; copycols = true),
+        "t_date_to" => DataFrame(date_to; copycols = true),
+        "t_band" => DataFrame(band; copycols = true),
+        "t_tag" => DataFrame(tag; copycols = true),
+        "t_text" => DataFrame(text; copycols = true),
     )
     db = DuckDB.DB(path)
     try
