@@ -538,9 +538,18 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   Templers to Roseworthy's trip moves past a tee too (0.88 to 0.98). Skipping every tee instead lowered six
   fits, the tripped 275 kV lines of South Australia among them. The Terranora to Mudgeeraba constraint now
   resolves but has no placed unit; the tripped Emerald to Comet 66 kV line and Liddell East are not in the grid.
+- **Where persons live.** Census persons sat at each postcode's area centroid. A large rural postcode's
+  centroid is often far from its towns: 7030 (Brighton to the Central Highlands, 3,282 km², 19,720 persons)
+  put Brighton's suburbs beside the Waddamana and Tarraleah hydro switchyards, which then served 24 MW of
+  Tasmanian demand that Bridgewater serves. The grid build now downloads the OpenStreetMap city, town,
+  suburb, village and hamlet nodes and locates a postcode's persons at their centre inside it, each node
+  weighted by its `population` tag, else by its rank. Tasmania rises from 0.83 to 0.85 (slope 0.69); the
+  mainland regions do not change at two decimals, layer 2 moves by 0.1 MW and layer 3 not at all. TasNetworks'
+  RIN response was checked first: its spatial maximum demand lists only 13 Hobart subtransmission
+  substations (227 MW) and no zone substation, too few to place the state.
 
-As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.83 in
-Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.75, 0.70 and 0.91. Layer 3 resolves 34
+As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.85 in
+Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.75, 0.69 and 0.91. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report

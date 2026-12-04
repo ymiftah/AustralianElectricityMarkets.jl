@@ -61,8 +61,8 @@ Accepted. Adds network configurations next to the regional and NEMDE ones; does 
   from Powerlink's planning report: industry, coal seam gas compression, mines and rail) takes its
   share first, at its substation's highest-voltage bus. Zone substation maximum demand from the distribution networks' AER
   Category Analysis RIN responses places the share of demand located in OSM, each zone
-  substation at the nearest substation that serves load; 2021 Census persons per postcode place
-  the rest, and all of Queensland and Tasmania, whose responses withhold substation names
+  substation at the nearest substation that serves load; 2021 Census persons per postcode, located
+  at the centre of the OpenStreetMap places inside the postcode, place the rest, and all of Queensland and Tasmania, whose responses withhold substation names
   (transformer capacity when neither is available). AEMO's connection point forecasts would
   replace them; they are not machine-readable.
 - Loss factors stay attached to units and are unused: a nodal model computes its own flows.

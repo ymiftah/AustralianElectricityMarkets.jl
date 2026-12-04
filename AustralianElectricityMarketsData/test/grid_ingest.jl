@@ -19,6 +19,9 @@ function ingest_column_types(frame::DataFrame, table::String)
 end
 
 @testset "Overpass query and download" begin
+    places_query = AEMData._overpass_places_query(("ACT", "TAS"))
+    @test occursin("\"ISO3166-2\"=\"AU-ACT\"", places_query) && occursin("\"ISO3166-2\"=\"AU-TAS\"", places_query)
+    @test occursin("node(area.a)[\"place\"~\"^(city|town|suburb|village|hamlet)\$\"]", places_query)
     query = AEMData._overpass_query("ACT")
     @test occursin("[out:json][timeout:600]", query)
     @test occursin("\"ISO3166-2\"=\"AU-ACT\"", query)
@@ -42,6 +45,12 @@ end
         @test read(dest, String) == "{}"
     end
     @test length(calls) == 3
+    posted = String[]
+    mktempdir() do dir
+        ok_post = (url, headers, body; kwargs...) -> (push!(posted, body); (status = 200, body = Vector{UInt8}("{}")))
+        @test AEMData._download_places(joinpath(dir, "osm_places.json"); post = ok_post) == joinpath(dir, "osm_places.json")
+    end
+    @test only(posted) == "data=" * AEMData.HTTP.URIs.escapeuri(AEMData._overpass_places_query())
     @test calls[1][1] == "https://example.test/api"
     @test any(h -> h.first == "User-Agent" && h.second == "AustralianElectricityMarkets.jl", calls[1][2])
     @test startswith(calls[1][3], "data=") && occursin("AU-SA", calls[1][3])
@@ -332,6 +341,22 @@ end
         @test isapprox(links.distance_km[2], 0.05 * 111.2 * cosd(33.5); rtol = 0.02)
         # Bus 4 sits in the hole of 3000: its distance is to the hole's edge, not zero.
         @test isapprox(links.distance_km[3], 0.1 * 111.2 * cosd(37.5); rtol = 0.03)
+        # Persons sit at the weighted centre of the places inside the postcode: a town of population
+        # 3000 and a village (rank weight 1) in 2000; the city outside 2000 and the untagged node count for nothing.
+        write(
+            joinpath(dir, "osm_places.json"),
+            """{"elements":[
+            {"type":"node","lat":-33.2,"lon":150.2,"tags":{"place":"town","population":"3,000"}},
+            {"type":"node","lat":-33.8,"lon":150.8,"tags":{"place":"village"}},
+            {"type":"node","lat":-33.5,"lon":152.0,"tags":{"place":"city"}},
+            {"type":"node","lat":-33.9,"lon":150.1,"tags":{"name":"no place"}}]}""",
+        )
+        @test length(AEMData._read_places(joinpath(dir, "osm_places.json"))) == 3
+        AEMData.build_postcode_buses!(db, dir)
+        areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
+        @test isapprox(areas.lon[1], (3 * 150.2 + 150.8) / 4; atol = 1.0e-9) && isapprox(areas.lat[1], (3 * -33.2 - 33.8) / 4; atol = 1.0e-9)
+        @test isapprox(areas.lon[2], 144.5; atol = 0.2)
+        rm(joinpath(dir, "osm_places.json"))
 
         empty_dir = mktempdir()
         AEMData.build_postcode_buses!(db, empty_dir)

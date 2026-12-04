@@ -417,6 +417,8 @@ Scored over nine months of the financial year the factors apply to, with the los
 
 Before this layer, demand was spread by the rating of the inferred transformers at each bus, which put Tasmania's demand in equal tenths over nine substations and gave wind farm switching stations a share of Victoria's. On that allocation, modelled losses reached 3 GW in an evening peak, a few 132 kV lines around Cooma carried five to ten times their rating, and the correlations in New South Wales and Queensland were zero.
 
+Census persons per postcode are located at the centre of the OpenStreetMap towns and suburbs inside each postcode, not at its area centroid: the centroid of a large rural postcode can fall beside a remote switchyard, and moving Brighton's persons off the Central Highlands hydro stations raises Tasmania's correlation from 0.83 to 0.85.
+
 # Limitations {#sec-limitations}
 
 - **Topology gaps.** `{julia} fint(build["dangling_ends_unresolved"])` line ends still join neither a substation nor another line within reach; `{julia} fint(build["way_ends_joined"])` ends that stopped beside another way were joined.

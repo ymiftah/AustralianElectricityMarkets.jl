@@ -225,6 +225,54 @@ function _polygon_area_centroid(parts)
     return (abs(area), lon, lat)
 end
 
+"""
+    PLACE_RANK_WEIGHTS
+
+Weight of an OpenStreetMap place node without a `population` tag, by its `place` value; a tagged
+node weighs its population in thousands.
+"""
+const PLACE_RANK_WEIGHTS = Dict("city" => 50.0, "town" => 10.0, "suburb" => 5.0, "village" => 1.0, "hamlet" => 0.1)
+
+"""
+    _read_places(path::AbstractString) -> Vector{Tuple{Float64, Float64, Float64}}
+
+`(lon, lat, weight)` of the place nodes of an Overpass answer written by [`_download_places`](@ref),
+weighted by [`PLACE_RANK_WEIGHTS`](@ref); empty when the file is absent.
+
+# Arguments
+- `path`: Overpass JSON path.
+
+# Returns
+- One entry per weighted place node.
+"""
+function _read_places(path::AbstractString)::Vector{Tuple{Float64, Float64, Float64}}
+    out = Tuple{Float64, Float64, Float64}[]
+    isfile(path) || return out
+    for e in get(JSON3.read(read(path)), :elements, [])
+        (haskey(e, :lat) && haskey(e, :lon)) || continue
+        tags = get(e, :tags, Dict())
+        population = tryparse(Float64, replace(string(get(tags, :population, "")), "," => ""))
+        weight = isnothing(population) ? get(PLACE_RANK_WEIGHTS, string(get(tags, :place, "")), 0.0) : population / 1000
+        weight > 0 && push!(out, (Float64(e.lon), Float64(e.lat), weight))
+    end
+    return out
+end
+
+# Weighted centre of the `places` inside a polygon set, or `nothing` when none lies inside.
+function _place_centre(parts, places)
+    lon_lo, lon_hi = extrema(reduce(vcat, (r[1] for p in parts for r in p)))
+    lat_lo, lat_hi = extrema(reduce(vcat, (r[2] for p in parts for r in p)))
+    total, x, y = 0.0, 0.0, 0.0
+    for (lon, lat, w) in places
+        (lon_lo <= lon <= lon_hi && lat_lo <= lat <= lat_hi) || continue
+        any(p -> _in_part(lon, lat, p), parts) || continue
+        total += w
+        x += w * lon
+        y += w * lat
+    end
+    return total > 0 ? (x / total, y / total) : nothing
+end
+
 # `(bus_id, distance_km)` of the buses within `radius_km` of a polygon set, zero inside it.
 function _buses_near(buses::DataFrame, parts, radius_km::Real)::Vector{Tuple{Int, Float64}}
     all_lats = reduce(vcat, (r[2] for p in parts for r in p))
@@ -263,11 +311,13 @@ end
 """
     build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
 
-Write `POSTCODE_AREA` (postcode, centroid, area and 2021 Census persons) and `POSTCODE_BUS` (each
-bus of `NETWORK_BUS` within $(Int(POSTCODE_BUS_RADIUS_KM)) km of a postcode area, with its distance,
-zero inside) from `raw_dir/postcodes.geojson` and `raw_dir/postcode_population.csv`. Both tables
-are created empty when the areas file is absent; persons are `NaN` without the population file.
-Replaces existing tables.
+Write `POSTCODE_AREA` (postcode, location of its persons, area and 2021 Census persons) and
+`POSTCODE_BUS` (each bus of `NETWORK_BUS` within $(Int(POSTCODE_BUS_RADIUS_KM)) km of a postcode
+area, with its distance, zero inside) from `raw_dir/postcodes.geojson`,
+`raw_dir/postcode_population.csv` and `raw_dir/osm_places.json`. A postcode's persons are located at
+the weighted centre of the OpenStreetMap places inside it (see [`PLACE_RANK_WEIGHTS`](@ref)), else at
+its centroid. Both tables are created empty when the areas file is absent; persons are `NaN`
+without the population file. Replaces existing tables.
 
 # Arguments
 - `db`: grid cache database holding `NETWORK_BUS`.
@@ -280,8 +330,11 @@ function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
     if isfile(path)
         persons = _postcode_population(joinpath(raw_dir, "postcode_population.csv"))
         buses = DataFrame(DuckDB.execute(db, "SELECT bus_id, lon, lat FROM NETWORK_BUS"))
+        places = _read_places(joinpath(raw_dir, "osm_places.json"))
         for (code, parts) in _postcode_polygons(path)
             area, clon, clat = _polygon_area_centroid(parts)
+            centre = _place_centre(parts, places)
+            isnothing(centre) || ((clon, clat) = centre)
             push!(areas, (code, clon, clat, area, isempty(persons) ? NaN : get(persons, code, 0.0)))
             for (bus_id, d) in _buses_near(buses, parts, POSTCODE_BUS_RADIUS_KM)
                 push!(links, (code, bus_id, d))

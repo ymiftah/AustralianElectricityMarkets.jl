@@ -37,15 +37,40 @@ function _overpass_query(state::AbstractString)::String
 end
 
 """
-    _download_overpass(state, dest; endpoint = OVERPASS_ENDPOINT, post = HTTP.post,
-        max_attempts = 6, sleep_fn = sleep)
+    _overpass_places_query(states = NEM_STATES)::String
 
-POST [`_overpass_query`](@ref) for `state` to an Overpass endpoint and write the JSON answer to
-`dest`, retrying 429, 502, 503 and 504 answers with exponential backoff.
+Overpass QL selecting the city, town, suburb, village and hamlet place nodes of the NEM states, with
+their coordinates and tags.
 
 # Arguments
-- `state`: state code.
+- `states`: state codes, matched against `ISO3166-2 = AU-<state>`.
+
+# Returns
+- `String`: the query text.
+"""
+function _overpass_places_query(states = NEM_STATES)::String
+    areas = join(("  area[\"ISO3166-2\"=\"AU-$(s)\"];" for s in states), "\n")
+    return """
+    [out:json][timeout:600];
+    (
+    $(areas)
+    )->.a;
+    node(area.a)["place"~"^(city|town|suburb|village|hamlet)\$"];
+    out body;
+    """
+end
+
+"""
+    _download_overpass(state, dest; query = _overpass_query(state), endpoint = OVERPASS_ENDPOINT,
+        post = HTTP.post, max_attempts = 6, sleep_fn = sleep)
+
+POST `query` (by default [`_overpass_query`](@ref) for `state`) to an Overpass endpoint and write
+the JSON answer to `dest`, retrying 429, 502, 503 and 504 answers with exponential backoff.
+
+# Arguments
+- `state`: state code, or a label of the query in error messages.
 - `dest`: output file path; its directory is created.
+- `query`: Overpass QL text.
 - `endpoint`: Overpass interpreter URL.
 - `post`: request function, `post(url, headers, body; kwargs...)`; injectable for tests.
 - `max_attempts`: attempts before a `TransientDownloadError`.
@@ -56,6 +81,7 @@ POST [`_overpass_query`](@ref) for `state` to an Overpass endpoint and write the
 """
 function _download_overpass(
         state::AbstractString, dest::AbstractString;
+        query::AbstractString = _overpass_query(state),
         endpoint::AbstractString = OVERPASS_ENDPOINT, post = HTTP.post,
         max_attempts::Integer = 6, sleep_fn = sleep,
     )::String
@@ -63,7 +89,7 @@ function _download_overpass(
         "User-Agent" => _GRID_USER_AGENT,
         "Content-Type" => "application/x-www-form-urlencoded",
     ]
-    body = "data=" * HTTP.URIs.escapeuri(_overpass_query(state))
+    body = "data=" * HTTP.URIs.escapeuri(query)
     mkpath(dirname(dest))
     reason = "unknown"
     for attempt in 1:max_attempts
@@ -81,6 +107,22 @@ function _download_overpass(
         attempt < max_attempts && sleep_fn(min(2.0^attempt * 5, 120.0))
     end
     throw(TransientDownloadError("Overpass kept failing for $(state) ($(reason))"))
+end
+
+"""
+    _download_places(dest::AbstractString; kwargs...)::String
+
+Download the place nodes of [`_overpass_places_query`](@ref) to `dest` with
+[`_download_overpass`](@ref), whose keyword arguments it passes on.
+
+# Arguments
+- `dest`: output file path.
+
+# Returns
+- `String`: `dest`.
+"""
+function _download_places(dest::AbstractString; kwargs...)::String
+    return _download_overpass("places", dest; query = _overpass_places_query(), kwargs...)
 end
 
 """
