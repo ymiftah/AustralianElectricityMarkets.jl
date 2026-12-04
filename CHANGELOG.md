@@ -124,6 +124,13 @@ against 0.1.3.
   setting; PSI's own balance slacks are no longer left off by an earlier build.
 - The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
   parameter attributes use its accessors where it has them.
+- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38 release
+  instead of a fork, and InfrastructureSystems is taken from its upstream repository.
+- A NEM dispatch `DecisionModel` defaults `warm_start` to `false` and does not run PowerSimulations'
+  numerical-bounds check; `check_numerical_bounds = true` throws an `ArgumentError`. A solve whose
+  pricing run leaves the integer variables relaxed now fails.
+- A stock PowerSimulations problem type that carries NEM formulations must be built with
+  `check_numerical_bounds = false` and solved with `export_optimization_problem = false`.
 
 ### Fixed
 

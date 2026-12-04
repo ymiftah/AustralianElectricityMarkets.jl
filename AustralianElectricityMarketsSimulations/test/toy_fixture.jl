@@ -465,7 +465,7 @@ end
 # One-interval `PSI.DecisionModel` over `sys` for `template`, on the toy horizon and without solver attributes.
 function toy_model(sys; template)
     return PSI.DecisionModel(
-        template, sys; optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
+        template, sys; check_numerical_bounds = false, optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
         resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
     )
 end
@@ -497,7 +497,7 @@ function solve_toy(
         )
     end
     model = PSI.DecisionModel(
-        template, sys;
+        template, sys; check_numerical_bounds = false,
         optimizer = optimizer,
         horizon = TOY_RESOLUTION,
         resolution = TOY_RESOLUTION,
@@ -507,7 +507,7 @@ function solve_toy(
         store_variable_names = true,
     )
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test PSI.solve!(model; export_optimization_problem = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 
     base_power = PSY.get_base_power(sys)
     results = PSI.OptimizationProblemResults(model)

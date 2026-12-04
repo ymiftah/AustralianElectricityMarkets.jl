@@ -250,7 +250,7 @@ end
     baseline_template = _area_balance_template(baseline_sys)
     baseline_model = _decision_model(baseline_template, baseline_sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(baseline_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(baseline_model)
+    PSI.solve!(baseline_model; export_optimization_problem = false)
     @test PSI.get_run_status(baseline_model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 
     baseline_res = PSI.OptimizationProblemResults(baseline_model)
@@ -270,7 +270,7 @@ end
     _prune_unbuildable_constraints!(sys)
     model = _decision_model(_nem_service_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(model)
+    PSI.solve!(model; export_optimization_problem = false)
     @test PSI.get_run_status(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 
     container = PSI.get_optimization_container(model)
@@ -331,7 +331,7 @@ _row_bounds(container, name, t) = PSI.JuMP.MOI.get(
             slack = PSI.get_variable(container, slack_var(), GenericConstraint)
             @test [PSI.JuMP.coefficient(invariant, slack[name, t]) for t in 1:2] ≈ fill(expected, 2)
 
-            PSI.solve!(model)
+            PSI.solve!(model; export_optimization_problem = false)
             @test PSI.get_run_status(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
             res = PSI.OptimizationProblemResults(model)
             slack_df = subset(PSI.read_variable(res, "$(nameof(slack_var))__GenericConstraint"), :name => ByRow(==(name)))
@@ -400,7 +400,7 @@ end
     end
     model = _decision_model(filtered_template, sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(model)
+    PSI.solve!(model; export_optimization_problem = false)
     @test PSI.get_run_status(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 
     container = PSI.get_optimization_container(model)
@@ -460,7 +460,7 @@ end
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = PSI.DecisionModel(
-        template, sys; optimizer = HiGHS.Optimizer, horizon = 2 * TOY_RESOLUTION,
+        template, sys; check_numerical_bounds = false, optimizer = HiGHS.Optimizer, horizon = 2 * TOY_RESOLUTION,
         resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = start,
     )
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
@@ -521,7 +521,7 @@ end
         _area_balance_template(baseline_sys), baseline_sys; optimizer = HiGHS.Optimizer, horizon = Hour(2),
     )
     @test PSI.build!(baseline_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(baseline_model)
+    PSI.solve!(baseline_model; export_optimization_problem = false)
     baseline_flow = PSI.read_variable(
         PSI.OptimizationProblemResults(baseline_model), "FlowActivePowerVariable__AreaInterchange",
     )
@@ -543,7 +543,7 @@ end
         mpc = test_mpc, optimizer = HiGHS.Optimizer, horizon = Hour(2),
     )
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(model)
+    PSI.solve!(model; export_optimization_problem = false)
     @test PSI.get_run_status(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 
     results = PSI.OptimizationProblemResults(model)

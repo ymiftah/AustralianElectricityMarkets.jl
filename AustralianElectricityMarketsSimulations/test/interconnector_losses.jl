@@ -681,7 +681,7 @@ end
     model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
     container = PSI.get_optimization_container(model)
-    @test !PSI.get_objective_expression(container).has_variant_contributors
+    @test !PSI.has_variant_terms(PSI.get_objective_expression(container))
     scale = PSI.get_base_power(container) * AEMS.interval_hours(PSI.get_resolution(container))
     invariant = PSI.get_invariant_terms(PSI.get_objective_expression(container))
     for (dir, expected) in (("forward", [10.0, 25.0]), ("reverse", [10.0, 0.0]))

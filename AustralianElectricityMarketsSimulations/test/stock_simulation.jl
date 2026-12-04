@@ -220,6 +220,23 @@ end
     @test abs(duals["N_TOY_LIMIT@B"][t1]) <= 1.0e-9 && abs(duals["N_TOY_LIMIT@A"][t2]) <= 1.0e-9
 end
 
+@testset "a constraint named with a '/' is written to the simulation store and read back" begin
+    units = [
+        TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0),
+        TOY_EXPENSIVE => toy_unit(100.0, [(100.0, 80.0)]; initial = 0.0, ramp_up = 100.0),
+    ]
+    name = "N>>N_TOY/1_LIMIT"
+    sys = nem_toy_system(
+        units, 100.0; horizon = TOY_RESOLUTION,
+        mutate! = (s, stamps) -> add_toy_generic_constraint!(s, stamps, TOY_CHEAP, 60.0; invoked = [1.0, 1.0], name),
+    )
+    out = stock_simulate(sys)
+    @test name ∉ out.skipped_constraints.constraint
+    duals = stock_gc_duals(out.results)
+    @test [stock_mw(out.solved[k], TOY_CHEAP) for k in 1:2] ≈ [60.0, 60.0] atol = TOY_TOLERANCE
+    @test all(t -> isapprox(stock_gc_price(duals[name][t]), -60.0; atol = TOY_TOLERANCE), STOCK_STEPS)
+end
+
 @testset "a recurrent build without slacks builds and solves, since non-invoked rows are freed by the invocation parameter" begin
     sys = masked_system(ConstraintSense.LE, TOY_CHEAP, 60.0)
     template = problem_template(sys; template = energy_template())
@@ -302,7 +319,7 @@ stock_loss_expected(expected) = [[e.flow, e.loss, e.alta, e.price1, e.price2] fo
     ]
     sim = STOCK_MNSP_SIM
     @test PSI.is_milp(PSI.get_optimization_container(sim.model))
-    @test !PSI.get_objective_expression(PSI.get_optimization_container(sim.model)).has_variant_contributors
+    @test !PSI.has_variant_terms(PSI.get_objective_expression(PSI.get_optimization_container(sim.model)))
     @test sim.objectives ≈ [e.objective for e in expected] atol = TOY_TOLERANCE
     @test [[stock_flow(s), stock_mw(s, "Solitude"), stock_mw(s, TOY_CHEAP), stock_area_price(s, "1"), stock_area_price(s, "2")] for s in sim.solved] ≈
         [[e.flow, e.solitude, e.alta, 20.0, e.price2] for e in expected] atol = TOY_TOLERANCE
@@ -403,7 +420,7 @@ const STOCK_FCAS_SIM = stock_simulate(fcas_toy_system(; FCAS_CHANGES...))
     sim = STOCK_FCAS_SIM
     @test PSI.has_container_key(PSI.get_optimization_container(sim.model), FCASSideCapacityVariable, FCASService, "1_RAISEREG_gen")
     # Every cost of the full problem template is an invariant term.
-    @test !PSI.get_objective_expression(PSI.get_optimization_container(sim.model)).has_variant_contributors
+    @test !PSI.has_variant_terms(PSI.get_objective_expression(PSI.get_optimization_container(sim.model)))
     capacities = [stock_fcas_capacities(sim.results, t) for t in STOCK_STEPS]
     prices = [stock_fcas_prices(sim.results, fcas_toy_system(; FCAS_CHANGES...), t) for t in STOCK_STEPS]
     for (k, t) in enumerate(STOCK_STEPS)

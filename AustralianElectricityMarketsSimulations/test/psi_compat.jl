@@ -20,8 +20,8 @@ end
     @test !isempty(ours) && all(m -> occursin("NEMClosedLoopDispatchProblem", string(m.sig)) || fast_start(m), ours)
 end
 
-@testset "Pinned PowerSimulations.jl fork resolves the area-balance dual to an Area-keyed container" begin
-    # `hasmethod` can't tell fork from stock: stock PowerSimulations already has a generic
+@testset "PowerSimulations resolves the area-balance dual to an Area-keyed container" begin
+    # `hasmethod` can't tell the two apart: PowerSimulations also has a generic
     # `NetworkModel{T} where T<:PM.AbstractPowerModel` method that matches `AreaBalancePowerModel`
     # (it's an `AbstractActivePowerModel`) and resolves to a bus-keyed container. Check which
     # method dispatch actually selects instead.
@@ -211,4 +211,38 @@ end
     registered = [k for k in keys(PSI.get_parameters(container)) if PSI.IS.Optimization.get_entry_type(k) <: AEMS.NEMFloatTimeSeriesParameter]
     @test !isempty(registered)
     @test all(k -> eltype(PSI.get_parameter_array(PSI.get_parameter(container, k))) == Float64, registered)
+end
+
+
+@testset "a NEM dispatch model has no primal starts or numerical-bounds check, and its JSON export is written" begin
+    units = [
+        TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0),
+        TOY_EXPENSIVE => toy_unit(100.0, [(100.0, 80.0)]; initial = 0.0, ramp_up = 100.0),
+    ]
+    sys = nem_toy_system(
+        units, 100.0;
+        mutate! = function (s, stamps)
+            add_toy_generic_constraint!(s, stamps, TOY_CHEAP, 60.0; name = "N_TOY_INVOKED")
+            add_toy_generic_constraint!(s, stamps, TOY_CHEAP, 70.0; invoked = 0.0, name = "N_TOY_FREE")
+            return
+        end,
+    )
+    build(; kwargs...) = PSI.DecisionModel(
+        AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, kwargs...,
+    )
+    err = _caught(() -> build(; check_numerical_bounds = true))
+    @test err isa ArgumentError && occursin("check_numerical_bounds", err.msg)
+    @test PSI.get_warm_start(PSI.get_settings(build(; warm_start = true)))
+
+    model = build(; export_optimization_model = PSI.OptimizationModelExportFormat.MOF)
+    settings = PSI.get_settings(model)
+    @test !PSI.get_warm_start(settings) && !PSI.get_check_numerical_bounds(settings)
+    output_dir = mktempdir()
+    @test PSI.build!(model; output_dir) == PSI.ModelBuildStatus.BUILT
+    # The solve writes the per-step export and the model file, which the JSON writer refuses for an infinite bound.
+    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    exported = only(readdir(joinpath(output_dir, "optimization_model_exports"); join = true))
+    for path in (exported, joinpath(output_dir, "jump_model.json"))
+        @test occursin("LessThan", read(path, String))
+    end
 end

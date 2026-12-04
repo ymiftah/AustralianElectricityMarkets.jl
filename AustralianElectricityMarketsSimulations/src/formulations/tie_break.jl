@@ -71,7 +71,7 @@ function _add_tie_break_parameter!(
     model = devices_template[Symbol(IS.strip_module_name(T))]
     devices = T[d for d in PSI.get_available_components(model, sys) if PSY.has_time_series(d, ts_type, ts_name)]
     isempty(devices) && return
-    PSI.add_parameters!(container, TieBreakScaleParameter, devices, model; meta = meta, time_series_name = ts_name)
+    _add_time_series_parameters!(container, TieBreakScaleParameter, devices, model; meta = meta, time_series_name = ts_name)
     return
 end
 
