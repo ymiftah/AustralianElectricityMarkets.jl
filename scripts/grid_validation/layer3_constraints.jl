@@ -65,7 +65,7 @@ function constraint_factors(mms, ids)
     )
 end
 
-const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+with\s+.*$|\b(?:one|the|of|other|either|a)\b"i
+const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit|trip|outage)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+with\s+.*$|\b(?:one|the|of|other|either|a)\b"i
 
 "Endpoint names of `text` ('A to B' or 'A - B'; the first two of a three-ended line), or nothing."
 function endpoints(text)
@@ -94,6 +94,9 @@ function element(text)
     tx = transformer_in(text)
     isnothing(tx) || return tx
     ends = endpoints(text)
+    # "757 or 758 (T174 Terranora to H4 Mudgeeraba)": the ends are in brackets, behind substation codes.
+    inner = match(r"\(([^()]*\bto\b[^()]*)\)"i, text)
+    isnothing(ends) && !isnothing(inner) && (ends = endpoints(replace(inner.captures[1], r"\b[A-Z]\d{1,3}\b" => " ")))
     isnothing(ends) && return nothing
     v = match(r"(\d{2,3})\s*kV"i, text)
     return (; kind = :line, ends, kv = isnothing(v) ? NaN : parse(Float64, v.captures[1]))
@@ -104,14 +107,16 @@ same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(
 """Monitored and tripped elements of a constraint description. The trip is nothing for Nil, `:parallel` for the
 other circuit or transformer, `:unknown` when it does not parse."""
 function parse_description(d)
-    m = match(r"avoid\s+(?:O/L|overload(?:ing)?)\s+(.*?)\s+(?:on|for)\s+(?:the\s+)?(?:trip|loss)\s+of\s+(.*?)(?:,|$)"i, d)
+    m = match(r"avoid\s+(?:O/L|overload(?:ing)?)\s+(?:on\s+)?(.*?)\s+(?:on|for)\s+(?:the\s+)?(?:trip|loss)\s+of\s+(.*?)(?:[,;]|$)"i, d)
+    # "avoid overloading A-B for no contingencies": system normal.
+    isnothing(m) && (m = match(r"avoid\s+(?:O/L|overload(?:ing)?)\s+(?:on\s+)?(.*?)\s+for\s+(no)\s+contingenc"i, d))
     # Also "avoid A to B O/L on (loss of) C".
-    isnothing(m) && (m = match(r"avoid\s+(.*?)\s+(?:O/L|overload)\s+on\s+(?:the\s+)?(?:(?:trip|loss)\s+of\s+)?(.*?)(?:,|$)"i, d))
+    isnothing(m) && (m = match(r"avoid\s+(.*?)\s+(?:O/L|overload)\s+on\s+(?:the\s+)?(?:(?:trip|loss)\s+of\s+)?(.*?)(?:[,;]|$)"i, d))
     isnothing(m) && return nothing
     monitored = element(m.captures[1])
     isnothing(monitored) && return nothing
     trip_text = strip(m.captures[2])
-    trip = if occursin(r"^nil\b"i, trip_text)
+    trip = if occursin(r"^(?:nil|no)\b"i, trip_text)
         nothing
     elseif occursin(r"\bother\b|\bremaining\b"i, trip_text)
         :parallel
@@ -138,11 +143,12 @@ function load_inputs()
 end
 
 """Bus indices of the substations whose name is within 0.1 of the best match to `name`: in `region` first, then in
-any region, then with direction words dropped from `name`. A name no substation matches (a wind or solar farm's
-switchyard, or the tee it connects at) falls back to the buses of the placed units of the best-matching station."""
-function buses_named(inputs, name, region)
+any region (only in any region with `anywhere_only`), then with direction words dropped from `name`. A name no
+substation matches (a wind or solar farm's switchyard, or the tee it connects at) falls back to the buses of the
+placed units of the best-matching station."""
+function buses_named(inputs, name, region; anywhere_only = false)
     subs = inputs.substations
-    for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (false, true)
+    for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (anywhere_only ? (true,) : (false, true))
         isempty(query) && continue
         tokens = Set(AEM._name_tokens(query))
         # A name holding every word of the query ("Mullumbimby" in a converter's long name) also matches.
@@ -174,31 +180,39 @@ function buses_named(inputs, name, region)
     return Int[]
 end
 
-"""Branch index of the line leaving `from` towards `to`: the first edge of the path of at most `hops` edges that
-passes through the fewest other substations (`via_cost` each), then has the least reactance."""
-function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 40, usable = e -> true, via_cost = i -> 0.0)
+"""Branch index of the line leaving `from` towards `to` on the path of at most `hops` edges that passes through the
+fewest other substations (`via_cost` each), then has the least reactance: its first edge, or the first edge past
+the tees (`is_tee`) where a third usable branch joins and the circuit count drops: the double-circuit section
+before such a tee carries both lines."""
+function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 40, usable = e -> true, via_cost = i -> 0.0, is_tee = i -> false)
     targets = Set(to)
     sources = Set(from)
-    best = (Inf, 0)
+    best = (Inf, Int[], Int[])
     for s in from
         dist = Dict(s => (0.0, 0))
-        frontier = [(s, 0.0, 0, 0)]
+        frontier = [(s, 0.0, Int[s], Int[])]
         while !isempty(frontier)
-            node, d, h, first_edge = popfirst!(frontier)
-            node in targets && node != s && (d < best[1] && (best = (d, first_edge)); continue)
-            h >= hops && continue
+            node, d, nodes, edges = popfirst!(frontier)
+            node in targets && node != s && (d < best[1] && (best = (d, nodes, edges)); continue)
+            length(edges) >= hops && continue
             for (nb, e) in adj[node]
                 # The monitored element is a line, not a transformer inside the starting substation.
-                h == 0 && nb in sources && continue
+                isempty(edges) && nb in sources && continue
                 usable(e) || continue
                 nd = d + br[e].x + (nb in targets ? 0.0 : via_cost(nb))
                 haskey(dist, nb) && dist[nb][1] <= nd && continue
-                dist[nb] = (nd, h + 1)
-                push!(frontier, (nb, nd, h + 1, first_edge == 0 ? e : first_edge))
+                dist[nb] = (nd, length(edges) + 1)
+                push!(frontier, (nb, nd, [nodes; nb], [edges; e]))
             end
         end
     end
-    return best[2]
+    _, nodes, edges = best
+    isempty(edges) && return 0
+    for (k, e) in enumerate(edges)
+        degree = count(t -> usable(t[2]), adj[nodes[k + 1]])
+        (k == length(edges) || !is_tee(nodes[k + 1]) || degree < 3 || br[e].circuits <= br[edges[k + 1]].circuits) && return e
+    end
+    return first(edges)
 end
 
 "Solve B z = e_f - e_t in the component of the branch, as a dense vector over all buses (zero elsewhere)."
@@ -247,12 +261,18 @@ function evaluate(inputs, constraints, factors, v::Variant)
     function resolve(el, region)
         if el.kind === :line
             a, b = buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region)
-            # Keep the buses at the line's stated voltage when the named substations have any.
+            # Keep the buses at the line's stated voltage, looking in every region when the region's best
+            # match has none ("Mudgee" for Mudgeeraba).
+            has_kv(x) = any(i -> buses.voltage_kv[i] == el.kv, x)
+            if !isnan(el.kv)
+                has_kv(a) || (a = buses_named(inputs, el.ends[1], region; anywhere_only = true))
+                has_kv(b) || (b = buses_named(inputs, el.ends[2], region; anywhere_only = true))
+            end
             at_kv(x) = (y = filter(i -> buses.voltage_kv[i] == el.kv, x); isempty(y) ? x : y)
             isnan(el.kv) || (a = at_kv(a); b = at_kv(b))
             # A line's corridor stays at its voltage: no transformer, no other voltage level.
             usable(e) = isnan(el.kv) || (buses.voltage_kv[br[e].f] == el.kv && buses.voltage_kv[br[e].t] == el.kv)
-            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b; usable, via_cost)
+            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b; usable, via_cost, is_tee = i -> startswith(buses.substation_id[i], "J"))
         end
         at = Set(buses_named(inputs, el.name, region))
         for (e, b) in enumerate(br)

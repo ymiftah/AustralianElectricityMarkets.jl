@@ -507,9 +507,19 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
 - **OSM low-voltage tags.** `voltage=22000;415` gave a 415 kV bus at Tully that the fallback then placed a
   solar farm on. `_parse_voltages` reads a value below 1000 as kV only when it is a nominal network voltage.
 
+- **Layer 3 resolution.** Descriptions that ended a trip at ";" ("Jindera trip; Feedback"), wrote "overload on",
+  named the ends only in brackets behind Powerlink codes ("757 or 758 (T174 Terranora to H4 Mudgeeraba)") or
+  read "for no contingencies" now parse. A named end with no bus at the line's voltage in the constraint's
+  region is looked for in every region ("Mudgee" had stood for Mudgeeraba). The corridor search no longer
+  monitors a double-circuit section that ends at a tee where the path continues on one circuit: Wagga to ANM
+  (996) shares 4.4 km of towers with the line west from Wagga, and its fit rises from R² 0.36 to 0.91;
+  Templers to Roseworthy's trip moves past a tee too (0.88 to 0.98). Skipping every tee instead lowered six
+  fits, the tripped 275 kV lines of South Australia among them. The Terranora to Mudgeeraba constraint now
+  resolves but has no placed unit; the tripped Emerald to Comet 66 kV line and Liddell East are not in the grid.
+
 As built, layer 4 now reads 0.76 in New South Wales, 0.77 in Queensland, 0.87 in South Australia, 0.83 in
-Tasmania and 0.82 in Victoria, with slopes of 1.01, 0.63, 0.69, 0.70 and 0.92. Layer 3 is unchanged (median
-R² 0.975).
+Tasmania and 0.82 in Victoria, with slopes of 1.01, 0.63, 0.69, 0.70 and 0.92. Layer 3 resolves 34
+constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
 
