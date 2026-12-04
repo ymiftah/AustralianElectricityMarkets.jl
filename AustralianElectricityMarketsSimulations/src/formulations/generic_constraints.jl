@@ -603,7 +603,7 @@ function _update_constraint_parameters!(
     array = PSI.get_parameter_array(param_container)
     attributes = PSI.get_attributes(param_container)
     sys = PSI.get_system(model)
-    for name in keys(attributes.component_name_to_ts_uuid)
+    for name in PSI.get_component_names(attributes)
         gc = PSY.get_component(GenericConstraint, sys, name)
         isnothing(gc) && error("GenericConstraint \"$name\" is no longer in the system; cannot update parameter $key")
         PSI._update_parameter_values!(array, T(), attributes, gc, model, input)

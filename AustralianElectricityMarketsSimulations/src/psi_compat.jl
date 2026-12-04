@@ -114,7 +114,7 @@ function PSI._add_param_container!(
     param_array = JuMP.Containers.DenseAxisArray{Float64}(undef, param_axs, additional_axs..., time_steps)
     multiplier_array = fill!(JuMP.Containers.DenseAxisArray{Float64}(undef, multiplier_axs, additional_axs..., time_steps), NaN)
     param_container = PSI.ParameterContainer(attribute, param_array, multiplier_array)
-    PSI._assign_container!(container.parameters, key, param_container)
+    PSI._assign_container!(PSI.get_parameters(container), key, param_container)
     _clear_targets!(container, key)
     return param_container
 end

@@ -247,7 +247,7 @@ function _state_entries!(model, key, param_container, ::Type{T}, family, cache, 
         first_of = Dict{Int, Int}()
         for device in PSI.get_available_components(device_model, PSI.get_system(model))
             name = PSY.get_name(device)
-            uuid = get(attributes.component_name_to_ts_uuid, name, nothing)
+            uuid = name in PSI.get_component_names(attributes) ? PSI._get_ts_uuid(attributes, name) : nothing
             isnothing(uuid) && continue
             inputs = _closed_loop_inputs!(model, device, base)
             isnothing(_step_value(cache, inputs, family, t, output, name, base)) && continue
