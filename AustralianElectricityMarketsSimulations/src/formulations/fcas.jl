@@ -722,14 +722,14 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
     con = PSI.add_constraints_container!(
         container, FCASUnitConstraint(), FCASService, names, time_steps; meta = _fcas_unit_meta("offer_band", group.meta),
     )
+    width_con = PSI.add_constraints_container!(
+        container, OfferBandWidthConstraint(), FCASService, names, labels, time_steps; meta = group.meta,
+    )
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
         widths, multiplier = _fcas_parameter_refs(container, FCASBandWidthParameter, device, _fcas_offer_meta(bid_type, decremental))
         for t in time_steps
             for label in labels
-    width_con = PSI.add_constraints_container!(
-        container, OfferBandWidthConstraint(), FCASService, names, labels, time_steps; meta = group.meta,
-    )
                 width_con[dname, label, t] = JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
             end
             con[dname, t] = JuMP.@constraint(jm, sum(bands[dname, label, t] for label in labels) == capacity[dname, t])
