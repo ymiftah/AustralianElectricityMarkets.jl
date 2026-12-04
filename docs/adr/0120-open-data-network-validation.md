@@ -571,9 +571,18 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   Cowra as separate ways but ends both in one substation polygon (w1046534016), so the build ties them at one
   bus. Splitting a polygon into one bus per circuit would serve this one constraint; it is not done.
   Without the two Bango points the remaining six factors fit the grid closely.
+- **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
+  AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
+  Gunning and Cullerin Range at Yass's 0.9317, and the Terang and Ballarat wind farms at their 66 kV load
+  factors. A load factor is weighted by the TNI's load, not by the unit's output, so Sun Metals' solar hours,
+  when north Queensland exports, read 0.86 against AEMO's 1.02. Layer 4 now averages such units (138 rows in
+  the connection point list, 18 of them scored) equally over every sampled interval. Queensland rises from
+  0.81 to 0.85 and Victoria from 0.84 to 0.85: Sun Metals moves from -0.16 to -0.09, Nyngan from -0.047 to
+  -0.018 and Oaklands Hill from -0.055 to -0.029; Gunning moves from +0.010 to +0.017. A validation change:
+  the grid is untouched.
 
-As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.90 in South Australia, 0.85 in
-Tasmania and 0.84 in Victoria, with slopes of 1.06, 0.64, 0.74, 0.68 and 0.87. Layer 3 resolves 34
+As built, layer 4 now reads 0.80 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
+Tasmania and 0.85 in Victoria, with slopes of 1.07, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report

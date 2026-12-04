@@ -387,7 +387,7 @@ $$
 \frac{\partial L}{\partial P_i} = \sum_l 2 r_l f_l \left(\mathrm{PTDF}_{l,i} - \mathrm{PTDF}_{l,\mathrm{RRN}}\right),
 $$
 
-which one solve of the susceptance matrix gives for every bus at once. A unit's modelled loss factor is $1 - \partial L / \partial P_i$, averaged over the intervals weighted by its output, and is compared with its `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR` [@aemo_mlf_2024]. AEMO's factors are a forecast over a financial year, while the replay covers one winter month, so the test is their spread across the network. The slope of AEMO's loss sensitivity $1 - \mathrm{MLF}$ on the modelled one, through the origin, measures the scale of the grid's losses. This layer depends on resistances and on where demand sits, which the earlier layers do not test.
+which one solve of the susceptance matrix gives for every bus at once. A unit's modelled loss factor is $1 - \partial L / \partial P_i$, averaged over the intervals weighted by its output, and is compared with its `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR` [@aemo_mlf_2024]. A unit at a transmission node that also serves load (embedded wind and solar farms, Sun Metals' solar farm at the Townsville zinc refinery) carries that node's load factor, which AEMO weights by the node's load; its modelled factor is averaged equally over every interval instead. AEMO's factors are a forecast over a financial year, while the replay covers one winter month, so the test is their spread across the network. The slope of AEMO's loss sensitivity $1 - \mathrm{MLF}$ on the modelled one, through the origin, measures the scale of the grid's losses. This layer depends on resistances and on where demand sits, which the earlier layers do not test.
 
 ## Results
 
