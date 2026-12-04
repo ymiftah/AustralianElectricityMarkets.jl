@@ -349,7 +349,7 @@ end
 
 # Moves each unit placed more than 10% below its connection voltage to a bus within 10% of it: at its own
 # substation, else the nearest within UNIT_BUS_CP_VOLTAGE_MAX_KM. Overrides and the TNIs they fix stay.
-function _raise_to_connection_voltage!(rows, connection, buses, forced_tni = Set{String}())
+function _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
     row_of_name = Dict(zip(buses.bus_name, 1:nrow(buses)))
     at_voltage(i, kv) = abs(log(buses.voltage_kv[i] / kv)) <= log(1.1)
     for (k, r) in enumerate(rows)
@@ -426,10 +426,10 @@ function _postcode_key(code)::String
 end
 
 # Weighted score in [0, 1] of a candidate bus at `distance` km; voltage is left out when either side is unknown.
-# `names` is a unit's station name or a tuple of names (station, connection point), of which the best counts.
+# `names` are the unit's station and connection point names, of which the best counts.
 function _unit_bus_score(distance, names, substation, unit_kv, bus_kv; distance_credit = 1.0, tee = false)::Float64
     w = _UNIT_BUS_WEIGHTS
-    similarity = names isa Tuple ? maximum(n -> _name_similarity(n, substation), names) : _name_similarity(names, substation)
+    similarity = maximum(n -> _name_similarity(n, substation), names)
     total = w.distance * distance_credit * max(0.0, 1 - distance / UNIT_BUS_MAX_DISTANCE_KM) + w.name * similarity
     weight = w.distance + w.name
     kv = unit_kv isa AbstractString ? tryparse(Float64, unit_kv) : unit_kv
