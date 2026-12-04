@@ -22,14 +22,13 @@ function read_invoked_constraints(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $(_intervention_qualify_sql())
         )
         SELECT SETTLEMENTDATE, CONSTRAINTID AS GENCONID,
                TRY_CAST(RHS AS DOUBLE) AS RHS,
                GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
         FROM run
-        QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, CONSTRAINTID ORDER BY archive_month DESC) = 1
+        $(_latest_partition_sql("SETTLEMENTDATE", "CONSTRAINTID"))
         ORDER BY SETTLEMENTDATE, GENCONID
         """,
         [first(date_range), last(date_range), intervention],
@@ -64,9 +63,7 @@ function read_constraint_definitions(db, gencon_versions)
                 SELECT *
                 FROM $table
                 WHERE EFFECTIVEDATE <= $(_effective_date_bound(wanted))
-                QUALIFY row_number() OVER (
-                    PARTITION BY GENCONID, EFFECTIVEDATE, VERSIONNO ORDER BY archive_month DESC
-                ) = 1
+                $(_latest_partition_sql("GENCONID", "EFFECTIVEDATE", "VERSIONNO"))
             )
             SELECT
                 g.GENCONID, g.EFFECTIVEDATE, g.VERSIONNO, g.CONSTRAINTTYPE,
@@ -126,12 +123,10 @@ function read_constraint_terms(db, gencon_versions, date_range)
                       SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
                       FROM wanted_gencon_versions
                   )
-                QUALIFY row_number() OVER (
-                    PARTITION BY CONNECTIONPOINTID, EFFECTIVEDATE, VERSIONNO, GENCONID, BIDTYPE
-                    ORDER BY archive_month DESC
-                ) = 1
+                $(_latest_partition_sql("CONNECTIONPOINTID", "EFFECTIVEDATE", "VERSIONNO", "GENCONID", "BIDTYPE"))
             ),
             duids AS (
+                -- Unlike the registration predicate of `read_units`: all archives and `START_DATE <=` the last stamp.
                 SELECT DISTINCT CONNECTIONPOINTID, DUID
                 FROM $dudetailsummary_table
                 WHERE START_DATE <= ? AND (END_DATE IS NULL OR END_DATE >= ?)
@@ -150,9 +145,7 @@ function read_constraint_terms(db, gencon_versions, date_range)
                   SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
                   FROM wanted_gencon_versions
               )
-            QUALIFY row_number() OVER (
-                PARTITION BY REGIONID, EFFECTIVEDATE, VERSIONNO, GENCONID, BIDTYPE ORDER BY archive_month DESC
-            ) = 1
+            $(_latest_partition_sql("REGIONID", "EFFECTIVEDATE", "VERSIONNO", "GENCONID", "BIDTYPE"))
 
             UNION ALL
 
@@ -164,9 +157,7 @@ function read_constraint_terms(db, gencon_versions, date_range)
                   SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO
                   FROM wanted_gencon_versions
               )
-            QUALIFY row_number() OVER (
-                PARTITION BY INTERCONNECTORID, EFFECTIVEDATE, VERSIONNO, GENCONID ORDER BY archive_month DESC
-            ) = 1
+            $(_latest_partition_sql("INTERCONNECTORID", "EFFECTIVEDATE", "VERSIONNO", "GENCONID"))
             """,
             [end_date, start_date],
         )
@@ -212,6 +203,7 @@ function read_constraint_fcas_requirements(db, date_range; intervention::Integer
     end
 end
 
+# The bound is a literal, not a bound parameter, so that DuckDB can prune partitions on it at planning time.
 # Upper bound for pruning the versioned reference tables. A version effective *after* the
 # newest one NEMDE invoked can never satisfy the exact-equality join, and because each
 # archive month only holds the versions that became effective in it, DuckDB turns this into
@@ -225,7 +217,7 @@ end
 
 # An empty `gencon_versions` means `DISPATCHCONSTRAINT` is not cached over the range.
 function _require_invoked(gencon_versions)
-    DataFrames.isempty(gencon_versions) && throw(
+    isempty(gencon_versions) && throw(
         ArgumentError(
             "gencon_versions is empty: no constraint was invoked over the requested range. " *
                 "That means DISPATCHCONSTRAINT is not cached for it: run `populate(db, :DISPATCHCONSTRAINT, ...)` first.",

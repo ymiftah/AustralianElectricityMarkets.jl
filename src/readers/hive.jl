@@ -29,7 +29,7 @@ function _hive_range_files(db::AEMDB, table_name::Symbol, date_range)
     labels = [Dates.format(m, "yyyy-mm") for m in months]
     wanted = Set(labels)
     files = String[
-        f for f in DataFrame(DuckDB.execute(db.db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')")).file
+        f for f in _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
             if (m = match(r"^archive_month=(\d{4}-\d{2})", basename(dirname(f)))) !== nothing && m.captures[1] in wanted
     ]
     return files, months, labels

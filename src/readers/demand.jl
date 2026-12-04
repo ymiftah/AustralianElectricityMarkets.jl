@@ -46,18 +46,17 @@ function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5),
             SELECT DUID, REGIONID, START_DATE, END_DATE
             FROM $summary
             WHERE DISPATCHTYPE = 'BIDIRECTIONAL'
-              AND archive_month = (SELECT max(archive_month) FROM $summary)
+              AND $(_latest_archive_sql(summary))
         ),
         load_run AS (
             SELECT * FROM $(read_hive(db, :DISPATCHLOAD, window))
             WHERE SETTLEMENTDATE > ? AND SETTLEMENTDATE <= ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $(_intervention_qualify_sql())
         ),
         initial_mw AS (
             SELECT DUID, SETTLEMENTDATE, INITIALMW
             FROM load_run
-            QUALIFY row_number() OVER (PARTITION BY DUID, SETTLEMENTDATE ORDER BY archive_month DESC) = 1
+            $(_latest_partition_sql("DUID", "SETTLEMENTDATE"))
         ),
         charging AS (
             SELECT d.SETTLEMENTDATE, bdu.REGIONID, sum(least(d.INITIALMW, 0.0)) AS INITIALCHARGE
@@ -73,8 +72,7 @@ function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5),
                 UNION ALL BY NAME SELECT * FROM $_REGIONAL_UIGF_COLUMNS
             )
             WHERE SETTLEMENTDATE > ? AND SETTLEMENTDATE <= ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $(_intervention_qualify_sql())
         ),
         raw_demand AS (
             SELECT $bucket AS SETTLEMENTDATE, r.REGIONID, r.TOTALDEMAND, r.SS_SOLAR_UIGF, r.SS_WIND_UIGF,

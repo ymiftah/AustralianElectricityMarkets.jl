@@ -37,20 +37,17 @@ function read_fcas_requirements(db, date_range; intervention::Integer = 0)
             run AS (
                 SELECT * FROM $constraints
                 WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-                QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+                $(_intervention_qualify_sql())
             ),
             constraint_rhs AS (
                 SELECT SETTLEMENTDATE, CONSTRAINTID, RHS, LHS
                 FROM run
-                QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, CONSTRAINTID ORDER BY archive_month DESC) = 1
+                $(_latest_partition_sql("SETTLEMENTDATE", "CONSTRAINTID"))
             ),
             gencon AS (
                 SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, DESCRIPTION, CONSTRAINTTYPE
                 FROM $gencon
-                QUALIFY row_number() OVER (
-                    PARTITION BY GENCONID, EFFECTIVEDATE, VERSIONNO ORDER BY archive_month DESC
-                ) = 1
+                $(_latest_partition_sql("GENCONID", "EFFECTIVEDATE", "VERSIONNO"))
             )
             SELECT
                 req.SETTLEMENTDATE, req.REGIONID, req.BIDTYPE, req.GENCONID,
@@ -96,17 +93,14 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
             WITH run AS (
                 SELECT * FROM $(read_hive(db, :DISPATCH_FCAS_REQ, window))
                 WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ? AND BIDTYPE IN ($fcas_bid_types)
-                QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+                $(_intervention_qualify_sql())
             )
             SELECT SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE,
                    TRY_CAST(MARGINALVALUE AS DOUBLE) AS MARGINALVALUE,
                    CAST(GENCONEFFECTIVEDATE AS TIMESTAMP) AS GENCONEFFECTIVEDATE,
                    CAST(GENCONVERSIONNO AS INTEGER) AS GENCONVERSIONNO
             FROM run
-            QUALIFY row_number() OVER (
-                PARTITION BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE ORDER BY archive_month DESC
-            ) = 1
+            $(_latest_partition_sql("SETTLEMENTDATE", "GENCONID", "REGIONID", "BIDTYPE"))
             ORDER BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE
             """,
             [start_date, end_date, intervention],
@@ -123,9 +117,7 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
                    CAST(NULL AS INTEGER) AS GENCONVERSIONNO
             FROM $(read_hive(db, :DISPATCH_FCAS_REQ_CONSTRAINT, window))
             WHERE INTERVAL_DATETIME >= ? AND INTERVAL_DATETIME < ? AND BIDTYPE IN ($fcas_bid_types)
-            QUALIFY row_number() OVER (
-                PARTITION BY INTERVAL_DATETIME, CONSTRAINTID, REGIONID, BIDTYPE ORDER BY archive_month DESC
-            ) = 1
+            $(_latest_partition_sql("INTERVAL_DATETIME", "CONSTRAINTID", "REGIONID", "BIDTYPE"))
             ORDER BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE
             """,
             [start_date, end_date],
@@ -212,12 +204,11 @@ function read_fcas_dispatch(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM (SELECT * FROM $source UNION ALL BY NAME SELECT * FROM $_FCAS_DISPATCH_COLUMNS)
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $(_intervention_qualify_sql())
         ),
         wide AS (
             SELECT * FROM run
-            QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
+            $(_latest_partition_sql("SETTLEMENTDATE", "DUID"))
         )
         SELECT SETTLEMENTDATE, DUID,
                TRY_CAST(INITIALMW AS DOUBLE) AS INITIALMW,
