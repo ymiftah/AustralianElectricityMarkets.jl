@@ -72,22 +72,28 @@ end
 
 Adds the [`AreaBalanceSlack`](@ref) deficit and surplus to each area's `ActivePowerBalance`, priced at
 [`AREA_BALANCE_CVP_FACTOR`](@ref) times the Market Price Cap, once per container. Applies only to an
-`AreaBalancePowerModel` and unless the `"area_balance_slacks"` setting is `false`, and then turns PSI's own
-balance slacks off on the build's network model.
+`AreaBalancePowerModel` and unless the `"area_balance_slacks"` setting is `false`. PSI's own balance slacks are
+on only when the template asked for them and the setting is `false`, so a rebuild after changing the setting
+follows it.
 
 # Arguments
 - `container`: the `PSI.OptimizationContainer` being built.
 - `sys`: the system the build runs on.
-- `network_model`: the network model of the build; mutated to turn off its own balance slacks.
+- `network_model`: the network model of the build; its `use_slacks` is set from the template's own value, which the
+  settings keep from the first build.
 
 # Returns
 `nothing`.
 """
 function _add_area_balance_slacks!(container::PSI.OptimizationContainer, sys::PSY.System, network_model::PSI.NetworkModel)
     network_model isa PSI.NetworkModel{PSI.AreaBalancePowerModel} || return
-    get(PSI.get_ext(PSI.get_settings(container)), "area_balance_slacks", true) || return
+    ext = PSI.get_ext(PSI.get_settings(container))
+    # PSI has no setter; the template's own value is recorded at the first build, so later builds decide from it.
+    template_slacks = get!(() -> PSI.get_use_slacks(network_model), ext, "psi_balance_slacks")
+    own_slacks = get(ext, "area_balance_slacks", true)
+    network_model.use_slacks = template_slacks && !own_slacks
+    own_slacks || return
     PSI.has_container_key(container, AreaBalanceSlack, PSY.Area, AREA_BALANCE_DEFICIT) && return
-    network_model.use_slacks = false
     areas = PSY.get_name.(PSI.get_available_components(network_model, PSY.Area, sys))
     time_steps = PSI.get_time_steps(container)
     expression = PSI.get_expression(container, PSI.ActivePowerBalance(), PSY.Area)
