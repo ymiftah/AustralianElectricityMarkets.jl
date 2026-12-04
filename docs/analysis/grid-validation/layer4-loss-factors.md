@@ -8,23 +8,23 @@ Slope: AEMO's loss sensitivity (1 - MLF) over the model's, through the origin; 1
 
 | variant | region | units | slope | correlation | rmse | aemo_sd | model_sd |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| as built | NSW1 | 91 | 1.01 | 0.76 | 0.03 | 0.05 | 0.05 |
-| as built | QLD1 | 100 | 0.62 | 0.79 | 0.04 | 0.04 | 0.05 |
+| as built | NSW1 | 91 | 1.08 | 0.8 | 0.03 | 0.05 | 0.04 |
+| as built | QLD1 | 100 | 0.64 | 0.81 | 0.04 | 0.04 | 0.04 |
 | as built | SA1 | 63 | 0.69 | 0.87 | 0.02 | 0.03 | 0.04 |
 | as built | TAS1 | 26 | 0.7 | 0.83 | 0.02 | 0.03 | 0.04 |
 | as built | VIC1 | 80 | 0.91 | 0.84 | 0.02 | 0.04 | 0.03 |
-| resistances x0.5 | NSW1 | 91 | 2.03 | 0.76 | 0.05 | 0.05 | 0.02 |
-| resistances x0.5 | QLD1 | 100 | 1.24 | 0.79 | 0.03 | 0.04 | 0.02 |
+| resistances x0.5 | NSW1 | 91 | 2.15 | 0.8 | 0.05 | 0.05 | 0.02 |
+| resistances x0.5 | QLD1 | 100 | 1.28 | 0.81 | 0.03 | 0.04 | 0.02 |
 | resistances x0.5 | SA1 | 63 | 1.37 | 0.87 | 0.02 | 0.03 | 0.02 |
 | resistances x0.5 | TAS1 | 26 | 1.4 | 0.83 | 0.02 | 0.03 | 0.02 |
 | resistances x0.5 | VIC1 | 80 | 1.82 | 0.84 | 0.03 | 0.04 | 0.01 |
-| resistances x2 | NSW1 | 91 | 0.51 | 0.76 | 0.09 | 0.05 | 0.09 |
-| resistances x2 | QLD1 | 100 | 0.31 | 0.79 | 0.14 | 0.04 | 0.09 |
+| resistances x2 | NSW1 | 91 | 0.54 | 0.8 | 0.08 | 0.05 | 0.08 |
+| resistances x2 | QLD1 | 100 | 0.32 | 0.81 | 0.13 | 0.04 | 0.09 |
 | resistances x2 | SA1 | 63 | 0.34 | 0.87 | 0.07 | 0.03 | 0.08 |
 | resistances x2 | TAS1 | 26 | 0.35 | 0.83 | 0.06 | 0.03 | 0.07 |
 | resistances x2 | VIC1 | 80 | 0.45 | 0.84 | 0.06 | 0.04 | 0.05 |
-| distribution losses included | NSW1 | 91 | 0.88 | 0.71 | 0.04 | 0.05 | 0.05 |
-| distribution losses included | QLD1 | 100 | 0.58 | 0.72 | 0.05 | 0.04 | 0.05 |
+| distribution losses included | NSW1 | 91 | 0.92 | 0.74 | 0.03 | 0.05 | 0.05 |
+| distribution losses included | QLD1 | 100 | 0.6 | 0.73 | 0.05 | 0.04 | 0.05 |
 | distribution losses included | SA1 | 63 | 0.67 | 0.86 | 0.02 | 0.03 | 0.04 |
 | distribution losses included | TAS1 | 26 | 0.7 | 0.83 | 0.02 | 0.03 | 0.04 |
 | distribution losses included | VIC1 | 80 | 0.72 | 0.78 | 0.03 | 0.04 | 0.03 |
@@ -39,15 +39,11 @@ Slope: AEMO's loss sensitivity (1 - MLF) over the model's, through the origin; 1
 | DUID | region | bus_name | aemo_mlf | model_mlf | error |
 | --- | --- | --- | --- | --- | --- |
 | SMCSF1 | QLD1 | w172246489_132kV | 1.0179 | 0.8563 | -0.1616 |
-| HILLSTN1 | NSW1 | w583092827_132kV | 0.8652 | 0.734 | -0.1312 |
 | OAKEY1 | QLD1 | w171575467_110kV | 0.9768 | 0.8498 | -0.127 |
 | OAKEY2 | QLD1 | w171575467_110kV | 0.9768 | 0.8661 | -0.1107 |
-| CLERMSF1 | QLD1 | w469420118_132kV | 0.8878 | 0.7885 | -0.0993 |
-| BARCALDN | QLD1 | w164418528_132kV | 0.9648 | 0.8681 | -0.0967 |
 | BRDDSF01 | QLD1 | w121646942_275kV | 0.9247 | 0.8293 | -0.0954 |
 | KEPSF1 | QLD1 | w949583033_132kV | 0.9574 | 0.8662 | -0.0912 |
 | CATHROCK | SA1 | w598531273_132kV | 0.9417 | 0.8545 | -0.0872 |
-| ROMA_7 | QLD1 | w493486041_132kV | 0.9776 | 0.8947 | -0.0829 |
 | URANQ11 | NSW1 | w172230182_132kV | 0.9228 | 0.8457 | -0.0771 |
 | WRSF1 | NSW1 | w724561845_132kV | 0.8265 | 0.8998 | 0.0733 |
 | GNNDHSF1 | NSW1 | w366327501_132kV | 0.8463 | 0.9186 | 0.0723 |
@@ -55,7 +51,6 @@ Slope: AEMO's loss sensitivity (1 - MLF) over the model's, through the origin; 1
 | STWF1 | NSW1 | w831284075_220kV | 0.896 | 0.8267 | -0.0693 |
 | MTMILLAR | SA1 | w598550629_132kV | 0.9387 | 0.8696 | -0.0691 |
 | SUNRSF1 | NSW1 | w1302627307_220kV | 0.8218 | 0.8897 | 0.0679 |
-| ROMA_8 | QLD1 | w493486041_132kV | 0.9776 | 0.9121 | -0.0655 |
 | SAPHWF1 | NSW1 | w704099978_330kV | 0.8661 | 0.9298 | 0.0637 |
 | LIMOSF11 | NSW1 | w1302627307_220kV | 0.8206 | 0.8814 | 0.0608 |
 | LIMOSF21 | NSW1 | w1302627307_220kV | 0.8268 | 0.8864 | 0.0596 |
@@ -63,3 +58,8 @@ Slope: AEMO's loss sensitivity (1 - MLF) over the model's, through the origin; 1
 | WRWF1 | NSW1 | w724561845_132kV | 0.8265 | 0.8801 | 0.0536 |
 | WLWLSF2 | NSW1 | w1455396577_330kV | 0.8894 | 0.9423 | 0.0529 |
 | WLWLSF1 | NSW1 | w1455396577_330kV | 0.8908 | 0.9436 | 0.0528 |
+| MIDDLSF1 | QLD1 | w706241029_66kV | 0.8854 | 0.8326 | -0.0528 |
+| FLYCRKWF | NSW1 | w1296813971_132kV | 1.0047 | 0.952 | -0.0527 |
+| MOUSF1 | QLD1 | w119275831_132kV | 0.885 | 0.8324 | -0.0526 |
+| OAKLAND1 | VIC1 | w156598151_66kV | 0.9949 | 0.9438 | -0.0511 |
+| BRAEMAR2 | QLD1 | w1483240226_275kV | 0.9709 | 0.9207 | -0.0502 |

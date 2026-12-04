@@ -89,6 +89,12 @@ using Logging
         @test all(by_duid[d].bus_name == "s6_132kV" && by_duid[d].method == "connection_point" for d in ("BW01", "BW02", "BW03"))
         # A unit's connection bus is its TNI's bus, wherever the unit itself was placed.
         @test by_duid["WDR1"].connection_bus_name == "s2_330kV" && by_duid["BW01"].connection_bus_name == "s6_132kV"
+        # A listed TNI site sets the connection bus, not the placement; a site off the grid is ignored.
+        sites = joinpath(mktempdir(), "tni_sites.csv")
+        write(sites, "tni,bus_name,note\nNBYX,s3_330kV,test\nNBAY,nowhere_330kV,test\n")
+        by_site = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, units; overrides, connection_points = cps, tni_sites = sites)))
+        @test (by_site["WDR1"].bus_name, by_site["WDR1"].connection_bus_name) == ("s2_330kV", "s3_330kV")
+        @test by_site["BW01"].connection_bus_name == "s6_132kV"
         @test only(filter(:DUID => ==("PUMP1"), unit_bus_map(db, units; overrides, connection_points = none))).method ==
             "fallback"
     end

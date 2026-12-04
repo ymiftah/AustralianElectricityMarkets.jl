@@ -36,6 +36,9 @@ const DEFAULT_DUID_FACILITY_CROSSWALK = joinpath(dirname(@__DIR__), "data", "gri
 # Default location of the connection points (TNI, name, voltage) of AEMO's marginal loss factor report.
 const DEFAULT_CONNECTION_POINTS = joinpath(dirname(@__DIR__), "data", "grid", "mlf_connection_points_2024_25.csv")
 
+# Default location of the TNI -> bus assignments for TNIs AEMO names a site for but lists no load location of.
+const DEFAULT_TNI_SITES = joinpath(dirname(@__DIR__), "data", "grid", "tni_sites.csv")
+
 """
     NodalNetworkConfiguration(; snapshot = nothing, security_factor = 0.7, overrides = DEFAULT_UNIT_BUS_OVERRIDES,
         connection_points = DEFAULT_CONNECTION_POINTS)

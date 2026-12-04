@@ -514,6 +514,14 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
 - **OSM low-voltage tags.** `voltage=22000;415` gave a 415 kV bus at Tully that the fallback then placed a
   solar farm on. `_parse_voltages` reads a value below 1000 as kV only when it is a nominal network voltage.
 
+- **TNI sites named by AEMO.** Some TNIs have no load location of their own, and their units sit beyond the 80 km
+  limit of the substation that stands for them: QLLV groups the Barcaldine, Clermont and Longreach solar farms,
+  and AEMO names it by "Barcaldine Solar at Lilyvale"; QBCG is "Barcaldine PS – Lilyvale", QRMA "Roma PS Unit 7 –
+  Columboola", and NDNH (Hillston) shares its prefix with Darlington Point's load location 134 km away. Only
+  about five rows name a site this way, so `data/grid/tni_sites.csv` lists the four TNIs with their bus, and
+  `unit_bus_map` reads `connection_bus_name` from it before its own rules; placement does not use it. New
+  South Wales rises from 0.76 to 0.80 (slope 1.08) and Queensland from 0.79 to 0.81: Hillston's factor moves
+  from 0.73 to 0.86 against AEMO's 0.87, Barcaldine's from 0.87 to 0.95 against 0.96.
 - **Layer 3 resolution.** Descriptions that ended a trip at ";" ("Jindera trip; Feedback"), wrote "overload on",
   named the ends only in brackets behind Powerlink codes ("757 or 758 (T174 Terranora to H4 Mudgeeraba)") or
   read "for no contingencies" now parse. A named end with no bus at the line's voltage in the constraint's
@@ -524,8 +532,8 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   fits, the tripped 275 kV lines of South Australia among them. The Terranora to Mudgeeraba constraint now
   resolves but has no placed unit; the tripped Emerald to Comet 66 kV line and Liddell East are not in the grid.
 
-As built, layer 4 now reads 0.76 in New South Wales, 0.79 in Queensland, 0.87 in South Australia, 0.83 in
-Tasmania and 0.84 in Victoria, with slopes of 1.01, 0.62, 0.69, 0.70 and 0.91. Layer 3 resolves 34
+As built, layer 4 now reads 0.80 in New South Wales, 0.81 in Queensland, 0.87 in South Australia, 0.83 in
+Tasmania and 0.84 in Victoria, with slopes of 1.08, 0.64, 0.69, 0.70 and 0.91. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report

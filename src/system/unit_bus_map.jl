@@ -135,9 +135,17 @@ function _read_unit_bus_overrides(path::AbstractString, bus_names)
     return Dict{String, String}(zip(overrides.DUID, overrides.bus_name))
 end
 
+# TNI -> bus name from a `tni,bus_name,note` CSV, keeping the buses present in `bus_names`.
+function _read_tni_sites(path::AbstractString, bus_names)
+    isfile(path) || return Dict{String, String}()
+    sites = CSV.read(path, DataFrame; types = Dict(:tni => String, :bus_name => String), stringtype = String)
+    return Dict{String, String}(t => b for (t, b) in zip(sites.tni, sites.bus_name) if b in bus_names)
+end
+
 """
     unit_bus_map(db::AEMDB, units::DataFrame; snapshot = nothing, overrides = DEFAULT_UNIT_BUS_OVERRIDES,
-        crosswalk = DEFAULT_DUID_FACILITY_CROSSWALK, connection_points = DEFAULT_CONNECTION_POINTS)::DataFrame
+        crosswalk = DEFAULT_DUID_FACILITY_CROSSWALK, connection_points = DEFAULT_CONNECTION_POINTS,
+        tni_sites = DEFAULT_TNI_SITES)::DataFrame
 
 Assigns each unit of `units` to a bus of the grid cache, in order:
 
@@ -175,13 +183,16 @@ station.
 - `connection_points::AbstractString`: path of a CSV of AEMO marginal loss factor connection points
   (`region`, `kind` of `load`, `generation` or `bdu`, `name`, `kv`, `duid`, `connection_point_id`, `tni`);
   a missing file means none.
+- `tni_sites::AbstractString`: path of a `tni,bus_name,note` CSV giving the bus of TNIs that have no load
+  location; a missing file means none, and a row whose bus is not in the grid is ignored. It sets
+  `connection_bus_name` only.
 
 # Returns
 A `DataFrame` with one row per `DUID`: `DUID`, `bus_name`, `score`, `method` (`"override"`,
 `"connection_point"`, `"boundary"`, `"matched"`, `"postcode"`, `"connection_voltage"` or `"fallback"`) and
-`connection_bus_name`, the bus of the unit's connection point (TNI) located as in step 2 from the TNI's
-own load location or, failing that, those of its code's first three characters (the substation), else
-`bus_name`. A unit on its own line to a shared substation
+`connection_bus_name`, the bus of the unit's connection point (TNI): its bus in `tni_sites`, else located as
+in step 2 from the TNI's own load location or, failing that, those of its code's first three characters (the
+substation), else `bus_name`. A unit on its own line to a shared substation
 injects at `bus_name`; AEMO's loss factors refer to `connection_bus_name`.
 """
 function unit_bus_map(
@@ -189,6 +200,7 @@ function unit_bus_map(
         overrides::AbstractString = DEFAULT_UNIT_BUS_OVERRIDES,
         crosswalk::AbstractString = DEFAULT_DUID_FACILITY_CROSSWALK,
         connection_points::AbstractString = DEFAULT_CONNECTION_POINTS,
+        tni_sites::AbstractString = DEFAULT_TNI_SITES,
     )::DataFrame
     buses = read_grid_buses(db; snapshot)
     isempty(buses) && throw(ArgumentError("the grid cache has no buses"))
@@ -198,6 +210,7 @@ function unit_bus_map(
         read_grid_lines(db; snapshot), read_grid_transformers(db; snapshot), read_grid_dclinks(db; snapshot),
     )
     forced = _read_unit_bus_overrides(overrides, Set(buses.bus_name))
+    sites = _read_tni_sites(tni_sites, Set(buses.bus_name))
     substation_names = Dict(zip(substations.substation_id, substations.name))
     facility_at = Dict{String, Tuple{Float64, Float64}}()
     facility_of = Dict{String, String}()
@@ -322,10 +335,12 @@ function unit_bus_map(
     end
     _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
     result = DataFrame(rows)
-    # The bus of the unit's TNI (its own load location, else one sharing its code's substation prefix).
+    # The bus of the unit's TNI: its listed site, else its own load location, else one sharing its code's prefix.
     result.connection_bus_name = map(result.DUID, result.bus_name) do duid, bus_name
         cp = get(connection, duid, nothing)
-        isnothing(cp) || !haskey(tni_bus, cp.tni) ? bus_name : buses.bus_name[bus_row[first(tni_bus[cp.tni])]]
+        isnothing(cp) && return bus_name
+        haskey(sites, cp.tni) && return sites[cp.tni]
+        return haskey(tni_bus, cp.tni) ? buses.bus_name[bus_row[first(tni_bus[cp.tni])]] : bus_name
     end
     nfallback = count(==("fallback"), result.method)
     nfallback > 0 && @warn "unit_bus_map: $nfallback of $(nrow(result)) unit(s) have no bus within $(UNIT_BUS_MAX_DISTANCE_KM) km that clears the acceptance score and sit on their region's main bus"
