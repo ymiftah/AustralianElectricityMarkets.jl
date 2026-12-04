@@ -5,9 +5,12 @@
 # more MW injected at bus i and taken at its region's reference node changes losses by Σ 2 r_l f_l PTDF_l,i,
 # which one solve of the susceptance matrix gives for every bus at once. The model's loss factor of a unit is
 # one less that change, averaged over the intervals weighted by the unit's output, and is compared with its
-# DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR. AEMO's factors are a forecast over a financial year, so the test is
-# their spread across the network, not their level in a single month; the slope of the fit of AEMO's loss
-# sensitivities (1 - MLF) on the model's measures the scale of the grid's resistances.
+# DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR. AEMO's factors are a forecast over a financial year, so the intervals
+# sample every cached month of the year the June factors apply to, and the test is their spread across the
+# network; the slope of the fit of AEMO's loss
+# sensitivities (1 - MLF) on the model's measures the scale of the grid's resistances. AEMO's factor covers the
+# transmission network only (distribution losses have their own factor), so distribution branches are lossless:
+# lines OSM tags with a distribution network operator, and untagged lines below their region's transmission voltage.
 include(joinpath(@__DIR__, "layer2_flows.jl"))
 
 # Regional reference nodes: substation name and voltage.
@@ -16,6 +19,54 @@ const REFERENCE_NODES = Dict(
     "VIC1" => ("Thomastown Terminal Station", 66.0), "SA1" => ("Torrens Island B", 66.0), "TAS1" => ("George Town Substation", 220.0),
 )
 const BASE_MVA = 100.0
+# Financial year of the factors in `MONTH`'s DUDETAILSUMMARY: every cached month of it is sampled.
+const LOSS_FACTOR_MONTHS = filter(
+    m -> isdir(joinpath(HIVE, "DISPATCHLOAD", "archive_month=" * Dates.format(m, "yyyy-mm-dd"))),
+    [MONTH - Month(k) for k in 11:-1:0],
+)
+const LOSS_FACTOR_SAMPLE = [
+    DateTime(year(m), month(m), d, h, 0) for m in LOSS_FACTOR_MONTHS for d in 2:4:daysinmonth(m) for h in (3, 9, 13, 19)
+]
+
+"Dispatch targets and metered interconnector flows of the `LOSS_FACTOR_SAMPLE` intervals."
+function year_dispatch()
+    mms = DuckDB.DB()
+    stamps = join(["TIMESTAMP '" * Dates.format(t, "yyyy-mm-dd HH:MM:SS") * "'" for t in LOSS_FACTOR_SAMPLE], ", ")
+    files(table) = "[" * join(["'$HIVE/$table/archive_month=$(Dates.format(m, "yyyy-mm-dd"))/*.parquet'" for m in LOSS_FACTOR_MONTHS], ", ") * "]"
+    dispatch = DataFrame(
+        DuckDB.execute(
+            mms, """
+            SELECT SETTLEMENTDATE, DUID, CAST(INITIALMW AS DOUBLE) mw FROM read_parquet($(files("DISPATCHLOAD")), union_by_name = true)
+            WHERE CAST(INTERVENTION AS INT) = 0 AND SETTLEMENTDATE IN ($stamps) AND INITIALMW IS NOT NULL"""
+        )
+    )
+    flows = DataFrame(
+        DuckDB.execute(
+            mms, """
+            SELECT SETTLEMENTDATE, INTERCONNECTORID, CAST(METEREDMWFLOW AS DOUBLE) metered, CAST(MWFLOW AS DOUBLE) target
+            FROM read_parquet($(files("DISPATCHINTERCONNECTORRES")), union_by_name = true)
+            WHERE CAST(INTERVENTION AS INT) = 0 AND SETTLEMENTDATE IN ($stamps)"""
+        )
+    )
+    return dispatch, flows
+end
+# Lowest transmission voltage of each region (Victoria's 66 kV belongs to its distribution networks).
+const TRANSMISSION_KV = Dict("NSW1" => 132.0, "QLD1" => 110.0, "VIC1" => 220.0, "SA1" => 132.0, "TAS1" => 110.0)
+const TNSP_OPERATORS = r"transgrid|powerlink|electranet|ausnet transmission|tasnetworks|basslink|directlink|murraylink"
+const DNSP_OPERATORS = r"ausgrid|essential|endeavour|ergon|energex|sa power|sapn|etsa|powercor|citipower|jemena|united energy|evoenergy|actewagl"
+
+"OpenStreetMap operator (lower case, empty when untagged) of each grid line's first way."
+function line_operators()
+    df = grid_query("SELECT l.line_id, o.operator FROM NETWORK_LINE l LEFT JOIN OSM_LINE o ON o.osm_id = l.osm_ids[1]")
+    return Dict(String(r.line_id) => lowercase(coalesce(r.operator, "")) for r in eachrow(df))
+end
+
+"Whether a line belongs to a distribution network: by its operator tag, else by its region's transmission voltage."
+function distribution_line(operator, voltage_kv, region)
+    occursin(TNSP_OPERATORS, operator) && return false
+    occursin(DNSP_OPERATORS, operator) && return true
+    return voltage_kv < get(TRANSMISSION_KV, region, 0.0)
+end
 
 "Index of each region's reference node bus."
 function reference_buses(inputs)
@@ -28,19 +79,29 @@ function reference_buses(inputs)
     )
 end
 
-"Branch resistances (per unit) by label, scaled by `r_scale`."
-function resistances(inputs, r_scale)
+"Branch resistances (per unit) by label, scaled by `r_scale`; distribution branches are lossless when `transmission_only`."
+function resistances(inputs, r_scale; transmission_only = true)
     r = Dict(zip(inputs.lines.line_id, inputs.lines.r_pu .* r_scale))
     merge!(r, Dict(zip(inputs.transformers.transformer_id, inputs.transformers.r_pu .* r_scale)))
+    transmission_only || return r
+    region = Dict(zip(inputs.buses.bus_id, inputs.buses.region))
+    kv = Dict(zip(inputs.buses.bus_id, inputs.buses.voltage_kv))
+    operator = line_operators()
+    for l in eachrow(inputs.lines)
+        distribution_line(get(operator, l.line_id, ""), l.voltage_kv, region[l.from_bus]) && (r[l.line_id] = 0.0)
+    end
+    for t in eachrow(inputs.transformers)
+        max(kv[t.from_bus], kv[t.to_bus]) < get(TRANSMISSION_KV, region[t.from_bus], 0.0) && (r[t.transformer_id] = 0.0)
+    end
     return r
 end
 
 "Each unit's output-weighted marginal loss factor over the sampled intervals, relative to its region's reference node."
-function loss_factors(inputs, v::Variant; r_scale = 1.0)
+function loss_factors(inputs, v::Variant; r_scale = 1.0, transmission_only = true, stamps = LOSS_FACTOR_SAMPLE)
     n = nrow(inputs.buses)
     br = branches(inputs, v)
     solvers, _ = factorise(n, br)
-    r = resistances(inputs, r_scale)
+    r = resistances(inputs, r_scale; transmission_only)
     reference = reference_buses(inputs)
     idx = Dict(b => i for (i, b) in enumerate(inputs.buses.bus_id))
     sink = zeros(n)
@@ -49,7 +110,9 @@ function loss_factors(inputs, v::Variant; r_scale = 1.0)
     end
     weighted = Dict{String, Float64}()
     weight = Dict{String, Float64}()
-    for stamp in SAMPLE
+    by_stamp = groupby(inputs.dispatch, :SETTLEMENTDATE)
+    for stamp in stamps
+        haskey(by_stamp, (stamp,)) || continue
         p, metered, _ = injections(inputs, stamp)
         isempty(metered) && continue
         θ = angles(n, solvers, p, sink)
@@ -65,8 +128,7 @@ function loss_factors(inputs, v::Variant; r_scale = 1.0)
         for (members, F) in solvers
             s[members[2:end]] = F \ g[members[2:end]]
         end
-        units = filter(:SETTLEMENTDATE => ==(stamp), inputs.dispatch)
-        for row in eachrow(units)
+        for row in eachrow(by_stamp[(stamp,)])
             (haskey(inputs.bus_of, row.DUID) && row.mw > 1.0) || continue
             get(inputs.kind_of, row.DUID, "GENERATOR") == "GENERATOR" || continue
             i = idx[inputs.bus_of[row.DUID]]
@@ -110,12 +172,15 @@ end
 
 function main_loss_factors()
     inputs = load_inputs()
+    dispatch, flows = year_dispatch()
+    inputs = merge(inputs, (; dispatch, flows))
     published = published_loss_factors()
     as_built = Variant(; name = "as built")
     results = DataFrame()
     scores = DataFrame()
-    for (name, r_scale) in (("as built", 1.0), ("resistances x0.5", 0.5), ("resistances x2", 2.0))
-        df = innerjoin(loss_factors(inputs, as_built; r_scale), published; on = :DUID)
+    runs = (("as built", 1.0, true), ("resistances x0.5", 0.5, true), ("resistances x2", 2.0, true), ("distribution losses included", 1.0, false))
+    for (name, r_scale, transmission_only) in runs
+        df = innerjoin(loss_factors(inputs, as_built; r_scale, transmission_only), published; on = :DUID)
         df.variant .= name
         append!(results, df)
         s = fit(df)
@@ -132,9 +197,10 @@ function main_loss_factors()
     lines = String[
         "# Layer 4: marginal loss factors against AEMO's transmission loss factors",
         "",
-        "Generated by `scripts/grid_validation/layer4_loss_factors.jl` on $(today()). $(length(SAMPLE)) dispatch intervals of " *
-            "$(Dates.format(MONTH, "yyyy-mm")) replayed as in layer 2; each generating unit's marginal loss factor relative to " *
-            "its regional reference node, weighted by its output, against `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR`.",
+        "Generated by `scripts/grid_validation/layer4_loss_factors.jl` on $(today()). $(length(unique(dispatch.SETTLEMENTDATE))) dispatch " *
+            "intervals of $(join(Dates.format.(LOSS_FACTOR_MONTHS, "yyyy-mm"), ", ")) replayed as in layer 2; each generating unit's marginal loss factor relative to " *
+            "its regional reference node, weighted by its output, against `DUDETAILSUMMARY.TRANSMISSIONLOSSFACTOR`. Distribution " *
+            "branches are lossless (operator tag, else below the region's transmission voltage) except in the last variant.",
         "",
         "## Fit by region",
         "",

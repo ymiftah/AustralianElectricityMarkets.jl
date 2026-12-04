@@ -425,13 +425,53 @@ except Essential (75%: rural names missing in OSM) and SA Power Networks (26%: O
 unlocated share stays with population: the load share by method is now 86% RIN, 1% population and 12%
 industrial in New South Wales, 89%, 0.3% and 10% in Victoria, and 60%, 31% and 9% in South Australia.
 
-Against population, the layer 4 correlations move from 0.68 to 0.70 in New South Wales, 0.85 to 0.83 in
-South Australia and 0.40 to 0.28 in Victoria; the losses at 19:00 fall from 1.5 to 1.3 GW. The Victorian
+Against population, the layer 4 correlations of June move from 0.68 to 0.70 in New South Wales, 0.85 to 0.83
+in South Australia and 0.40 to 0.28 in Victoria; the losses at 19:00 fall from 1.5 to 1.3 GW. The Victorian
 matches were checked one by one and are right: the change moves load between Melbourne's 66 kV zone
-substations (Sunshine, Thomastown and Broadmeadows gain, East Rowville and St Albans lose), and the share west
-of 144.5 E falls from 12% to 11%. Victoria is the region where the network itself fits worst, and the RIN
-weights are measured demand rather than a proxy, so they are the default; the Victorian drop is a reason to
-look at its 66 kV network, not at its load. Layers 2 and 3 do not change.
+substations (Sunshine, Thomastown and Broadmeadows gain, East Rowville and St Albans lose). The next section
+finds the Victorian drop was the test's, not the load's. Layers 2 and 3 do not change.
+
+### Layer 4 test corrections (2026-12-04)
+
+Digging into the Victorian drop found two faults in the test, and ruled out three suspects in the network:
+
+- **Noise.** Bootstrapped over units, the June Victorian correlations spanned 0.08 to 0.47 on RIN weights and
+  0.22 to 0.58 on population: the drop was within noise.
+- **Meshed 66 kV (ruled out).** Opening the 46 Victorian 66 kV lines that join different terminal stations'
+  supply areas (42 areas, each 66 kV bus given to the nearest 220 kV or above transformer by reactance)
+  lowered Victoria to 0.20 and Queensland to 0.63 when applied everywhere.
+- **Distribution losses (fault).** `TRANSMISSIONLOSSFACTOR` covers the transmission network; an embedded
+  generator's losses in the distribution network are its distribution loss factor. The test charged them to
+  the transmission factor: Salt Creek, Mt Gellibrand, Kiata and Yendon wind farms on 66 kV lines came out 10
+  to 19 points below AEMO. Layer 4 now makes distribution branches lossless: lines OSM tags with a
+  distribution network's `operator`, and untagged lines below their region's transmission voltage (220 kV in
+  Victoria, 132 kV in New South Wales and South Australia, 110 kV in Queensland and Tasmania); lines tagged
+  with a transmission network stay lossy. Classing untagged 132 kV lines as distribution in Queensland, New
+  South Wales or South Australia does worse.
+- **One winter month (fault).** AEMO's factors are a volume-weighted forecast over the financial year. Layer 4
+  now samples every cached month of the year the June factors apply to (nine of twelve, 281 intervals).
+- **Industrial loads on the low side, undersized supply transformers (ruled out).** Boyne Island's 850 MW sat
+  on its substation's 132 kV bus, and Adelaide's 275/66 kV transformers kept the generic 100 MVA while
+  carrying up to 450 MW of through-flow; moving industrial loads to their substation's highest bus and sizing
+  transformers to the load below them changed no correlation or slope by more than 0.003.
+
+With both corrections the correlations are 0.73 in New South Wales, 0.66 in Queensland, 0.87 in South
+Australia, 0.74 in Tasmania and 0.77 in Victoria, with slopes of 0.92, 0.48, 0.68, 0.45 and 0.93. Over the
+year, RIN and population weights give 0.73 and 0.71, 0.77 and 0.80, 0.87 and 0.89 in New South Wales,
+Victoria and South Australia, inside each other's bootstrap ranges: loss factors do not choose between them,
+and the RIN weights stay the default as measured demand.
+
+Splitting each unit's sensitivity by branch voltage shows Queensland's excess on its 275 kV lines (mean 0.093
+against AEMO's 0.054 for the whole region); a least-squares scale per voltage class fitted on four regions
+predicts the fifth worse than the uniform resistances, so resistances stay as they are. Queensland's demand is
+spread by population and three industrial loads, which leaves out about 1.3 GW of transmission-connected
+load: Powerlink's 2025 TAPR (Appendix D compendium, winter central forecasts for 2026) gives 898 MW to coal
+seam gas compression at Columboola, Orana, Wandoan South and Kumbarilla Park, 1,226 MW to industrial loads
+(Boyne Island and Sun Metals among them), 112 MW to rail supply and 79 MW to mines, and 7.5 GW to Ergon's and
+Energex's connection points by name. Placing Queensland's demand by those forecasts (an experiment run
+outside the repository, not built) cuts Queensland's mean absolute loss factor error from 0.059 to 0.035 and raises its slope
+from 0.48 to 0.63, but lowers its correlation from 0.66 to 0.59: the summed non-coincident peaks overweight
+the north, where Mt Stuart and Barron Gorge then exceed 1.
 
 ### Report
 
@@ -453,5 +493,9 @@ the layer scripts write to `<hive>/GRID/validation/analysis/`.
 - Weight demand by AEMO's transmission connection point forecasts where they can be read, and replace the
   approximate industrial loads with metered figures. Energex and Ergon zone substation demand would need
   their own published planning data (Queensland's distribution annual planning reports).
-- Find why Victoria's loss factors fit worst: its 66 kV network around Melbourne's terminal stations.
+- Weight demand by the TNSPs' connection point forecasts: the AER's TAPR guideline makes every TNSP publish
+  historic and forecast demand per connection point (fields `TGCP...`), Powerlink through its TAPR portal and
+  as PDF tables. Use the coincident forecast where published, so remote connection points are not
+  overweighted, and keep RIN and population within each connection point.
+- Queensland's and Tasmania's slopes (0.48, 0.45): Musselroe, Sun Metals solar, Roma and Oakey lead the errors.
 - Line-specific ratings from `NETWORK_STATICRATING` on matched corridors, as an option for congestion studies.
