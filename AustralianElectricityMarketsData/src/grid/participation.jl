@@ -10,8 +10,9 @@ typical demand in MW. Queensland's are Powerlink's 2025 Transmission Annual Plan
 forecasts for winter 2026 (central scenario): its industrial group shared between the sites it
 names, and its coal seam gas, mining and rail groups split equally between their named
 substations found in the grid. Cadia takes the rest of Transgrid's 2025 Transmission Annual Planning
-Report total for its major industrial customers (1,081 MW, Table A2.11) after Tomago. The others are
-approximate public figures for each site.
+Report total for its major industrial customers (1,081 MW, Table A2.11) after Tomago. Snuggery is
+ElectraNet's 2011/12 forecast for its Snuggery Industrial connection point (revised 2012 connection point
+forecasts, Appendix G). The others are approximate public figures for each site.
 """
 const MAJOR_INDUSTRIAL_LOADS = [
     (region = "NSW1", substation = "Tomago", mw = 930.0),
@@ -33,6 +34,7 @@ const MAJOR_INDUSTRIAL_LOADS = [
     (region = "TAS1", substation = "Risdon Substation", mw = 120.0),
     (region = "TAS1", substation = "Boyer Substation", mw = 70.0),
     (region = "SA1", substation = "Olympic Dam West", mw = 130.0),
+    (region = "SA1", substation = "Snuggery", mw = 17.2),
 ]
 
 """

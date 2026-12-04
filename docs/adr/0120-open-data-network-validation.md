@@ -601,6 +601,16 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   so each supply point's area (each bus to its nearest located supply point, 13.5 GW located) carries its
   share lowers the correlation from 0.82 to 0.81 (0.80 before Wagga Wagga was located): the forecasts are
   non-coincident peaks, as Powerlink's were. Not adopted.
+- **South East South Australia.** The worst South Australian units are the South East's (Lake Bonney
+  -0.046, Canunda -0.035, Ladbroke Grove -0.030), where the model placed 47 MW of mean demand from population
+  and RIN alone. A 40 MW trial load at Snuggery raises the correlation from 0.90 to 0.92, so the region is
+  demand-sensitive. ElectraNet's 2025 TAPR leaves its connection point forecasts to a web page that now answers
+  404, and AEMO's South Australian connection point reports answer 403. ElectraNet's revised 2012 connection
+  point forecasts (Appendix G of its revenue proposal, on the AER site) list a separately metered Snuggery
+  Industrial connection point at 17.2 MW in 2011/12; that site now sits in `MAJOR_INDUSTRIAL_LOADS`. South
+  Australia rises to 0.91 (slope 0.77), Lake Bonney to -0.038 and Canunda to -0.027; layer 3 does not move.
+  The same appendix gives the other South East connection points (Blanche 37 MW, Keith 25, Mount Gambier 24,
+  Kincraig 23, Penola West 12), but as 2011/12 peaks they would repeat the non-coincident peak problem.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
@@ -628,8 +638,8 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   (0.896 for wind against 0.844 for Broken Hill solar) reflects night-time flows in south-western New South
   Wales that the replay does not reproduce.
 
-As built, layer 4 now reads 0.82 in New South Wales, 0.85 in Queensland, 0.90 in South Australia, 0.85 in
-Tasmania and 0.85 in Victoria, with slopes of 1.09, 0.65, 0.74, 0.69 and 0.88. Layer 3 resolves 34
+As built, layer 4 now reads 0.82 in New South Wales, 0.85 in Queensland, 0.91 in South Australia, 0.85 in
+Tasmania and 0.85 in Victoria, with slopes of 1.09, 0.65, 0.77, 0.69 and 0.88. Layer 3 resolves 34
 constraints (from 33) with median R² 0.976, mean 0.923 (from 0.92) and 94% above 0.8.
 
 ### Report
