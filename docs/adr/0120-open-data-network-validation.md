@@ -584,6 +584,9 @@ the north, where Mt Stuart and Barron Gorge then exceed 1.
   (0.85), Tasmania 0.84 (0.85), Queensland unchanged at 0.85, with slopes falling (South Australia 0.71
   and 0.69, Tasmania 0.66 and 0.65); layer 3 did not move. A conductor signal would grow with the
   physical exponent, and Queensland's slope, the target, did not change. Not adopted.
+- **Sampling (check).** Layer 4 samples every fourth day at 03:00, 09:00, 13:00 and 19:00. Sampling every
+  three hours instead moves no regional correlation by more than 0.01 (Silverton 0.828 to 0.833 against
+  AEMO's 0.896), so the remaining errors are not a sampling artefact and the cheaper sample stays.
   Without the two Bango points the remaining six factors fit the grid closely.
 - **Units at load connection points.** A generator at a TNI that also serves load carries the TNI's load MLF:
   AEMO's 2024-25 report lists Sun Metals Solar Farm at QTZS, Townsville South (KZ), with the load's 1.0159,
