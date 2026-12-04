@@ -109,6 +109,14 @@ against 0.1.3.
   `(kind, isp_technology)` group with the group median instead of filling only the missing
   values, flattening the variable, fixed and thermal cost parameters. Present values are now kept
   and missing ones are filled by prime-mover median, then group median, then kind median.
+- Registration tables (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`,
+  `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and `INTERCONNECTORCONSTRAINT` in `read_interconnectors`)
+  are read from the archive of the `date_range` instead of the newest cached archive, so a build of
+  a past period no longer depends on archives published after it. A reader throws an `ArgumentError`
+  naming the `populate` call when no archive of the range is cached.
+- `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
+  registration row that a later archive closed could still map a connection point to a unit.
+  `read_constraint_terms` now uses the registration predicate of `read_units`.
 
 ### Changed
 

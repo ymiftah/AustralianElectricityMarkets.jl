@@ -71,6 +71,10 @@ let
         @test only(read_units(vdb, mock_range_at(early))[read_units(vdb, mock_range_at(early)).DUID .== "BW01", :REGISTEREDCAPACITY]) == 100.0
         # A unit not yet registered as of the date is omitted.
         @test isempty(read_units(vdb, mock_range_at(DateTime(2019, 1, 1))))
+        # A month with no cached archive is refused, naming the `populate` call, whatever later archives hold.
+        err = (@test_throws ArgumentError read_units(vdb, mock_range_at(DateTime(2024, 6, 1)))).value
+        @test occursin("populate(db, :DUDETAIL", sprint(showerror, err))
+        @test_throws ArgumentError read_interconnectors(vdb, mock_range_at(DateTime(2024, 6, 1)))
     end
 
     @testset "read_units over a registration window" begin
@@ -142,11 +146,10 @@ let
         @test isdisjoint(("TECHNOLOGY", "FUELTYPE"), names(df))
         @test only(df.CO2E_ENERGY_SOURCE[df.DUID .== "BW01"]) == "Battery Storage"
 
-        # BAYSW (station for BW01-BW04) is renamed in a later STATION archive_month
-        # partition (mock_data.jl). read_units() must resolve one name per DUID —
-        # not fan out into duplicate rows via the STATIONID -> STATIONNAME join.
+        # BAYSW (station for BW01-BW04) is renamed in a later STATION archive_month partition
+        # (mock_data.jl). A read takes the archive of its date range: one name per DUID, not the later one.
         @test allunique(df.DUID)
-        @test only(df.STATIONNAME[df.DUID .== "BW01"]) == "Bayswater Power Station"
+        @test only(df.STATIONNAME[df.DUID .== "BW01"]) == "Bayswater"
     end
 
     @testset "read_bids rejects period offers without a price-band row" begin

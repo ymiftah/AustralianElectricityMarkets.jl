@@ -38,7 +38,7 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
     @testset "an MNSP over an uncached range fails instead of changing its formulation" begin
         sys2 = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         later = DateTime(2030, 1, 1):Minute(5):DateTime(2030, 1, 1, 0, 10)
-        @test_throws r"DISPATCH_MNSPBIDTRK has no cached partition" attach_mnsp_offers!(sys2, db, later)
+        @test_throws r"has no cached partition for (2029-12, )?2030-01" attach_mnsp_offers!(sys2, db, later)
         @test !has_time_series(get_component(AreaInterchange, sys2, "IC2"))
     end
 
