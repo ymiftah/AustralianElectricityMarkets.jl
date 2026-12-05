@@ -7,6 +7,153 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Version 0.2 is a rewrite. The package becomes four registered packages and gains a replica of
+AEMO's NEM dispatch engine (NEMDE) in PowerSimulations.jl. The entries below describe the change
+against 0.1.3.
+
+### Breaking
+
+- The project is split into four packages in peer subdirectories (`AustralianElectricityMarkets/`,
+  `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+  `AustralianElectricityMarketsSimulations/`) sharing a root Julia workspace and nested per-package
+  `test/` workspaces:
+  `AustralianElectricityMarketsCache` (configuration, DuckDB connection, cache metadata),
+  `AustralianElectricityMarketsData` (NEMWEB download and cache population),
+  `AustralianElectricityMarkets` (readers and PowerSystems.jl system construction) and
+  `AustralianElectricityMarketsSimulations` (NEMDE formulations and runs in PowerSimulations.jl).
+- All four packages require Julia 1.13 or later.
+- The Python `nemdb` dependency, `PyHiveConfiguration` and `fetch_table_data` are removed. NEMWEB
+  MMSDM archives are downloaded natively with `populate(db, table, start, stop)` from
+  `AustralianElectricityMarketsData`, which is idempotent per archive month (pass
+  `force_new = true` to refresh). `populate_legacy_archive` covers months before 2015.
+- `HiveConfiguration(; hive_location, filesystem)` is the only configuration and reads no
+  environment variables; `filesystem` is `"file"`, `"s3"` or `"gs"`. `aem_connect` returns an
+  `AEMDB`. `list_available_tables` moves to `AustralianElectricityMarketsData` and is no longer
+  exported by `AustralianElectricityMarkets`.
+- Readers query the parquet cache through DuckDB instead of TidierDB, and live in the `Readers`
+  submodule, re-exported at the top level. They take the range of interval-ending
+  `SETTLEMENTDATE` stamps they read, and `as_of` and `resolution` as keywords:
+  - `read_units`, `read_interconnectors` and `read_demand` take `date_range`.
+  - `read_energy_bids` is removed: `read_offers` returns every bid row, `read_bids` the energy
+    bids and `read_fcas_bids` the FCAS bids, with flat `PRICEBAND1`-`PRICEBAND10` and
+    `BANDAVAIL1`-`BANDAVAIL10` columns.
+  - `read_demand` returns `TOTALDEMAND`, `LOSSDEMAND` and the regional semi-scheduled UIGF.
+- `nem_system(db, config; date_range)` takes the dispatch range as a keyword, and
+  `nem_network(db; date_range)` builds the base network alone.
+- `set_renewable_pv!`, `set_renewable_wind!` and `set_hydro_limits!` are replaced by
+  `set_regional_availability!(sys, db, date_range; resolution = Minute(5))`, which attaches
+  per-unit availability from UIGF and dispatch limits.
+- `set_demand!` attaches `TOTALDEMAND` as `max_active_power` and `LOSSDEMAND` as `loss_demand`,
+  throws on missing or non-finite demand, and replaces both series on a repeat call.
+- `set_market_bids!` stores each unit's offer in a `NEMUnitData` supplemental attribute
+  (`NEMOfferCost`, one `NEMEnergyBid` per side, `NEMFCASBid`s), as series keys, instead of a
+  `MarketBidCost` alone.
+- The cached table schemas changed. Repopulate an 0.1 cache with `populate(...; force_new = true)`.
+- The NEMDE pipeline stages that `nem_system` runs (`set_unit_conditions!`, `add_nem_constraints!`,
+  `attach_mnsp_offers!`, `attach_interconnector_flow_limits!`, `attach_interconnector_losses!`) are
+  declared `public` rather than exported. So are the constraint violation penalty factors
+  (`*_CVP_FACTOR`), the NEMDE input series names (`NEM_*_SERIES`, `*_series_name`), and the
+  scalar derivation kernels. Qualify them, e.g. `AustralianElectricityMarkets.ENERGY_UIGF_CVP_FACTOR`.
+
+### Added
+
+- `NEMDEConfiguration`: `nem_system(db, NEMDEConfiguration(); date_range)` builds a NEMDE replica
+  of the dispatch intervals in `date_range`: unit registrations and loss factors, energy and FCAS
+  bids, telemetry and observed state, generic constraints with their CVPs, interconnector loss
+  models, MNSP offers, fast-start profiles and the energy tie-break. It writes every derived NEMDE
+  input once and records the availability it was derived for.
+- NEM domain types, each a PowerSystems supplemental attribute, service or device parameter:
+  `NEMUnitData` (`NEMRegistration`, `NEMTelemetry`, `NEMObservedState`, `NEMOfferCost`),
+  `FCASService`, `FCASTrapezium`, `GenericConstraint` with `UnitTerm`, `RegionTerm`,
+  `InterconnectorTerm` and `FCASRequirement`, `InterconnectorLossModel`, `NEMMNSPLink`,
+  `NEMMNSPBid`, `NEMInterconnectorLimits` and `EnergyTieBreak`, with typed accessors.
+- Readers for the NEMDE inputs and outcomes: offers, FCAS bids and requirements, invoked
+  constraints and their definitions and terms, interconnector loss models and limits, MNSP links
+  and offers, unit conditions and UIGF, fixed loadings, and published prices, dispatch and FCAS
+  outcomes (`read_prices`, `read_fcas_prices`, `read_fcas_dispatch`, `read_published_interval`).
+  Readers of dispatch inputs and outcomes select the pricing or physical run with `intervention`.
+- `NEMBuildReport` and `get_build_report` record what a NEMDE build left out: skipped and
+  unavailable constraints, dropped terms, missing intervals and defaulted constraint weights.
+- `AustralianElectricityMarketsSimulations`:
+  - `NEMDispatchProblem` and `NEMClosedLoopDispatchProblem` for
+    `DecisionModel(problem, template, sys)`, with the dispatch interval fixed at five minutes, and
+    pre-flight checks in `PSI.validate_template`.
+  - The `NEMDispatch` device formulation for generators, loads and batteries: per-band offers,
+    MaxAvail and UIGF limits, ramp rates and fixed loadings, each elastic at its CVP.
+  - `FCASMarket`: co-optimisation of the ten FCAS markets with trapezium scaling, joint capacity
+    and joint ramping rows.
+  - `LinearFactorLimit`: elastic generic constraints, including FCAS terms.
+  - `NEMInterconnectorLoss` and `NEMInterconnectorLossless` interconnector formulations, with
+    piecewise demand-dependent losses, and MNSP link offers.
+  - The energy tie-break and NEMDE's two-run fast-start dispatch (`nem_dispatch_sequence`).
+  - `template_nemde` and its presets (`template_energy_only`, `template_interconnected`,
+    `template_losses`, `template_fcas`, `template_constraints`), and `nemde_optimizer`.
+  - Result readers: `read_solved_interval`, `read_solved_prices`, `read_solved_fcas_prices`,
+    `read_constraint_violations`, `read_interconnector_loss_gaps`, and `compare_intervals` /
+    `comparison_summary` against the published outcome, with the share of values within tolerance
+    and the gap to the published `RRP`.
+- `scripts/batch_run.jl` runs trading days or sampled intervals on the run API, and
+  `scripts/nempy_benchmark.jl` reproduces nempy's 1000-interval price benchmark.
+- `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
+  non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
+  a non-scheduled load is.
+- Wholesale demand response units (`DISPATCHTYPE = LOAD`, `DISPATCHSUBTYPE = WDR`) are built as
+  generators and dispatched as load reduction on their `GEN` bid (`is_wholesale_demand_response`).
+  `DUDETAILSUMMARY` gains the `DISPATCHSUBTYPE` column; repopulate it with `force_new = true`.
+- AEMO's fast-start pre-processing resets a unit changing from slow-start to fast-start, or offered
+  unavailable, to mode 4 or mode 0 before dispatch (`fast_start_reset_state`). `NEMObservedState`
+  gains `previous_target`, and `read_unit_conditions` returns `TOTALCLEARED`.
+- A battery's zero AGC regulation enablement limit is applied, as NEMDE does, instead of being read
+  as absent (`scale_fcas_trapezium(...; zero_enablement_limits)`).
+- `check_fcas_requirement_factors` refuses, before a build, an FCAS requirement constraint whose
+  regional FCAS term has a factor other than 1, which NEMDE does not allow and
+  `read_solved_fcas_prices` does not weight.
+- `OfferBandWidthConstraint` registers the band-width bounds of energy, FCAS and MNSP offers in PSI
+  constraint containers, so PSI duals, conflict reports and numerical-bounds checks see them.
+- `Base.close(::AEMDB)` closes the DuckDB connection of an `AEMDB` (Cache package).
+- Tests for models built with `rebuild_model = true`, wholesale demand response units, and the
+  state a closed-loop fast-start run carries between intervals.
+
+### Changed
+
+- The `"segment_order|ub"` and `"segment_order|lb"` rows of `InterconnectorLossConstraint` are indexed
+  `("<interconnector>|<s>", t)`, one row per interconnector and segment boundary, so interconnectors
+  with different numbers of loss segments leave no unassigned cells. The model is unchanged.
+- `read_solved_prices` takes a `resolution` keyword, and it and `read_solved_interval` use the
+  resolution recorded on the results instead of a fixed five minutes.
+- A closed-loop or other model built with `rebuild_model = true` now fails with an `ArgumentError`
+  for the constraint coefficient and bound parameters.
+- A rebuild of a NEM dispatch model after changing the `"area_balance_slacks"` setting follows the
+  setting; PSI's own balance slacks are no longer left off by an earlier build.
+- The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
+  parameter attributes use its accessors where it has them.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
+
+### Fixed
+
+- The ISP OPEX fill of `RegionalNetworkConfiguration` generators overwrote every unit of a
+  `(kind, isp_technology)` group with the group median instead of filling only the missing
+  values, flattening the variable, fixed and thermal cost parameters. Present values are now kept
+  and missing ones are filled by prime-mover median, then group median, then kind median.
+- Registration tables (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`,
+  `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and `INTERCONNECTORCONSTRAINT` in `read_interconnectors`)
+  are read from the archive of the `date_range` instead of the newest cached archive, so a build of
+  a past period no longer depends on archives published after it. A reader throws an `ArgumentError`
+  naming the `populate` call when no archive of the range is cached.
+- `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
+  registration row that a later archive closed could still map a connection point to a unit.
+  `read_constraint_terms` now uses the registration predicate of `read_units`.
+
+### Documentation
+
+- The documentation follows the Explanation, Tutorials, How-to and Reference layout. It adds an
+  introduction to the NEM, NEMDE formulation chapters (energy, FCAS, interconnectors, fast start,
+  pricing), toy-market tutorials in JuMP, PowerSimulations.jl and AEM/AEMSim, and how-to pages for
+  each NEMDE template preset.
+- Literate pages are pre-rendered into `docs/frozen/`, so the docs build runs no Literate code.
+- Exported names are documented and checked in the docs build.
+
 ## [0.1.3] - 2026-03-09
 
 ### Added

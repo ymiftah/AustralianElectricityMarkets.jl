@@ -1,0 +1,972 @@
+---
+title: "AustralianElectricityMarkets.jl: Replicating Australian National Electricity Market Dispatch in PowerSimulations.jl"
+subtitle: "Software design, 1000-interval load-duration-stratified validation against AEMO outcomes, and residual analysis for 2025"
+# Replace with author names, ORCIDs and affiliations prior to submission.
+authors:
+  - name: "Author Name"
+    orcid: "0000-0000-0000-0000"
+    affiliation: "Affiliation"
+date: today
+keywords:
+  - Julia
+  - electricity markets
+  - power systems
+  - Australian National Electricity Market
+  - PowerSimulations.jl
+  - economic dispatch
+engine: julia
+julia:
+  exeflags: ["--project=."]
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-summary: "Show code"
+    fig-format: png
+    fig-dpi: 144
+    embed-resources: true
+    theme: cosmo
+    css: report.css
+bibliography: references_revised.bib
+execute:
+  warning: false
+  echo: true
+---
+
+```{julia}
+#| echo: false
+#| output: false
+using CSV, DataFrames, Statistics, StatsBase, Dates, Printf, TOML, Markdown, DuckDB
+using CairoMakie
+CairoMakie.activate!(type = "png", px_per_unit = 2)
+set_theme!(
+    theme_minimal();
+    fontsize = 13,
+    Axis = (xgridcolor = (:black, 0.08), ygridcolor = (:black, 0.08)),
+    Legend = (framevisible = false,),
+)
+
+const RUN = get(ENV, "AEM_BENCHMARK_RUN", joinpath(homedir(), "aem_validation", "ldc-2025-rerun"))
+# Per-day-process, disk-backed reference run for the execution-backend ablation.
+const FIRST_RUN = get(ENV, "AEM_BENCHMARK_FIRST_RUN", joinpath(homedir(), "aem_validation", "ldc-2025"))
+const AN = joinpath(RUN, "analysis")
+# Local MMSDM cache queried for published constraint and price records.
+const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
+const REGIONS = ["NSW1", "QLD1", "SA1", "TAS1", "VIC1"]
+const REGION_COLOR = Dict(zip(REGIONS, Makie.wong_colors()[1:5]))
+const NEMPY = (mean = 0.13818, median = 0.0, p5 = -0.13336, p95 = 0.01353)
+
+const TIMECOLS = ["SETTLEMENTDATE", "interval", "DateTime"]
+function rd(name; dir = AN)
+    df = CSV.read(joinpath(dir, name), DataFrame; stringtype = String, types = Dict(c => String for c in TIMECOLS), validate = false)
+    for c in TIMECOLS
+        c in names(df) && (df[!, c] = DateTime.(df[!, c], dateformat"yyyy-mm-ddTHH:MM:SS"))
+    end
+    return df
+end
+prices = rd("price_errors.csv")
+rt = rd("interval_runtimes.csv")
+rt_first = rd("interval_runtimes.csv"; dir = joinpath(FIRST_RUN, "analysis"))
+disp = rd("dispatch_errors.csv")
+fcas = rd("fcas_errors.csv")
+ic = rd("interconnector_errors.csv")
+viol = rd("constraint_violations.csv")
+ldc = rd("load_duration_curve.csv"; dir = RUN)
+manifest = TOML.parsefile(joinpath(AN, "manifest.toml"))
+# Execution-backend ablation: same sampled intervals on disk-backed and in-memory time series.
+const AB = get(ENV, "AEM_RUNTIME_AB_RUN", joinpath(homedir(), "aem_validation", "runtime-ab"))
+
+# Markdown pipe table of a DataFrame: no type row, no row numbers, 4 significant digits.
+function mdtable(df::AbstractDataFrame)
+    cell(x) = ismissing(x) ? "–" : x isa AbstractFloat ? (isnan(x) ? "" : (x == round(x) && abs(x) < 1.0e6 ? string(Int(x)) : @sprintf("%.4g", x))) :
+        x isa DateTime ? replace(string(x), "T" => " ") : string(x)
+    io = IOBuffer()
+    println(io, "| ", join(replace.(names(df), "_" => " "), " | "), " |")
+    println(io, "|", join(fill(" --- |", ncol(df))))
+    for r in eachrow(df)
+        println(io, "| ", join((cell(r[c]) for c in names(df)), " | "), " |")
+    end
+    return Markdown.parse(String(take!(io)))
+end
+
+# Number formatting for inline text.
+f1(x) = @sprintf("%.1f", x)
+f2(x) = @sprintf("%.2f", x)
+f3(x) = @sprintf("%.3f", x)
+f4(x) = @sprintf("%.4f", x)
+pct(x; d = 1) = @sprintf("%.*f%%", d, 100x)
+fint(x) = replace(string(round(Int, x)), r"(?<=\d)(?=(\d{3})+$)" => ",")
+q(v, p) = quantile(collect(skipmissing(v)), p)
+isfin(x) = !ismissing(x) && isfinite(x)
+
+e = filter(isfinite, prices.error_rop)
+ae = abs.(e)
+EXACT = 1.0e-3
+# Wall time of the run from sample draw to analysis output.
+const WALL_MIN = round(Int, (mtime(joinpath(AN, "price_errors.csv")) - mtime(joinpath(RUN, "ldc_sample.csv"))) / 60)
+wall_min = WALL_MIN
+const PHASE_COLS = ["system_build_s", "simulation_build_s", "execute_s", "compare_s"]
+STALL_S = 300.0
+n_stall = count(>(STALL_S), rt.total_s)
+stall_by_phase = [count(>(STALL_S), rt[!, c]) for c in PHASE_COLS]
+med_total = median(rt.total_s)
+n_prices, n_int = length(e), length(unique(prices.SETTLEMENTDATE))
+exact_share = mean(ae .< EXACT)
+nlarge = count(>(1.0), ae)
+nint_large = length(unique(prices.SETTLEMENTDATE[abs.(prices.error_rop) .> 1.0]))
+nint_diff = length(unique(prices.SETTLEMENTDATE[abs.(prices.error_rop) .> EXACT]))
+n_high_band = count(>(300), prices.ROP_published)
+
+# Dual-range probe: optimal-price range of each differing energy and FCAS price.
+const H_MW = ["0.0001", "0.001", "0.01", "0.1", "1.0", "10.0"]
+const DR_ORDER = ["degenerate (0.0001 MW)", "within 0.001 MW", "within 0.01 MW", "within 0.1 MW", "within 1 MW", "within 10 MW", "beyond 10 MW"]
+function dual_distance(r, col = :published)
+    r.n_rows <= 0 && return "failed"
+    p = r[col]
+    for (h, label) in zip(H_MW, DR_ORDER)
+        (r[Symbol("p_down_", h)] - EXACT <= p <= r[Symbol("p_up_", h)] + EXACT) && return label
+    end
+    return DR_ORDER[end]
+end
+dr_all = rd("dual_ranges.csv")
+dr_all = unique(vcat(dr_all[dr_all.n_rows .<= 0, :], dr_all[dr_all.n_rows .> 0, :]), [:interval, :market, :region]; keep = :last)
+dr_all.distance = [dual_distance(r) for r in eachrow(dr_all)]
+failed = (dr_all.distance .== "failed") .| (dr_all.n_rows .<= 0)
+bad_fixed = isequal.(dr_all.fixed_lp_matches, false)
+n_failed = count(failed)
+n_fixed_bad = count(bad_fixed .& (.!failed))
+dr = dr_all[.!(failed .| bad_fixed), :]
+dr.abs_error = abs.(dr.solved_benchmark .- dr.published)
+dr.kind = ifelse.(dr.market .== "ENERGY", "energy", "FCAS")
+n_probe = nrow(dr)
+n_probe_int = length(unique(dr.interval))
+n_degen = count(d -> d == DR_ORDER[1], dr.distance)
+n_small = count(d -> d in DR_ORDER[2:3], dr.distance)
+n_far = n_probe - n_degen - n_small
+n_beyond10 = count(d -> d == DR_ORDER[7], dr.distance)
+iv_worst = combine(groupby(dr, :interval), :distance => (v -> DR_ORDER[maximum(indexin(v, DR_ORDER))]) => :worst)
+n_iv_degen = count(==(DR_ORDER[1]), iv_worst.worst)
+bench_in_range = count(r -> dual_distance(r, :solved_benchmark) == DR_ORDER[1], eachrow(dr))
+bench_out = filter(r -> dual_distance(r, :solved_benchmark) != DR_ORDER[1], dr)
+bench_out_ints = join(Dates.format.(unique(bench_out.interval), dateformat"yyyy-mm-dd HH:MM"), ", ")
+moved = filter(r -> abs(r.solved_rerun - r.solved_benchmark) >= EXACT, dr)
+moved_to_pub = count(r -> abs(r.solved_rerun - r.published) < EXACT, eachrow(moved))
+tasreg = filter(r -> r.region == "TAS1" && r.market in ("RAISEREG", "LOWERREG") && abs(r.abs_error - 1) < 0.02, dr)
+n_tasreg_degen = count(d -> d == DR_ORDER[1], tasreg.distance)
+lswap = filter(r -> r.market in ("LOWER6SEC", "LOWER60SEC"), dr)
+n_lswap_degen = count(d -> d == DR_ORDER[1], lswap.distance)
+lpairs = combine(groupby(lswap, [:interval, :region]), nrow => :n, [:solved_benchmark, :published] => ((s, p) -> sum(s .- p)) => :net_error)
+n_lpairs = count(==(2), lpairs.n)
+n_lpairs_opp = count(r -> r.n == 2 && abs(r.net_error) < EXACT, eachrow(lpairs))
+mainland_raise = filter(r -> r.market in ("RAISE6SEC", "RAISE60SEC", "RAISE5MIN", "RAISE1SEC") && r.region != "TAS1", dr)
+rest = filter(r -> r.distance != DR_ORDER[1], dr)
+n_rest = nrow(rest)
+n_rest_cont = count(r -> r.kind == "FCAS" && r.region != "TAS1" && occursin(r"SEC|MIN", r.market), eachrow(rest))
+flat10 = count(r -> abs(r[Symbol("p_up_10.0")] - r[Symbol("p_down_10.0")]) < EXACT, eachrow(rest))
+ergy_rest = filter(r -> r.kind == "energy", rest)
+n_ergy_rest = nrow(ergy_rest)
+n_ergy_10 = count(d -> d in DR_ORDER[5:6], ergy_rest.distance)
+showcase = only(eachrow(filter(r -> r.region == "TAS1" && r.market == "ENERGY" && r.interval == DateTime("2025-07-07T12:15:00"), dr_all)))
+sc_lo = showcase[Symbol("p_down_0.0001")]
+sc_hi = showcase[Symbol("p_up_0.0001")]
+sc_in = sc_lo - EXACT <= showcase.published <= sc_hi + EXACT
+```
+
+# Summary {.unnumbered}
+
+Wholesale electricity across eastern and southern Australia is cleared every five minutes by the Australian Energy Market Operator (AEMO) through the National Electricity Market Dispatch Engine (NEMDE), a mixed-integer linear program that co-optimises energy generation, inter-regional power flows and losses, frequency control ancillary services (FCAS), and thousands of network security constraints. `AustralianElectricityMarkets.jl` is an open-source Julia software workspace that downloads and caches AEMO's public Market Management System Data Model (MMSDM) archives, converts them into typed `PowerSystems.jl` models, and solves high-fidelity NEMDE dispatch replicas in `PowerSimulations.jl`.
+
+To validate the dispatch replica (`AustralianElectricityMarketsSimulations`, hereafter `AEMSim`), we benchmark `{julia} fint(nrow(rt))` five-minute dispatch intervals from calendar year 2025 against AEMO's published outcomes, drawing one interval at random from each of 1000 equal-count strata of the system-demand load duration curve (LDC) so that normal and scarcity conditions are represented equally. Each interval is solved independently from AEMO's observed initial state, including NEMDE's two-run fast-start procedure whenever fast-start units are present. Against AEMO's published Regional Override Price (`ROP`, the pre-adjustment NEMDE price prior to capping, flooring, or inter-regional scaling), `{julia} pct(exact_share)` of `{julia} fint(n_prices)` regional energy prices agree to within 0.001 \$/MWh, the median signed error is 0 \$/MWh, the mean signed error is `{julia} f3(mean(e))` \$/MWh, and only `{julia} nint_large` of `{julia} fint(n_int)` intervals have any regional price error exceeding 1 \$/MWh. Direct probing of the optimal dual interval shows that `{julia} pct(n_degen / n_probe; d = 0)` of `{julia} fint(n_probe)` differing energy and FCAS prices lie within the model's optimal dual range at 0.0001 MW of the operating point and therefore reflect dual degeneracy rather than formulation error. Across eight persistent worker processes sharing one workstation, a full independent interval takes `{julia} f1(mean(rt.total_s))` s on average (median `{julia} f1(med_total)` s), with `{julia} pct(1 - mean(rt.execute_s) / mean(rt.total_s), d = 0)` spent in system and model construction rather than the optimisation solve; the full 1000-interval benchmark completes in under an hour.
+
+# Statement of need
+
+The Australian National Electricity Market (NEM) is one of the world's largest interconnected power systems with high and rapidly growing shares of variable renewable generation and grid-scale battery storage. Unlike many jurisdictions, AEMO publishes near-complete operational inputs (ten-band participant offers, ramp rates, telemetry, interconnector loss equations, and generic security constraints) alongside dispatch outcomes in the public MMSDM archive [@aemo_mmsdm]. This transparency makes the NEM a prime testbed for research on battery arbitrage, renewable curtailment, congestion attribution, ancillary-service co-optimisation, and market-design reform.
+
+Turning raw MMSDM tables into a faithful, reusable dispatch model remains a high barrier for researchers. Commercial production-cost tools such as PLEXOS require proprietary licences and opaque rule approximations, while bespoke research scripts rarely implement the full set of NEMDE rules (ten FCAS markets with dynamically scaled trapezia, piecewise-linear inter-regional losses, constraint violation penalty hierarchies, energy tie-breaking, and two-run fast-start inflexibility profiles) or validate them systematically against published market outcomes. `AustralianElectricityMarkets.jl` addresses this gap by providing an open, tested, end-to-end Julia pipeline from raw NEMWEB archives to validated `PowerSystems.jl` [@lara2021powersystems] and `PowerSimulations.jl` [@lara2024powersimulations] dispatch problems that support both historical replication and counterfactual multi-step simulations.
+
+# State of the field
+
+Open-source modelling of NEM dispatch has been pioneered by `Nempy` [@gorman2022nempy], a Python package that implements NEMDE's mixed-integer linear formulation and validates historical intervals against AEMO outcomes [@nempy_benchmark]. Generic open-source energy-system frameworks such as `PyPSA`, `GenX`, and stock `PowerSimulations.jl` [@lara2024powersimulations] provide flexible capacity-expansion and unit-commitment models, but none natively parses AEMO's MMSDM schema or expresses NEM-specific bidding, FCAS trapezium coupling, or constraint violation penalty structures out of the box.
+
+Rather than extending `Nempy` in Python, `AustralianElectricityMarkets.jl` was built natively in Julia [@bezanson2017julia] on top of the NREL Sienna ecosystem (`PowerSystems.jl` and `PowerSimulations.jl`) and `JuMP` [@dunning2017jump]. This architectural choice serves three distinct research requirements:
+
+1. **Public-archive self-sufficiency:** `Nempy` reads several inputs (such as the Basslink switch state and selected constraint right-hand sides) from AEMO's NEMDE XML solution files; `AustralianElectricityMarkets.jl` reconstructs every dispatch input solely from the public MMSDM relational tables cached locally in Hive-partitioned Parquet via `DuckDB` [@raasveldt2019duckdb].
+2. **Composable simulation architecture:** Expressing NEMDE rules as `PowerSimulations.jl` device, service, and constraint formulations makes the replica interoperable with Sienna's multi-step `Simulation` engine, enabling both independent historical interval solves and closed-loop counterfactual studies (where each interval starts from the previous interval's simulated state rather than AEMO telemetry) without rewriting the optimisation stack.
+3. **Ecosystem integration and performance:** Building on `PowerSystems.jl` and `JuMP` allows researchers to mix validated NEM market models with custom storage, renewable, or network formulations inside a single compiled language.
+
+# Software design {#sec-design}
+
+`AustralianElectricityMarkets.jl` is structured as a four-package Julia workspace:
+
+- `AustralianElectricityMarketsCache` manages configuration (`HiveConfiguration`), `DuckDB` connections, and supported MMSDM table metadata.
+- `AustralianElectricityMarketsData` downloads NEMWEB archives and populates a Hive-partitioned Parquet cache.
+- `AustralianElectricityMarkets` (`AEM`) provides MMSDM readers, typed domain structs (`NEMUnitData`, `NEMEnergyBid`, `NEMFCASBid`, `FCASTrapezium`, `GenericConstraint`, `InterconnectorLossModel`), scalar derivation kernels, and `PowerSystems.jl` (`PSY`) system construction (`nem_system`).
+- `AustralianElectricityMarketsSimulations` (`AEMSim`) implements the NEMDE device, FCAS, loss, market network service provider (MNSP), tie-break, and generic-constraint formulations, the `template_nemde` problem builder, `NEMDispatchProblem` / `NEMClosedLoopDispatchProblem`, and results comparison readers in `PowerSimulations.jl` (`PSI`).
+
+```{mermaid}
+flowchart LR
+    A[NEMWEB MMSDM archives] --> B[Data package: populate]
+    B --> C[(Hive Parquet cache, DuckDB)]
+    C --> D["AEM: nem_system(NEMDEConfiguration)"]
+    D --> E[PSY System: stock devices + NEMUnitData attributes + time series]
+    E --> F["AEMSim: template_nemde / DecisionModel(NEMDispatchProblem)"]
+    F --> G[PSI + JuMP + HiGHS]
+    G --> H[Results readers]
+    H --> I[Comparison with published NEMDE outcomes]
+    C --> I
+```
+
+Three deliberate architectural trade-offs shape the workspace:
+
+**Write-once data/model separation.** `AEM` writes every NEMDE input once inside `nem_system` as typed supplemental attributes (`NEMUnitData`) and time series attached to stock `PowerSystems.jl` devices (`ThermalStandard`, `HydroDispatch`, `RenewableDispatch`, `EnergyReservoirStorage`, `InterruptiblePowerLoad`). `AEMSim` never mutates the `System`. Identifying a NEMDE unit via its attached `NEMUnitData` attribute rather than custom PSY subtypes keeps `System` JSON serialisation intact and allows heterogeneous technologies to share one uniform dispatch interface.
+
+**NEMDE rules as composable `PSI` extensions.** NEMDE departs substantially from textbook unit commitment: offers are ten-band price-quantity curves bounded by availability and ramp envelopes; ten FCAS markets follow dynamically scaled trapezia [@aemo_fcas_model] coupled to energy through joint capacity and ramping limits; inter-regional losses are piecewise-linearised and referred to regional reference nodes; energy tie-breaking constraints apportion cleared volume across price-tied bands [@aemo_cvp_schedule]; thousands of generic constraints carry prioritised constraint violation penalty (CVP) factors; and fast-start units follow four-stage inflexibility profiles solved in a two-run commitment-and-dispatch sequence. Implementing each mechanism as an `AbstractNEMDispatch` device formulation, service formulation, or constraint formulation lets `template_nemde` assemble modular presets (from energy-only dispatch to full NEMDE) while returning outputs through `PSI`'s standard results interface.
+
+**Analytical storage and time-series execution trade-offs.** Storing MMSDM tables as Hive-partitioned Parquet queried through `DuckDB` keeps local storage compact and enables fast filtered SQL reads without a server process. Inside `PSI`, holding per-interval time series in memory rather than in an HDF5 backing file avoids repeated file open/close overhead during model construction and parameter updates (quantified in @sec-overheads). Finally, `AEMSim` currently depends on pinned forks of `PowerSimulations.jl`, `InfrastructureSystems.jl`, and `HDF5.jl` to support NEM-specific dual extraction and time-series performance fixes; upstreaming those patches is a prerequisite for General registry publication of `AEMSim`.
+
+# Validation method
+
+## Data and model
+
+All benchmark inputs are read from a local MMSDM Hive Parquet cache populated for calendar year 2025. For each sampled interval, `nem_system(db, NEMDEConfiguration(); date_range)` constructs the complete `PSY` `System` with energy and FCAS bids, unit availability and ramp limits, observed telemetry, scaled FCAS trapezia, regional demand, interconnector limits and piecewise loss models, generic constraint equations and right-hand sides, and CVP factors. `AEMSim` then builds and solves the `DecisionModel` via `template_nemde`. Whenever any unit carries a fast-start inflexibility profile, the interval is solved using NEMDE's two-run sequence: a fast-start commitment run followed by a dispatch run holding fast-start units to their committed profiles. Energy and FCAS clearing prices are extracted as the duals of the regional energy balance and FCAS requirement rows of the final linear program (LP) with integer decisions fixed, matching NEMDE and `Nempy`.
+
+All optimisation problems are solved using `HiGHS` [@huangfu2018highs] with one solver thread per worker, a relative mixed-integer program (MIP) gap tolerance of $10^{-9}$, and an absolute gap tolerance of $10^{-10}$, driven through `JuMP` [@dunning2017jump] and `PSI` in `Julia` [@bezanson2017julia]. Figures in this report are generated with `CairoMakie.jl` [@danisch2021makie].
+
+## Load-duration-stratified sampling
+
+`Nempy`'s 2024 H2 validation draws 1000 intervals uniformly at random [@nempy_benchmark]. Because uniform draws visit the steepest upper tail of system demand only rarely, and binding network constraints, scarcity pricing, and fast-start commitments concentrate in that tail, we adopt a load-duration-stratified design. We rank all `{julia} fint(nrow(ldc))` complete five-minute intervals of 2025 (from 1 January 04:05 to 31 December 23:55 AEST; NEM trading days begin at 04:00 AEST, fixed UTC+10, and timestamps are interval-ending) by total system demand, defined as the sum across all five NEM regions of dispatched `TOTALDEMAND` in the non-intervention run. We partition the ranked curve into 1000 equal-count strata and draw one interval uniformly at random from each stratum using a fixed random seed, so each demand decile contributes exactly 100 intervals.
+
+```{julia}
+#| label: fig-ldc
+#| fig-cap: "Load duration curve of 2025 total system demand (`{julia} fint(nrow(ldc))` five-minute intervals) overlaid with the 1000 sampled intervals, one per equal-count stratum. The sample spans the full demand distribution by construction, including the steep scarcity tail."
+#| fig-width: 8
+#| fig-height: 4
+let
+    fig = Figure(size = (900, 420))
+    ax = Axis(fig[1, 1]; xlabel = "Rank (1 = highest demand)", ylabel = "System demand (MW)")
+    step = 25
+    lines!(ax, ldc.ldc_rank[1:step:end], ldc.system_demand_mw[1:step:end]; color = :gray40, linewidth = 2, label = "All 2025 intervals")
+    smp = rd("ldc_sample.csv")
+    scatter!(ax, smp.ldc_rank, smp.system_demand_mw; color = (:crimson, 0.55), markersize = 5, label = "Sampled (n = $(nrow(smp)))")
+    axislegend(ax; position = :rt)
+    fig
+end
+```
+
+Eleven intervals in the initial draw (1.1%) fell on 30 September and 1 October 2025, where AEMO's September `DISPATCHLOAD` and `DISPATCH_MNSPBIDTRK` archive files terminate at 2025-09-30 04:00 AEST (@sec-data). Those eleven intervals were replaced by fresh seeded draws from the same strata on complete trading days, preserving exact one-per-stratum balance.
+
+## Computational environment and execution {#sec-method-execution}
+
+The 1000 sampled intervals were grouped by trading day into eight shards and executed concurrently across eight persistent Julia worker processes (one HiGHS thread each) on a 10-core Apple Silicon workstation with 32 GB RAM (full software versions and git revisions are printed in the Reproducibility section). Workers hold time-series data in memory, build a fresh `PSY` `System` and `PSI` `DecisionModel` sequence for each interval, solve, compare solved outcomes against published MMSDM tables, and discard temporary simulation directories. Intervals are strictly independent: each begins from AEMO's observed initial state rather than a prior simulated interval, matching the independent-solve validation protocol of `Nempy`. Total wall-clock time for all 1000 intervals was approximately `{julia} wall_min` minutes.
+
+## Comparison metrics
+
+All errors are signed (solved minus published). Following AEMO's `DISPATCHPRICE` schema [@aemo_mmsdm] and `Nempy`'s validation convention, regional energy and FCAS prices are compared against AEMO's published Regional Override Price (`ROP`), the original NEMDE solver price prior to post-dispatch capping, flooring, Value of Lost Load (VoLL) override, or inter-regional loss-factor scaling (as distinct from the settled Regional Reference Price, `RRP`). In accordance with AEMO's FCAS pricing specification [@aemo_fcas_model], both energy and FCAS clearing prices are reported in \$/MWh (dollars per megawatt-hour of energy or ancillary-service enablement). We also evaluate unit dispatch targets (`TOTALCLEARED`, MW), interconnector flows (`MWFLOW`, MW), and interconnector losses (`MWLOSSES`, MW). Summary metrics report the mean, median, 5th and 95th percentiles, mean absolute error (MAE), and exact-agreement share within 0.001 \$/MWh for prices and 0.01 MW for dispatch and flows.
+
+# Results: agreement with NEMDE
+
+## Energy prices
+
+```{julia}
+#| label: tbl-nempy
+#| tbl-cap: "Signed Regional Override Price (ROP) error (solved minus published, \\$/MWh). Nempy's statistics are from its published 1000-interval uniform benchmark of 2024 H2 [@nempy_benchmark]; the two runs are indicative rather than like-for-like."
+let
+    rows = DataFrame(
+        source = ["Nempy (2024 H2, uniform)", "AEMSim (2025, LDC-stratified)"],
+        n = [missing, length(e)],
+        mean = [NEMPY.mean, mean(e)], median = [NEMPY.median, median(e)],
+        p5 = [NEMPY.p5, q(e, 0.05)], p95 = [NEMPY.p95, q(e, 0.95)],
+        mae = [missing, mean(ae)], max_abs = [missing, maximum(ae)],
+    )
+    for r in REGIONS
+        v = filter(isfinite, prices.error_rop[prices.REGIONID .== r])
+        push!(rows, (; source = "AEMSim, $r", n = length(v), mean = mean(v), median = median(v), p5 = q(v, 0.05), p95 = q(v, 0.95), mae = mean(abs, v), max_abs = maximum(abs, v)))
+    end
+    mapcols!(c -> [ismissing(x) ? missing : (x isa AbstractFloat ? round(x; sigdigits = 4) : x) for x in c], rows)
+    mdtable(rows)
+end
+```
+
+Across all `{julia} fint(n_prices)` regional energy prices, `{julia} pct(exact_share)` agree with AEMO's published `ROP` to within 0.001 \$/MWh, and both the 5th and 95th percentiles are effectively zero (@tbl-nempy). The median signed error is exactly 0 \$/MWh; the small positive mean error (`{julia} f3(mean(e))` \$/MWh) is driven by a handful of intervals. For context, `Nempy` reports a mean error of `{julia} NEMPY.mean` \$/MWh with a 5th-to-95th percentile span of `{julia} NEMPY.p5` to `{julia} NEMPY.p95` \$/MWh on its 2024 H2 uniform sample [@nempy_benchmark]; the methodological caveats on comparing the two runs are discussed in @sec-nempy-comparison.
+
+```{julia}
+#| label: fig-scatter
+#| fig-cap: "Published against solved Regional Override Price (ROP) for all 5000 regional energy prices. Symmetric pseudo-log axes display the −1000 \\$/MWh market floor, typical prices near zero, and scarcity spikes together; the diagonal denotes exact agreement."
+#| fig-width: 8
+#| fig-height: 6.5
+let
+    fig = Figure(size = (880, 700))
+    ax = Axis(fig[1, 1]; xlabel = "Published ROP (\$/MWh)", ylabel = "Solved ROP (\$/MWh)",
+        xscale = Makie.pseudolog10, yscale = Makie.pseudolog10, aspect = 1,
+        xticks = ([-1000, -100, -10, 0, 10, 100, 1000], string.([-1000, -100, -10, 0, 10, 100, 1000])),
+        yticks = ([-1000, -100, -10, 0, 10, 100, 1000], string.([-1000, -100, -10, 0, 10, 100, 1000])))
+    lo, hi = -1100, 20000
+    lines!(ax, [lo, hi], [lo, hi]; color = :black, linewidth = 1)
+    for r in REGIONS
+        d = prices[prices.REGIONID .== r, :]
+        scatter!(ax, d.ROP_published, d.ROP_solved; color = (REGION_COLOR[r], 0.55), markersize = 6, label = r)
+    end
+    axislegend(ax; position = :lt, nbanks = 1)
+    fig
+end
+```
+
+```{julia}
+#| label: fig-errdist
+#| fig-cap: "Distribution of signed ROP errors. (a) Histogram of errors clamped to ±3 \\$/MWh on a logarithmic count axis; the central bin contains exact matches. (b) Empirical cumulative distribution function (CDF) of absolute error; the dotted line marks the 0.001 \\$/MWh agreement threshold and the dashed lines mark Nempy's 5th and 95th percentile magnitudes."
+#| fig-width: 10
+#| fig-height: 4
+let
+    fig = Figure(size = (1000, 420))
+    ax1 = Axis(fig[1, 1]; xlabel = "Signed ROP error (\$/MWh)", ylabel = "Regional prices (count)", yscale = log10, title = "(a)")
+    edges = range(-3, 3; length = 61)
+    h = fit(Histogram, clamp.(e, -3, 3), edges)
+    barplot!(ax1, [(edges[i] + edges[i + 1]) / 2 for i in 1:(length(edges) - 1)], max.(h.weights, 0.5); width = step(edges), color = (:steelblue, 0.85), fillto = 0.5)
+    ax2 = Axis(fig[1, 2]; xlabel = "Absolute ROP error (\$/MWh)", ylabel = "Share of prices with error ≤ x", xscale = log10, title = "(b)")
+    xs = sort(max.(ae, 1.0e-9))
+    lines!(ax2, xs, (1:length(xs)) ./ length(xs); linewidth = 2.5, color = :steelblue)
+    vlines!(ax2, [EXACT]; color = :gray40, linestyle = :dot)
+    vlines!(ax2, [abs(NEMPY.p5), NEMPY.p95]; color = :crimson, linestyle = :dash)
+    xlims!(ax2, 1.0e-9, 100)
+    ylims!(ax2, 0.9, 1.001)
+    fig
+end
+```
+
+@fig-errdist characterises the residual distribution: a sharp mass at zero with thin tails, reaching `{julia} pct(exact_share)` at 0.001 \$/MWh and `{julia} pct(mean(ae .< 0.1), d = 2)` at 0.1 \$/MWh.
+
+```{julia}
+#| label: fig-timeseries
+#| fig-cap: "NSW1 Regional Override Price (ROP) across the 1000 sampled intervals in chronological order, published against solved (top) and solved-minus-published difference (bottom)."
+#| fig-width: 10
+#| fig-height: 5.5
+let
+    d = sort(prices[prices.REGIONID .== "NSW1", :], :SETTLEMENTDATE)
+    fig = Figure(size = (1000, 560))
+    ax1 = Axis(fig[1, 1]; ylabel = "NSW1 ROP (\$/MWh)", yscale = Makie.pseudolog10,
+        yticks = ([-1000, -100, 0, 100, 1000], string.([-1000, -100, 0, 100, 1000])))
+    scatter!(ax1, d.SETTLEMENTDATE, d.ROP_published; color = (:gray30, 0.8), markersize = 6, label = "Published (NEMDE)")
+    scatter!(ax1, d.SETTLEMENTDATE, d.ROP_solved; color = (:crimson, 0.7), markersize = 4, marker = :xcross, label = "Solved (AEMSim)")
+    axislegend(ax1; position = :lt)
+    ax2 = Axis(fig[2, 1]; ylabel = "Difference (\$/MWh)", xlabel = "Sampled interval (2025)", yscale = Makie.pseudolog10)
+    scatter!(ax2, d.SETTLEMENTDATE, d.error_rop; color = (:steelblue, 0.8), markersize = 5)
+    hlines!(ax2, [0]; color = :black, linewidth = 0.5)
+    linkxaxes!(ax1, ax2)
+    rowsize!(fig.layout, 2, Relative(0.35))
+    fig
+end
+```
+
+```{julia}
+#| label: fig-pduration
+#| fig-cap: "Price duration curve of the 1000 sampled intervals (unweighted mean of the five regional ROPs per interval, ranked from highest to lowest). Published and solved curves overlap visually across the entire range, including the scarcity tail."
+#| fig-width: 8
+#| fig-height: 4
+let
+    g = combine(groupby(prices, :SETTLEMENTDATE), :ROP_published => mean => :pub, :ROP_solved => mean => :sol)
+    sort!(g, :pub; rev = true)
+    fig = Figure(size = (900, 420))
+    ax = Axis(fig[1, 1]; xlabel = "Rank of sampled interval (1 = highest price)", ylabel = "Mean regional ROP (\$/MWh)", yscale = Makie.pseudolog10,
+        yticks = ([-1000, -100, -10, 0, 10, 100, 1000], string.([-1000, -100, -10, 0, 10, 100, 1000])))
+    lines!(ax, 1:nrow(g), g.pub; color = :gray30, linewidth = 4, label = "Published")
+    lines!(ax, 1:nrow(g), g.sol; color = :crimson, linewidth = 1.5, label = "Solved")
+    axislegend(ax; position = :rt)
+    fig
+end
+```
+
+### Accuracy across the demand range
+
+Stratification along the load duration curve allows accuracy to be read directly by demand decile without post-hoc reweighting.
+
+```{julia}
+#| label: fig-decile
+#| fig-cap: "Energy price agreement by system-demand decile (1 = highest-demand tenth of 2025). Left: share of regional prices within 0.001 \\$/MWh. Right: mean absolute error on a logarithmic scale. Residuals are not concentrated at either demand extreme; elevated decile means reflect single isolated intervals."
+#| fig-width: 10
+#| fig-height: 4
+let
+    p = copy(prices)
+    p.decile = (p.stratum .- 1) .÷ 100 .+ 1
+    g = combine(groupby(p, :decile),
+        :error_rop => (v -> mean(abs.(v) .< EXACT)) => :exact,
+        :error_rop => (v -> mean(abs.(v))) => :mae,
+        :system_demand_mw => mean => :demand)
+    sort!(g, :decile)
+    fig = Figure(size = (1000, 400))
+    ax1 = Axis(fig[1, 1]; xlabel = "Demand decile (1 = highest)", ylabel = "Share within 0.001 \$/MWh", xticks = 1:10)
+    barplot!(ax1, g.decile, g.exact; color = :steelblue)
+    ylims!(ax1, 0.9, 1.0)
+    ax2 = Axis(fig[1, 2]; xlabel = "Demand decile (1 = highest)", ylabel = "Mean absolute ROP error (\$/MWh)", yscale = log10, xticks = 1:10)
+    barplot!(ax2, g.decile, g.mae; color = :crimson, fillto = 1.0e-5)
+    ylims!(ax2, 1.0e-5, 1)
+    fig
+end
+```
+
+```{julia}
+#| label: tbl-decile
+#| tbl-cap: "Regional energy price agreement by system-demand decile (1 = highest demand)."
+let
+    p = copy(prices)
+    p.decile = (p.stratum .- 1) .÷ 100 .+ 1
+    g = combine(groupby(p, :decile),
+        :system_demand_mw => (v -> round(mean(v))) => :mean_demand_mw,
+        nrow => :n_prices,
+        :error_rop => (v -> round(100 * mean(abs.(v) .< EXACT); digits = 1)) => :pct_within_0_001,
+        :error_rop => (v -> round(mean(v); sigdigits = 3)) => :mean_error,
+        :error_rop => (v -> round(mean(abs.(v)); sigdigits = 3)) => :mae,
+        :error_rop => (v -> round(q(abs.(v), 0.99); sigdigits = 3)) => :abs_p99,
+        :error_rop => (v -> round(maximum(abs.(v)); sigdigits = 3)) => :max_abs)
+    mdtable(sort(g, :decile))
+end
+```
+
+### Accuracy by published price band
+
+```{julia}
+#| label: tbl-band
+#| tbl-cap: "Signed and absolute ROP errors (\\$/MWh) grouped by published price band. The scarcity band (> 300 \\$/MWh) contains `{julia} n_high_band` regional prices."
+let
+    band(x) = x > 300 ? "> 300" : x >= 0 ? "0 to 300" : "< 0"
+    p = transform(prices, :ROP_published => ByRow(band) => :band)
+    g = combine(groupby(p, :band), nrow => :n, :error_rop => (v -> round(mean(v); sigdigits = 3)) => :mean_error,
+        :error_rop => (v -> round(mean(abs.(v)); sigdigits = 3)) => :mae,
+        :error_rop => (v -> round(median(abs.(v)); sigdigits = 3)) => :median_abs,
+        :error_rop => (v -> round(maximum(abs.(v)); sigdigits = 3)) => :max_abs)
+    mdtable(sort(g, :band))
+end
+```
+
+## Dispatch, FCAS and interconnector outcomes
+
+```{julia}
+#| output: false
+disp2 = filter(r -> isfin(r.TOTALCLEARED_published) && isfin(r.TOTALCLEARED_solved), disp)
+disp2.diff = disp2.TOTALCLEARED_solved .- disp2.TOTALCLEARED_published
+n_disp_total = nrow(disp)
+n_disp = nrow(disp2)
+disp_exact = mean(abs.(disp2.diff) .< 0.01)
+disp_1mw = mean(abs.(disp2.diff) .< 1.0)
+
+fc2 = filter(r -> isfin(r.ROP_published) && isfin(r.ROP_solved), fcas)
+fc2.diff = fc2.ROP_solved .- fc2.ROP_published
+fc_exact = mean(abs.(fc2.diff) .< EXACT)
+fc_worst = fc2[argmax(abs.(fc2.diff)), :]
+fc2x = filter(r -> r.SETTLEMENTDATE != fc_worst.SETTLEMENTDATE, fc2)
+fc_exact_x = mean(abs.(fc2x.diff) .< EXACT)
+
+ic2 = filter(r -> isfin(r.MWFLOW_published) && isfin(r.MWFLOW_solved), ic)
+ic2.fdiff = ic2.MWFLOW_solved .- ic2.MWFLOW_published
+ic2.ldiff = ic2.MWLOSSES_solved .- ic2.MWLOSSES_published
+```
+
+Beyond regional energy prices, the benchmark evaluates `{julia} fint(n_disp)` paired unit-interval dispatch targets (`{julia} fint(n_disp_total - n_disp)` additional rows appear on only one side and are excluded rather than zero-filled), `{julia} fint(nrow(fc2))` FCAS regional prices across all ten ancillary-service markets, and `{julia} fint(nrow(ic2))` interconnector flow and loss pairs.
+
+```{julia}
+#| label: fig-other
+#| fig-cap: "Empirical CDFs of absolute errors for (a) unit dispatch targets, (b) FCAS clearing prices (\\$/MWh), and (c) interconnector flows. Values below the plotting floor ($10^{-6}$) are clamped to the floor and produce the initial vertical rise."
+#| fig-width: 11
+#| fig-height: 4
+let
+    fig = Figure(size = (1100, 420))
+    function cdf!(ax, v; kw...)
+        xs = sort(max.(abs.(v), 1.0e-6))
+        idx = unique(round.(Int, range(1, length(xs); length = min(length(xs), 4000))))
+        lines!(ax, xs[idx], idx ./ length(xs); linewidth = 2.5, kw...)
+    end
+    ax1 = Axis(fig[1, 1]; xscale = log10, xlabel = "|ΔMW| dispatch target", ylabel = "Share ≤ x", title = "(a) Dispatch")
+    cdf!(ax1, disp2.diff; color = :steelblue); ylims!(ax1, 0.9, 1.001); xlims!(ax1, 1.0e-6, 1000)
+    ax2 = Axis(fig[1, 2]; xscale = log10, xlabel = "|Δprice| (\$/MWh)", title = "(b) FCAS price")
+    cdf!(ax2, fc2.diff; color = :darkorange); ylims!(ax2, 0.9, 1.001); xlims!(ax2, 1.0e-6, 1000)
+    ax3 = Axis(fig[1, 3]; xscale = log10, xlabel = "|ΔMW| flow", title = "(c) Interconnector flow")
+    cdf!(ax3, ic2.fdiff; color = :seagreen); ylims!(ax3, 0.5, 1.001); xlims!(ax3, 1.0e-6, 1000)
+    fig
+end
+```
+
+```{julia}
+#| label: tbl-fcas
+#| tbl-cap: "FCAS price agreement by service (\\$/MWh, all five regions pooled). The final two columns exclude the single Over Constrained Dispatch (OCD) re-run interval (2025-03-17 01:20; @sec-ocd)."
+let
+    g = combine(groupby(fc2, :BIDTYPE), nrow => :n,
+        :diff => (v -> round(100 * mean(abs.(v) .< EXACT); digits = 2)) => :pct_within_0_001,
+        :diff => (v -> round(mean(abs.(v)); sigdigits = 3)) => :mae,
+        :diff => (v -> round(q(abs.(v), 0.99); sigdigits = 3)) => :abs_p99,
+        :diff => (v -> round(maximum(abs.(v)); sigdigits = 3)) => :max_abs)
+    gx = combine(groupby(fc2x, :BIDTYPE),
+        :diff => (v -> round(mean(abs.(v)); sigdigits = 3)) => :mae_without_worst,
+        :diff => (v -> round(maximum(abs.(v)); sigdigits = 3)) => :max_abs_without_worst)
+    mdtable(sort(leftjoin(g, gx; on = :BIDTYPE), :BIDTYPE))
+end
+```
+
+```{julia}
+#| label: tbl-ic
+#| tbl-cap: "Interconnector flow and loss agreement across the 1000 sampled intervals (MW)."
+let
+    g = combine(groupby(ic2, :INTERCONNECTORID), nrow => :n,
+        :fdiff => (v -> round(100 * mean(abs.(v) .< 0.01); digits = 1)) => :pct_flow_within_0_01MW,
+        :fdiff => (v -> round(mean(abs.(v)); sigdigits = 3)) => :flow_mae_mw,
+        :fdiff => (v -> round(q(abs.(v), 0.99); sigdigits = 3)) => :flow_abs_p99,
+        :ldiff => (v -> round(mean(abs.(v)); sigdigits = 3)) => :loss_mae_mw)
+    mdtable(sort(g, :INTERCONNECTORID))
+end
+```
+
+Unit dispatch targets match AEMO's published `TOTALCLEARED` to within 0.01 MW for `{julia} pct(disp_exact; d = 2)` of unit-intervals and within 1 MW for `{julia} pct(disp_1mw; d = 2)`. FCAS prices agree to within 0.001 \$/MWh for `{julia} pct(fc_exact; d = 2)` of price-intervals. A single interval (`{julia} fc_worst.SETTLEMENTDATE`) accounts for the elevated regulation-service means in @tbl-fcas: TAS1 `RAISEREG` and `LOWERREG` both solve at the violated-constraint penalty price (approximately 175,000 \$/MWh) because both regulation requirements are violated in NEMDE as well, whereas the published prices (8.27 and 2.26 \$/MWh) come from AEMO's Over Constrained Dispatch (OCD) re-run, which `AEMSim` does not model (@sec-ocd). Interconnector flow discrepancies isolate the small set of intervals with primal dispatch differences examined in @sec-sources.
+
+# Results: run time and execution-backend ablation
+
+```{julia}
+#| output: false
+rt.solve_s = rt.execute_s
+parts = ["system_build_s", "simulation_build_s", "execute_s", "compare_s"]
+labels = ["System build", "Model build", "Solve (both runs)", "Compare"]
+means = [mean(rt[!, p]) for p in parts]
+total = mean(rt.total_s)
+wall_h = WALL_MIN / 60
+```
+
+## Phase breakdown
+
+```{julia}
+#| label: tbl-runtime
+#| tbl-cap: "Per-interval wall-clock time in seconds (n = 1000 independent solves, eight concurrent persistent workers, one HiGHS thread each, in-memory time series)."
+let
+    rows = DataFrame(phase = String[], mean = Float64[], median = Float64[], p95 = Float64[], p99 = Float64[], max = Float64[], share_of_total = Float64[])
+    for (p, l) in zip(parts, labels)
+        v = rt[!, p]
+        push!(rows, (l, mean(v), median(v), q(v, 0.95), q(v, 0.99), maximum(v), mean(v) / total))
+    end
+    push!(rows, ("Total", total, median(rt.total_s), q(rt.total_s, 0.95), q(rt.total_s, 0.99), maximum(rt.total_s), 1.0))
+    mapcols!(c -> c isa Vector{Float64} ? round.(c; sigdigits = 4) : c, rows)
+    mdtable(rows)
+end
+```
+
+Each independent interval requires `{julia} f1(total)` s on average (median `{julia} f1(med_total)` s, maximum `{julia} f1(maximum(rt.total_s))` s). Constructing the `PSY` `System` (`{julia} f1(means[1])` s) and `PSI` decision models (`{julia} f1(means[2])` s) accounts for `{julia} pct((means[1] + means[2]) / total, d = 0)` of total time; the solve phase (including both fast-start runs, result extraction, and the fixed-binary dual pass) takes `{julia} f1(means[3])` s on average and `{julia} f1(median(rt.execute_s))` s at the median, while result comparison is negligible. `{julia} n_stall == 0 ? "No interval exceeds five minutes in any phase." : "$(n_stall) intervals exceed five minutes in a single phase."`
+
+```{julia}
+#| label: fig-runtime
+#| fig-cap: "(a) Mean per-interval time by execution phase. (b) Distribution of solve-phase wall time (logarithmic x axis; black and red dashed lines mark the median and 95th percentile). (c) Empirical CDF of total per-interval time across eight concurrent workers."
+#| fig-width: 11
+#| fig-height: 4
+let
+    fig = Figure(size = (1100, 420))
+    ax1 = Axis(fig[1, 1]; yticks = (1:4, reverse(labels)), xlabel = "Mean seconds per interval", title = "(a)")
+    barplot!(ax1, 1:4, reverse(means); direction = :x, color = reverse(Makie.wong_colors()[1:4]))
+    for (i, m) in enumerate(reverse(means))
+        text!(ax1, m, i; text = " $(f1(m)) s", align = (:left, :center), fontsize = 12)
+    end
+    xlims!(ax1, 0, maximum(means) * 1.3)
+    ax2 = Axis(fig[1, 2]; xlabel = "Solve time (s)", ylabel = "Intervals", xscale = log10, title = "(b)")
+    edges = 10 .^ range(log10(max(minimum(rt.execute_s), 1)), log10(maximum(rt.execute_s)); length = 45)
+    h = fit(Histogram, rt.execute_s, edges)
+    barplot!(ax2, sqrt.(edges[1:(end - 1)] .* edges[2:end]), h.weights; width = diff(edges), gap = 0, color = (:steelblue, 0.85))
+    vlines!(ax2, [median(rt.execute_s), q(rt.execute_s, 0.95)]; color = [:black, :crimson], linestyle = :dash)
+    ax3 = Axis(fig[1, 3]; xlabel = "Total time per interval (s)", ylabel = "Share ≤ x", xscale = log10, title = "(c)")
+    xs = sort(rt.total_s)
+    lines!(ax3, xs, (1:length(xs)) ./ length(xs); linewidth = 2.5, color = :steelblue)
+    fig
+end
+```
+
+```{julia}
+#| label: fig-demand-time
+#| fig-cap: "Solve-phase wall time against system demand for the 1000 intervals (logarithmic y axis). The red curve connects decile medians, which remain near 9 to 11 s in the eight highest-demand deciles and rise slightly in the two lowest-demand deciles."
+#| fig-width: 8
+#| fig-height: 4.5
+let
+    fig = Figure(size = (900, 470))
+    ax = Axis(fig[1, 1]; xlabel = "System demand (MW)", ylabel = "Solve time (s)", yscale = log10)
+    scatter!(ax, rt.system_demand_mw, rt.execute_s; color = (:steelblue, 0.45), markersize = 6)
+    rt.decile = (rt.stratum .- 1) .÷ 100 .+ 1
+    g = sort(combine(groupby(rt, :decile), :system_demand_mw => mean => :x, :execute_s => median => :y), :x)
+    lines!(ax, g.x, g.y; color = :crimson, linewidth = 3)
+    scatter!(ax, g.x, g.y; color = :crimson, markersize = 9)
+    fig
+end
+```
+
+```{julia}
+#| label: fig-mip-dual
+#| fig-cap: "HiGHS solver-reported MIP time against solve-phase wall time (log-log scale; dotted line indicates equality). Slow solve phases are dominated by hard MIP instances inside HiGHS."
+#| fig-width: 7
+#| fig-height: 5
+let
+    d = filter(r -> isfin(r.timed_solve_time), rt)
+    fig = Figure(size = (760, 520))
+    ax = Axis(fig[1, 1]; xlabel = "Timed solver MIP time (s)", ylabel = "Solve-phase wall time (s)", xscale = log10, yscale = log10)
+    scatter!(ax, max.(d.timed_solve_time, 1.0e-2), d.execute_s; color = (:steelblue, 0.5), markersize = 6)
+    lines!(ax, [1.0e-2, 1.0e3], [1.0e-2, 1.0e3]; color = :black, linestyle = :dot)
+    fig
+end
+```
+
+```{julia}
+#| output: false
+slow = sort(rt, :execute_s; rev = true)
+s1 = slow[1, :]
+mip_mean = mean(skipmissing(rt.timed_solve_time))
+dual_mean = mean(skipmissing(rt.timed_calculate_dual_variables))
+```
+
+Mean solver-reported MIP time is `{julia} f1(mip_mean)` s and mean fixed-LP dual solve time is `{julia} f2(dual_mean)` s, so in a typical interval the optimiser itself is a modest fraction of the solve phase (`{julia} f1(means[3])` s mean, `{julia} f1(median(rt.execute_s))` s median); the remainder is `PSI` parameter updating, result extraction, and serialisation. In the upper tail, the slowest interval (`{julia} s1.interval`, `{julia} fint(s1.execute_s)` s solve-phase wall time) spends `{julia} f1(s1.timed_solve_time)` s inside `HiGHS`, confirming that tail latency reflects MIP branch-and-bound difficulty rather than framework overhead (@tbl-slow).
+
+```{julia}
+#| label: tbl-slow
+#| tbl-cap: "The six slowest solve phases, with HiGHS-reported MIP and dual-pass times in the last two columns (seconds)."
+mdtable(select(first(slow, 6), :interval, :system_demand_mw, :execute_s, :timed_solve_time, :timed_calculate_dual_variables))
+```
+
+## Throughput and multi-step amortisation
+
+Across eight concurrent workers, the benchmark achieved `{julia} f2(nrow(rt) / (wall_h * 60))` intervals per minute (`{julia} fint(nrow(rt))` intervals in `{julia} wall_min` minutes). Two points qualify this figure. First, the independent-interval validation protocol deliberately pays full `System` and `DecisionModel` construction cost on every single interval to guarantee statistical independence; in typical multi-step or closed-loop `PSI` simulations over a consecutive trading day (288 intervals), the `System` and `DecisionModel` are built once and stepped forward via in-place parameter updates, amortising the `{julia} pct((means[1] + means[2]) / total, d = 0)` build share across the horizon. Second, sharing memory bandwidth across eight concurrent processes inflates per-worker wall times relative to an uncontended single-process run.
+
+## Execution-backend ablation: process lifetime and time-series storage {#sec-overheads}
+
+```{julia}
+#| output: false
+ab_read(mode, name) = CSV.read(joinpath(AB, mode, name), DataFrame; stringtype = String)
+ab_rss(mode) = CSV.read(joinpath(AB, "$(mode)_rss.csv"), DataFrame)
+ab_first(mode) = minimum(ab_read(mode, "phases.csv").elapsed_s)
+function ab_summary(mode)
+    days = ab_read(mode, "days.csv")
+    first_day, warm = days[1, :], days[2:end, :]
+    n = sum(warm.intervals)
+    per(c) = sum(warm[!, c]) / n
+    return (;
+        mode, intervals = sum(days.intervals),
+        run_wall_s = TOML.parsefile(joinpath(AB, mode, "outcome.toml"))["elapsed_s"],
+        package_load_s = ab_first(mode), first_day_s = first_day.elapsed_s,
+        warm_per_interval_s = sum(warm.elapsed_s) / n, system_build_s = per("system_build_s"),
+        model_build_s = per("model_build_s"), execute_s = per("execute_s"), highs_s = per("timed_solve_s"),
+        peak_rss_mib = maximum(ab_rss(mode).rss_kib) / 1024,
+        end_of_day_rss_mib = median(ab_read(mode, "worker_memory.csv").rss_mib),
+    )
+end
+ab = DataFrame([ab_summary(m) for m in ("disk", "memory")])
+n_ab_int = ab.intervals[1]
+n_ab_days = nrow(ab_read("disk", "days.csv"))
+ab_day_prices(mode) = reduce(vcat, [ab_read(mode, joinpath(string(d), "comparison_prices.csv")) for d in ab_read(mode, "days.csv").trading_day])
+ab_prices = innerjoin(
+    ab_day_prices("disk"), ab_day_prices("memory");
+    on = [:SETTLEMENTDATE, :REGIONID], makeunique = true,
+)
+ab_max_diff = maximum(abs.(ab_prices.ROP_solved .- ab_prices.ROP_solved_1))
+ab_speedup = ab.run_wall_s[1] / ab.run_wall_s[2]
+ab_warm_speedup = ab.warm_per_interval_s[1] / ab.warm_per_interval_s[2]
+ab_rss_delta = ab.peak_rss_mib[2] - ab.peak_rss_mib[1]
+let r = sort(rt_first, [:trading_day, :interval])
+    r.k = [i == 1 || r.trading_day[i] != r.trading_day[i - 1] ? 1 : 0 for i in 1:nrow(r)]
+    global first_excess_s = median(r.total_s[r.k .== 1]) - median(r.total_s[r.k .== 0])
+    global n_rt_days = length(unique(r.trading_day))
+end
+per_day_overhead_h = n_rt_days * (ab.package_load_s[1] + first_excess_s) / 3600
+```
+
+To quantify the engineering trade-offs in `AEMSim`'s execution backend, we conducted a controlled ablation comparing disk-backed HDF5 time-series storage against in-memory time-series storage across the `{julia} n_ab_int` sampled intervals of `{julia} n_ab_days` trading days spread evenly across 2025 (every 36th trading day in date order). Both configurations ran sequentially on one persistent worker on an idle machine while sampling the worker's resident set size (RSS) once per second.
+
+```{julia}
+#| label: tbl-overheads
+#| tbl-cap: "Controlled ablation of disk-backed (HDF5) versus in-memory time-series storage across `{julia} n_ab_int` intervals on one persistent worker (one HiGHS thread). Per-interval columns report means over warm days (days 2 onward); the first day includes Julia just-in-time compilation on first use."
+let
+    t = select(
+        ab, :mode, :run_wall_s, :package_load_s, :first_day_s, :warm_per_interval_s,
+        :system_build_s, :model_build_s, :execute_s, :highs_s, :peak_rss_mib, :end_of_day_rss_mib,
+    )
+    mapcols!(c -> c isa Vector{Float64} ? round.(c; sigdigits = 4) : c, t)
+    mdtable(t)
+end
+```
+
+Holding time series in memory accelerates end-to-end execution by `{julia} f1(ab_speedup)`x and warm per-interval time by `{julia} f1(ab_warm_speedup)`x (`{julia} f1(ab.warm_per_interval_s[1])` s versus `{julia} f1(ab.warm_per_interval_s[2])` s) while producing bit-identical numerical prices (maximum absolute difference across `{julia} nrow(ab_prices)` regional prices is `{julia} ab_max_diff` \$/MWh). Solver time inside `HiGHS` is unchanged (`{julia} f1(ab.highs_s[1])` s versus `{julia} f1(ab.highs_s[2])` s); all savings come from eliminating per-series HDF5 file open/close overhead during `System` construction, `DecisionModel` construction, and parameter updates. The memory penalty is modest (`{julia} f1(ab_rss_delta)` MiB difference in peak RSS: `{julia} fint(ab.peak_rss_mib[1])` versus `{julia} fint(ab.peak_rss_mib[2])` MiB), and post-GC end-of-day RSS remains flat across days in both modes.
+
+Process persistence yields a secondary saving. Package loading takes `{julia} f1(ab.package_load_s[2])` s, and in a reference configuration spawning one fresh Julia process per trading day, the first interval of each day incurred a median compilation overhead of `{julia} f1(first_excess_s)` s over subsequent intervals (`{julia} f1(per_day_overhead_h)` process-hours across `{julia} n_rt_days` trading days, out of `{julia} f1(sum(rt_first.total_s) / 3600)` total process-hours, with `{julia} count(>(STALL_S), rt_first.total_s)` intervals stalling beyond five minutes under HDF5 I/O contention). Combining persistent workers with in-memory time series lowers warm non-solver overhead from `{julia} f1(ab.warm_per_interval_s[1] - ab.highs_s[1])` s to `{julia} f1(ab.warm_per_interval_s[2] - ab.highs_s[2])` s on an idle machine and reduces full 1000-interval compute cost to `{julia} f1(sum(rt.total_s) / 3600)` process-hours (@tbl-runtime).
+
+# Sources of difference from NEMDE {#sec-sources}
+
+In `{julia} nint_diff` of the `{julia} fint(n_int)` intervals (`{julia} pct(nint_diff / n_int)`), at least one regional energy price differs from AEMO's published `ROP` by more than 0.001 \$/MWh. Separating intervals by whether the primal dispatch also diverges distinguishes dual degeneracy from physical dispatch differences: if every matched unit's dispatch target and every interconnector flow agrees with NEMDE to within 0.5 MW, the primal solution coincides and the price discrepancy must arise in the dual problem.
+
+```{julia}
+#| output: false
+function interval_diag(prices, disp2, ic2)
+    pmax = combine(groupby(prices, :SETTLEMENTDATE), :error_rop => (v -> maximum(abs.(v))) => :max_price_err,
+        :system_demand_mw => first => :demand)
+    dmax = combine(groupby(disp2, :SETTLEMENTDATE), :diff => (v -> maximum(abs.(v))) => :max_dispatch_diff_mw)
+    fmax = combine(groupby(ic2, :SETTLEMENTDATE), :fdiff => (v -> maximum(abs.(v))) => :max_flow_diff_mw)
+    d = leftjoin(leftjoin(pmax, dmax; on = :SETTLEMENTDATE), fmax; on = :SETTLEMENTDATE)
+    return d
+end
+diag = interval_diag(prices, disp2, ic2)
+diag.class = map(eachrow(diag)) do r
+    r.max_price_err <= EXACT && return "match"
+    pd = coalesce(r.max_dispatch_diff_mw, 0.0)
+    fd = coalesce(r.max_flow_diff_mw, 0.0)
+    return (pd <= 0.5 && fd <= 0.5) ? "same dispatch, different price" : "different dispatch"
+end
+cls = combine(groupby(diag, :class), nrow => :intervals, :max_price_err => (v -> maximum(v)) => :largest_price_error)
+n_same = count(==("same dispatch, different price"), diag.class)
+n_diffd = count(==("different dispatch"), diag.class)
+```
+
+```{julia}
+#| label: tbl-classes
+#| tbl-cap: "Classification of the 1000 sampled intervals by energy price and primal dispatch agreement. 'Same dispatch' denotes agreement within 0.5 MW on every matched unit and interconnector."
+mdtable(cls)
+```
+
+```{julia}
+#| label: fig-diag
+#| fig-cap: "Largest regional energy price error against largest unit dispatch difference for every interval with a price error above 0.001 \\$/MWh (log-log scale). Points left of the 0.5 MW dashed line agree with NEMDE's primal dispatch and differ only in the dual."
+#| fig-width: 8
+#| fig-height: 5
+let
+    d = filter(r -> r.max_price_err > EXACT, diag)
+    fig = Figure(size = (880, 540))
+    ax = Axis(fig[1, 1]; xlabel = "Largest unit dispatch difference in the interval (MW, +0.001)", ylabel = "Largest |price error| in the interval (\$/MWh)", xscale = log10, yscale = log10)
+    scatter!(ax, coalesce.(d.max_dispatch_diff_mw, 0.0) .+ 1.0e-3, d.max_price_err; color = (:crimson, 0.7), markersize = 9)
+    vlines!(ax, [0.5]; color = :gray40, linestyle = :dash)
+    fig
+end
+```
+
+```{julia}
+#| label: tbl-worst
+#| tbl-cap: "The fifteen intervals with the largest regional energy price error, alongside maximum unit dispatch and interconnector flow differences in each interval."
+let
+    d = sort(filter(r -> r.max_price_err > EXACT, diag), :max_price_err; rev = true)
+    mdtable(first(select(d, :SETTLEMENTDATE, :max_price_err, :max_dispatch_diff_mw, :max_flow_diff_mw, :demand, :class), 15))
+end
+```
+
+## Family 1: ties in the offer stack
+
+`{julia} n_same` intervals match NEMDE's primal dispatch while reporting a different energy price. Most differ by well under 0.1 \$/MWh; three exceed that threshold: 2025-07-26 15:35 in TAS1 (0.12 \$/MWh), 2025-06-16 10:45 in SA1 (1.17 \$/MWh, with a 0.14 MW difference on one unit), and 2025-07-07 12:15 in TAS1, where `AEMSim` prices TAS1 energy at `{julia} f2(showcase.solved_benchmark)` \$/MWh against AEMO's `{julia} f2(showcase.published)` \$/MWh (a difference of `{julia} f2(showcase.solved_benchmark - showcase.published)` \$/MWh).
+
+In 2025-07-07 12:15, all `{julia} count(==(DateTime("2025-07-07T12:15:00")), disp2.SETTLEMENTDATE)` matched unit dispatch targets agree within 0.01 MW and all interconnector flows match. AEMO's published NEMDE price-setter file decomposes the TAS1 energy price into marginal offer bands (@tbl-pricesetter).
+
+```{julia}
+#| label: tbl-pricesetter
+#| tbl-cap: "NEMDE price-setter entries for the TAS1 energy price at 2025-07-07 12:15 AEST from AEMO's published price-setter file. 'Increase' is the marginal change in unit dispatch per additional MW of regional demand, 'RRNBandPrice' is the band price referred to the regional reference node, and 'BandCost' is their product."
+let
+    path = joinpath(RUN, "nemde_xml", "NEMPriceSetter_2025070709900.xml")
+    if isfile(path)
+        txt = read(path, String)
+        rows = DataFrame(unit = String[], market = String[], band = String[], increase = Float64[], band_price = Float64[], band_cost = Float64[])
+        for m in eachmatch(r"RegionID=\"TAS1\" Market=\"Energy\" Price=\"([\d.]+)\" Unit=\"([^\"]+)\" DispatchedMarket=\"([^\"]+)\" BandNo=\"(\d+)\" Increase=\"([-\d.]+)\" RRNBandPrice=\"([-\d.]+)\" BandCost=\"([-\d.]+)\"", txt)
+            push!(rows, (m[2], m[3], m[4], parse(Float64, m[5]), parse(Float64, m[6]), parse(Float64, m[7])))
+        end
+        push!(rows, ("Sum", "", "", NaN, NaN, sum(rows.band_cost)))
+        mdtable(rows)
+    else
+        Markdown.parse("NEMDE price-setter XML file not present in the run archive.")
+    end
+end
+```
+
+The Basslink MNSP (`T-V-MNSP1`) sets the price on its TAS1-side offer band 5 at 57.42 \$/MWh. Bands 4 (55 MW) and 5 (50 MW) sum to exactly 105 MW, followed by band 6 at a higher price. NEMDE dispatches Basslink at $-104.99987$ MW (0.00013 MW inside band 5), whereas `AEMSim` dispatches it at $-105.0$ MW, exactly on the band boundary. At that vertex, both band 5 and the adjacent Tasmanian generator band starting at 190.04 \$/MWh are valid optimal duals. Across a $\pm 0.0001$ MW demand perturbation (@sec-dualrange), `AEMSim`'s optimal TAS1 energy price spans `{julia} f2(sc_lo)` to `{julia} f2(sc_hi)` \$/MWh; the probe classifies the published `{julia} f2(showcase.published)` \$/MWh as `{julia} showcase.distance`. `{julia} sc_in ? "Because AEMO's published price lies inside the model's optimal dual interval at 0.0001 MW, this discrepancy is dual degeneracy rather than model error." : "Because AEMO's published price lies outside the 0.0001 MW dual range, degeneracy at that scale does not account for it."` The same interval exhibits a second band-edge tie in TAS1 `RAISEREG` (`TUNGATIN` clearing 22 MW on a 22 MW band at 6.24 \$/MWh), where AEMO specifies no tie-breaking rule for FCAS offers [@aemo_constraint_faq].
+
+## Family 2: primal dispatch differences
+
+`{julia} n_diffd` intervals show both an energy price difference above 0.001 \$/MWh and a unit dispatch or interconnector flow difference above 0.5 MW. All have energy price errors below 1.6 \$/MWh:
+
+- **2025-06-14 18:20:** Mainland ROPs are 1.2 to 1.5 \$/MWh above published; `REECE2` differs by 2.1 MW, `BARKIPS1` by 1.6 MW, and `V-SA` flow by 1.6 MW.
+- **2025-12-31 20:30:** SA1 ROP is 0.60 \$/MWh below published; `PAREPW1` is dispatched 12.8 MW lower and `V-SA` flow is 12.8 MW higher.
+- **2025-08-14 00:25, 2025-11-11 08:50, 2025-05-28 17:25, 2025-12-22 07:50, and 2025-10-17 15:10:** Energy price errors range from 0.002 to 0.27 \$/MWh, with unit differences between 0.6 and 23 MW (`COLEASF1` at 2025-10-17 15:10, where the price error is 0.002 \$/MWh).
+
+Because the published MMSDM tables do not report NEMDE's LP objective value, these intervals cannot be separated into equal-cost primal alternatives versus minor feasible-set discrepancies from MMSDM tables alone; diagnosing them against AEMO's loaded NEMDE XML case files is left to future work.
+
+## Family 2b: Over Constrained Dispatch (OCD) re-runs {#sec-ocd}
+
+Because the classification above keys on energy prices, it does not capture FCAS-only divergences. One interval stands out in @tbl-fcas: 2025-03-17 01:20 AEST. Both `AEMSim` and NEMDE violate the Tasmanian regulation requirements (`F_T+LREG_0050` and `F_T+RREG_0050`) by the full 50 MW (@tbl-ocd), and all five regional energy prices match NEMDE exactly (TAS1 is 355.02 \$/MWh in both). Accordingly, `AEMSim` prices TAS1 `RAISEREG` and `LOWERREG` at the CVP violation level (175,008 and 175,002 \$/MWh).
+
+The published TAS1 regulation prices (8.27 and 2.26 \$/MWh) come from AEMO's Over Constrained Dispatch (OCD) re-run procedure: when an ancillary-service constraint is violated and pushes a price to the Market Price Cap, AEMO relaxes the violated constraint, re-solves NEMDE solely to recompute energy and FCAS prices, and retains the original physical dispatch [@aemo_dispatch_procedure, section 5.1(b)(iii) and (c)]. Because `DISPATCHPRICE` publishes the OCD re-run price in both `RRP` and `ROP` while `AEMSim` models only the primary dispatch run, this single interval produces the only FCAS price error above 12 \$/MWh in the entire 1000-interval sample.
+
+```{julia}
+#| label: tbl-ocd
+#| tbl-cap: "Published NEMDE constraint solution (`DISPATCHCONSTRAINT`, pricing run) and TAS1 regulation prices (`DISPATCHPRICE`, \\$/MWh) at 2025-03-17 01:20 AEST, showing identical 50 MW violations with a 175,000 \\$/MWh marginal value alongside OCD-adjusted published prices."
+let
+    con = DuckDB.DB()
+    at = "TIMESTAMP '2025-03-17 01:20:00'"
+    src(table) = "read_parquet('" * joinpath(HIVE, table, "archive_month=2025-03-01", "*.parquet") * "')"
+    constraints = DataFrame(DuckDB.execute(con, """
+        SELECT CONSTRAINTID, RHS, LHS, VIOLATIONDEGREE, MARGINALVALUE FROM $(src("DISPATCHCONSTRAINT"))
+        WHERE SETTLEMENTDATE = $at AND INTERVENTION = 0 AND CONSTRAINTID IN ('F_T+LREG_0050', 'F_T+RREG_0050')
+        ORDER BY CONSTRAINTID"""))
+    prices = DataFrame(DuckDB.execute(con, """
+        SELECT RAISEREGRRP, RAISEREGROP, LOWERREGRRP, LOWERREGROP FROM $(src("DISPATCHPRICE"))
+        WHERE SETTLEMENTDATE = $at AND INTERVENTION = 0 AND REGIONID = 'TAS1'"""))
+    DuckDB.close(con)
+    p = only(eachrow(prices))
+    constraints.published_price = [p.LOWERREGRRP, p.RAISEREGRRP]
+    mdtable(constraints)
+end
+```
+
+## Family 3: gaps in the public MMSDM archive {#sec-data}
+
+AEMO's September 2025 `DISPATCHLOAD` and `DISPATCH_MNSPBIDTRK` archive files terminate cleanly at 2025-09-30 04:00 AEST, omitting the remainder of the month's final day. Eleven intervals of the initial draw (1.1%) fell on the affected trading days and failed loudly during system construction rather than being silently zero-filled; resampling replaced them from the same strata on complete trading days. Any validation built strictly from public MMSDM archives inherits such upstream archive gaps.
+
+## Direct dual-range test of degeneracy {#sec-dualrange}
+
+When an LP optimum is dual-degenerate, multiple price vectors satisfy optimality and any simplex solver may return a different optimal vertex. AEMO defines pro-rata tie-breaking constraints for price-tied *energy* bands (item 53 of the CVP schedule [@aemo_cvp_schedule]) but explicitly does not apply tie-breaking to FCAS offers [@aemo_constraint_faq]. Thus, a price difference is not evidence of model error if AEMO's published price is itself an optimal dual of the replica's LP.
+
+For a fixed-binary LP, the optimal objective is a convex piecewise-linear function of any constraint right-hand side, and the set of optimal duals is the closed interval between its left and right directional derivatives. To test degeneracy directly, we re-solved every interval containing a differing energy or FCAS price, fixed binary variables at the optimum, and perturbed the relevant right-hand sides by $\pm h$ MW for $h \in \{0.0001, 0.001, 0.01, 0.1, 1.0, 10.0\}$: the regional energy balance row for an energy price, or all active FCAS requirement constraints for that region and service (whose summed dual equals the regional FCAS price). A differing price is classified as *degenerate (0.0001 MW)* when AEMO's published price falls between the left and right perturbed duals at $h = 0.0001$ MW. Prices reached only at larger $h$ sit near a different marginal breakpoint and are not explained by degeneracy at that tolerance.
+
+Of `{julia} fint(nrow(dr_all))` probed prices, `{julia} n_failed` failed to probe and `{julia} n_fixed_bad` are excluded because the re-solve fixed different binaries (`fixed_lp_matches == false`), leaving `{julia} fint(n_probe)` differing energy and FCAS prices (errors $> 0.001$ \$/MWh) across `{julia} fint(n_probe_int)` intervals (@tbl-dualrange, @tbl-dualrange-market).
+
+```{julia}
+#| label: tbl-dualrange
+#| tbl-cap: "Differing energy and FCAS prices classified by the smallest right-hand-side perturbation $h$ (MW) at which AEMO's published price becomes optimal for the fixed-binary LP. Absolute errors are |solved minus published| in \\$/MWh."
+let
+    g = combine(groupby(dr, [:distance, :kind]), nrow => :n)
+    w = unstack(g, :kind, :n; fill = 0)
+    for k in ("energy", "FCAS")
+        k in names(w) || (w[!, k] = zeros(Int, nrow(w)))
+    end
+    m = combine(groupby(dr, :distance), nrow => :all, :abs_error => (v -> round(median(v); sigdigits = 3)) => :median_abs_error,
+        :abs_error => (v -> round(maximum(v); sigdigits = 3)) => :max_abs_error)
+    t = leftjoin(m, w; on = :distance)
+    t.order = indexin(t.distance, DR_ORDER)
+    sort!(t, :order)
+    mdtable(select(t, :distance, :energy, :FCAS, :all, :median_abs_error, :max_abs_error))
+end
+```
+
+```{julia}
+#| label: tbl-dualrange-market
+#| tbl-cap: "Differing prices disaggregated by market and perturbation class."
+let
+    g = combine(groupby(dr, [:market, :distance]), nrow => :n)
+    w = unstack(g, :distance, :n; fill = 0)
+    cols = [c for c in DR_ORDER if c in names(w)]
+    mdtable(sort(select(w, :market, cols...), :market))
+end
+```
+
+Overall, `{julia} n_degen` of `{julia} n_probe` differing prices (`{julia} pct(n_degen / n_probe)`) are degenerate at 0.0001 MW, and in `{julia} n_iv_degen` of `{julia} n_probe_int` intervals *every* differing price is degenerate. Two recurring FCAS tie structures dominate:
+
+- **Tasmanian regulation ties:** `{julia} n_tasreg_degen` of `{julia} nrow(tasreg)` TAS1 `RAISEREG` and `LOWERREG` prices differing by roughly 1 \$/MWh are degenerate band-edge ties where the model admits any price between adjacent offer bands.
+- **Lower contingency pairs:** `{julia} n_lswap_degen` of `{julia} nrow(lswap)` `LOWER6SEC` and `LOWER60SEC` differences are degenerate. Across `{julia} n_lpairs_opp` of `{julia} n_lpairs` (interval, region) pairs where both services differ, the two price errors cancel to within 0.001 \$/MWh, consistent with a shared marginal offer whose sum of duals is uniquely determined while the individual split is not.
+
+Furthermore, re-solving the same intervals shifts `{julia} nrow(moved)` differing prices (`{julia} moved_to_pub` of which then match AEMO exactly), and all but `{julia} n_probe - bench_in_range` benchmark prices lie within the re-solved 0.0001 MW optimal dual range (exceptions occur in `{julia} bench_out_ints`).
+
+Degeneracy does not explain every residual. `{julia} n_small` prices (`{julia} pct(n_small / n_probe)`) are reached between 0.0001 and 0.01 MW, and `{julia} n_far` (`{julia} pct(n_far / n_probe)`) require larger perturbations. `{julia} nrow(mainland_raise) == 0 ? "No mainland raise contingency price differs in this benchmark." : "Mainland raise contingency services account for $(nrow(mainland_raise)) non-TAS1 prices, $(pct(count(!=(DR_ORDER[1]), mainland_raise.distance) / nrow(mainland_raise))) of them non-degenerate."` For `{julia} flat10` of the `{julia} n_rest` non-degenerate prices, the dual remains unchanged under a $\pm 10$ MW perturbation, pointing to differences in marginal offer availability, limits, or constraint inputs rather than dual selection. Among energy prices, `{julia} n_ergy_10` of `{julia} n_ergy_rest` non-degenerate residuals are reached within 1 to 10 MW of demand. Diagnosing these remaining non-degenerate residuals against AEMO's loaded NEMDE XML case files is left to future work.
+
+Two caveats apply to the dual-range probe. First, it perturbs one market price at a time, demonstrating individual optimality rather than joint price-vector optimality (for non-degenerate prices, failing on a single coordinate is already decisive). Second, holding binary decisions fixed at the re-solved optimum means that alternative optimal binary configurations (for example, interconnector loss segments or MNSP directions at equal objective) are not explored, though binary re-fixing cannot account for the `{julia} n_beyond10` prices remaining beyond 10 MW.
+
+## Methodological considerations and comparison with Nempy {#sec-nempy-comparison}
+
+Four methodological factors govern any validation against published NEMDE outcomes:
+
+1. **Pre-adjustment price definition:** Comparing against `ROP` rather than settled `RRP` isolates optimisation accuracy from post-dispatch market-rule adjustments (capping, flooring, VoLL override, and inter-regional loss-factor scaling), except in OCD re-run intervals where `ROP` itself carries the re-run price (@sec-ocd).
+2. **Solver tolerances:** `HiGHS` is solved to a $10^{-9}$ relative MIP gap; AEMO's internal NEMDE solver tolerances are unpublished. Price differences of $10^{-4}$ to $10^{-2}$ \$/MWh are consistent with tolerance differences rather than model error.
+3. **Dual degeneracy:** Because optimal duals at band edges and coupled FCAS constraints are non-unique, individual FCAS price movements under unchanged primal dispatch do not measure formulation fidelity.
+4. **Unmatched dispatch rows:** A small fraction of unit rows without a published `TOTALCLEARED` value are excluded and counted rather than imputed.
+
+Against `Nempy`'s published 2024 H2 benchmark (mean `{julia} NEMPY.mean` \$/MWh, median 0 \$/MWh, 5th to 95th percentile `{julia} NEMPY.p5` to `{julia} NEMPY.p95` \$/MWh over 1000 uniform intervals [@nempy_benchmark]), `AEMSim` achieves a smaller mean error and a substantially narrower 5th-to-95th percentile band (@tbl-nempy). The two results are not directly comparable for four reasons: (i) different calendar periods (2024 H2 versus full-year 2025), carrying different weather and demand mixes, updated Market Price Cap and Cumulative Price Threshold settings from 1 July 2025, fleet additions and retirements (including grid-scale batteries), and evolving constraint equations; (ii) uniform versus load-duration-stratified sampling; (iii) `Nempy` draws selected inputs from NEMDE XML case files whereas `AEMSim` reconstructs all inputs strictly from public MMSDM tables; and (iv) solver and formulation differences affecting dual degeneracy resolution. The defensible conclusion is that a `PowerSimulations.jl` replica constructed purely from public MMSDM tables reproduces NEMDE's regional energy prices to within 0.001 \$/MWh across roughly 99% of prices while isolating its remaining discrepancies to well-characterised sources.
+
+# Research impact statement
+
+`AustralianElectricityMarkets.jl` lowers the engineering barrier for reproducible, high-resolution market studies of the Australian NEM in Julia. By validating a full-featured NEMDE replica against 1000 load-duration-stratified intervals across an entire calendar year, the workspace provides researchers with a transparent, benchmarked baseline for studying high-renewable integration, battery energy storage operation and FCAS co-optimisation, transmission congestion, and counterfactual market-rule reforms. Because the replica is implemented as standard `PowerSimulations.jl` formulations on `PowerSystems.jl` systems, the same models support both historical diagnostic replay and closed-loop multi-interval simulations in which storage states of charge and unit trajectories evolve endogenously.
+
+# AI usage disclosure
+
+*Placeholder for authors: disclose any use of generative AI tools during software development, documentation, or manuscript preparation, together with the human review and verification procedures applied (or explicitly state that no generative AI tools were used), in accordance with JOSS author guidelines.*
+
+# Acknowledgements
+
+*Placeholder for authors: acknowledge funding sources, institutional support, AEMO's public NEMWEB data infrastructure, and the developers of the NREL Sienna (`PowerSystems.jl` and `PowerSimulations.jl`), `JuMP`, `HiGHS`, and `Nempy` ecosystems.*
+
+# Reproducibility {.unnumbered}
+
+```{julia}
+#| echo: false
+let
+    o = manifest["options"]
+    println("Run folder:    ", RUN)
+    println("Created:       ", manifest["created"])
+    println("Julia:         ", manifest["julia"])
+    println("Git commit:    ", manifest["git_commit"])
+    println("Probe commit:  ", join(unique(dr_all.git_commit), ", "))
+    println("Year / seed:   ", o["year"], " / ", o["seed"])
+    println("Workers:       ", o["workers"], " (HiGHS threads each: ", o["solver-threads"], ")")
+end
+```
+
+The benchmark workflow proceeds in six reproducible stages. Environment variables `AEM_BENCHMARK_RUN`, `AEM_BENCHMARK_FIRST_RUN`, `AEM_RUNTIME_AB_RUN`, and `AEM_HIVE` configure the paths read by this notebook.
+
+1. **Populate the MMSDM cache, draw the LDC-stratified sample, and solve in parallel shards:**
+
+```sh
+julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+    --populate true --workers 8 --output "$AEM_BENCHMARK_RUN"
+```
+
+2. **Resample and solve intervals affected by upstream MMSDM archive gaps:**
+
+```sh
+julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+    --resample true --workers 8 --output "$AEM_BENCHMARK_RUN"
+```
+
+3. **Assemble probe targets (`targets.csv`) for all differing energy and FCAS prices:**
+
+```julia
+using CSV, DataFrames
+analysis = joinpath(ENV["AEM_BENCHMARK_RUN"], "analysis")
+prices = CSV.read(joinpath(analysis, "price_errors.csv"), DataFrame)
+fcas = CSV.read(joinpath(analysis, "fcas_errors.csv"), DataFrame)
+energy = filter(r -> !ismissing(r.error_rop) && abs(r.error_rop) > 0.001, prices)
+fcas_diff = filter(r -> !ismissing(r.ROP_solved) && !ismissing(r.ROP_published) && abs(r.ROP_solved - r.ROP_published) > 0.001, fcas)
+targets = vcat(
+    DataFrame(interval = energy.SETTLEMENTDATE, market = "ENERGY", region = energy.REGIONID,
+        published = energy.ROP_published, solved = energy.ROP_solved),
+    DataFrame(interval = fcas_diff.SETTLEMENTDATE, market = fcas_diff.BIDTYPE, region = fcas_diff.REGIONID,
+        published = fcas_diff.ROP_published, solved = fcas_diff.ROP_solved),
+)
+CSV.write(joinpath(analysis, "targets.csv"), targets)
+```
+
+4. **Probe optimal dual intervals (`dual_ranges.csv`) with `scripts/dual_range_probe.jl`:**
+
+```sh
+julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/dual_range_probe.jl \
+    "$AEM_BENCHMARK_RUN/analysis/targets.csv" \
+    "$AEM_BENCHMARK_RUN/analysis/dual_ranges.csv"
+```
+
+5. **Run the disk-backed versus in-memory execution-backend ablation (@sec-overheads):**
+
+```sh
+julia --project=docs -e 'using DuckDB, DataFrames, Dates
+    s = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT interval FROM read_csv(\x27$(ENV["AEM_BENCHMARK_RUN"])/analysis/ldc_sample.csv\x27) ORDER BY interval"))
+    s.day = Date.(s.interval .- Minute(5) .- Hour(4)); days = sort(unique(s.day))[1:36:end]
+    mkpath(ENV["AEM_RUNTIME_AB_RUN"])
+    open(joinpath(ENV["AEM_RUNTIME_AB_RUN"], "intervals.csv"), "w") do io
+        println(io, "interval"); foreach(t -> println(io, Dates.format(t, "yyyy-mm-ddTHH:MM:SS")), s.interval[in.(s.day, Ref(days))])
+    end'
+for mode in disk memory; do
+    julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
+        --intervals-file "$AEM_RUNTIME_AB_RUN/intervals.csv" --hours 24 \
+        --time-series-in-memory $([ "$mode" = memory ] && echo true || echo false) \
+        --output "$AEM_RUNTIME_AB_RUN/$mode" &
+    echo "t_s,pid,rss_kib" > "$AEM_RUNTIME_AB_RUN/${mode}_rss.csv"; t0=$(date +%s)
+    while kill -0 $! 2>/dev/null; do
+        for pid in $(pgrep -f "worker-loop $AEM_RUNTIME_AB_RUN/$mode"); do
+            echo "$(( $(date +%s) - t0 )),$pid,$(ps -o rss= -p $pid | tr -d ' ')" >> "$AEM_RUNTIME_AB_RUN/${mode}_rss.csv"
+        done; sleep 1
+    done
+done
+```
+
+6. **Render this report:**
+
+```sh
+quarto render benchmarking/report/ldc_benchmark_revised.qmd
+```
+
+# References {.unnumbered}
