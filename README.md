@@ -78,7 +78,12 @@ Both packages share connection and configuration types from
 formulations and simulation utilities without querying the cache. Top-level `scripts/`
 coordinate historical run and NEMDE comparisons.
 
-The root source folders separate types and their methods (`types/`), external-data
+Each of the four packages lives in its own top-level folder (`AustralianElectricityMarkets/`,
+`AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+`AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
+and each package's nested `test/` workspace.
+
+The `AustralianElectricityMarkets/src/` folders separate types and their methods (`types/`), external-data
 readers (`readers/`), system construction and modification (`system/`), and attached
 component data lookup (`accessors/`). Domain categories appear as filenames within
 these folders.

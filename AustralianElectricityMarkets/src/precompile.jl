@@ -26,7 +26,7 @@ function _precompile_workload()
         throw(
             ErrorException(
                 "the precompile workload failed on $PRECOMPILE_HIVE; regenerate it with " *
-                    "`julia --project=test scripts/precompile_hive.jl`: $(sprint(showerror, err))",
+                    "`julia --project=AustralianElectricityMarkets/test scripts/precompile_hive.jl`: $(sprint(showerror, err))",
             ),
         )
     finally
