@@ -3,7 +3,7 @@ using Dates
 using Test
 
 isdefined(@__MODULE__, :SimulationStatistics) ||
-    include(joinpath(@__DIR__, "..", "..", "scripts", "simulation_statistics.jl"))
+    include(joinpath(@__DIR__, "..", "simulation_statistics.jl"))
 const SS = SimulationStatistics
 
 function ss_csv(path, fields, rows)

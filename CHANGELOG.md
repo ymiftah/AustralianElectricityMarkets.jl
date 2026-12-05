@@ -13,7 +13,10 @@ against 0.1.3.
 
 ### Breaking
 
-- The project is split into four packages sharing one workspace:
+- The project is split into four packages in peer subdirectories (`AustralianElectricityMarkets/`,
+  `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+  `AustralianElectricityMarketsSimulations/`) sharing a root Julia workspace and nested per-package
+  `test/` workspaces:
   `AustralianElectricityMarketsCache` (configuration, DuckDB connection, cache metadata),
   `AustralianElectricityMarketsData` (NEMWEB download and cache population),
   `AustralianElectricityMarkets` (readers and PowerSystems.jl system construction) and

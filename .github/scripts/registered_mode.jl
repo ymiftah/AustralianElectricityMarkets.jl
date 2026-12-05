@@ -1,9 +1,27 @@
-# Turns a checkout into what a registry user resolves: drops [sources], the root [workspace] and all manifests.
+# Turns a checkout into what a registry user resolves: drops sibling/fork [sources], the root [workspace] and all manifests.
+# Each package's own `test/Project.toml` keeps `{path = ".."}` so `Pkg.test()` tests the local checkout of that package.
 import TOML
 
 function _strip_project!(path::AbstractString, root::AbstractString)
     data = TOML.parsefile(path)
-    changed = delete!(data, "sources") !== nothing
+    changed = false
+    if haskey(data, "sources")
+        is_test_project = basename(dirname(path)) == "test"
+        if is_test_project
+            kept = Dict(k => v for (k, v) in data["sources"] if v == Dict("path" => ".."))
+            if length(kept) != length(data["sources"])
+                if isempty(kept)
+                    delete!(data, "sources")
+                else
+                    data["sources"] = kept
+                end
+                changed = true
+            end
+        else
+            delete!(data, "sources")
+            changed = true
+        end
+    end
     if path == joinpath(root, "Project.toml") && haskey(data, "workspace")
         delete!(data, "workspace")
         changed = true

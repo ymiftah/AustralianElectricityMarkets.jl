@@ -11,12 +11,14 @@ using Logging
     @test HiveConfiguration === AustralianElectricityMarketsData.HiveConfiguration
     @test aem_connect === AustralianElectricityMarketsData.aem_connect
 
-    # (package directory, dependency, whether it may depend on it); "" is the root package.
-    root = dirname(@__DIR__)
+    # (package directory, dependency, whether it may depend on it).
+    root = dirname(dirname(@__DIR__))
     deps(package) = TOML.parsefile(joinpath(root, package, "Project.toml"))["deps"]
     allowed = [
-        ("", "AustralianElectricityMarketsData", false), ("", "AustralianElectricityMarketsSimulations", false),
-        ("", "PowerSimulations", false), ("AustralianElectricityMarketsData", "AustralianElectricityMarkets", false),
+        ("AustralianElectricityMarkets", "AustralianElectricityMarketsData", false),
+        ("AustralianElectricityMarkets", "AustralianElectricityMarketsSimulations", false),
+        ("AustralianElectricityMarkets", "PowerSimulations", false),
+        ("AustralianElectricityMarketsData", "AustralianElectricityMarkets", false),
         ("AustralianElectricityMarketsData", "AustralianElectricityMarketsSimulations", false),
         ("AustralianElectricityMarketsSimulations", "DuckDB", false),
         ("AustralianElectricityMarketsSimulations", "AustralianElectricityMarketsData", false),

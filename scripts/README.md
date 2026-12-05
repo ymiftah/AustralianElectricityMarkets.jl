@@ -83,7 +83,7 @@ cache. The labels identify a timing pattern, not a measured attribution to IO.
 Its regression tests run in the Simulations suite's `problem_scripts` group:
 
 ```sh
-julia --project=AustralianElectricityMarketsSimulations/test test/scripts/simulation_statistics.jl
+julia --project=AustralianElectricityMarketsSimulations/test scripts/test/simulation_statistics.jl
 ```
 
 ## Overnight: random trading days for ten hours
