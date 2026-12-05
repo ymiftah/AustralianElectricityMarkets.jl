@@ -9,55 +9,38 @@ using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 
-# # Economic dispatch
+# # [Economic dispatch](@id regional-economic-dispatch)
 #
-# `PowerSimulations.jl` provides different utilities to simulate an electricity system.
+# Solves a 24-hour, 30-minute cost-minimisation dispatch on a `RegionalNetworkConfiguration`
+# `System` using stock `PowerSimulations.jl` formulations and a copper-plate network.
 #
-# The following section demonstrates the definition of an economic dispatch problem, where
-# all units in the NEM need to be dispatched at the lowest cost to meet the aggregate
-# demand at each region.
+# ## Build the system
 #
-# ## Setup the system
-#
-# Initialise a connection to manage the market data via duckdb.
-#
-# !!! note "Get the data first!"
-#     You will first need to download the data from the monthly archive, saving them locally
-#     in parquet files.
-#
-# ```julia
-# populate(
-#     db, Date(2025, 1, 2), Date(2025, 1, 3);
-#     tables = table_requirements(RegionalNetworkConfiguration()),
-# )
-# ```
-#
-# Only the data requirements for a `RegionalNetworkConfiguration` are downloaded.
+# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+# `2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
 
 db = aem_connect();
 nothing #hide
 
-# Instantiate the system. `date_range` selects the units registered during that day.
+# Build the system for the units registered on 2 January 2025, attach 30-minute demand and
+# availability time series, and generate 24-hour forecast windows:
 
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
-
-# Set the horizon to consider for the simulation.
 
 date_range = Date(2025, 1, 2):Date(2025, 1, 3)
 interval = Minute(30)
 horizon = Hour(24)
 
-# Set deterministic time series for demand and the availability of each unit.
-
 set_demand!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-
-# Derive forecasts from the deterministic time series.
-
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Setup the problem
+# ## Build and solve the problem
+#
+# !!! note "Copper-plate network"
+#     `CopperPlatePowerModel` ignores transmission limits and losses across regions; it
+#     provides a lower bound on total dispatch cost.
 
 begin
     template = ProblemTemplate()
@@ -70,28 +53,15 @@ begin
     template
 end
 
-# !!! warning "Copper Plate Assumption"
-#     A **Copper Plate** formulation assumes that power can flow freely across the entire
-#     network without any losses or transmission constraints. In the real NEM, the vast
-#     geographical distances (over 4,000 km from North QLD to TAS) and limited interconnector
-#     capacities mean that this is a significant simplification. It is useful for a first
-#     approximation of the lowest possible system cost.
-#
-# The Economic Dispatch problem will be solved with open source solver HiGHS.
-
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.2)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-
-# Solve the problem.
-
 solve!(problem)
-
-# Observe the results.
-
 res = OptimizationProblemResults(problem)
 
-# Let's observe how the units are dispatched.
+# ## Inspect results
+#
+# Dispatch by fuel source and region against regional demand:
 
 begin
     renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
@@ -125,7 +95,7 @@ begin
     draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
 end
 
-# Let's observe the dispatch of a few thermal generators.
+# Sample of five active thermal units:
 
 function filter_non_all_zero(df, group_by)
     gdf = groupby(df, group_by)
@@ -141,7 +111,7 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 
-# Let's observe the dispatch of a few renewable generators.
+# Sample of five active renewable units:
 
 begin
     renewables_non_zero = filter_non_all_zero(renewables, :name)
@@ -150,7 +120,7 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 
-# Let's observe the dispatch of a few hydro generators.
+# Sample of five active hydro units:
 
 begin
     hydro_non_zero = filter_non_all_zero(hydro, :name)

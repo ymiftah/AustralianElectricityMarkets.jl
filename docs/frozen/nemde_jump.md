@@ -1,4 +1,4 @@
-<!-- frozen source=420346e1a070c78f958e4e0a990a40803c36e019c64b887da2a29e74b81eb943 -->
+<!-- frozen source=d0842054a5e27900f15f384be94882f25f30665f35263979f6d4e629c1a48e0a -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_jump.jl"
 ```
@@ -17,11 +17,10 @@ end;
 
 # [NEMDE as a JuMP model](@id nemde-jump)
 
-The [formulation overview](@ref nemde-model) introduces the full model. This page turns
-a deliberately reduced subset into running code: a [JuMP](https://jump.dev) model of a small market, solved with
-[HiGHS](https://highs.dev). The market data is a `PowerSystems.jl` `System`, and the model reads its
-energy data through PSY's getters. The [next page](@ref nemde-psi) builds the energy part of this model
-with `PowerSimulations.jl` from the same `System`.
+A reduced subset of the [NEMDE formulation](@ref nemde-model) implemented directly in
+[JuMP](https://jump.dev) and solved with [HiGHS](https://highs.dev), reading energy data
+from a `PowerSystems.jl` `System`. [From JuMP to PowerSimulations.jl](@ref nemde-psi)
+rebuilds the energy-only part from the same `System`.
 
 !!! note "Example scope"
     This teaching model omits scheduled consumption, batteries, regulation FCAS scaling,
@@ -434,7 +433,7 @@ constrained = solve!(model)
 ````
 
 ````
-(dispatch = Dict(:GAS1 => 306.640625, :WIND1 => 150.0, :COAL1 => 375.0), flow = 74.17968749999997, loss = 1.6406249999999982, price = Dict("NSW1" => 238.28125, "VIC1" => 250.0), objective = 4153.763020833333, raise = Dict(:GAS1 => 30.0, :COAL1 => 40.0), generic = Dict("F_VIC_R6" => 12.0, "N_COAL_LIMIT" => -183.28125, "F_NSW_R6" => 8.0), violation = Dict("F_VIC_R6" => 0.0, "N_COAL_LIMIT" => 0.0, "F_NSW_R6" => 0.0))
+(dispatch = Dict(:GAS1 => 306.640625, :WIND1 => 150.0, :COAL1 => 375.0), flow = 74.17968749999997, loss = 1.6406249999999982, price = Dict("NSW1" => 238.28125, "VIC1" => 250.0), objective = 4153.763020833332, raise = Dict(:GAS1 => 30.0, :COAL1 => 40.0), generic = Dict("F_VIC_R6" => 12.0, "N_COAL_LIMIT" => -183.28125, "F_NSW_R6" => 8.0), violation = Dict("F_VIC_R6" => 0.0, "N_COAL_LIMIT" => 0.0, "F_NSW_R6" => 0.0))
 ````
 
 ## Results
@@ -503,12 +502,8 @@ end
 ````
 ![](nemde_jump-39.png)
 
-This completes the dispatch model for the toy market: an offer-cost objective, unit envelopes,
-regional balance with a lossy interconnector, the FCAS trapezium and generic constraints with
-violation penalties. The [next page](@ref nemde-psi) solves the energy-only, lossless
-version using PowerSimulations.jl.
-
-Compare the dispatch and prices with the reference toy solution:
+Compare dispatch and prices against the reference toy solution (next:
+[From JuMP to PowerSimulations.jl](@ref nemde-psi)):
 
 ````julia
 reference = solve_toy_jump(sys, market)

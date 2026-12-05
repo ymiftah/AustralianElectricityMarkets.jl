@@ -1,4 +1,4 @@
-<!-- frozen source=116bc7e4b325f37ba1e05189320d8edea8c3ffdee7a16c937b5639657a9b48b0 -->
+<!-- frozen source=206adcaa0d923da6a158a6acba216492f07f2a0cdb4fe71a42b409f3b1bdb50a -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_fast_start.jl"
 ```
@@ -13,8 +13,7 @@ synchronise and reach its minimum load within minutes. Such a unit can ask NEMDE
 it when the price justifies it. In return NEMDE must respect the shape of its start-up,
 which the unit declares as a **dispatch inflexibility profile**.
 
-This chapter explains the profile, the constraints it adds to dispatch, and the two solves
-NEMDE uses to decide which units to start. It follows AEMO's
+Formulation follows AEMO's
 [Fast Start Unit Inflexibility Profile](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fast-start-unit-inflexibility-profile.pdf).
 Symbols follow the [notation table](@ref nemde-notation).
 
@@ -157,19 +156,17 @@ unit keeps its usual ramp rows. Participant fixed loadings are dropped while the
 the interval in mode 1 or 2.
 
 The starting mode and minutes in mode come from the previous interval's `DISPATCHMODE` and
-`DISPATCHMODETIME` in `DISPATCHLOAD`, the minutes capped at the length of the mode. The
-profile and ``M`` come from the version of the unit's energy offer in force at the interval:
-the `BIDDAYOFFER` row whose `OFFERDATE` equals the `LASTCHANGED` of the interval's
-`BIDPEROFFER_D` row, so a rebid during the day changes them. Pass
+`DISPATCHMODETIME` in `DISPATCHLOAD`, the minutes capped at the length of the mode and
+adjusted by the two starting-mode reset rules above (`fast_start_reset_state`). The
+profile and ``M`` come from the latest `BIDDAYOFFER` version with `OFFERDATE` at or before
+the `LASTCHANGED` of the interval's `BIDPEROFFER_D` row (falling back to `BIDDAYOFFER_D`
+when no matching `BIDDAYOFFER` row exists), so a rebid during the day changes them. Pass
 `fast_start = false` to `nem_dispatch_sequence`, or `--fast-start false` to the batch
 runner, to solve one model per interval, without profiles.
 
 !!! note "Deviation in AustralianElectricityMarketsSimulations"
-    **AEMO:** corrects the starting mode before the first solve, follows the profile from
-    the end state of the previous interval, and applies the profile to every fast-start
-    unit. **AustralianElectricityMarketsSimulations:**
-    - does not model the corrections of the starting mode above, so a unit that NEMDE returns
-      to mode 0 starts from its published mode;
+    **AEMO:** carries each unit's end state from the previous interval and applies profiles
+    to every fast-start unit. **AustralianElectricityMarketsSimulations:**
     - in a closed-loop run, still starts each unit from AEMO's observed mode and minutes in
       mode, not from the end state of the previous solve;
     - gives batteries no profile rows; a battery with a profile keeps its usual rows;

@@ -9,40 +9,24 @@ end;
 
 # # [Interconnector losses](@id template-losses)
 #
-# This page runs the intervals of [Running NEMDE dispatch](@ref run-nemde) with the same run
-# interface. Only the preset-specific parts are new here.
+# Runs the intervals and cache setup from [Running NEMDE dispatch](@ref run-nemde) with
+# `template_losses()` and `fast_start = false`.
 #
-# The preset is the energy-only run with each interchange under its dynamic loss model. A flow
-# gives up the loss the loss curve takes at that flow, as NEMDE does. It has no FCAS, generic
-# constraints or tie-break. It corresponds to nempy's loss example.
+# `template_losses()` adds dynamic piecewise-linear interconnector losses to the energy-only
+# preset, without FCAS, generic constraints, or tie-break.
 #
-# ## The data
-#
-# The run reads the local cache and downloads nothing. Uncomment the loop below to cache January 2025.
+# ## Setup and run
 
 db = aem_connect();
-## for table in table_requirements(NEMDEConfiguration())
-##     populate(db, table, Date(2025, 1, 1), Date(2025, 1, 3))
-## end
-
 steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-
-# ## The run `System`
-
 horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
 sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
-
-# ## The template and the decision model
-#
-# The presets are run with `fast_start = false`, because fast start is an option of the sequence.
 
 template = template_losses();
 (; models, sequence) = nem_dispatch_sequence(
     NEMDispatchProblem, template, sys;
     fast_start = false, optimizer = nemde_optimizer(; output_flag = false), initial_time = first(steps),
 );
-
-# ## Simulate
 
 simulation = PSI.Simulation(;
     name = "losses", steps = length(steps), models, sequence,
@@ -77,9 +61,9 @@ comparison_summary(comparison)
 
 # ## Loss gaps
 #
-# `read_interconnector_loss_gaps` reads each interchange's solved loss against the loss curve
-# at its solved flow. The gap is the difference, so it is about zero when the solver takes the
-# loss the curve gives.
+# `read_interconnector_loss_gaps` compares each interchange's solved loss with its loss
+# curve evaluated at the solved flow (`gap_mw` is near zero when the solved point lies on the
+# curve).
 
 loss_gaps = read_interconnector_loss_gaps(results, sys)
 

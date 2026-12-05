@@ -9,44 +9,21 @@ using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 
-# # Market Clearing
+# # [Market bids](@id regional-market-bids)
 #
-# In the NEM, generators submit bids consisting of up to **10 price-quantity bands** for
-# each 5-minute dispatch interval. Prices can range from the market floor (-\$1,000/MWh) to
-# the market price cap (\$23,200/MWh for FY2026-27) - see [Prices, caps and
-# floors](@ref nem-price-settings) in [The National Electricity Market](@ref) for the full
-# set of reliability settings.
+# Replaces ISP operational costs with 10-band NEM energy bids (`set_market_bids!`) in a
+# 24-hour, 5-minute copper-plate market clearing problem. See
+# [Prices, caps and floors](@ref nem-price-settings) for NEM bid price bounds.
 #
-# The following section demonstrates the definition of a market clearing problem, where
-# all units in the NEM need to be dispatched according to their energy bids to meet the aggregate
-# demand at each region. In this example, we still ignore network constraints to simplify the problem,
-# and adopt a "Copper Plate" formulation.
+# ## Build the system
 #
-# ## Setup the system
-#
-# Initialise a connection to manage the market data via duckdb.
-#
-# !!! note "Get the data first!"
-#     You will first need to download the data from the monthly archive, saving them locally
-#     in parquet files.
-#
-# ```julia
-# populate(
-#     db, Date(2025, 1, 2), Date(2025, 1, 3);
-#     tables = table_requirements(RegionalNetworkConfiguration()),
-# )
-# ```
-#
-# Only the data requirements for a `RegionalNetworkConfiguration` are downloaded.
+# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+# `2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
 
 db = aem_connect();
 nothing #hide
 
-# Instantiate the system. `date_range` selects the units registered during that day.
-
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
-
-# Set the horizon to consider for the simulation.
 
 interval = Minute(5)
 horizon = Hour(24)
@@ -54,18 +31,13 @@ start_date = DateTime(2025, 1, 2, 4, 0)
 date_range = start_date:interval:(start_date + horizon)
 @show date_range
 
-# Set deterministic time series for demand, availability and market bids.
-
 set_demand!(sys, db, date_range; resolution = interval)
 set_market_bids!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-
-# Derive forecasts from the deterministic time series.
-
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Define the problem
+# ## Build and solve the problem
 
 begin
     template = ProblemTemplate()
@@ -78,21 +50,15 @@ begin
     template
 end
 
-# The dispatch problem will be solved with open source solver HiGHS.
-
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.05)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-
-# Solve the problem.
-
 solve!(problem)
-
-# Observe the results.
-
 res = OptimizationProblemResults(problem)
 
-# Let's observe how the units are dispatched.
+# ## Inspect results
+#
+# Dispatch by fuel source and region against regional demand:
 
 function filter_non_all_zero(df, group_by)
     gdf = groupby(df, group_by)
@@ -133,7 +99,7 @@ begin
     draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
 end
 
-# Let's observe the dispatch of a few thermal generators.
+# Sample of five active thermal units:
 
 begin
     thermals_non_zero = filter_non_all_zero(thermal, :name)
@@ -143,7 +109,7 @@ begin
     draw(spec; figure = (; size = (500, 500)))
 end
 
-# Let's observe the dispatch of a few renewable generators.
+# Sample of five active renewable units:
 
 begin
     renewables_non_zero = filter_non_all_zero(renewables, :name)
@@ -152,8 +118,10 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 
-# Notice that most solar generators are actually **not** dispatched during the day here even
-# though the solar output is definitely non-zero.
+# Most solar units are not dispatched despite positive availability (`max_active_power`), as
+# shown for `COLEASF1`. Unlike the ISP cost-based dispatch, bid-based clearing dispatches
+# units bidding below solar offers, including thermal units offering negative prices to stay
+# online or cover contract positions.
 
 begin
     ren = get_component(RenewableDispatch, sys, "COLEASF1")
@@ -165,13 +133,3 @@ begin
     axislegend(ax)
     fig
 end
-
-# This was not observed in the Economic dispatch example, and many factors can explain this behaviour:
-#
-# - **Negative Bidding**: In the NEM, many generators (especially coal) have high "cycling costs":
-#   it is expensive for them to turn off and restart. To avoid this, they often bid at very low or
-#   even negative prices, ensuring they are dispatched even when demand is low or renewables are abundant.
-# - **Contractual Obligations**: Some generators may have hedged their risk with future contracts,
-#   requiring them to generate regardless of the spot price.
-# - **Strategic Behavior**: The 10-band bidding system allows for complex strategies that simple
-#   cost-minimization models do not capture.

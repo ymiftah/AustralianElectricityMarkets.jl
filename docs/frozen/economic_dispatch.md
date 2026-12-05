@@ -1,4 +1,4 @@
-<!-- frozen source=dbc3ab830e7490d085221ce37d3fbdc3c16f7b3ce88622a16b9e76817fc67d57 -->
+<!-- frozen source=d9c4dd5f14ac46b28d65a0a5668ab9b31d6073b94092207dca407a53c6516ba8 -->
 ```@meta
 EditURL = "../../literate/howto/economic_dispatch.jl"
 ```
@@ -16,163 +16,32 @@ using Dates
 using HiGHS
 ````
 
-# Economic dispatch
+# [Economic dispatch](@id regional-economic-dispatch)
 
-`PowerSimulations.jl` provides different utilities to simulate an electricity system.
+Solves a 24-hour, 30-minute cost-minimisation dispatch on a `RegionalNetworkConfiguration`
+`System` using stock `PowerSimulations.jl` formulations and a copper-plate network.
 
-The following section demonstrates the definition of an economic dispatch problem, where
-all units in the NEM need to be dispatched at the lowest cost to meet the aggregate
-demand at each region.
+## Build the system
 
-## Setup the system
-
-Initialise a connection to manage the market data via duckdb.
-
-!!! note "Get the data first!"
-    You will first need to download the data from the monthly archive, saving them locally
-    in parquet files.
-
-```julia
-populate(
-    db, Date(2025, 1, 2), Date(2025, 1, 3);
-    tables = table_requirements(RegionalNetworkConfiguration()),
-)
-```
-
-Only the data requirements for a `RegionalNetworkConfiguration` are downloaded.
+Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+`2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
 
 ````julia
 db = aem_connect();
 ````
 
-Instantiate the system. `date_range` selects the units registered during that day.
+Build the system for the units registered on 2 January 2025, attach 30-minute demand and
+availability time series, and generate 24-hour forecast windows:
 
 ````julia
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
-````
 
-```@raw html
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "2" style = "font-size: x-large; font-weight: bold; text-align: center;">System</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Property</th>
-      <th style = "font-weight: bold; text-align: left;">Value</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Name</td>
-      <td style = "text-align: left;"></td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Description</td>
-      <td style = "text-align: left;"></td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">System Units Base</td>
-      <td style = "text-align: left;">SYSTEM_BASE</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Base Power</td>
-      <td style = "text-align: left;">100.0</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Base Frequency</td>
-      <td style = "text-align: left;">60.0</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Num Components</td>
-      <td style = "text-align: left;">684</td>
-    </tr>
-  </tbody>
-</table>
-
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "2" style = "font-size: x-large; font-weight: bold; text-align: center;">Static Components</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Type</th>
-      <th style = "font-weight: bold; text-align: left;">Count</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ACBus</td>
-      <td style = "text-align: left;">10</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Arc</td>
-      <td style = "text-align: left;">9</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Area</td>
-      <td style = "text-align: left;">5</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">AreaInterchange</td>
-      <td style = "text-align: left;">6</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">EnergyReservoirStorage</td>
-      <td style = "text-align: left;">30</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">HydroDispatch</td>
-      <td style = "text-align: left;">82</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Line</td>
-      <td style = "text-align: left;">11</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerLoad</td>
-      <td style = "text-align: left;">5</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">RenewableDispatch</td>
-      <td style = "text-align: left;">222</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
-    </tr>
-  </tbody>
-</table>
-
-
-```
-
-Set the horizon to consider for the simulation.
-
-````julia
 date_range = Date(2025, 1, 2):Date(2025, 1, 3)
 interval = Minute(30)
 horizon = Hour(24)
-````
 
-````
-24 hours
-````
-
-Set deterministic time series for demand and the availability of each unit.
-
-````julia
 set_demand!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-````
-
-Derive forecasts from the deterministic time series.
-
-````julia
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 ````
@@ -427,7 +296,11 @@ transform_single_time_series!(sys, horizon, interval);
 
 ```
 
-## Setup the problem
+## Build and solve the problem
+
+!!! note "Copper-plate network"
+    `CopperPlatePowerModel` ignores transmission limits and losses across regions; it
+    provides a lower bound on total dispatch cost.
 
 ````julia
 begin
@@ -440,132 +313,11 @@ begin
     set_network_model!(template, NetworkModel(CopperPlatePowerModel))
     template
 end
-````
 
-```@raw html
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "2" style = "font-size: x-large; font-weight: bold; text-align: center;">Network Model</td>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Network Model</td>
-      <td style = "text-align: left;">PowerSimulations.CopperPlatePowerModel</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Slacks</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Slack cost</td>
-      <td style = "text-align: left;">1.0e6</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PTDF</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Duals</td>
-      <td style = "text-align: left;">None</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">HVDC Network Model</td>
-      <td style = "text-align: left;">None</td>
-    </tr>
-  </tbody>
-</table>
-
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "3" style = "font-size: x-large; font-weight: bold; text-align: center;">Device Models</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Device Type</th>
-      <th style = "font-weight: bold; text-align: left;">Formulation</th>
-      <th style = "font-weight: bold; text-align: left;">Slacks</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.ThermalStandard</td>
-      <td style = "text-align: left;">PowerSimulations.ThermalBasicDispatch</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.PowerLoad</td>
-      <td style = "text-align: left;">PowerSimulations.StaticPowerLoad</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.HydroDispatch</td>
-      <td style = "text-align: left;">HydroPowerSimulations.HydroDispatchRunOfRiver</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.RenewableDispatch</td>
-      <td style = "text-align: left;">PowerSimulations.RenewableFullDispatch</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-  </tbody>
-</table>
-
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "3" style = "font-size: x-large; font-weight: bold; text-align: center;">Branch Models</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Branch Type</th>
-      <th style = "font-weight: bold; text-align: left;">Formulation</th>
-      <th style = "font-weight: bold; text-align: left;">Slacks</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.Line</td>
-      <td style = "text-align: left;">PowerSimulations.StaticBranch</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-  </tbody>
-</table>
-
-```
-
-!!! warning "Copper Plate Assumption"
-    A **Copper Plate** formulation assumes that power can flow freely across the entire
-    network without any losses or transmission constraints. In the real NEM, the vast
-    geographical distances (over 4,000 km from North QLD to TAS) and limited interconnector
-    capacities mean that this is a significant simplification. It is useful for a first
-    approximation of the lowest possible system cost.
-
-The Economic Dispatch problem will be solved with open source solver HiGHS.
-
-````julia
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.2)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-````
-
-````
-InfrastructureSystems.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT = 0
-````
-
-Solve the problem.
-
-````julia
 solve!(problem)
-````
-
-````
-InfrastructureSystems.Simulation.RunStatusModule.RunStatus.SUCCESSFULLY_FINALIZED = 0
-````
-
-Observe the results.
-
-````julia
 res = OptimizationProblemResults(problem)
 ````
 
@@ -582,43 +334,43 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
+      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerBalance__System</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+      <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">FuelConsumptionExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerBalance__System</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
     </tr>
   </tbody>
 </table>
@@ -676,7 +428,9 @@ res = OptimizationProblemResults(problem)
 
 ```
 
-Let's observe how the units are dispatched.
+## Inspect results
+
+Dispatch by fuel source and region against regional demand:
 
 ````julia
 begin
@@ -711,9 +465,9 @@ begin
     draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
 end
 ````
-![](economic_dispatch-22.png)
+![](economic_dispatch-10.png)
 
-Let's observe the dispatch of a few thermal generators.
+Sample of five active thermal units:
 
 ````julia
 function filter_non_all_zero(df, group_by)
@@ -730,9 +484,9 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 ````
-![](economic_dispatch-24.png)
+![](economic_dispatch-12.png)
 
-Let's observe the dispatch of a few renewable generators.
+Sample of five active renewable units:
 
 ````julia
 begin
@@ -742,9 +496,9 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 ````
-![](economic_dispatch-26.png)
+![](economic_dispatch-14.png)
 
-Let's observe the dispatch of a few hydro generators.
+Sample of five active hydro units:
 
 ````julia
 begin
@@ -754,4 +508,4 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 ````
-![](economic_dispatch-28.png)
+![](economic_dispatch-16.png)

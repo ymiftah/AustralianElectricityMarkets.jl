@@ -10,32 +10,19 @@ end;
 
 # # [Generic constraints](@id template-constraints)
 #
-# This page runs the intervals of [Running NEMDE dispatch](@ref run-nemde) with the same run
-# interface. Only the preset-specific parts are new here.
+# Runs the intervals and cache setup from [Running NEMDE dispatch](@ref run-nemde) with
+# `template_constraints()` and `fast_start = false`.
 #
-# The preset is the interconnector-loss run with every generic constraint added and no FCAS
-# market. It has no counterpart among the nempy examples. Constraints with FCAS terms cannot clear
-# without the FCAS market, so they are left out and reported as `:unmodeled_fcas_service`.
+# `template_constraints()` adds all generic constraints to the interconnector-loss preset
+# without the FCAS market or tie-break. Constraints containing FCAS terms are skipped and
+# reported as `:unmodeled_fcas_service`.
 #
-# ## The data
-#
-# The run reads the local cache and downloads nothing. Uncomment the loop below to cache January 2025.
+# ## Setup and run
 
 db = aem_connect();
-## for table in table_requirements(NEMDEConfiguration())
-##     populate(db, table, Date(2025, 1, 1), Date(2025, 1, 3))
-## end
-
 steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-
-# ## The run `System`
-
 horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
 sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
-
-# ## The template and the decision model
-#
-# The presets are run with `fast_start = false`, because fast start is an option of the sequence.
 
 template = template_constraints();
 (; models, sequence) = nem_dispatch_sequence(

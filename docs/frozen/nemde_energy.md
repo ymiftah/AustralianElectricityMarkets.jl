@@ -1,4 +1,4 @@
-<!-- frozen source=6ffbd9ea9df3f066278015b6eda5bb3cf61105604fa5562c90278d41e88f004b -->
+<!-- frozen source=b90862df29fca4bbbdfa0f3d0b3818d3d442a69306949173e242e7e96dbdeacd -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_energy.jl"
 ```
@@ -6,21 +6,21 @@ EditURL = "../../literate/formulation/nemde_energy.jl"
 
 # [Energy bids and participants](@id nemde-energy)
 
-This chapter covers the energy side of dispatch: how participants offer, how offer prices
-are made comparable across a region, what limits each unit's output, and how supply meets
-demand in each region. Symbols follow the [notation table](@ref nemde-notation).
+Symbols follow the [notation table](@ref nemde-notation).
 
 ## Who offers energy
 
-Three kinds of participant submit energy offers.
+Four kinds of participant submit energy offers.
 
 - **Scheduled and semi-scheduled generators** offer to produce.
 - **Scheduled loads**, such as pumped-hydro pumps, bid to consume.
 - **Bidirectional units**, in practice batteries, submit both an offer to generate and a bid
   to consume.
+- **Wholesale demand response (WDR) units** offer load curtailment as generation (`GEN` bids).
 
-Everything else, including rooftop solar and small generators, is non-scheduled. It takes
-no part in the optimisation and reaches it only through the demand forecast.
+Other non-scheduled plant (such as rooftop solar and small generators) is netted into the
+demand forecast. Non-scheduled loads and generators that offer FCAS participate only in the
+FCAS markets, with zero energy dispatch.
 
 ## The offer
 
@@ -89,7 +89,7 @@ p_u-\sigma_u^{\mathrm{avail}}\le A_u,\qquad
 p_u-\sigma_u^{\mathrm{uigf}}\le \mathrm{UIGF}_u\quad\text{(semi-scheduled units)}.
 ```
 
-The slacks ``\sigma`` are (hopefully) zero in almost every interval. They exist so that the problem
+The slacks ``\sigma`` are zero in almost every interval. They exist so that the problem
 always has a solution, and they are priced high enough to be a last resort. See
 [Violations, tie-breaking and prices](@ref nemde-prices).
 
@@ -155,7 +155,7 @@ The sign of each participant's contribution to its region is as follows.
 | Generator | Generation ``p^{\mathrm{out}}`` | ``+p^{\mathrm{out}}`` |
 | Scheduled load | Consumption ``p^{\mathrm{in}}`` | ``-p^{\mathrm{in}}`` |
 | Battery | Generation and consumption | ``p^{\mathrm{out}}-p^{\mathrm{in}}`` |
-| Load that offers FCAS only | Nothing in the energy market | Zero. Its consumption is part of demand |
+| Non-scheduled unit offering FCAS only | Nothing in the energy market | Zero. Its energy output or consumption is netted into demand |
 
 Each region has one energy balance:
 
@@ -173,10 +173,11 @@ is reserve capacity. It adds no energy to the balance.
 
 The marginal value of this constraint, ``\lambda_r``, is the regional energy price.
 
-!!! note "Deviation in AustralianElectricityMarkets"
-    **AEMO:** wholesale demand response units are dispatched like other units.
-    **AustralianElectricityMarkets:** marks them unavailable in the `System`, so they are
-    not dispatched and their response is absent from the balance.
+!!! note "Wholesale demand response cache column"
+    `AustralianElectricityMarkets` builds WDR units (`DISPATCHTYPE = LOAD`,
+    `DISPATCHSUBTYPE = WDR`) as available `ThermalStandard` generators dispatched on their
+    `GEN` bids. Older caches populated without `DUDETAILSUMMARY.DISPATCHSUBTYPE` leave them
+    unavailable until `DUDETAILSUMMARY` is repopulated with `populate(...; force_new = true)`.
 
 ## References
 
@@ -199,7 +200,7 @@ The **Table** column is the MMSDM table and the cache directory; see
 | ``\mathrm{UIGF}_u`` | Wind and solar forecast | `DISPATCHLOAD` | `UIGF` | Interval end | Input |
 | ``p^0_u`` | Metered starting output | `DISPATCHLOAD` | `INITIALMW` | Interval end | Input |
 | ``R^{\uparrow}_u``, ``R^{\downarrow}_u`` | Ramp rates, MW per hour | `DISPATCHLOAD` | `RAMPUPRATE`, `RAMPDOWNRATE` | Interval end | Input |
-| ``\mathrm{LF}_u`` | Loss factor | `DUDETAILSUMMARY` | `TRANSMISSIONLOSSFACTOR`, `DISTRIBUTIONLOSSFACTOR`; `SECONDARY_TLF` for a battery's consumption | Effective date (`START_DATE`, `END_DATE`) | Input |
+| ``\mathrm{LF}_u`` | Loss factor | `DUDETAILSUMMARY` | `TRANSMISSIONLOSSFACTOR`, `DISTRIBUTIONLOSSFACTOR`; for batteries, `SECONDARY_TLF` applies to generation and `TRANSMISSIONLOSSFACTOR` to consumption | Effective date (`START_DATE`, `END_DATE`) | Input |
 | | Unit region and type | `DUDETAILSUMMARY` | `DUID`, `REGIONID`, `DISPATCHTYPE`, `SCHEDULE_TYPE` | Effective date | Input |
 | ``D_r`` | Regional demand | `DISPATCHREGIONSUM` | `TOTALDEMAND` | Interval end | Result, used as input |
 | ``p_u`` | Energy target | `DISPATCHLOAD` | `TOTALCLEARED` | Interval end | Result |
