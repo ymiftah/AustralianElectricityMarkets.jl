@@ -1,4 +1,4 @@
-<!-- frozen source=23cd71ea55bfa2c43d0dbdb2b9fe75fbc8f62da578f2ad3d0e79980241211a44 -->
+<!-- frozen source=b3c341e1d427d179284c0937b95244fd29cc35dad355d1cf6b7488decd65c4f6 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_interconnectors.jl"
 ```
@@ -9,8 +9,6 @@ EditURL = "../../literate/formulation/nemde_interconnectors.jl"
 The five NEM regions are joined by a small number of transfer paths. NEMDE does not model
 the lines inside a region. It models each path between two regions as one
 **interconnector** with a single flow variable, and accounts for the power lost on the way.
-This chapter explains the flow limits, the loss model, how losses are split between the
-two regions, and the special case of an interconnector that offers its capacity at a price.
 Symbols follow the [notation table](@ref nemde-notation).
 
 ## The interconnectors
@@ -110,10 +108,10 @@ Subtracting 5 MW from every breakpoint value moves the curve down and keeps its 
 
 !!! note "Deviation in AustralianElectricityMarketsSimulations"
     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
-    **AustralianElectricityMarketsSimulations:** integer variables force the segments to fill in order, which makes
-    the problem a mixed-integer programme (SOS2 constraints). Even though the curves are convex,
-    the possibility of negative prices makes integer variables a requirement.
-    Prices are taken from a second solve with those integers fixed. The first and last breakpoints also bound the flow as hard limits,
+    **AustralianElectricityMarketsSimulations:** binary segment-fill variables (`InterconnectorLossSegmentFullVariable`)
+    force the segments to fill in order, making the problem a mixed-integer programme. Even
+    though the curves are convex, negative regional prices require ordering constraints.
+    Prices are taken from a second solve with those binaries fixed. The first and last breakpoints also bound the flow as hard limits,
     whatever the flow-limit slacks allow.
 
 ### Who supplies the losses

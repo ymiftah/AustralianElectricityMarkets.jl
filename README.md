@@ -8,36 +8,39 @@
 [![BestieTemplate](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/JuliaBesties/BestieTemplate.jl/main/docs/src/assets/badge.json)](https://github.com/JuliaBesties/BestieTemplate.jl)
 [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 
-A Julia package for interfacing with the Australian Energy Market Operator (AEMO) data archive.
+Julia monorepo for fetching AEMO NEMWEB (MMSDM) market data, constructing `PowerSystems.jl`
+`System`s of the Australian National Electricity Market (NEM), and solving NEMDE dispatch
+replicas with `PowerSimulations.jl`.
 
-## Description
+## Packages
 
-This package provides a set of tools to fetch, cache, and process data from AEMO's public data sources, particularly through the NEMWEB data archive. It allows users to read various datasets, and integrates with `PowerSystems.jl` for power system modeling and simulation.
+| Package | Role |
+| --- | --- |
+| `AustralianElectricityMarketsCache` | Shared `HiveConfiguration`, `AEMDB` DuckDB wrapper, table specs, and partition inspection. |
+| `AustralianElectricityMarketsData` | Native NEMWEB downloads and Hive-partitioned Parquet cache population (`populate`, `populate_legacy_archive`). |
+| `AustralianElectricityMarkets` | Typed DuckDB readers (`Readers`), domain types, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`), and per-interval NEMDE input derivations. |
+| `AustralianElectricityMarketsSimulations` | NEMDE dispatch formulations (energy bids, FCAS trapeziums and co-optimisation, generic constraints, interconnector losses, MNSPs, fast-start profiles, tie-breaking), open-loop and closed-loop problems, and comparison utilities. |
 
 ## Installation
 
-To install the package, open the Julia REPL and run:
+Install the registered packages from the Julia REPL:
 
 ```julia
 using Pkg
 Pkg.add(["AustralianElectricityMarkets", "AustralianElectricityMarketsData"])
 ```
 
-## Usage
+`AustralianElectricityMarketsSimulations` currently depends on a pinned `PowerSimulations.jl`
+fork and is installed from this repository workspace rather than General.
 
-Here is a basic example of how to use the package to read demand data:
+## Quick start
 
 ```julia
 using AustralianElectricityMarkets
 using AustralianElectricityMarketsData: populate
 using Dates
 
-# Establish a database connection
-db = aem_connect();
-
-# Download the data from the monthly archive, saving them locally
-# in parquet files
-# Only the data requirements for a RegionalNetworkConfiguration are downloaded.
+db = aem_connect()
 populate(
     db, Date(2025, 1, 1), Date(2025, 1, 2);
     tables = table_requirements(RegionalNetworkConfiguration()),
@@ -45,73 +48,39 @@ populate(
 
 date_range = DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2)
 demand_df = read_demand(db, date_range)
-println(demand_df)
-```
-
-And parsing the data into `PowerSystems.jl`
-
-```julia
-# Instantiate a System
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range)
-
-println(sys)
+close(db)
 ```
 
-## Features
+For full NEMDE dispatch with `NEMDEConfiguration` and `AustralianElectricityMarketsSimulations`,
+see the [documentation](https://ymiftah.github.io/AustralianElectricityMarkets.jl/dev).
 
-* **Data Fetching:** Fetch data from AEMO's NEMWEB data source for specified time ranges.
-* **Data Processing:** Read and process various NEMDB tables, including:
-  * Interconnector data
-  * Regional demand
-  * Generation unit details
-* **PowerSystems.jl Integration:** Parse AEMO data into `PowerSystems.jl` models for simulation.
+## Repository layout
 
-## Package organization
-
-`AustralianElectricityMarketsData` populates the Hive cache.
-`AustralianElectricityMarkets.Readers` reads cached market data and ISP inputs;
-its public readers are also available directly from `AustralianElectricityMarkets`.
-Both packages share connection and configuration types from
-`AustralianElectricityMarketsCache`, without depending on each other.
-`AustralianElectricityMarkets` creates and populates `PowerSystems.System`s from cached data.
-`AustralianElectricityMarketsSimulations` consumes those systems and supplies typed PSI
-formulations and simulation utilities without querying the cache. Top-level `scripts/`
-coordinate historical run and NEMDE comparisons.
-
-Each of the four packages lives in its own top-level folder (`AustralianElectricityMarkets/`,
+Each of the four packages lives in its own top-level subdirectory (`AustralianElectricityMarkets/`,
 `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
 `AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
-and each package's nested `test/` workspace.
+and each package's nested `test/` workspace. Top-level `scripts/` coordinate batch runs and
+NEMDE validation.
 
-The `AustralianElectricityMarkets/src/` folders separate types and their methods (`types/`), external-data
-readers (`readers/`), system construction and modification (`system/`), and attached
-component data lookup (`accessors/`). Domain categories appear as filenames within
-these folders.
+Under `AustralianElectricityMarkets/src/`, code is separated into domain types (`types/`),
+scalar input kernels (`derivations/`), external-data readers (`readers/`), system
+construction (`system/`), network configurations (`network_configurations/`), and attached
+component accessors (`accessors/`).
 
 ## Continuous integration
 
-Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml` and `TestSimulations.yml`.
-Matching pull requests and pushes to `main` run that package's suite on Julia
-1.13 and `pre`. Filters include source consumers: Cache changes run all four
-packages, AEM changes run AEM and Simulations, and Data changes run Data and AEM,
-whose package-boundary tests exercise Data. Changes confined to a package's tests
-run that package, except shared fixtures, which trigger the suites that use them. Repository
-run scripts and their integration tests also trigger the Simulations workflow.
+Each package has its own GitHub Actions workflow (`Test.yml`, `TestCache.yml`, `TestData.yml`,
+`TestSimulations.yml`) with path filters covering its source dependencies and shared fixtures.
+Workspace dependency, coverage, and CI changes trigger all four suites. Coverage is reported
+per package on Julia 1.13 via Codecov with carryforward enabled.
 
-Workspace dependency files, coverage configuration and test CI changes select all packages. Documentation
-and other unrelated changes skip Julia tests. Tags test all packages.
-Manual runs test the package belonging to the dispatched workflow.
-Coverage is collected only on Julia 1.13, separately for each package.
-Codecov carries forward the last uploaded coverage for packages whose workflows
-were skipped. All four packages must upload coverage once to establish a baseline.
+## Data sources
 
-Test workflow customizations must be preserved when updating the Bestie template.
-
-## Data Sources
-
-This package primarily interfaces with data from the [Australian Energy Market Operator (AEMO)](https://aemo.com.au/). It relies on the [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
+Market data comes from the [Australian Energy Market Operator (AEMO)](https://aemo.com.au/)
+[NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb)
+archives.
 
 ## License
 
-This project is licensed under the BSD-3 License.
+BSD-3-Clause. See `LICENSE`.

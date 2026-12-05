@@ -1,4 +1,4 @@
-<!-- frozen source=0822a47552482e02a0a293d87394a51ef0e446cebc2eede8a97bc32d50dbf9bc -->
+<!-- frozen source=8ceafb43d6148135ed31c045f095f0fa2ebd2ac1416e1f8282020744ec309197 -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_aem.jl"
 ```
@@ -25,16 +25,10 @@ import AustralianElectricityMarkets as AEM
 
 # [Building it with AEM and AEMSim](@id nemde-aem)
 
-[The previous page](@ref nemde-psi) solves an energy-only market using PowerSimulations.jl (PSI).
-This page includes FCAS, losses and generic constraints in the toy market of
-[the JuMP model](@ref nemde-jump), using `AustralianElectricityMarkets` and
-`AustralianElectricityMarketsSimulations`. It then compares dispatch, flows and prices
-with the JuMP example.
-
-!!! note "References"
-    The market rules behind each formulation are in AEMO's
-    [*FCAS Model in NEMDE*](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf)
-    and *Constraint Violation Penalty Factors*; see [References](@ref nemde-aem-references).
+Adds FCAS, interconnector losses and generic constraints to the toy market from
+[the JuMP model](@ref nemde-jump) using `AustralianElectricityMarkets` and
+`AustralianElectricityMarketsSimulations`, then verifies dispatch, flows and prices against
+the JuMP solution. Official AEMO sources are listed in [References](@ref nemde-aem-references).
 
 ## Step 1: the market as a `System`
 
@@ -235,8 +229,8 @@ attach_loss_model!(sys, market);
 ### Market data as time series
 
 Energy offers, availability, telemetered ramp rates and metered initial output specify the unit's
-feasible dispatch for the interval. For NEMWEB data, `set_market_bids!` and `set_unit_conditions!`
-attach these inputs.
+feasible dispatch for the interval. For NEMWEB data, `set_market_bids!` and the public
+stage `AustralianElectricityMarkets.set_unit_conditions!` attach these inputs.
 
 ````julia
 
@@ -316,10 +310,12 @@ DataFrame(
 ## Step 2: the template
 
 `template_nemde` builds the data-free problem template: `NEMDispatch` for each dispatch
-device type, the regional balance with slacks, the interconnector losses, and one service model per
-FCAS service and per generic constraint. `template_skipped_constraints` reports, without changing `sys`,
-the constraints the run leaves out, and `PSI.validate_template` verifies the inputs and that the
-template models every participant when the model is built.
+device type, the regional balance with slacks, interconnector losses, and type-level
+`ServiceModel` entries for `FCASService` (`FCASMarket`), `GenericConstraint`
+(`NEMGenericConstraint`), and `EnergyTieBreak` (`TieBreakMarket`), which PSI expands per
+component at build time. `template_skipped_constraints` reports, without changing `sys`,
+the constraints left out, and `PSI.validate_template` verifies inputs and template coverage
+on build.
 
 ````julia
 template = template_nemde()
@@ -406,7 +402,7 @@ comparison
 ````
 
 ```@raw html
-<div><div style = "float: left;"><span>11×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;"><table class = "data-frame" style = "margin-bottom: 6px;"><thead><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;">Row</th><th style = "text-align: left;">quantity</th><th style = "text-align: left;">JuMP</th><th style = "text-align: left;">AEMSim</th><th style = "text-align: left;">difference</th></tr><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;"></th><th title = "String" style = "text-align: left;">String</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th></tr></thead><tbody><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">1</td><td style = "text-align: left;">COAL1 (MW)</td><td style = "text-align: right;">375.0</td><td style = "text-align: right;">375.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">2</td><td style = "text-align: left;">WIND1 (MW)</td><td style = "text-align: right;">150.0</td><td style = "text-align: right;">150.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">3</td><td style = "text-align: left;">GAS1 (MW)</td><td style = "text-align: right;">306.641</td><td style = "text-align: right;">306.641</td><td style = "text-align: right;">1.13687e-13</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">4</td><td style = "text-align: left;">Flow NSW1 to VIC1 (MW)</td><td style = "text-align: right;">74.1797</td><td style = "text-align: right;">74.1797</td><td style = "text-align: right;">-8.52651e-14</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">5</td><td style = "text-align: left;">Loss (MW)</td><td style = "text-align: right;">1.64062</td><td style = "text-align: right;">1.64062</td><td style = "text-align: right;">-2.22045e-15</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">6</td><td style = "text-align: left;">NSW1 price (&#36;/MWh)</td><td style = "text-align: right;">238.281</td><td style = "text-align: right;">238.281</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">7</td><td style = "text-align: left;">VIC1 price (&#36;/MWh)</td><td style = "text-align: right;">250.0</td><td style = "text-align: right;">250.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">8</td><td style = "text-align: left;">NSW1 RAISE6SEC price (&#36;/MW/h)</td><td style = "text-align: right;">8.0</td><td style = "text-align: right;">8.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">9</td><td style = "text-align: left;">VIC1 RAISE6SEC price (&#36;/MW/h)</td><td style = "text-align: right;">12.0</td><td style = "text-align: right;">12.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">10</td><td style = "text-align: left;">N_COAL_LIMIT dual (&#36;/MWh)</td><td style = "text-align: right;">-183.281</td><td style = "text-align: right;">-183.281</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">11</td><td style = "text-align: left;">Objective (&#36;)</td><td style = "text-align: right;">4153.76</td><td style = "text-align: right;">4153.76</td><td style = "text-align: right;">1.81899e-12</td></tr></tbody></table></div>
+<div><div style = "float: left;"><span>11×4 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;"><table class = "data-frame" style = "margin-bottom: 6px;"><thead><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;">Row</th><th style = "text-align: left;">quantity</th><th style = "text-align: left;">JuMP</th><th style = "text-align: left;">AEMSim</th><th style = "text-align: left;">difference</th></tr><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;"></th><th title = "String" style = "text-align: left;">String</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th></tr></thead><tbody><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">1</td><td style = "text-align: left;">COAL1 (MW)</td><td style = "text-align: right;">375.0</td><td style = "text-align: right;">375.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">2</td><td style = "text-align: left;">WIND1 (MW)</td><td style = "text-align: right;">150.0</td><td style = "text-align: right;">150.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">3</td><td style = "text-align: left;">GAS1 (MW)</td><td style = "text-align: right;">306.641</td><td style = "text-align: right;">306.641</td><td style = "text-align: right;">1.13687e-13</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">4</td><td style = "text-align: left;">Flow NSW1 to VIC1 (MW)</td><td style = "text-align: right;">74.1797</td><td style = "text-align: right;">74.1797</td><td style = "text-align: right;">-8.52651e-14</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">5</td><td style = "text-align: left;">Loss (MW)</td><td style = "text-align: right;">1.64062</td><td style = "text-align: right;">1.64062</td><td style = "text-align: right;">-2.22045e-15</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">6</td><td style = "text-align: left;">NSW1 price (&#36;/MWh)</td><td style = "text-align: right;">238.281</td><td style = "text-align: right;">238.281</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">7</td><td style = "text-align: left;">VIC1 price (&#36;/MWh)</td><td style = "text-align: right;">250.0</td><td style = "text-align: right;">250.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">8</td><td style = "text-align: left;">NSW1 RAISE6SEC price (&#36;/MW/h)</td><td style = "text-align: right;">8.0</td><td style = "text-align: right;">8.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">9</td><td style = "text-align: left;">VIC1 RAISE6SEC price (&#36;/MW/h)</td><td style = "text-align: right;">12.0</td><td style = "text-align: right;">12.0</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">10</td><td style = "text-align: left;">N_COAL_LIMIT dual (&#36;/MWh)</td><td style = "text-align: right;">-183.281</td><td style = "text-align: right;">-183.281</td><td style = "text-align: right;">0.0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">11</td><td style = "text-align: left;">Objective (&#36;)</td><td style = "text-align: right;">4153.76</td><td style = "text-align: right;">4153.76</td><td style = "text-align: right;">2.72848e-12</td></tr></tbody></table></div>
 ```
 
 Both models are the same program, so they agree: every dispatch, flow, price and the objective match to solver
@@ -471,10 +467,11 @@ Everything above was assembled by hand to show the pieces. For real intervals:
    `read_published_interval` from the cache. [Running NEMDE dispatch](@ref run-nemde) runs
    these steps on real intervals.
 
-Validate the study inputs before solving. `check_fcas_services(template, sys)`
-verifies that every FCAS service has a corresponding model in the template,
-`read_interconnector_loss_gaps(results, sys)` after a solve verifies that each solved loss lies on
-the loss curve at the solved flow: its `gap_mw` column is zero.
+Validate inputs before solving. `check_fcas_services(template, sys)` checks that every
+available `FCASService` modeled by `template` has buildable contributing devices, valid
+bid directions, and observed `initial_mw` when AGC ramp rates are positive. After solving,
+`read_interconnector_loss_gaps(results, sys)` verifies that solved losses lie on the loss
+curve at the solved flows (`gap_mw == 0`).
 
 ````julia
 check_fcas_services(template, sys)

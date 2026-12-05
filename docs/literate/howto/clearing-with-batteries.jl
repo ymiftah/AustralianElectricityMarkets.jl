@@ -12,46 +12,21 @@ begin
     using HiGHS
 end
 
-# # Addition of batteries
+# # [Clearing with batteries](@id regional-batteries)
 #
-# In addition to thermal, renewable, and hydro generators, we now include storage units (batteries)
-# in our market clearing problem. We use the `EnergyReservoirStorage` component and a
-# `StorageDispatchWithReserves` model, which allows the optimizer to manage both charging and
-# discharging while respecting energy limits.
+# Adds `EnergyReservoirStorage` units with the stock `StorageDispatchWithReserves`
+# formulation to a 48-hour, 30-minute regional market clearing run (energy only; NEMDE
+# dispatch uses its own battery formulation). For FCAS participation, see
+# [FCAS capability and co-optimisation](@ref nemde-fcas).
 #
-# This page uses the stock `StorageDispatchWithReserves` formulation as an energy-only illustration;
-# the NEMDE run uses its own battery formulation.
+# ## Build the system
 #
-# Batteries in the NEM play an increasingly vital role. They can perform **Arbitrage**: charging
-# when electricity prices are low (e.g., during the middle of the day when solar is abundant)
-# and discharging when prices are high (e.g., during the evening peak). Furthermore, they
-# provide essential services like **FCAS** (Frequency Control Ancillary Services) to keep the
-# grid stable. See [FCAS capability and co-optimisation](@ref nemde-fcas) for a full introduction to FCAS markets, offers,
-# and requirements.
-#
-# ## Setup the system
-#
-# Initialise a connection to manage the market data via duckdb. In this example, we will look at a period in January 2025.
-#
-# !!! note "Get the data first!"
-#     You will first need to download the data from the monthly archive, saving them locally
-#     in parquet files.
-#
-# ```julia
-# populate(
-#     db, Date(2025, 1, 1), Date(2025, 1, 31);
-#     tables = table_requirements(RegionalNetworkConfiguration()),
-# )
-# ```
+# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+# `2025-01-02` to `2025-01-04` (see [Gather and manage market data](@ref gather-data)).
 
 db = aem_connect();
 
-# Instantiate the system using a regional network configuration. `date_range` selects the units registered during that day.
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
-
-# Set the horizon and resolution for the simulation. Batteries are often more interesting to
-# observe at higher resolutions or over longer periods where their energy constraints become
-# relevant. Here we use a 30-minute interval over a 48-hour horizon.
 
 interval = Minute(30)
 horizon = Hour(48)
@@ -59,18 +34,13 @@ start_date = DateTime(2025, 1, 2, 4, 0)
 date_range = start_date:interval:(start_date + horizon)
 @show date_range
 
-# Set deterministic time series for demand, availability, and market bids.
-
 set_demand!(sys, db, date_range; resolution = interval)
 set_market_bids!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-
-# Derive forecasts from the deterministic time series.
-
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Setup the problem
+# ## Build and solve the problem
 
 begin
     template = ProblemTemplate()
@@ -95,27 +65,16 @@ begin
     template
 end
 
-# The dispatch problem is solved using the HiGHS solver.
-
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.05)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-
-# Solve the problem.
-
 solve!(problem)
-
-# Observe the results.
-
 res = OptimizationProblemResults(problem)
 
-# # Battery Behavior: BOWWBA1
+# ## Battery dispatch: `BOWWBA1`
 #
-# Let's focus on the behavior of a specific battery, "BOWWBA1" (Bolivar Waste Water Treatment BESS),
-# located in South Australia. South Australia is a world leader in battery integration, often relying
-# on them to manage its high penetration of wind and solar.
-#
-# We can examine the battery's charging (ActivePowerIn) and discharging (ActivePowerOut) cycles.
+# Charging (`ActivePowerInVariable`) and discharging (`ActivePowerOutVariable`) for `BOWWBA1`
+# in South Australia:
 
 batteries_in = read_variable(res, "ActivePowerInVariable__EnergyReservoirStorage")
 batteries_out = read_variable(res, "ActivePowerOutVariable__EnergyReservoirStorage")
@@ -132,8 +91,7 @@ begin
     draw(plt; figure = (; size = (800, 400), title = "BOWWBA1 Active Power (MW)"))
 end
 
-# We can also look at the State of Charge (SOC) of the battery over the simulation period
-# to see how it fills and empties.
+# State of charge (`EnergyVariable`) for `BOWWBA1`:
 
 begin
     soc = read_variable(res, "EnergyVariable__EnergyReservoirStorage")
@@ -142,24 +100,11 @@ begin
     draw(plt; figure = (; size = (800, 400), title = "BOWWBA1 State of Charge (MWh)"))
 end
 
-# # Regional Dispatch with Storage
+# ## Regional dispatch with storage
 #
-# Finally, let's see how batteries integrate into the overall generation mix across the regions.
-# In the NEM's regulatory framework, batteries were historically treated as both a generator and
-# a load. More recently, new categories like the **Integrated Resource Provider (IRP)** have been
-# introduced to better reflect their dual nature.
-#
-# In our results, batteries appear as a source of energy when discharging and a consumer of energy
-# when charging.
+# Net storage dispatch (`out - in`) is positive when discharging and negative when charging:
 
 begin
-    function filter_non_all_zero(df, group_by)
-        gdf = groupby(df, group_by)
-        is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-        subset!(is_all_zero, :all_zero => x -> .!x)
-        return innerjoin(df, is_all_zero, on = group_by)
-    end
-
     renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
     thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
     hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")

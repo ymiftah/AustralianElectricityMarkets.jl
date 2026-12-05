@@ -9,36 +9,21 @@ using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 
-# # The impact of network constraints
+# # [Interchanges](@id regional-interchanges)
 #
-# We previously ignored the network constraints by adopting a "Copper Plate" model.
-# In this zonal model, we will treat each region as a single node (the "Regional Reference Node")
-# and the interconnectors as links between them. This will limit the energy that can be transferred
-# between regions, and lead to different prices across regions once the market is cleared.
+# Replaces the copper-plate network with `AreaBalancePowerModel` and `AreaInterchange` limits
+# between the five NEM regions. Inter-regional transfer limits are enforced; intra-regional
+# generic constraints are omitted (for generic constraints, see
+# [Running NEMDE dispatch](@ref run-nemde)).
 #
-# While this captures inter-regional congestion, it does not model intra-regional constraints
-# (congestion within a state), which AEMO manages through a process called "Constraint Equations."
+# ## Build the system
 #
-# ## Setup the system
-#
-# !!! note "Get the data first!"
-#     You will first need to download the data from the monthly archive, saving them locally
-#     in parquet files.
-#
-# ```julia
-# populate(
-#     db, Date(2025, 1, 1), Date(2025, 1, 31);
-#     tables = table_requirements(RegionalNetworkConfiguration()),
-# )
-# ```
+# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+# `2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
 
 db = aem_connect();
 
-# Instantiate the system. `date_range` selects the units registered during that day.
-
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
-
-# Set the horizon to consider for the simulation.
 
 interval = Minute(5)
 horizon = Hour(24)
@@ -46,18 +31,13 @@ start_date = DateTime(2025, 1, 2, 0, 0)
 date_range = start_date:interval:(start_date + horizon)
 @show date_range
 
-# Set deterministic time series.
-
 set_demand!(sys, db, date_range; resolution = interval)
 set_market_bids!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-
-# Derive forecasts from the deterministic time series.
-
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Set up the problem
+# ## Build and solve the problem
 
 begin
     template = ProblemTemplate()
@@ -71,21 +51,15 @@ begin
     template
 end
 
-# The dispatch problem will be solved with open source solver HiGHS.
-
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.1)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-
-# Solve the problem.
-
 solve!(problem)
-
-# Observe the results.
-
 res = OptimizationProblemResults(problem)
 
-# Let's observe how the units are dispatched.
+# ## Inspect results
+#
+# Dispatch by fuel source and region against regional demand:
 
 begin
     function filter_non_all_zero(df, group_by)
@@ -126,7 +100,7 @@ begin
     draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
 end
 
-# Let's observe the dispatch of a few thermal generators.
+# Sample of five active thermal units:
 
 begin
     thermals_non_zero = filter_non_all_zero(thermal, :name)
@@ -136,7 +110,7 @@ begin
     draw(spec; figure = (; size = (500, 500)))
 end
 
-# Let's observe the dispatch of a few renewable generators.
+# Sample of five active renewable units:
 
 begin
     renewables_non_zero = filter_non_all_zero(renewables, :name)
@@ -145,8 +119,8 @@ begin
     data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
 end
 
-# Notice that most solar generators are actually **not** dispatched during the day here even
-# though the solar output is definitely non-zero.
+# Solar availability (`max_active_power`) for `COLEASF1` remains positive during hours when
+# lower-priced bids displace solar generation:
 
 begin
     ren = get_component(RenewableDispatch, sys, "COLEASF1")
@@ -159,10 +133,10 @@ begin
     fig
 end
 
-# In the NEM, interconnectors are vital for sharing resources between states. However, when
-# an interconnector reaches its limit (becomes saturated), the regions on either side can
-# have different clearing prices. This **Price Separation** is a key feature of the NEM's
-# regional structure. Let's observe the interchange flows and how close they operate to their limits.
+# ## Interchange flows
+#
+# Binding interconnector limits separate clearing prices between adjacent regions. Solved
+# flows across all interconnectors:
 
 begin
     interchange_flow = read_variable(res, "FlowActivePowerVariable__AreaInterchange")
@@ -170,7 +144,6 @@ begin
     draw(spec; figure = (; size = (500, 500)))
 end
 
-# We see that a few lines are often saturated: V-S-MNSP1 connecting Victoria and South Australia,
-# or T-V-MNSP1 connecting Victoria and Tasmania. The interfaces between New South Wales and Queensland,
-# and New South Wales and Victoria are operated within their bounds and the power flows in both
-# directions depending on the time of the day and resources available.
+# `V-S-MNSP1` (Victoria to South Australia) and `T-V-MNSP1` (Tasmania to Victoria) sit at
+# their bounds for most of the day, while `NSW1-QLD1` and `VIC1-NSW1` reverse direction
+# within their limits.

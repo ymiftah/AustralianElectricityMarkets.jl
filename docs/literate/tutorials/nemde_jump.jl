@@ -12,11 +12,10 @@ include(joinpath(@__DIR__, "..", "..", "literate", "shared", "toy_jump.jl")); #h
 
 # # [NEMDE as a JuMP model](@id nemde-jump)
 #
-# The [formulation overview](@ref nemde-model) introduces the full model. This page turns
-# a deliberately reduced subset into running code: a [JuMP](https://jump.dev) model of a small market, solved with
-# [HiGHS](https://highs.dev). The market data is a `PowerSystems.jl` `System`, and the model reads its
-# energy data through PSY's getters. The [next page](@ref nemde-psi) builds the energy part of this model
-# with `PowerSimulations.jl` from the same `System`.
+# A reduced subset of the [NEMDE formulation](@ref nemde-model) implemented directly in
+# [JuMP](https://jump.dev) and solved with [HiGHS](https://highs.dev), reading energy data
+# from a `PowerSystems.jl` `System`. [From JuMP to PowerSimulations.jl](@ref nemde-psi)
+# rebuilds the energy-only part from the same `System`.
 #
 # !!! note "Example scope"
 #     This teaching model omits scheduled consumption, batteries, regulation FCAS scaling,
@@ -395,12 +394,8 @@ let
     fig
 end
 
-# This completes the dispatch model for the toy market: an offer-cost objective, unit envelopes,
-# regional balance with a lossy interconnector, the FCAS trapezium and generic constraints with
-# violation penalties. The [next page](@ref nemde-psi) solves the energy-only, lossless
-# version using PowerSimulations.jl.
-
-# Compare the dispatch and prices with the reference toy solution:
+# Compare dispatch and prices against the reference toy solution (next:
+# [From JuMP to PowerSimulations.jl](@ref nemde-psi)):
 
 reference = solve_toy_jump(sys, market)
 @assert maximum(abs, [constrained.dispatch[u] - reference.dispatch[u] for u in keys(reference.dispatch)]) < 1.0e-6

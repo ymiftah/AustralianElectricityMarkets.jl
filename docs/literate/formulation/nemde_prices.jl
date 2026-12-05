@@ -1,9 +1,6 @@
 # # [Violations, tie-breaking and prices](@id nemde-prices)
 #
-# The earlier chapters describe what each participant can do. This chapter covers what ties
-# them together: the network limits, what happens when the constraints cannot all be met,
-# how NEMDE chooses between offers at the same price, and how prices are read from the
-# solution. Symbols follow the [notation table](@ref nemde-notation).
+# Symbols follow the [notation table](@ref nemde-notation).
 #
 # ## Generic constraints
 #
@@ -121,7 +118,12 @@
 #
 # The constraint asks that both bands be used to the same fraction. Its slacks carry the
 # smallest factor in the schedule, item 53, so any other constraint overrides it. A band
-# held back by a ramp limit or a network constraint simply breaks the tie.
+# held back by a ramp limit or a network constraint breaks the tie.
+#
+# !!! note "Deviation in AustralianElectricityMarketsSimulations"
+#     **AEMO:** item 53 lists a CVP factor of `0.000001`.
+#     **AustralianElectricityMarketsSimulations:** prices tie-breaking slacks at
+#     `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without multiplying by `MPC`.
 #
 # Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 # dispatched in whatever proportion the solver arrives at.
@@ -143,7 +145,7 @@
 # ```
 #
 # With no binding network constraint and no interaction with FCAS, this is the loss-adjusted
-# price of the most expensive band in use, the textbook marginal offer. With a binding constraint it need not be the price of any
+# price of the most expensive band in use. With a binding constraint it need not be the price of any
 # single offer. Serving one more MW may mean raising one unit and lowering another to keep
 # within the limit, and the price is the net cost of that combination.
 #

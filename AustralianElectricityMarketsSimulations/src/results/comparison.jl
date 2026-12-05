@@ -51,7 +51,7 @@ A `DataFrame` with columns `metric`, `n_rows`, `n_paired`, `n_missing`, `n_nonfi
 `max_abs_gap`, `bias`, `tolerance` and `share_within`. Rows with a `missing` or non-finite side are counted
 and left out of the error statistics, which are `missing` when no row pairs. `bias` is the mean solved minus
 published, and `share_within` the share of paired rows whose gap is at most `tolerance`: 0.001 for prices
-(\$/MWh, \$/MW) and 0.01 MW for dispatch, flows and losses.
+(`\$/MWh`, `\$/MW`) and 0.01 MW for dispatch, flows and losses.
 """
 function comparison_summary(comparison::NamedTuple)
     rows = NamedTuple[]

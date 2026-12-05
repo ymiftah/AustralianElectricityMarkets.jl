@@ -1,14 +1,11 @@
-<!-- frozen source=6c0f6ec5d9bca04034de4ef2742c0fa527834af622c6a813cc2c9905fceb85d6 -->
+<!-- frozen source=6cab31d8de329cbf294bf6440cb5c4ded88cf86a910c793599977cc86f979638 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
 
 # [Violations, tie-breaking and prices](@id nemde-prices)
 
-The earlier chapters describe what each participant can do. This chapter covers what ties
-them together: the network limits, what happens when the constraints cannot all be met,
-how NEMDE chooses between offers at the same price, and how prices are read from the
-solution. Symbols follow the [notation table](@ref nemde-notation).
+Symbols follow the [notation table](@ref nemde-notation).
 
 ## Generic constraints
 
@@ -126,7 +123,12 @@ tied pair NEMDE adds:
 
 The constraint asks that both bands be used to the same fraction. Its slacks carry the
 smallest factor in the schedule, item 53, so any other constraint overrides it. A band
-held back by a ramp limit or a network constraint simply breaks the tie.
+held back by a ramp limit or a network constraint breaks the tie.
+
+!!! note "Deviation in AustralianElectricityMarketsSimulations"
+    **AEMO:** item 53 lists a CVP factor of `0.000001`.
+    **AustralianElectricityMarketsSimulations:** prices tie-breaking slacks at
+    `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without multiplying by `MPC`.
 
 Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 dispatched in whatever proportion the solver arrives at.
@@ -148,7 +150,7 @@ P_r=\frac{\lambda_r}{h}.
 ```
 
 With no binding network constraint and no interaction with FCAS, this is the loss-adjusted
-price of the most expensive band in use, the textbook marginal offer. With a binding constraint it need not be the price of any
+price of the most expensive band in use. With a binding constraint it need not be the price of any
 single offer. Serving one more MW may mean raising one unit and lowering another to keep
 within the limit, and the price is the net cost of that combination.
 

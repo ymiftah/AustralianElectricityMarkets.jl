@@ -1,18 +1,14 @@
 # # [Build a regional system](@id build-regional-system)
 #
-# This page builds a `PowerSystems.jl` `System` of the NEM's five regions from cached NEMWEB
-# data. For the market itself (its regions, dispatch process and prices), see
-# [The National Electricity Market](@ref).
+# Builds a five-region `PowerSystems.jl` `System` with `RegionalNetworkConfiguration` from
+# cached NEMWEB data, and inspects its underlying tables and components. For NEM market
+# institutions and pricing, see [The National Electricity Market](@ref). For full NEMDE
+# dispatch inputs, use `NEMDEConfiguration` (see [Running NEMDE dispatch](@ref run-nemde)).
 #
-# ## Simple usage
+# ## Connect and query cached inputs
 #
-# This package handles the download of data from the [NEMWEB Archive](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb)
-# and the parsing of the data into a System from `PowerSystems.jl`.
-# `RegionalNetworkConfiguration` builds a zonal model in which each region is a single node, for
-# economic dispatch studies. `NEMDEConfiguration` builds the full NEMDE system, with bids, FCAS,
-# constraints and losses, used to run NEMDE dispatch.
-# By default, the package will create a hidden folder `.nemdb_cache` in the home directory, and save the data into
-# parquet files.
+# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
+# `date_range` (see [Gather and manage market data](@ref gather-data)).
 
 using AustralianElectricityMarkets
 using AustralianElectricityMarketsData: populate
@@ -26,14 +22,13 @@ using CairoMakie, AlgebraOfGraphics
 db = aem_connect();
 date_range = Date(2025, 1, 20):Date(2025, 1, 31)
 
-# populate(
-#     db, first(date_range), last(date_range);
-#     tables = table_requirements(RegionalNetworkConfiguration()),
-# )
+## populate(
+##     db, first(date_range), last(date_range);
+##     tables = table_requirements(RegionalNetworkConfiguration()),
+## )
 nothing #hide
 
-# Once the data is downloaded, a few utility functions allow direct parsing of key quantities,
-# such as a table of all units registered in the NEM, or the region zonal operational demand.
+# Registered capacity by region and fuel source from [`read_units`](@ref):
 
 units = read_units(db, date_range)
 
@@ -59,10 +54,9 @@ draw(
     scales(Color = (; palette = from_continuous(:Paired_12)))
 )
 
-# Read the demand for each state. In the NEM, this is referred to as **Operational Demand**,
-# which is the demand met by local scheduled and semi-scheduled generation, plus net imports
-# from other regions. It excludes "behind-the-meter" rooftop PV, which instead appears as a
-# reduction in operational demand.
+# Regional operational demand from [`read_demand`](@ref). Operational demand is met by local
+# scheduled and semi-scheduled generation plus net imports; behind-the-meter rooftop PV is
+# netted out.
 
 demand = read_demand(db, date_range)
 
@@ -79,9 +73,8 @@ begin
     draw(spec; figure = figure_options)
 end
 
-# Australia has a fairly high penetration of PV, which at times exceed a state's total
-# demand for electricity (in SA in particular). `read_demand` does not return the semi-scheduled
-# solar availability, so it is queried from `DISPATCHREGIONSUM` directly.
+# `read_demand` does not return semi-scheduled solar availability; query
+# `SS_SOLAR_AVAILABILITY` directly from `DISPATCHREGIONSUM` via [`read_hive`](@ref):
 
 source = read_hive(db, :DISPATCHREGIONSUM)
 solar = DataFrame(
@@ -104,19 +97,17 @@ begin
     spec *= visual(Lines)
     figure_options = (;
         title = "Solar generation from semi-scheduled units per state",
-        subtitle = "Period of January 20th  2025 to January 31st 2025",
+        subtitle = "Period of January 20th 2025 to January 31st 2025",
     )
     draw(spec; figure = figure_options)
 end
 
-# ## Integration with PowerSystems.jl
+# ## Build and inspect the `PowerSystems.System`
 #
-# The main purpose of this package is to provide the data required for instantiating systems with
-# `PowerSystems.jl` and leverage the ecosystem of power systems modelling developed by NREL-Sienna.
+# [`nem_system`](@ref) builds the five-region `System` with ISP operational costs and
+# standard `PowerSystems.jl` components:
 
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range)
-
-# Users can then interact with the system with all `PowerSystems` utilities.
 
 thermal = @chain get_components(ThermalGen, sys) |> DataFrame begin
     select!([:name, :fuel, :prime_mover_type, :base_power])
@@ -124,15 +115,12 @@ thermal = @chain get_components(ThermalGen, sys) |> DataFrame begin
     combine(:base_power => sum => :installed_capacity_mw)
 end
 
-# Get information for a specific unit.
+# Inspect a single generator's prime mover and rating in natural units:
 
 gen = get_component(ThermalGen, sys, "JLA02")
-
-# Check the prime mover type.
-
 get_prime_mover_type(gen)
 
-# Check the rating in natural units.
+#-
 
 with_units_base(sys, "NATURAL_UNITS") do
     get_rating(gen)

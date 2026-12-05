@@ -57,6 +57,9 @@ mkpath(FROZEN_DIR)
 examples = joinpath(@__DIR__, "src", "examples")
 mkpath(examples)
 for name in pages
+    for f in readdir(examples)
+        _is_page_file(f, name) && rm(joinpath(examples, f))
+    end
     figures = literate_options(name)
     options = merge(figures, (; postprocess = content -> escape_raw_html_dollars(strip_log_blocks(figures.postprocess(content)))))
     Literate.markdown(_page_source(name), examples; options...)
