@@ -62,6 +62,7 @@ end
     sys = _CS_SYS
     index = AustralianElectricityMarkets._contributing_device_index(sys)
     constraints = collect(PowerSystems.get_components(GenericConstraint, sys))
+    @test !isempty(constraints)
     @test all(constraints) do gc
         expected = Set(PowerSystems.get_name.(PowerSystems.get_contributing_devices(sys, gc)))
         return Set(PowerSystems.get_name.(get(index, PowerSystems.IS.get_uuid(gc), PowerSystems.Device[]))) == expected

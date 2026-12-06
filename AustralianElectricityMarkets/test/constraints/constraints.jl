@@ -40,6 +40,11 @@ end
         @test thermal.CONSTRAINTVALUE == 100.0
     end
 
+    @testset "empty gencon_versions throws" begin
+        empty_versions = DataFrame(GENCONID = String[], GENCONID_EFFECTIVEDATE = DateTime[], GENCONID_VERSIONNO = Int[])
+        @test_throws ArgumentError read_constraint_definitions(db, empty_versions)
+    end
+
     @testset "read_constraint_terms" begin
         invoked = read_invoked_constraints(db, date_range)
         versions = unique(select(invoked, :GENCONID, :GENCONID_EFFECTIVEDATE, :GENCONID_VERSIONNO))
@@ -209,6 +214,7 @@ end
         # UnitTerm: every term's own device carries the service.
         vic1_gc = get_component(GenericConstraint, sys, vname("F_VIC1_RAISE6SEC"))
         unit_terms = filter(t -> t isa UnitTerm, get_terms(vic1_gc))
+        @test !isempty(unit_terms)
         @test all(t -> has_service(get_component(Device, sys, get_duid(t)), vic1_gc), unit_terms)
 
         # RegionTerm: every Generator/Storage in that region carries the service, not just
@@ -216,6 +222,7 @@ end
         nsw1_gc = get_component(GenericConstraint, sys, vname("F_NSW1_RAISEREG"))
         region_term = only(filter(t -> t isa RegionTerm, get_terms(nsw1_gc)))
         region_devices = AustralianElectricityMarkets._region_devices(sys, get_region(region_term))
+        @test !isempty(region_devices)
         @test all(d -> has_service(d, nsw1_gc), region_devices)
         @test Set(get_devices(region_term)) == Set(get_name.(region_devices))
     end

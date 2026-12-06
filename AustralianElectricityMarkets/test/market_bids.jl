@@ -103,6 +103,7 @@
                 push!(keys_checked, (key, _series_key(device, PowerSystems.IS.get_name(key))))
             end
         end
+        @test !isempty(keys_checked)
         @test all(((key, stored),) -> typeof(key) == typeof(stored) && all(getfield(key, f) == getfield(stored, f) for f in fieldnames(typeof(key))), keys_checked)
     end
 

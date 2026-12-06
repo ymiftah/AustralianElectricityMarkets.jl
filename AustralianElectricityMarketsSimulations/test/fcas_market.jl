@@ -636,6 +636,8 @@ end
         dec_sys = fcas_offer_sys(2.0, [lower6]; decremental = true)
         phrase = "carries neither an incremental nor a decremental LOWER6SEC bid"
         @test_throws Regex(phrase) check_fcas_services(fcas_toy_template(dec_sys, ["TAS1_LOWER6SEC"]), dec_sys)
+        err = fcas_build_error(dec_sys, ["TAS1_LOWER6SEC"])
+        @test err isa ArgumentError && occursin(phrase, sprint(showerror, err))
     end
 
     @testset "unavailable devices and services not modeled by FCASMarket are skipped" begin
@@ -680,6 +682,11 @@ end
     )
     template = fcas_toy_template(sys, ["TAS1_RAISEREG", "TAS1_RAISEREG_B", "TAS1_RAISE6SEC"])
     @test_throws r"TAS1_RAISEREG, TAS1_RAISEREG_B" check_fcas_services(template, sys)
+    model = PSI.DecisionModel(
+        template, sys; check_numerical_bounds = false, optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
+        horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
+    )
+    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.FAILED
 end
 
 @testset "FCASMarket build contracts" begin
@@ -820,6 +827,23 @@ end
             container = build_fcas(sys, ["TAS1_RAISEREG"])
             @test _is_placeholder_row(unit_row(container, "joint_ramping|TAS1_RAISEREG", duid))
         end
+    end
+
+    @testset "FCASUnitConstraint duals are read back" begin
+        sys = joint_ramping_toy(450.0; raise_agc = 15.0, lower_agc = 10.0)
+        model = PSI.DecisionModel(
+            fcas_toy_template(sys, ["TAS1_RAISEREG"]; duals = [FCASJointCapacityConstraint, FCASUnitConstraint]), sys;
+            optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
+            horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
+        )
+        @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+        @test PSI.solve!(model; export_optimization_problem = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+        dual_key = only(
+            k for k in PSI.get_constraint_keys(PSI.get_optimization_container(model))
+                if PSI.IS.Optimization.get_entry_type(k) === FCASUnitConstraint && startswith(k.meta, "joint_ramping|")
+        )
+        dual_df = PSI.read_dual(PSI.OptimizationProblemResults(model), dual_key)
+        @test !isempty(dual_df) && all(!isnan, dual_df.value)
     end
 end
 

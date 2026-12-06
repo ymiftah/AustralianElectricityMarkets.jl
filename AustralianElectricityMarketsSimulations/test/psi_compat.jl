@@ -6,6 +6,41 @@ function _guard_template(sys)
     return template
 end
 
+@testset "per-step update methods only for the closed-loop model and the fast-start runs" begin
+    # An open-loop run keeps PowerSimulations' own per-step updates; only a closed-loop model recomputes state inputs,
+    # and only the fast-start parameters reset the fast-start rows.
+    # The shared generic constraint containers and the coefficient/bound parameters have their own container update.
+    @test all(methods(PSI.update_container_parameter_values!)) do m
+        s = string(m.sig)
+        parentmodule(m) !== AEMS || occursin("GenericConstraint", s) || occursin("NEMFloatTimeSeriesParameter", s)
+    end
+    @test !any(m -> parentmodule(m) === AEMS, methods(PSI._update_parameter_values!))
+    ours = [m for m in methods(PSI.update_parameter_values!) if parentmodule(m) === AEMS]
+    fast_start(m) = occursin("FastStartModeTimeSeriesParameter", string(m.sig)) || occursin("FixValueParameter", string(m.sig))
+    @test !isempty(ours) && all(m -> occursin("NEMClosedLoopDispatchProblem", string(m.sig)) || fast_start(m), ours)
+end
+
+@testset "PowerSimulations resolves the area-balance dual to an Area-keyed container" begin
+    # `hasmethod` can't tell the two apart: a generic `NetworkModel{T} where T<:PM.AbstractPowerModel` method also
+    # matches `AreaBalancePowerModel` and resolves to a bus-keyed container, so check which method dispatch selects.
+    m1 = which(
+        PSI.add_constraint_dual!,
+        Tuple{PSI.OptimizationContainer, PSY.System, PSI.NetworkModel{PSI.AreaBalancePowerModel}},
+    )
+    @test occursin("AreaBalancePowerModel", string(m1.sig))
+
+    m2 = which(
+        PSI.assign_dual_variable!,
+        Tuple{
+            PSI.OptimizationContainer,
+            Type{PSI.CopperPlateBalanceConstraint},
+            PSY.System,
+            PSI.NetworkModel{PSI.AreaBalancePowerModel},
+        },
+    )
+    @test occursin("AreaBalancePowerModel", string(m2.sig))
+end
+
 @testset "energy offer guards: FCAS-only units have no energy bands, one-sided storage offers throw" begin
     # Removes the named device's energy offers on `sides` (their series and bids) before the fixture
     # transforms its series. The removed bid's MAXAVAIL series stays attached but is no longer read.
@@ -108,6 +143,7 @@ end
         Vector{String}, Vector{String}, Tuple{}, UnitRange{Int},
     }
     @test parentmodule(which(PSI._add_param_container!, sig(TieBreakScaleParameter))) === AEMS
+    @test parentmodule(which(PSI._add_param_container!, sig(EnergyBandWidthParameter))) === PSI
     # Two tied first bands, so the tie-break scale parameter has rows for both units.
     sys = nem_toy_system(
         [

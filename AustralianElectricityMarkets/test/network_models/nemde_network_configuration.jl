@@ -230,6 +230,7 @@ end
             ) || push!(differing, (get_name(component), name))
         end
     end
+    @test compared > 0
     @test isempty(differing)
 end
 
@@ -264,6 +265,7 @@ end
     @test !any(d -> get_operation_cost(d) isa MarketBidCost, Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys))))
     # Every recorded bid key resolves to a series on its device.
     bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))]
+    @test !isempty(bids)
     @test all(((d, b),) -> has_time_series(d, SingleTimeSeries, b.offer_curves.name) && has_time_series(d, SingleTimeSeries, b.max_avail.name), bids)
 end
 

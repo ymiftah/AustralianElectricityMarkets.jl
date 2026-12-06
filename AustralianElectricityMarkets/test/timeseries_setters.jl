@@ -91,9 +91,10 @@
         set_market_bids!(sys, db, second_range)
         devices = filter(get_available, vcat(collect(get_components(ThermalStandard, sys)), collect(get_components(EnergyReservoirStorage, sys))))
         # One bid per direction, each over the second call's window.
+        @test !isempty(devices)
         @test all(devices) do device
             directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device))]
-            return allunique(directions) && all(directions) do direction
+            return !isempty(directions) && allunique(directions) && all(directions) do direction
                 name = AustralianElectricityMarkets.bid_series_name(AustralianElectricityMarkets.BidType.ENERGY, :offer_curves, direction)
                 return get_time_series_timestamps(SingleTimeSeries, device, name)[1] == second_range[1]
             end
@@ -139,6 +140,16 @@
             @test isequal(bw04.T1, [10.0, 12.0, 12.0, 12.0, missing, missing])
         end
 
+        @testset "FCAS offers read without BIDDAYOFFER" begin
+            hive = joinpath(mktempdir(), "hive")
+            cp(AEM_TEST_HIVE_DIR, hive)
+            rm(joinpath(hive, "BIDDAYOFFER"); recursive = true)
+            fcas_db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
+            late = DateTime(2025, 1, 1, 3, 0):Minute(5):DateTime(2025, 1, 1, 3, 30)
+            raise6 = read_fcas_bids(fcas_db, late, AustralianElectricityMarkets.BidType.RAISE6SEC)
+            @test nrow(raise6) > 0
+            @test_throws ArgumentError read_offers(fcas_db, late; markets = (AustralianElectricityMarkets.BidType.ENERGY,))
+        end
     end
 
     @testset "read_bids resolution aggregation uses per-bucket mean (regression: scale-then-sum bug)" begin

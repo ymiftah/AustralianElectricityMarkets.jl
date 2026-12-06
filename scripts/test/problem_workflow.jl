@@ -12,6 +12,9 @@ using .BatchRunWorker: _problem_day, _round_utc_offset, _utc_offset
 end
 
 @testset "interval timings come from native PSI records" begin
+    # No run-side override of the PSI methods the timings used to wrap.
+    @test which(PSI.update_model!, (PSI.DecisionModel, PSI.Simulation)).module === PowerSimulations
+    @test which(PSI.solve_impl!, (PSI.DecisionModel,)).module === PowerSimulations
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_NEMDE_HIVE_DIR, filesystem = "file"))
     t1, t2 = DateTime(2025, 1, 1, 0, 5), DateTime(2025, 1, 1, 0, 10)
     d = mktempdir()

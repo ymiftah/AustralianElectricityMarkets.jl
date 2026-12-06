@@ -20,6 +20,7 @@ end
     @test _FS.fast_start_time_in_mode(0, NaN, p) == 0.0
     @test _FS.fast_start_time_in_mode(2, 7.0, nothing) == 0.0
     @test _FS.fast_start_time_in_mode(2, 7.0, _fs_profile(0, 0, 0, 0)) == 0.0
+    @test_throws ArgumentError _FS.fast_start_mode_length(p, 5)
 end
 
 # AEMO, Fast Start Inflexibility Profile guide, sections 3.2 and 3.3.
@@ -86,6 +87,7 @@ end
     @testset "a unit crossing modes 2 and 3 keeps its time since the end of mode 2" begin
         @test _FS.fast_start_end_state(1, 0.0, _fs_profile(1, 1, 1, 10), 0.0) == _fs_end(4, 2.0, 3.0)
     end
+    @test_throws ArgumentError _FS.fast_start_end_state(5, 0.0, _fs_profile(1, 1, 1, 10), 1.0)
 end
 
 # nempy's `SpotMarket.set_fast_start_constraints` doctest: A to E end in modes 0 to 4 and its rows are
