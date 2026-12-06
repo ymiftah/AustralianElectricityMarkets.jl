@@ -13,7 +13,10 @@ against 0.1.3.
 
 ### Breaking
 
-- The project is split into four packages sharing one workspace:
+- The project is split into four packages in peer subdirectories (`AustralianElectricityMarkets/`,
+  `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+  `AustralianElectricityMarketsSimulations/`) sharing a root Julia workspace and nested per-package
+  `test/` workspaces:
   `AustralianElectricityMarketsCache` (configuration, DuckDB connection, cache metadata),
   `AustralianElectricityMarketsData` (NEMWEB download and cache population),
   `AustralianElectricityMarkets` (readers and PowerSystems.jl system construction) and
@@ -104,8 +107,11 @@ against 0.1.3.
     `read_constraint_violations`, `read_interconnector_loss_gaps`, and `compare_intervals` /
     `comparison_summary` against the published outcome, with the share of values within tolerance
     and the gap to the published `RRP`.
-- `scripts/batch_run.jl` runs trading days or sampled intervals on the run API, and
-  `scripts/nempy_benchmark.jl` reproduces nempy's 1000-interval price benchmark.
+- The `benchmarks/` workspace subproject (`--project=benchmarks`) holds the NEMDE validation and
+  benchmarking tooling: `benchmarks/batch_run.jl` runs trading days or sampled intervals on the run
+  API, `benchmarks/simulation_statistics.jl` summarises saved runs, `benchmarks/nempy_benchmark.jl`
+  reproduces nempy's 1000-interval price benchmark, and `benchmarks/report/` renders the Quarto
+  benchmark reports.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
@@ -117,6 +123,59 @@ against 0.1.3.
   gains `previous_target`, and `read_unit_conditions` returns `TOTALCLEARED`.
 - A battery's zero AGC regulation enablement limit is applied, as NEMDE does, instead of being read
   as absent (`scale_fcas_trapezium(...; zero_enablement_limits)`).
+- `check_fcas_requirement_factors` refuses, before a build, an FCAS requirement constraint whose
+  regional FCAS term has a factor other than 1, which NEMDE does not allow and
+  `read_solved_fcas_prices` does not weight.
+- `OfferBandWidthConstraint` registers the band-width bounds of energy, FCAS and MNSP offers in PSI
+  constraint containers, so PSI duals, conflict reports and numerical-bounds checks see them.
+- `Base.close(::AEMDB)` closes the DuckDB connection of an `AEMDB` (Cache package).
+- Tests for models built with `rebuild_model = true`, wholesale demand response units, and the
+  state a closed-loop fast-start run carries between intervals.
+
+### Changed
+
+- The `"segment_order|ub"` and `"segment_order|lb"` rows of `InterconnectorLossConstraint` are indexed
+  `("<interconnector>|<s>", t)`, one row per interconnector and segment boundary, so interconnectors
+  with different numbers of loss segments leave no unassigned cells. The model is unchanged.
+- `read_solved_prices` takes a `resolution` keyword, and it and `read_solved_interval` use the
+  resolution recorded on the results instead of a fixed five minutes.
+- A closed-loop or other model built with `rebuild_model = true` now fails with an `ArgumentError`
+  for the constraint coefficient and bound parameters.
+- A rebuild of a NEM dispatch model after changing the `"area_balance_slacks"` setting follows the
+  setting; PSI's own balance slacks are no longer left off by an earlier build.
+- The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
+  parameter attributes use its accessors where it has them.
+- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38.5 release
+  instead of a fork, with its compat held at that version, and InfrastructureSystems is taken from
+  its upstream repository.
+- A NEM dispatch `DecisionModel` defaults `warm_start` to `false` and does not run PowerSimulations'
+  numerical-bounds check; `check_numerical_bounds = true` throws an `ArgumentError`. A solve whose
+  pricing run fails is a failed solve, and its integer variables are made integer again.
+- `PSI.serialize_optimization_model(model, path, format)` of a NEM dispatch model writes JSON with
+  its infinite row bounds one-sided or left out.
+- A stock PowerSimulations problem type that carries NEM formulations must be built with
+  `check_numerical_bounds = false` and solved with `export_optimization_problem = false`.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
+- `AustralianElectricityMarketsSimulations` is dual-licensed under GNU `AGPL-3.0-or-later`
+  (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
+  `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
+  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
+
+### Fixed
+
+- The ISP OPEX fill of `RegionalNetworkConfiguration` generators overwrote every unit of a
+  `(kind, isp_technology)` group with the group median instead of filling only the missing
+  values, flattening the variable, fixed and thermal cost parameters. Present values are now kept
+  and missing ones are filled by prime-mover median, then group median, then kind median.
+- Registration tables (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`,
+  `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and `INTERCONNECTORCONSTRAINT` in `read_interconnectors`)
+  are read from the archive of the `date_range` instead of the newest cached archive, so a build of
+  a past period no longer depends on archives published after it. A reader throws an `ArgumentError`
+  naming the `populate` call when no archive of the range is cached.
+- `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
+  registration row that a later archive closed could still map a connection point to a unit.
+  `read_constraint_terms` now uses the registration predicate of `read_units`.
 
 ### Documentation
 
@@ -126,6 +185,9 @@ against 0.1.3.
   each NEMDE template preset.
 - Literate pages are pre-rendered into `docs/frozen/`, so the docs build runs no Literate code.
 - Exported names are documented and checked in the docs build.
+- Added AEMO data attribution and BSD-3-Clause software vs. bundled data license-scope notices in
+  `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
+  removed unused `docs/data/` Git LFS snapshots.
 
 ## [0.1.3] - 2026-03-09
 

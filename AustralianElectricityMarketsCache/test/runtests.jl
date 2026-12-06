@@ -16,6 +16,13 @@ const Cache = AustralianElectricityMarketsCache
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
 end
 
+@testset "close releases the DuckDB connection" begin
+    db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
+    @test close(db) === nothing
+    # DuckDB aborts the process on a query to a closed handle, so closing twice stands in for it.
+    @test close(db) === nothing
+end
+
 # Parquet stubs under `root/<table>/archive_month=<month>/`; an empty month directory holds none.
 function make_partitions(root, table, months; empty_months = String[])
     for month in months

@@ -12,17 +12,15 @@ HydroPowerSimulations = "fc1677e0-6ad7-4515-bf3a-bd6bf20a0b1b"
 PowerSimulations = "e690365d-45e2-57bb-ac84-44ba829e73c4"
 PowerSystemCaseBuilder = "f00506e0-b84f-492a-93c2-c0a9afc4364e"
 PowerSystems = "bcd98974-b02a-5e2f-9ee0-a103f5c450dd"
-Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
-Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
-Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 
 [sources]
+AustralianElectricityMarkets = {path = "../../AustralianElectricityMarkets"}
+AustralianElectricityMarketsSimulations = {path = ".."}
 HDF5 = {rev = "4c4592a397a4e4f6045a56003ca4d038c8eb3a78", url = "https://github.com/JuliaIO/HDF5.jl.git"}
-PowerSimulations = {rev = "6224cea6a03d56847cb705044609168e3a911cac", url = "https://github.com/ymiftah/PowerSimulations.jl.git"}
 
 [compat]
 Aqua = "0.8"

@@ -75,10 +75,17 @@ Both packages share connection and configuration types from
 `AustralianElectricityMarketsCache`, without depending on each other.
 `AustralianElectricityMarkets` creates and populates `PowerSystems.System`s from cached data.
 `AustralianElectricityMarketsSimulations` consumes those systems and supplies typed PSI
-formulations and simulation utilities without querying the cache. Top-level `scripts/`
-coordinate historical run and NEMDE comparisons.
+formulations and simulation utilities without querying the cache. The `benchmarks/`
+workspace subproject coordinates historical batch runs, NEMDE comparisons, and benchmark
+reports; `scripts/` holds repository maintenance utilities (`precompile_hive.jl`).
 
-The root source folders separate types and their methods (`types/`), external-data
+Each of the four packages lives in its own top-level folder (`AustralianElectricityMarkets/`,
+`AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+`AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
+alongside the `benchmarks/` and `docs/` workspace subprojects and each package's nested
+`test/` workspace.
+
+The `AustralianElectricityMarkets/src/` folders separate types and their methods (`types/`), external-data
 readers (`readers/`), system construction and modification (`system/`), and attached
 component data lookup (`accessors/`). Domain categories appear as filenames within
 these folders.
@@ -86,28 +93,40 @@ these folders.
 ## Continuous integration
 
 Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml` and
-`TestPortfolio.yml`.
-Matching pull requests and pushes to `main` run that package's suite on Julia
-1.13 and `pre`. Filters include source consumers: Cache changes run all five
-packages, AEM changes run AEM and Simulations, and Data changes run Data and AEM,
-whose package-boundary tests exercise Data. Changes confined to a package's tests
-run that package, except shared fixtures, which trigger the suites that use them. Repository
-run scripts and their integration tests also trigger the Simulations workflow.
+`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`,
+`TestPortfolio.yml`, and `TestBenchmarks.yml` (`benchmarks/`).
+Matching pull requests and pushes to `main` run that suite on Julia
+1.13 and `pre`. Filters include source consumers: Cache changes run all
+suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
+(whose package-boundary tests exercise Data), and `benchmarks/`. Changes confined to a
+package's tests run that package, except shared fixtures, which trigger the suites that use
+them. Changes under `benchmarks/` trigger `TestBenchmarks.yml`.
 
 Workspace dependency files, coverage configuration and test CI changes select all packages. Documentation
 and other unrelated changes skip Julia tests. Tags test all packages.
 Manual runs test the package belonging to the dispatched workflow.
 Coverage is collected only on Julia 1.13, separately for each package.
 Codecov carries forward the last uploaded coverage for packages whose workflows
-were skipped. All five packages must upload coverage once to establish a baseline.
+were skipped. All four packages must upload coverage once to establish a baseline.
 
 Test workflow customizations must be preserved when updating the Bestie template.
 
 ## Data Sources
 
-This package primarily interfaces with data from the [Australian Energy Market Operator (AEMO)](https://aemo.com.au/). It relies on the [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
+Market data is sourced from the [Australian Energy Market Operator (AEMO)](https://www.aemo.com.au/):
+
+* **NEMWEB (MMSDM):** Historical market data downloaded on demand by `AustralianElectricityMarketsData` comes from AEMO's public [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
+* **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios). See `AustralianElectricityMarkets/data/isp2025/README.md` for table-level attribution and third-party source notes.
+
+AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`) and used under [AEMO's Copyright Permissions](https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions), subject to [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal-notices). All AEMO data is provided as-is without warranty of accuracy or completeness. This project is an independent open-source effort and is not affiliated with, sponsored by, or endorsed by AEMO.
 
 ## License
 
-This project is licensed under the BSD-3 License.
+The software in this repository is licensed per package:
+
+* `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData` (as well as repository-level scripts and tooling) are licensed under the BSD-3-Clause License (see `LICENSE` and each package's `LICENSE`).
+* `AustralianElectricityMarketsSimulations` is dual-licensed:
+  * **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see `AustralianElectricityMarketsSimulations/LICENSE`).
+  * **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft obligations. Contact Youssef Miftah (`miftahyo@outlook.fr`) for commercial licensing inquiries.
+
+Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO (and any applicable third-party contributors) under their respective terms.

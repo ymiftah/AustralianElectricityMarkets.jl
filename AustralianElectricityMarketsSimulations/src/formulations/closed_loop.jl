@@ -26,7 +26,7 @@ observed output at the build's initial time in a closed-loop run.
 """
 function _add_initial_power!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T}) where {T}
     if !_closed_loop(container)
-        PSI.add_parameters!(container, InitialPowerTimeSeriesParameter, devices, model; time_series_name = NEM_STATE_INPUT_SERIES.initial_mw)
+        _add_time_series_parameters!(container, InitialPowerTimeSeriesParameter, devices, model; time_series_name = NEM_STATE_INPUT_SERIES.initial_mw)
         return
     end
     seeded = [d for d in devices if PSY.has_time_series(d, PSY.SingleTimeSeries, NEM_STATE_INPUT_SERIES.initial_mw)]
@@ -196,8 +196,11 @@ end
 # Per-container stores: a rebuilt model starts with empty stores.
 function _closed_loop_cache!(model, t::DateTime)
     scratch = _build_scratch(PSI.get_optimization_container(model))
-    cache = get!(() -> _ClosedLoopStepCache(t, Dict{Tuple{AustralianElectricityMarkets.ClosedLoopInputs, BidType}, _FCASStepValues}()), scratch, :closed_loop_cache)
-    cache = cache::_ClosedLoopStepCache
+    cache = scratch.closed_loop_cache
+    if isnothing(cache)
+        cache = _ClosedLoopStepCache(t, Dict{Tuple{AustralianElectricityMarkets.ClosedLoopInputs, BidType}, _FCASStepValues}())
+        scratch.closed_loop_cache = cache
+    end
     if cache.time != t
         empty!(cache.fcas)
         cache.time = t
@@ -207,9 +210,7 @@ end
 
 # Each device's prepared closed-loop inputs, read once per build of the model.
 function _closed_loop_inputs!(model, device, base::Float64)
-    scratch = _build_scratch(PSI.get_optimization_container(model))
-    store = get!(() -> Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}(), scratch, :closed_loop_inputs)
-    store = store::Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}
+    store = _build_scratch(PSI.get_optimization_container(model)).closed_loop_inputs
     return get!(() -> AustralianElectricityMarkets.closed_loop_inputs(device, base), store, (typeof(device), PSY.get_name(device)))
 end
 
@@ -220,7 +221,7 @@ mutable struct _StateEntry
     const column::Int
     const inputs::AustralianElectricityMarkets.ClosedLoopInputs
     const leader::Int
-    last::Any
+    last::Union{Nothing, Float64, NTuple{2, Float64}, NTuple{15, Float64}}
 end
 
 # The value of `family` for one device at `t`, from the step cache for an FCAS market; `nothing` when the device has none.
@@ -236,9 +237,7 @@ end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`.
 function _state_entries!(model, key, param_container, ::Type{T}, family, cache, t, output, base) where {T}
-    scratch = _build_scratch(PSI.get_optimization_container(model))
-    store = get!(() -> Dict{PSI.ParameterKey, Vector{_StateEntry}}(), scratch, :closed_loop_entries)
-    store = store::Dict{PSI.ParameterKey, Vector{_StateEntry}}
+    store = _build_scratch(PSI.get_optimization_container(model)).closed_loop_entries
     return get!(store, key) do
         attributes = PSI.get_attributes(param_container)
         lookup = PSI.get_parameter_array(param_container).lookup[1]
@@ -247,7 +246,7 @@ function _state_entries!(model, key, param_container, ::Type{T}, family, cache, 
         first_of = Dict{Int, Int}()
         for device in PSI.get_available_components(device_model, PSI.get_system(model))
             name = PSY.get_name(device)
-            uuid = get(attributes.component_name_to_ts_uuid, name, nothing)
+            uuid = name in PSI.get_component_names(attributes) ? PSI._get_ts_uuid(attributes, name) : nothing
             isnothing(uuid) && continue
             inputs = _closed_loop_inputs!(model, device, base)
             isnothing(_step_value(cache, inputs, family, t, output, name, base)) && continue

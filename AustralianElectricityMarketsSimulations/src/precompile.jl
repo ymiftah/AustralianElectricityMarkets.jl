@@ -31,7 +31,7 @@ function _precompile_workload()
                 date_range = start:DISPATCH_INTERVAL:(start + 3 * DISPATCH_INTERVAL),
             )
         finally
-            AustralianElectricityMarkets.DuckDB.close(db.db)
+            close(db)
         end
         template = template_nemde()
         sim_dir = mkpath(joinpath(workdir, "sim_open"))

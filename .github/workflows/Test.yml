@@ -5,21 +5,21 @@ on:
       - main
     tags: ["*"]
     paths:
-      - "src/**"
-      - "test/**"
+      - "AustralianElectricityMarkets/src/**"
+      - "AustralianElectricityMarkets/test/**"
       - "AustralianElectricityMarketsCache/src/**"
       - "AustralianElectricityMarketsData/src/**"
-      - "data/**"
+      - "AustralianElectricityMarkets/data/**"
       - "**/*.toml"
       - "codecov.yml"
       - ".github/workflows/Test*.yml"
   pull_request:
     paths:
-      - "src/**"
-      - "test/**"
+      - "AustralianElectricityMarkets/src/**"
+      - "AustralianElectricityMarkets/test/**"
       - "AustralianElectricityMarketsCache/src/**"
       - "AustralianElectricityMarketsData/src/**"
-      - "data/**"
+      - "AustralianElectricityMarkets/data/**"
       - "**/*.toml"
       - "codecov.yml"
       - ".github/workflows/Test*.yml"
@@ -50,15 +50,15 @@ jobs:
         uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
         with:
-          project: .
+          project: AustralianElectricityMarkets
       - uses: julia-actions/julia-runtest@v1
         with:
-          project: .
+          project: AustralianElectricityMarkets
           coverage: ${{ matrix.version == '1.13' }}
       - uses: julia-actions/julia-processcoverage@v1
         if: matrix.version == '1.13'
         with:
-          directories: ./src
+          directories: AustralianElectricityMarkets/src
       - uses: codecov/codecov-action@v5
         if: matrix.version == '1.13'
         with:

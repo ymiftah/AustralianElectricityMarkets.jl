@@ -11,7 +11,7 @@ coverage:
 flags:
   AustralianElectricityMarkets:
     paths:
-      - src/
+      - AustralianElectricityMarkets/src/
     carryforward: true
   AustralianElectricityMarketsCache:
     paths:

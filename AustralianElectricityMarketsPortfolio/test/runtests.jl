@@ -5,7 +5,7 @@ using PowerSystemsInvestmentsPortfolios
 using Test
 
 include("isp_source_fixture.jl")
-include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "isp2026_fixture.jl"))
+include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "fixtures", "isp2026_fixture.jl"))
 
 # Test groups, in run order: name => (testset title, files). Pass group names as test arguments
 # to run only those, e.g. `Pkg.test(; test_args = ["isp_portfolio_source"])`.

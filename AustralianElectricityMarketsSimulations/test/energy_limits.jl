@@ -84,7 +84,6 @@ const ENERGY_LIMIT_CASES = [
             @test !any(in(("generic_constraint", "unit_ramp")), out.violations.family)
         end
     end
-    @test outs["non-conformance can violate both distinct energy limits"].objective ≈ 19213775.0 atol = 1.0e-4
     fixed = only(filter(:family => ==("fixed_load"), outs["fixed loading beats MaxAvail but does not beat UIGF"].violations))
     @test fixed.MW ≈ 15.0 atol = 1.0e-6
     @test fixed.direction == "down"

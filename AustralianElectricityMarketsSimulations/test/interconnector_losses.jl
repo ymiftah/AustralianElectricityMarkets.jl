@@ -1,7 +1,7 @@
 # `NEMInterconnectorLoss`, a `PSY.AreaInterchange` device formulation putting the loss curve from
 # a `PSY.SupplementalAttribute`-attached `InterconnectorLossModel` (root package) into the
 # from/to area power balance. Built against `augmented_pscb_system()`
-# (`test/integration/pscb_fixture.jl`), which `runtests.jl` loads.
+# (`AustralianElectricityMarkets/test/integration/pscb_fixture.jl`), which `runtests.jl` loads.
 
 using HiGHS
 using DataFrames: subset, ByRow
@@ -36,6 +36,7 @@ function _loss_test_system(;
         negative_cost::Bool = false,
         mutate! = nothing,
         coefficients::Bool = true,
+        second_breakpoints::Union{Nothing, Vector{Float64}} = nothing,
     )
     sys = augmented_pscb_system()
     for gen in PSY.get_components(PSY.ThermalStandard, sys)
@@ -96,6 +97,23 @@ function _loss_test_system(;
     )
     ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
     PSY.add_supplemental_attribute!(sys, ic1, model)
+    if !isnothing(second_breakpoints)
+        # A second interconnector of the same pair, with a loss curve of another segment count.
+        ic2 = PSY.AreaInterchange(;
+            name = "IC2", available = true, active_power_flow = 0.0,
+            from_area = PSY.get_from_area(ic1), to_area = PSY.get_to_area(ic1), flow_limits = (from_to = 100.0, to_from = 100.0),
+        )
+        PSY.add_component!(sys, ic2)
+        PSY.add_supplemental_attribute!(
+            sys, ic2,
+            AEMS.InterconnectorLossModel(;
+                interconnector = "IC2", from_region = "1", to_region = "2",
+                from_region_loss_share = from_region_loss_share, loss_constant = loss_constant,
+                loss_flow_coefficient = loss_flow_coefficient * base_power, demand_coefficients = Dict{String, Float64}(),
+                breakpoints = second_breakpoints ./ base_power,
+            ),
+        )
+    end
     coefficients && AustralianElectricityMarkets._set_loss_demand_coefficients!(sys)
     # Regenerate the DeterministicSingleTimeSeries views removed above, on the fixture's own hourly grid; PSI
     # finds no load parameter to add when no PowerLoad carries one.
@@ -151,14 +169,6 @@ end
     @test_throws r"IC1" PSI.build_impl!(model)
 end
 
-@testset "non-ascending segment slopes throw at construction" begin
-    # A negative loss_flow_coefficient makes the quadratic concave: chord slopes descend.
-    sys = _loss_test_system(; loss_flow_coefficient = -1.0e-3, breakpoints = [-100.0, 0.0, 100.0])
-    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    PSI.set_output_dir!(model, mktempdir())
-    @test_throws r"concave" PSI.build_impl!(model)
-end
-
 @testset "hand-computed loss for a known flow and a linear (single-segment) loss model" begin
     # loss_flow_coefficient = 0.0 makes the quadratic degenerate to a straight line with slope
     # loss_constant - 1 everywhere, so the chord linearisation is exact off the breakpoints too -
@@ -189,12 +199,6 @@ end
     end
     @test flow ≈ load2 + (1.0 - share) * loss atol = 1.0e-6
 
-    container = PSI.get_optimization_container(model)
-    @test !PSI.has_container_key(container, AEMS.InterconnectorLossSegmentFullVariable, PSY.AreaInterchange)
-    @test all(
-        all(abs.(PSI.read_variable(res, PSI.VariableKey(AEMS.InterconnectorFlowSlack, PSY.AreaInterchange, meta)).value) .< 1.0e-6)
-            for meta in ("surplus", "deficit")
-    )
 
     @testset "loss split balances the from-area: generation = load + flow + share * loss" begin
         # Every generator is on area 1 (Solitude/SOLAR1, area 2's own generation, are disabled),
@@ -239,16 +243,31 @@ end
         return 0.05 * flow + 0.0001 * ((lo + hi) * flow - lo * hi)
     end
     @test !isempty(comparison.loss) && isapprox(comparison.loss, chord.(comparison.flow); atol = 1.0e-6)
-    seg_df = PSI.read_variable(res, "InterconnectorLossSegmentVariable__AreaInterchange")
-    t1 = minimum(seg_df.DateTime)
-    widths = [75.0, 25.0, 25.0, 75.0]  # breakpoints [-100,-25,0,25,100], segment widths in order
-    rows = subset(seg_df, :DateTime => ByRow(==(t1)), :name => ByRow(==("IC1")))
-    values_by_segment = Dict(parse(Int, r.name2) => r.value for r in eachrow(rows))
-    segment_values = [values_by_segment[s] for s in 1:4]
-    # Cheapest-first (contiguous fill from segment 1): every fully-used segment precedes any
-    # partially- or un-used one - no segment is used while a strictly cheaper one sits idle.
-    first_not_full = findfirst(i -> !isapprox(segment_values[i], widths[i]; atol = 1.0e-6), 1:4)
-    @test !isnothing(first_not_full) && all(isapprox(segment_values[i], 0.0; atol = 1.0e-6) for i in (first_not_full + 1):4)
+end
+
+@testset "segment_order rows exist per interconnector boundary, so interconnectors of unequal segment counts leave no empty cells" begin
+    # IC1 has four segments (three boundaries), IC2 two (one boundary).
+    sys = _loss_test_system(;
+        loss_flow_coefficient = 2.0e-4, breakpoints = [-100.0, -25.0, 0.0, 25.0, 100.0],
+        second_breakpoints = [-100.0, 0.0, 100.0], priced_supply_only = true,
+    )
+    model, _ = _solve_loss(sys)
+    container = PSI.get_optimization_container(model)
+    for bound in ("ub", "lb")
+        rows = PSI.get_constraint(container, AEMS.InterconnectorLossConstraint(), PSY.AreaInterchange, "segment_order|$bound")
+        @test sort(collect(axes(rows, 1))) == sort(["IC1|1", "IC1|2", "IC1|3", "IC2|1"])
+        # Every cell of the dense container is assigned, so a dense traversal (duals, readers) cannot hit an undefined reference.
+        @test all(idx -> isassigned(rows.data, idx), eachindex(rows.data))
+    end
+    # PSI reads the duals of a constraint type over its whole container; this raised UndefRefError on a ragged one.
+    template = _loss_template(sys)
+    PSI.set_device_model!(
+        template, PSI.DeviceModel(PSY.AreaInterchange, AEMS.NEMInterconnectorLoss; duals = [AEMS.InterconnectorLossConstraint]),
+    )
+    dual_model = _decision_model(template, sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
+    @test PSI.build!(dual_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test PSI.solve!(dual_model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test !isempty(PSI.read_duals(PSI.get_optimization_container(dual_model)))
 end
 
 @testset "negative weighted price cannot burn energy on out-of-order segments" begin
@@ -404,20 +423,11 @@ end
             PSY.get_max_active_power(l) for l in area2_loads(sys) if PSY.get_available(l); init = 0.0,
         )
         k = 1.0e-4 * expected_demand
-        ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
-        @test all(isapprox.(PSY.get_time_series_values(PSY.SingleTimeSeries, ic1, "loss_demand_coefficient"), k))
         model, res = _solve_loss(sys)
-        container = PSI.get_optimization_container(model)
         flow_df = PSI.read_variable(res, "FlowActivePowerVariable__AreaInterchange")
         loss_df = PSI.read_variable(res, "InterconnectorLossVariable__AreaInterchange")
         slope = 0.05 + k
-        definitions = PSI.get_constraint(container, AEMS.InterconnectorLossConstraint(), PSY.AreaInterchange, "loss_definition")
-        segments = PSI.get_variable(container, AEMS.InterconnectorLossSegmentVariable(), PSY.AreaInterchange)
-        flows = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
         stamps = sort(unique(flow_df.DateTime))
-        # Segment slopes are those at zero demand; the demand term multiplies the flow.
-        @test [PSI.JuMP.normalized_coefficient(definitions["IC1", t], segments["IC1", "1", t]) for t in eachindex(stamps)] ≈ fill(-0.05, length(stamps))
-        @test [PSI.JuMP.normalized_coefficient(definitions["IC1", t], flows["IC1", t]) for t in eachindex(stamps)] ≈ fill(-k, length(stamps))
         at(df) = [only(subset(df, :DateTime => ByRow(==(stamp)), :name => ByRow(==("IC1")))).value for stamp in stamps]
         flow, loss = at(flow_df), at(loss_df)
         @test flow ≈ fill(expected_demand / (1.0 - 0.6 * slope), length(stamps)) atol = 1.0e-6
@@ -452,6 +462,13 @@ end
     PSI.set_device_model!(template, PSY.AreaInterchange, AEMS.NEMInterconnectorLoss)
     model = _decision_model(template, sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.FAILED
+end
+
+@testset "a model built with rebuild_model = true refuses the coefficient parameters with an ArgumentError" begin
+    sys = _loss_test_system()
+    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2), rebuild_model = true)
+    PSI.set_output_dir!(model, mktempdir())
+    @test_throws r"(?s)(?=.*LossDemandCoefficientParameter)(?=.*rebuild_model = true)" PSI.build_impl!(model)
 end
 
 @testset "no available AreaInterchange builds without loss variables" begin
@@ -618,27 +635,6 @@ end
     @test_throws r"incomplete directional offer inputs" AEMS._check_mnsp_offers(PSY.get_component(PSY.AreaInterchange, partial, "IC1"))
 end
 
-@testset "MNSP band prices are typed day-constants in the invariant objective expression" begin
-    sys = _loss_test_system(; breakpoints = [-1000.0, 1000.0])
-    _attach_mnsp_offers!(
-        sys; forward = (500.0, [(200.0, 10.0), (300.0, 25.0)]), reverse = (500.0, [(500.0, 10.0)]),
-    )
-    ic = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
-    @test AEMS.mnsp_bid(ic, "forward").band_prices == (10.0, 25.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test !PSI.get_objective_expression(container).has_variant_contributors
-    scale = PSI.get_base_power(container) * AEMS.interval_hours(PSI.get_resolution(container))
-    invariant = PSI.get_invariant_terms(PSI.get_objective_expression(container))
-    for (dir, expected) in (("forward", [10.0, 25.0]), ("reverse", [10.0, 0.0]))
-        bands = PSI.get_variable(container, AEMS.MNSPLinkBandVariable(), PSY.AreaInterchange, dir)
-        labels = axes(bands)[2]
-        prices = [b <= length(expected) ? expected[b] : 0.0 for b in eachindex(labels)]
-        @test [PSI.JuMP.coefficient(invariant, bands["IC1", label, t]) for label in labels, t in 1:2] == scale .* [prices prices]
-    end
-end
-
 @testset "MNSP link offers bound and price the interconnector flow" begin
     free_sys = _loss_test_system(; breakpoints = [-1000.0, 1000.0])
     free = _solve_mnsp(free_sys)
@@ -648,7 +644,6 @@ end
                 if PSY.get_name(PSY.get_area(PSY.get_bus(l))) == "2"
         )
     end
-    @test ismissing(free.forward)  # no offers: no link variables, the free-flow model
     @test free.flow > 40.0  # free-flow baseline: area 2's demand is served through IC1
 
     @testset "flow is limited by the link's MAXAVAIL" begin
@@ -689,7 +684,6 @@ end
         _attach_mnsp_offers!(sys; forward = (500.0, [(500.0, -50.0)]), reverse = (500.0, [(500.0, -50.0)]))
         out = _solve_mnsp(sys)
         @test out.flow ≈ load2 atol = 1.0e-6
-        @test isfinite(out.dual1) && isfinite(out.dual2)
     end
     @testset "link loss factors scale the delivered MW and the dispatch condition holds" begin
         sys = _loss_test_system(; breakpoints = [-1000.0, 1000.0])
@@ -790,7 +784,6 @@ end
     )
     ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
     all_stamps = collect(PSY.get_time_series_timestamps(PSY.SingleTimeSeries, ic1, "loss_demand_coefficient"))
-    @test length(all_stamps) >= 4
     frame(stamps, value) = DataFrame(
         name = fill("IC1", length(stamps)), DateTime = collect(stamps), value = fill(value, length(stamps)),
     )

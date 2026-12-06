@@ -39,7 +39,7 @@ import PowerSimulations as PSI
 import PowerSystems as PSY
 
 # Reached through PSI/PSY rather than declared as direct dependencies, so they cannot version-skew
-# from the pinned PowerSimulations.
+# from PowerSimulations.
 const IS = PSY.IS
 const PM = PSI.PM
 
@@ -77,8 +77,10 @@ include("checks/template.jl")
 include("templates/template_nemde.jl")
 include("problems/optimizer.jl")
 include("problems/nem_dispatch.jl")
+include("problems/solve.jl")
 include("formulations/closed_loop.jl")
 include("formulations/fast_start.jl")
+include("build_scratch.jl")
 include("problems/dispatch_sequence.jl")
 include("results/read_results.jl")
 include("results/solved.jl")
@@ -96,7 +98,7 @@ export nem_dispatch_sequence, FAST_START_COMMITMENT_NAME, FastStartModeTimeSerie
 export EnergyOfferBandVariable, EnergyBandWidthParameter
 export EnergyLimitTimeSeriesParameter
 export FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter
-export NEMUnitSlack, NEMUnitConstraint, AreaBalanceSlack
+export NEMUnitSlack, NEMUnitConstraint, OfferBandWidthConstraint, AreaBalanceSlack
 export NEMConstraintLHS, NEMConstraintLimit,
     NEMConstraintRHSParameter, LinearFactorLimit, FCASMarket
 export GenericConstraintSlackUp, GenericConstraintSlackDown,
@@ -106,7 +108,7 @@ export FCASCapacityVariable, FCASSideCapacityVariable, FCASUnitRegulationTarget,
     FCASOfferBandVariable, FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter,
     FCASLowerSlopeParameter, FCASRampingLimitParameter,
     InterconnectorFlowSlack
-export check_fcas_services, check_dispatch_envelope
+export check_fcas_services, check_fcas_requirement_factors, check_dispatch_envelope
 export read_solved_interval, read_solved_prices, read_solved_fcas_prices, read_constraint_violations
 export compare_intervals, comparison_summary, read_interconnector_loss_gaps
 export AbstractNEMDispatch, NEMDispatch,
