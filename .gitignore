@@ -17,9 +17,9 @@ docs/src/examples/*.svg
 !docs/src/examples/gather_data.md
 
 # Rendered benchmark report (Quarto output); the .qmd source is tracked.
-benchmarking/report/*.html
-benchmarking/report/*_files/
-benchmarking/report/.quarto/
+benchmarks/report/*.html
+benchmarks/report/*_files/
+benchmarks/report/.quarto/
 env
 node_modules
 __pycache__/
@@ -33,6 +33,7 @@ debug/
 .vscode/
 docs/superpowers/
 docs/validation/
+benchmarks/results/
 scripts/results/
 
 # Working dev folders

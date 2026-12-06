@@ -92,8 +92,11 @@ against 0.1.3.
     `read_constraint_violations`, `read_interconnector_loss_gaps`, and `compare_intervals` /
     `comparison_summary` against the published outcome, with the share of values within tolerance
     and the gap to the published `RRP`.
-- `scripts/batch_run.jl` runs trading days or sampled intervals on the run API, and
-  `scripts/nempy_benchmark.jl` reproduces nempy's 1000-interval price benchmark.
+- The `benchmarks/` workspace subproject (`--project=benchmarks`) holds the NEMDE validation and
+  benchmarking tooling: `benchmarks/batch_run.jl` runs trading days or sampled intervals on the run
+  API, `benchmarks/simulation_statistics.jl` summarises saved runs, `benchmarks/nempy_benchmark.jl`
+  reproduces nempy's 1000-interval price benchmark, and `benchmarks/report/` renders the Quarto
+  benchmark reports.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
