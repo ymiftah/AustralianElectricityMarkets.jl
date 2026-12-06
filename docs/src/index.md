@@ -13,9 +13,8 @@ CurrentModule = AustralianElectricityMarkets
 </div>
 ```
 
-Julia packages for fetching AEMO NEMWEB (MMSDM) market data, constructing
-`PowerSystems.jl` `System`s of the Australian National Electricity Market (NEM), and solving
-NEMDE dispatch replicas with `PowerSimulations.jl`.
+Julia integration of the Australian National Electricty Market into the [`Sienna Platform`](https://github.com/Sienna-Platform) ecosystem. Build a `System`s of the Australian National Electricity Market (NEM), and replicate the NEMDE dispatch
+with `PowerSimulations.jl`.
 
 ## Packages
 
