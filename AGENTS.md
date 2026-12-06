@@ -169,8 +169,9 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 - PSY component types that get serialized must live in the **top-level** `AustralianElectricityMarkets`
   module: `IS.get_module` only resolves top-level package names, so submodule-nested types break
   `System` JSON round-trips.
-- Simulations runs on the **registered PowerSimulations 0.38** release, with no fork. What stock PSI
-  lacks lives in `psi_compat.jl` and `problems/solve.jl`; re-check both on a PSI upgrade. Its
+- Simulations runs on the **registered PowerSimulations 0.38.5** release, with no fork, and its compat is
+  held at `=0.38.5`. What stock PSI lacks lives in `psi_compat.jl` and `problems/solve.jl`: on a PSI
+  upgrade, re-check both, then move the compat and the version test in `test/psi_compat.jl` together. Its
   `OrderedCollections = "1"` compat is only there because PSI 0.38.5 fails to build a model under
   OrderedCollections 2. `[sources]` in
   `AustralianElectricityMarkets/Project.toml` pins unreleased upstream commits of InfrastructureSystems and HDF5.

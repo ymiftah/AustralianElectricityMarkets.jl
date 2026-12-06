@@ -28,12 +28,44 @@ function _write_model_json(jump_model::JuMP.Model, save_path::String)
     return
 end
 
+# Integrality, bounds and fixed value of each integer variable of `jump_model`, as `_restore_integers!` needs them.
+function _integer_variables(jump_model::JuMP.Model)
+    MOI = JuMP.MOI
+    return [
+        (;
+            variable, binary = S === MOI.ZeroOne,
+            lower = JuMP.has_lower_bound(variable) ? JuMP.lower_bound(variable) : nothing,
+            upper = JuMP.has_upper_bound(variable) ? JuMP.upper_bound(variable) : nothing,
+            fixed = JuMP.is_fixed(variable) ? JuMP.fix_value(variable) : nothing,
+        )
+            for S in (MOI.ZeroOne, MOI.Integer)
+            for variable in (JuMP.constraint_object(c).func for c in JuMP.all_constraints(jump_model, JuMP.VariableRef, S))
+    ]
+end
+
+# Puts back the integrality, bounds and fixed value of each variable of `integers` that is no longer integer.
+# Returns whether any variable was restored.
+function _restore_integers!(integers)
+    restored = false
+    for (; variable, binary, lower, upper, fixed) in integers
+        (binary ? JuMP.is_binary(variable) : JuMP.is_integer(variable)) && continue
+        JuMP.is_fixed(variable) && JuMP.unfix(variable)
+        isnothing(lower) || JuMP.set_lower_bound(variable, lower)
+        isnothing(upper) || JuMP.set_upper_bound(variable, upper)
+        binary ? JuMP.set_binary(variable) : JuMP.set_integer(variable)
+        isnothing(fixed) || JuMP.fix(variable, fixed)
+        restored = true
+    end
+    return restored
+end
+
 """
     PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
 
 Solves `model` for its current step, as `PowerSimulations` does for any operation model, with two
 differences. A model exported or dumped as JSON has its rows with an infinite bound written one-sided
-or left out. A solve whose pricing run leaves the integer variables relaxed is a failed solve.
+or left out. A solve whose pricing run fails is a failed solve, and its integer variables are made integer
+again, so a later solve of the model is not a solve of the relaxed one.
 
 # Arguments
 - `model`: the built NEM dispatch `PSI.DecisionModel`.
@@ -55,19 +87,16 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
         export_dir = joinpath(output_dir, "optimization_model_exports")
         mkpath(export_dir)
         path = joinpath(export_dir, "exported_$(name)_$(replace("$stamp", ":" => "_"))")
-        if format == PSI.OptimizationModelExportFormat.LP
-            PSI.serialize_optimization_model(model, path * ".lp", format)
-        else
-            _write_model_json(jump_model, path * ".json")
-        end
+        extension = format == PSI.OptimizationModelExportFormat.LP ? ".lp" : ".json"
+        PSI.serialize_optimization_model(model, path * extension, format)
     end
 
-    integer = PSI.is_milp(container)
+    integers = _integer_variables(jump_model)
     status = PSI.solve_impl!(container, PSI.get_system(model))
     # PSI's pricing run of an integer model returns early when its linear program fails, with the integer
     # variables still relaxed and fixed, and reports the solve as successful.
-    if status == PSI.RunStatus.SUCCESSFULLY_FINALIZED && integer && !PSI.is_milp(container)
-        @error "The pricing run of $name failed at $stamp and left the integer variables relaxed"
+    if _restore_integers!(integers) && status == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+        @error "The pricing run of $name failed at $stamp, the step has no prices"
         status = PSI.RunStatus.FAILED
     end
     PSI.set_run_status!(model, status)
@@ -83,21 +112,36 @@ end
 
 
 """
-    PSI.serialize_optimization_model(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}[, save_path])
+    PSI.serialize_optimization_model(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}[, save_path[, format]])
 
-Writes the optimisation model of `model` as MathOptFormat JSON to `save_path`, by default
-`jump_model.json` in the model's output directory. A row with one infinite bound is written
-one-sided and a free row is left out.
+Writes the optimisation model of `model` to `save_path`, by default `jump_model.json` in the model's
+output directory. In MathOptFormat JSON, the default, a row with one infinite bound is written
+one-sided and a free row is left out. Any other `format` is written as `PowerSimulations` writes it.
 
 # Arguments
 - `model`: the built NEM dispatch `PSI.DecisionModel`.
-- `save_path`: path of the JSON file.
+- `save_path`: path of the file.
+- `format`: a `PSI.OptimizationModelExportFormat`.
 
 # Returns
 `nothing`.
 """
 function PSI.serialize_optimization_model(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, save_path::String)
     _write_model_json(PSI.get_jump_model(PSI.get_optimization_container(model)), save_path)
+    return
+end
+
+function PSI.serialize_optimization_model(
+        model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, save_path::String, format::PSI.OptimizationModelExportFormat,
+    )
+    if format == PSI.OptimizationModelExportFormat.MOF
+        PSI.serialize_optimization_model(model, save_path)
+    else
+        invoke(
+            PSI.serialize_optimization_model, Tuple{PSI.OperationModel, String, PSI.OptimizationModelExportFormat},
+            model, save_path, format,
+        )
+    end
     return
 end
 

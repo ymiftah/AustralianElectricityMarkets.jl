@@ -9,7 +9,7 @@ consequence of [0072](0072-separately-registered-packages.md).
 ## What
 
 - `AustralianElectricityMarketsSimulations` no longer pins the `ymiftah/PowerSimulations.jl` fork. It resolves the
-  registered PowerSimulations 0.38 release (0.38.5 at the time of writing).
+  registered PowerSimulations 0.38.5, with compat `=0.38.5`.
 - The root `[sources]` entry of InfrastructureSystems points at the upstream repository (`787856a`, version 3.6.4,
   which contains the forecast-cache sizing change merged upstream as InfrastructureSystems #672), not at the fork.
 - The 15 fork commits of the old pin (`6224cea`) are handled as follows.
@@ -21,7 +21,7 @@ consequence of [0072](0072-separately-registered-packages.md).
 | Infinite row bounds in the numerical check (`5904194`) | NEM problem types default `check_numerical_bounds = false` and refuse `true`. |
 | Infinite `Interval` bounds in model export (`a2c6abe`) | `problems/solve.jl`: `solve_impl!` and `serialize_optimization_model` methods for NEM problem types write JSON through `_write_model_json`. |
 | Clear primal starts for the dual LP (`e1a8f75`) | NEM problem types default `warm_start = false`, so no starts are ever set. |
-| Restore integers when the dual LP fails (`86c6099`) | `solve_impl!` for NEM problem types fails the solve when the model was integer before the solve and is not after it. |
+| Restore integers when the dual LP fails (`86c6099`) | `solve_impl!` for NEM problem types records the integer variables before the solve, restores any that are no longer integer after it, and then fails the solve. |
 | Objective resync after all-zero steps (`6224cea`) | Dropped. AEMSim adds invariant objective terms only. |
 | Escape `/` in store dataset names (`1c1ab74`) | Dropped. Constraint names are container axes, not key metas; a test runs a `/`-named constraint through the HDF5 store. |
 | `is_milp` memo (`e8e2f7e`), incremental output cache size (`87804b2`), `has_time_series` skip (`4bb2878`), metadata cache (`c16ab7e`, `0ab1d0b`) | Dropped. Performance only. |
@@ -43,9 +43,18 @@ consequence of [0072](0072-separately-registered-packages.md).
   PSI's check crashes on an infinite row bound, and its JSON writer refuses one. AEMSim cannot change either for a
   problem type it does not own. Removing the infinite bounds from the rows themselves (generic-constraint invocation
   rows, fast-start ramp rows) would lift this and is not done here: it changes the optimisation model.
-- **Dual LP failure.** With the fork, a failed dual LP restored the integer variables. Now the solve fails, and after
-  a failure allowed by `allow_fails` the model stays relaxed. Starts are off by default, which removes the known cause
-  (see the known issue in 0109). A caller who passes `warm_start = true` brings that cause back.
+- **Dual LP failure.** With the fork, a failed dual LP restored the integer variables and the solve succeeded. Now
+  AEMSim restores them and the solve fails, so a step without prices is never reported as solved and a later step
+  allowed by `allow_fails` solves the integer model. Leaving the model relaxed was rejected: the next step solved a
+  linear program with the binaries fixed at the previous interval's values and reported success. Starts are off by
+  default, which removes the known cause (see the known issue in 0109). A caller who passes `warm_start = true`
+  brings that cause back.
+- **Compat.** AEMSim uses about 160 non-exported PowerSimulations names and a copy of its parameter adder, so a
+  patch release can break it without a load error. Compat is `=0.38.5`, and a test asserts that version. An upgrade
+  is: re-check `psi_compat.jl` and `problems/solve.jl` against the new source, then move both.
+- **Review.** Aqua finds no type piracy and no method ambiguity involves AEMSim: every method added to a
+  PowerSimulations function is constrained by an AEMSim type, some only through a type parameter of
+  `DecisionModel`, `ServiceModel`, `ParameterKey` or `InitialCondition`.
 - **Performance.** The dropped performance commits were measured on the fork at 74% of result-writing time in a
   288-step replay (output cache size) and 42 ms against 20 ms per step of parameter updates (in-memory time series).
   A profiled 24-step run of 2026-06-04 on stock PSI 0.38.5 (about 2.4 s per step) spends 84% of the run in the

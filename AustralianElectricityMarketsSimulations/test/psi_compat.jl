@@ -245,4 +245,82 @@ end
     for path in (exported, joinpath(output_dir, "jump_model.json"))
         @test occursin("LessThan", read(path, String))
     end
+    # The method with a format writes the same JSON, and leaves the other formats to PowerSimulations.
+    json = joinpath(output_dir, "by_format.json")
+    PSI.serialize_optimization_model(model, json, PSI.OptimizationModelExportFormat.MOF)
+    @test read(json, String) == read(joinpath(output_dir, "jump_model.json"), String)
+    lp = joinpath(output_dir, "by_format.lp")
+    PSI.serialize_optimization_model(model, lp, PSI.OptimizationModelExportFormat.LP)
+    PSI.wait_for_serialization!(model)
+    @test startswith(lowercase(read(lp, String)), "minimize")
+end
+
+@testset "the internals copied from PowerSimulations are those of the version they were checked against" begin
+    # `psi_compat.jl` and `problems/solve.jl` copy and call private PowerSimulations code. Re-check both, then move this.
+    @test pkgversion(PSI) == v"0.38.5"
+end
+
+@testset "integer variables relaxed and fixed by a failed pricing run are restored" begin
+    jump_model = PSI.JuMP.Model()
+    PSI.JuMP.@variable(jump_model, plain, Bin)
+    PSI.JuMP.@variable(jump_model, 0 <= bounded <= 1, Bin)
+    PSI.JuMP.@variable(jump_model, 2 <= count <= 7, Int)
+    PSI.JuMP.@variable(jump_model, pinned, Bin)
+    PSI.JuMP.fix(pinned, 1.0)
+    PSI.JuMP.@variable(jump_model, 0 <= continuous <= 5)
+    integers = AEMS._integer_variables(jump_model)
+    @test Set(i.variable for i in integers) == Set([plain, bounded, count, pinned])
+    @test !AEMS._restore_integers!(integers)
+
+    # What PowerSimulations leaves behind when the linear program of its pricing run fails.
+    PSI.JuMP.unset_binary.([plain, bounded, pinned])
+    PSI.JuMP.unset_integer(count)
+    PSI.JuMP.fix.([plain, bounded, count, pinned], [1.0, 0.0, 3.0, 1.0]; force = true)
+    @test AEMS._restore_integers!(integers)
+    @test all(PSI.JuMP.is_binary, [plain, bounded, pinned]) && PSI.JuMP.is_integer(count)
+    @test !PSI.JuMP.is_fixed(plain) && !PSI.JuMP.has_lower_bound(plain) && !PSI.JuMP.has_upper_bound(plain)
+    @test !PSI.JuMP.is_fixed(bounded) && PSI.JuMP.lower_bound(bounded) == 0 && PSI.JuMP.upper_bound(bounded) == 1
+    @test !PSI.JuMP.is_fixed(count) && PSI.JuMP.lower_bound(count) == 2 && PSI.JuMP.upper_bound(count) == 7
+    @test PSI.JuMP.is_fixed(pinned) && PSI.JuMP.fix_value(pinned) == 1.0
+    @test PSI.JuMP.lower_bound(continuous) == 0 && PSI.JuMP.upper_bound(continuous) == 5
+    @test !AEMS._restore_integers!(integers)
+end
+
+@testset "a failed pricing run fails the solve and leaves the model integer" begin
+    # PowerSimulations builds a new optimizer for the linear program of each pricing run: the first optimizer
+    # solves the integer model, the later ones stop before any iteration.
+    built = Ref(0)
+    optimizer = PSI.MOI.OptimizerWithAttributes() do
+        built[] += 1
+        solver = HiGHS.Optimizer()
+        PSI.JuMP.MOI.set(solver, PSI.JuMP.MOI.Silent(), true)
+        if built[] > 1
+            for (option, value) in ("presolve" => "off", "solver" => "simplex", "simplex_iteration_limit" => 0)
+                PSI.JuMP.MOI.set(solver, PSI.JuMP.MOI.RawOptimizerAttribute(option), value)
+            end
+        end
+        return solver
+    end
+    sys = loss_sentinel_system()
+    model = PSI.DecisionModel(
+        AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer, initial_time = TOY_START, allow_fails = true,
+    )
+    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    container = PSI.get_optimization_container(model)
+    jump_model = PSI.get_jump_model(container)
+    n_binary = PSI.JuMP.num_constraints(jump_model, PSI.JuMP.VariableRef, PSI.JuMP.MOI.ZeroOne)
+    @test PSI.is_milp(container) && n_binary > 0
+    PSI.solve!(model)
+    @test built[] == 2
+    @test PSI.get_run_status(model) == PSI.RunStatus.FAILED
+    @test PSI.is_milp(container)
+    @test PSI.JuMP.num_constraints(jump_model, PSI.JuMP.VariableRef, PSI.JuMP.MOI.ZeroOne) == n_binary
+    @test !any(PSI.JuMP.is_fixed, PSI.JuMP.constraint_object(c).func for c in PSI.JuMP.all_constraints(jump_model, PSI.JuMP.VariableRef, PSI.JuMP.MOI.ZeroOne))
+
+    # Without `allow_fails` the same failure is an error of the solve, not a success on the relaxed model.
+    built[] = 0
+    strict = PSI.DecisionModel(AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer, initial_time = TOY_START)
+    @test PSI.build!(strict; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test PSI.solve!(strict) == PSI.RunStatus.FAILED
+    @test PSI.is_milp(PSI.get_optimization_container(strict))
 end
