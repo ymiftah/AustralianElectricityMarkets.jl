@@ -92,8 +92,11 @@ against 0.1.3.
     `read_constraint_violations`, `read_interconnector_loss_gaps`, and `compare_intervals` /
     `comparison_summary` against the published outcome, with the share of values within tolerance
     and the gap to the published `RRP`.
-- `scripts/batch_run.jl` runs trading days or sampled intervals on the run API, and
-  `scripts/nempy_benchmark.jl` reproduces nempy's 1000-interval price benchmark.
+- The `benchmarks/` workspace subproject (`--project=benchmarks`) holds the NEMDE validation and
+  benchmarking tooling: `benchmarks/batch_run.jl` runs trading days or sampled intervals on the run
+  API, `benchmarks/simulation_statistics.jl` summarises saved runs, `benchmarks/nempy_benchmark.jl`
+  reproduces nempy's 1000-interval price benchmark, and `benchmarks/report/` renders the Quarto
+  benchmark reports.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
@@ -127,8 +130,22 @@ against 0.1.3.
   setting; PSI's own balance slacks are no longer left off by an earlier build.
 - The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
   parameter attributes use its accessors where it has them.
+- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38.5 release
+  instead of a fork, with its compat held at that version, and InfrastructureSystems is taken from
+  its upstream repository.
+- A NEM dispatch `DecisionModel` defaults `warm_start` to `false` and does not run PowerSimulations'
+  numerical-bounds check; `check_numerical_bounds = true` throws an `ArgumentError`. A solve whose
+  pricing run fails is a failed solve, and its integer variables are made integer again.
+- `PSI.serialize_optimization_model(model, path, format)` of a NEM dispatch model writes JSON with
+  its infinite row bounds one-sided or left out.
+- A stock PowerSimulations problem type that carries NEM formulations must be built with
+  `check_numerical_bounds = false` and solved with `export_optimization_problem = false`.
 - Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
   split into smaller steps. NEMDE system output is unchanged.
+- `AustralianElectricityMarketsSimulations` is dual-licensed under GNU `AGPL-3.0-or-later`
+  (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
+  `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
+  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
 
 ### Fixed
 
@@ -153,6 +170,9 @@ against 0.1.3.
   each NEMDE template preset.
 - Literate pages are pre-rendered into `docs/frozen/`, so the docs build runs no Literate code.
 - Exported names are documented and checked in the docs build.
+- Added AEMO data attribution and BSD-3-Clause software vs. bundled data license-scope notices in
+  `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
+  removed unused `docs/data/` Git LFS snapshots.
 
 ## [0.1.3] - 2026-03-09
 

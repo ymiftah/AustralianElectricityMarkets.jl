@@ -24,7 +24,7 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 [sources]
 AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
 HDF5 = {url = "https://github.com/JuliaIO/HDF5.jl.git", rev = "4c4592a397a4e4f6045a56003ca4d038c8eb3a78"}
-InfrastructureSystems = {url = "https://github.com/ymiftah/InfrastructureSystems.jl.git", rev = "296ad42fd355e3dc3c211eb12c783809531a9851"}
+InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git", rev = "787856aff5c3af5350e175a35530deb0b11f3785"}
 
 [compat]
 AustralianElectricityMarketsCache = "0.1"

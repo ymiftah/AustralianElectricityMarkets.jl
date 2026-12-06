@@ -145,7 +145,7 @@ read_constraint_violations(results, sys)
 #
 # - Run a whole trading day with `trading_day_steps(day)`, split by `dispatch_chunks` into
 #   ranges one `PSI.Simulation` can hold.
-# - The batch runner in `scripts/batch_run.jl` runs whole days, selected intervals or a
+# - The batch runner in `benchmarks/batch_run.jl` runs whole days, selected intervals or a
 #   random sample and writes the comparisons as CSV files; see
 #   [Batch runs and benchmark](@ref run-batch).
 

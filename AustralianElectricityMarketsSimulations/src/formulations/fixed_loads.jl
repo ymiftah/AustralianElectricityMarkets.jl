@@ -23,8 +23,8 @@ fixed-loading surplus and deficit slacks for the devices in `devices` with a fix
 function _add_fixed_load_arguments!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T, D}) where {T, D}
     fixed = _fixed_load_devices(devices)
     isempty(fixed) && return
-    PSI.add_parameters!(container, FixedLoadTimeSeriesParameter, fixed, model; time_series_name = NEM_STATE_INPUT_SERIES.fixed_load)
-    PSI.add_parameters!(
+    _add_time_series_parameters!(container, FixedLoadTimeSeriesParameter, fixed, model; time_series_name = NEM_STATE_INPUT_SERIES.fixed_load)
+    _add_time_series_parameters!(
         container, FixedLoadInvokedTimeSeriesParameter, fixed, model;
         time_series_name = NEM_STATE_INPUT_SERIES.fixed_load_invoked,
     )

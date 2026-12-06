@@ -151,7 +151,7 @@ const _RAMP_RATE_SERIES = (
 function _add_ramp_rate_parameters!(container, devices, model)
     haskey(PSI.get_time_series_names(model), RampRateTimeSeriesParameter) || return
     for (meta, time_series_name) in _RAMP_RATE_SERIES
-        PSI.add_parameters!(container, RampRateTimeSeriesParameter, devices, model; meta, time_series_name)
+        _add_time_series_parameters!(container, RampRateTimeSeriesParameter, devices, model; meta, time_series_name)
     end
     return
 end
@@ -204,12 +204,12 @@ end
 function _add_energy_limit_parameters!(
         container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T}, model::PSI.DeviceModel{T, <:AbstractNEMDispatch},
     ) where {T <: PSY.StaticInjection}
-    haskey(PSI.get_time_series_names(model), EnergyLimitTimeSeriesParameter) && PSI.add_parameters!(
+    haskey(PSI.get_time_series_names(model), EnergyLimitTimeSeriesParameter) && _add_time_series_parameters!(
         container, EnergyLimitTimeSeriesParameter, devices, model;
         meta = "max_avail",
         time_series_name = _availability_series_name(T, EnergyLimitTimeSeriesParameter),
     )
-    any(is_semi_scheduled, devices) && PSI.add_parameters!(
+    any(is_semi_scheduled, devices) && _add_time_series_parameters!(
         container, EnergyLimitTimeSeriesParameter, devices, model;
         meta = "uigf",
         time_series_name = NEM_TELEMETRY_SERIES.uigf,

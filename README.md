@@ -30,8 +30,8 @@ using Pkg
 Pkg.add(["AustralianElectricityMarkets", "AustralianElectricityMarketsData"])
 ```
 
-`AustralianElectricityMarketsSimulations` currently depends on a pinned `PowerSimulations.jl`
-fork and is installed from this repository workspace rather than General.
+`AustralianElectricityMarketsSimulations` is currently installed from this repository workspace
+(against registered `PowerSimulations.jl` 0.38) until it is registered in General.
 
 ## Quick start
 
@@ -60,8 +60,9 @@ see the [documentation](https://ymiftah.github.io/AustralianElectricityMarkets.j
 Each of the four packages lives in its own top-level subdirectory (`AustralianElectricityMarkets/`,
 `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
 `AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
-and each package's nested `test/` workspace. Top-level `scripts/` coordinate batch runs and
-NEMDE validation.
+alongside the `benchmarks/` and `docs/` workspace subprojects and each package's nested
+`test/` workspace. `benchmarks/` coordinates historical batch runs, NEMDE comparisons, and
+benchmark reports; `scripts/` holds repository maintenance utilities (`precompile_hive.jl`).
 
 Under `AustralianElectricityMarkets/src/`, code is separated into domain types (`types/`),
 scalar input kernels (`derivations/`), external-data readers (`readers/`), system
@@ -70,17 +71,35 @@ component accessors (`accessors/`).
 
 ## Continuous integration
 
-Each package has its own GitHub Actions workflow (`Test.yml`, `TestCache.yml`, `TestData.yml`,
-`TestSimulations.yml`) with path filters covering its source dependencies and shared fixtures.
-Workspace dependency, coverage, and CI changes trigger all four suites. Coverage is reported
-per package on Julia 1.13 via Codecov with carryforward enabled.
+Each package has its own GitHub Actions workflow with native `paths` filters:
+`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`, and
+`TestBenchmarks.yml` (`benchmarks/`).
+Matching pull requests and pushes to `main` run that suite on Julia
+1.13 and `pre`. Filters include source consumers: Cache changes run all
+suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
+(whose package-boundary tests exercise Data), and `benchmarks/`. Changes confined to a
+package's tests run that package, except shared fixtures, which trigger the suites that use
+them. Changes under `benchmarks/` trigger `TestBenchmarks.yml`. Coverage is reported per
+package on Julia 1.13 via Codecov with carryforward enabled.
+
+Test workflow customizations must be preserved when updating the Bestie template.
 
 ## Data sources
 
-Market data comes from the [Australian Energy Market Operator (AEMO)](https://aemo.com.au/)
-[NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb)
-archives.
+Market data is sourced from the [Australian Energy Market Operator (AEMO)](https://www.aemo.com.au/):
+
+* **NEMWEB (MMSDM):** Historical market data downloaded on demand by `AustralianElectricityMarketsData` comes from AEMO's public [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
+* **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios). See `AustralianElectricityMarkets/data/isp2025/README.md` for table-level attribution and third-party source notes.
+
+AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`) and used under [AEMO's Copyright Permissions](https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions), subject to [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal-notices). All AEMO data is provided as-is without warranty of accuracy or completeness. This project is an independent open-source effort and is not affiliated with, sponsored by, or endorsed by AEMO.
 
 ## License
 
-BSD-3-Clause. See `LICENSE`.
+The software in this repository is licensed per package:
+
+* `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData` (as well as repository-level scripts and tooling) are licensed under the BSD-3-Clause License (see `LICENSE` and each package's `LICENSE`).
+* `AustralianElectricityMarketsSimulations` is dual-licensed:
+  * **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see `AustralianElectricityMarketsSimulations/LICENSE`).
+  * **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft obligations. Contact Youssef Miftah (`miftahyo@outlook.fr`) for commercial licensing inquiries.
+
+Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO (and any applicable third-party contributors) under their respective terms.

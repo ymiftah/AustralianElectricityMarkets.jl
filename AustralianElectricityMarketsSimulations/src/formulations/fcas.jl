@@ -159,7 +159,7 @@ function _add_fcas_parameter!(
     ts_type = PSI.get_default_time_series_type(container)
     devices = D[d for d in PSI.get_available_components(model, sys) if PSY.has_time_series(d, ts_type, ts_name)]
     isempty(devices) && return
-    PSI.add_parameters!(container, T, devices, model; meta = meta, time_series_name = ts_name)
+    _add_time_series_parameters!(container, T, devices, model; meta = meta, time_series_name = ts_name)
     return
 end
 
