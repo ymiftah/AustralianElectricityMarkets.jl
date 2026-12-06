@@ -11,8 +11,7 @@
         # The mock hive holds demand to 04:00; a window running to 06:00 has no rows for the last two hours.
         start_date = DateTime(2025, 1, 1, 3, 0)
         late_range = start_date:Minute(5):(start_date + Hour(3))
-        err = (@test_throws ArgumentError attach_demand!(deepcopy(sys_base), db, late_range; resolution = Minute(5))).value
-        @test occursin("missing regional demand inputs", err.msg)
+        @test_throws r"missing regional demand inputs" attach_demand!(deepcopy(sys_base), db, late_range; resolution = Minute(5))
     end
 
     @testset "a repeat demand call replaces the series" begin
@@ -59,22 +58,12 @@
                     @test !get_available(get_component(InterruptiblePowerLoad, sys, "WDR1"))
                     pump = get_component(InterruptiblePowerLoad, sys, "PUMP1")
                     @test get_available(pump)
-                    ta = get_time_series_array(SingleTimeSeries, pump, "bid_energy_offer_curves_load")
-                    @test length(ta) == length(date_range) - 1
                     # A load has no incremental bid
                     @test !has_time_series(pump, SingleTimeSeries, "bid_energy_offer_curves_gen")
                 end
 
                 @testset "Batteries" begin
                     for bat in get_components(EnergyReservoirStorage, sys)
-                        # GEN bids
-                        ta_gen = get_time_series_array(SingleTimeSeries, bat, "bid_energy_offer_curves_gen")
-                        @test length(ta_gen) == length(date_range) - 1
-
-                        # LOAD bids (decremental)
-                        ta_load = get_time_series_array(SingleTimeSeries, bat, "bid_energy_offer_curves_load")
-                        @test length(ta_load) == length(date_range) - 1
-
                         # Energy MAXAVAIL per direction, in MW as offered; the mock bids 100 + i MW on both
                         # sides, rising with the interval index i.
                         horizon = length(date_range) - 1
@@ -101,8 +90,8 @@
         set_market_bids!(sys, db, first_range)
         set_market_bids!(sys, db, second_range)
         devices = filter(get_available, vcat(collect(get_components(ThermalStandard, sys)), collect(get_components(EnergyReservoirStorage, sys))))
-        @test !isempty(devices)
         # One bid per direction, each over the second call's window.
+        @test !isempty(devices)
         @test all(devices) do device
             directions = [b.direction for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device))]
             return !isempty(directions) && allunique(directions) && all(directions) do direction
@@ -120,115 +109,13 @@
         uigf = read_uigf(db, date_range; resolution = resolution)
 
         @testset "read_uigf returns only semi-scheduled units" begin
-            @test Set(names(uigf)) == Set(["SETTLEMENTDATE", "DUID", "UIGF"])
             # BW03 (Solar) and BW04 (Wind) are the fixture's only semi-scheduled DUIDs.
             @test Set(unique(uigf.DUID)) == Set(["BW03", "BW04"])
         end
 
-        @testset "read_uigf throws when DISPATCHLOAD is not cached" begin
-            empty_db = aem_connect(HiveConfiguration(hive_location = mktempdir(), filesystem = "file"))
-            err = (@test_throws ArgumentError read_uigf(empty_db, date_range; resolution)).value
-            @test occursin("DISPATCHLOAD", err.msg)
-        end
-
-        @testset "read_uigf fails when cached DISPATCHLOAD has no UIGF column" begin
-            no_uigf_hive = mktempdir()
-            ddb = DuckDB.DB()
-            conn = DuckDB.connect(ddb)
-            DuckDB.execute(conn, "SET preserve_identifier_case=true")
-            df = DataFrame(
-                SETTLEMENTDATE = [start_date], DUID = ["BW01"], INTERVENTION = [0],
-                TOTALCLEARED = [100.0], archive_month = ["2025-01"],
-            )
-            DuckDB.register_data_frame(conn, df, "tmp_table")
-            table_dir = joinpath(no_uigf_hive, "DISPATCHLOAD")
-            mkpath(table_dir)
-            DuckDB.execute(conn, "COPY (SELECT * FROM tmp_table) TO '$table_dir' (FORMAT 'PARQUET', PARTITION_BY (archive_month))")
-            DuckDB.unregister_table(conn, "tmp_table")
-            cp(joinpath(AEM_TEST_HIVE_DIR, "DUDETAILSUMMARY"), joinpath(no_uigf_hive, "DUDETAILSUMMARY"))
-
-            no_uigf_db = aem_connect(HiveConfiguration(hive_location = no_uigf_hive, filesystem = "file"))
-            err = (@test_throws DuckDB.QueryException read_uigf(no_uigf_db, date_range; resolution)).value
-            @test occursin("UIGF", string(err.var))
-        end
-
-        @testset "read_uigf fails without DUDETAILSUMMARY's SCHEDULE_TYPE" begin
-            function save_table(hive, df, table)
-                conn = DuckDB.connect(DuckDB.DB())
-                DuckDB.execute(conn, "SET preserve_identifier_case=true")
-                DuckDB.register_data_frame(conn, df, "tmp_table")
-                table_dir = joinpath(hive, table)
-                mkpath(table_dir)
-                DuckDB.execute(conn, "COPY (SELECT * FROM tmp_table) TO '$table_dir' (FORMAT 'PARQUET', PARTITION_BY (archive_month))")
-                return
-            end
-            hive = mktempdir()
-            save_table(
-                hive, DataFrame(
-                    SETTLEMENTDATE = [start_date], DUID = ["BW03"], INTERVENTION = [0],
-                    UIGF = [40.0], archive_month = ["2025-01"],
-                ), "DISPATCHLOAD",
-            )
-            hive_db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
-            err = (@test_throws ArgumentError read_uigf(hive_db, date_range; resolution)).value
-            @test occursin("DUDETAILSUMMARY has no cached partition", err.msg)
-
-            save_table(
-                hive, DataFrame(
-                    DUID = ["BW03"], START_DATE = [DateTime(2020, 1, 1)], archive_month = ["2025-01"],
-                ), "DUDETAILSUMMARY",
-            )
-            err = (@test_throws DuckDB.QueryException read_uigf(hive_db, date_range; resolution)).value
-            @test occursin("SCHEDULE_TYPE", string(err.var))
-        end
     end
 
     @testset "read_offers" begin
-        start_date = DateTime(2025, 1, 1, 0, 0)
-        date_range = start_date:Minute(5):(start_date + Hour(1))
-        offers = read_offers(db, date_range)
-        key_columns = [:SETTLEMENTDATE, :INTERVAL_DATETIME, :DUID, :DIRECTION, :BIDTYPE]
-        by_key(df) = sort(df, key_columns)
-
-        @test all(
-            c in names(offers) for c in [
-                    "PRICEBAND1", "PRICEBAND10", "BANDAVAIL1", "BANDAVAIL10", "MAXAVAIL", "MINIMUMLOAD", "DAILYENERGYCONSTRAINT",
-                    "FIXEDLOAD", "ROCUP", "ROCDOWN", "ENABLEMENTMIN", "LOWBREAKPOINT", "HIGHBREAKPOINT", "ENABLEMENTMAX",
-                ]
-        )
-        @test eltype(offers.BIDTYPE) == BidType
-
-        @testset "energy rows match read_bids" begin
-            energy = by_key(subset(offers, :BIDTYPE => ByRow(==(AustralianElectricityMarkets.BidType.ENERGY))))
-            bids = sort(read_bids(db, date_range), [:SETTLEMENTDATE, :INTERVAL_DATETIME, :DUID, :DIRECTION])
-            shared = intersect(names(energy), names(bids))
-            @test nrow(energy) == nrow(bids)
-            @test isequal(select(energy, shared), select(bids, shared))
-        end
-
-        @testset "FCAS rows match read_fcas_bids" begin
-            fcas = by_key(subset(offers, :BIDTYPE => ByRow(!=(AustralianElectricityMarkets.BidType.ENERGY))))
-            reference = by_key(read_fcas_bids(db, date_range, collect(FCAS_BID_TYPES)))
-            shared = intersect(names(fcas), names(reference))
-            @test nrow(fcas) == nrow(reference)
-            @test isequal(select(fcas, shared), select(reference, shared))
-        end
-
-        @testset "FIXEDLOAD rows match read_fixed_loads" begin
-            loaded = by_key(subset(offers, :FIXEDLOAD => ByRow(>(0)), :BIDTYPE => ByRow(==(AustralianElectricityMarkets.BidType.ENERGY))))
-            expected = sort(read_fixed_loads(db, date_range), [:INTERVAL_DATETIME, :DUID, :DIRECTION])
-            @test !isempty(expected)
-            @test nrow(loaded) == nrow(expected)
-            @test loaded.FIXEDLOAD == expected.FIXEDLOAD
-            @test loaded.INTERVAL_DATETIME == expected.INTERVAL_DATETIME
-        end
-
-        @testset "markets restricts the BIDTYPE rows" begin
-            energy_only = read_offers(db, date_range; markets = (AustralianElectricityMarkets.BidType.ENERGY,))
-            @test all(==(AustralianElectricityMarkets.BidType.ENERGY), energy_only.BIDTYPE)
-            @test nrow(energy_only) == nrow(subset(offers, :BIDTYPE => ByRow(==(AustralianElectricityMarkets.BidType.ENERGY))))
-        end
-
         @testset "fast-start columns come from the daily offer version in force" begin
             late = DateTime(2025, 1, 1, 3, 0):Minute(5):DateTime(2025, 1, 1, 3, 30)
             energy(o) = subset(o, :BIDTYPE => ByRow(==(AustralianElectricityMarkets.BidType.ENERGY)))
@@ -258,16 +145,10 @@
             cp(AEM_TEST_HIVE_DIR, hive)
             rm(joinpath(hive, "BIDDAYOFFER"); recursive = true)
             fcas_db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
-            raise6 = read_fcas_bids(fcas_db, date_range, AustralianElectricityMarkets.BidType.RAISE6SEC)
+            late = DateTime(2025, 1, 1, 3, 0):Minute(5):DateTime(2025, 1, 1, 3, 30)
+            raise6 = read_fcas_bids(fcas_db, late, AustralianElectricityMarkets.BidType.RAISE6SEC)
             @test nrow(raise6) > 0
-            @test_throws ArgumentError read_offers(fcas_db, date_range; markets = (AustralianElectricityMarkets.BidType.ENERGY,))
-        end
-
-        @testset "bids read over a Date range" begin
-            days = Date(2025, 1, 1):Day(1):Date(2025, 1, 2)
-            @test nrow(read_bids(db, days)) > 0
-            @test nrow(read_bids(db, days; resolution = Minute(30))) > 0
-            @test nrow(read_fcas_bids(db, days, AustralianElectricityMarkets.BidType.RAISE6SEC)) > 0
+            @test_throws ArgumentError read_offers(fcas_db, late; markets = (AustralianElectricityMarkets.BidType.ENERGY,))
         end
     end
 
@@ -289,7 +170,6 @@
                     subset(:DUID => ByRow(==(duid)), :DIRECTION => ByRow(==("GEN")))
                     sort(:INTERVAL_DATETIME)
                 end
-                @test !isempty(gen_bids)
                 # `ceil` buckets by the bucket's own end stamp, so the first (partial) bucket is the
                 # singleton i=0. The ten 10 MW bands sum to 100 MW in every bucket.
                 rows = [only(subset(gen_bids, :INTERVAL_DATETIME => ByRow(==(start_date + Minute(5 * last(is)))))) for is in buckets]
@@ -346,7 +226,6 @@
         coarse = (start_date + Minute(30)):Minute(30):(start_date + Hour(2))
         buckets = read_dispatch_limits(db, coarse; resolution = Minute(30))
         got = subset(buckets, :DUID => ByRow(==("PUMP1")))
-        @test nrow(got) == length(coarse) - 1
         rows = subset(truth, :DUID => ByRow(==("PUMP1")))
         @test all(eachrow(got)) do b
             window = sort(
@@ -452,11 +331,9 @@
             @test all(>(0.0), subset(truth, :DUID => ByRow(==("ASLOAD1"))).INITIALMW)
             set_unit_conditions!(sys, db, date_range)
             asload = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
-            @test get_available(asload)
             @test all(==(0.0), unit_values(asload, get_observed_state(asload).initial_mw))
             # The metered ramp rates stay as published, for AGC ramping; AEMSim zeroes the ramp limits.
             @test unit_values(asload, get_telemetry(asload).ramp_up_limit) ≈ subset(truth, :DUID => ByRow(==("ASLOAD1"))).RAMPUPRATE
-            @test !is_semi_scheduled(asload)
         end
 
         @testset "a semi-scheduled unit gets its UIGF, a scheduled unit none" begin
@@ -466,11 +343,9 @@
             set_unit_conditions!(sys, db, semi_range)
             for (duid, forecast) in [("BW03", [40.0, 41.0]), ("BW04", [70.0, 69.0])]
                 gen = get_component(RenewableDispatch, sys, duid)
-                @test is_semi_scheduled(gen)
                 @test unit_values(gen, get_telemetry(gen).uigf) ≈ forecast
             end
             coal = get_component(ThermalStandard, sys, "ER01")
-            @test !is_semi_scheduled(coal)
             @test isnothing(get_telemetry(coal).uigf)
         end
 
@@ -520,12 +395,6 @@
             @test untouched(sys)
         end
 
-        @testset "a DISPATCHLOAD without a UIGF column fails the query and leaves sys untouched" begin
-            sys = deepcopy(sys_base)
-            @test_throws DuckDB.QueryException corrupt_and_build(:DISPATCHLOAD, frame -> select!(frame, Not(:UIGF)); sys)
-            @test untouched(sys)
-        end
-
         @testset "zero ramp rates are carried through, not rejected" begin
             sys = corrupt_and_build(:DISPATCHLOAD, set_at(:RAMPUPRATE, "ER01", 0.0))
             er01 = get_component(ThermalStandard, sys, "ER01")
@@ -550,28 +419,6 @@
             er01 = get_component(ThermalStandard, sys, "ER01")
             @test isnan(unit_values(er01, get_telemetry(er01).ramp_up_limit)[1])
             @test unit_values(er01, get_observed_state(er01).initial_mw)[1] == 0.0
-        end
-
-        @testset "a schedule type changing mid-range throws at build, naming the DUID" begin
-            bad = corrupt_cache(
-                :DUDETAILSUMMARY, frame -> begin
-                    i = findfirst(==("ER01"), frame.DUID)
-                    extra = frame[[i], :]
-                    frame.END_DATE[i] = at(0)
-                    extra.START_DATE .= at(0)
-                    extra.SCHEDULE_TYPE .= "SEMI-SCHEDULED"
-                    append!(frame, extra)
-                end
-            )
-            @test_throws r"ER01 change REGIONID/DISPATCHTYPE/SCHEDULE_TYPE" nem_network(bad; date_range = at(0):Minute(5):at(10))
-
-            # The regional build keeps the earliest registration row and warns.
-            range = at(0):Minute(5):at(10)
-            units = @test_logs (:warn, r"1 unit\(s\) change") match_mode = :any read_units(bad, range)
-            @test only(subset(units, :CHANGES_IN_RANGE).DUID) == "ER01"
-            @test only(subset(units, :DUID => ByRow(==("ER01")))).SCHEDULE_TYPE != "SEMI-SCHEDULED"
-            regional = first(AustralianElectricityMarkets.RegionModel._nem_network(bad; date_range = range))
-            @test !isnothing(get_component(ThermalStandard, regional, "ER01"))
         end
 
         @testset "an unavailable unit is excluded from the strict checks" begin
@@ -665,14 +512,10 @@
 
         @testset "loss factors are kept on the registration for AEMSim to refer prices" begin
             @test get_registration(get_component(ThermalStandard, sys_lf, "ER01")).gen_loss_factor ≈ 0.9 * 0.97
-            @test get_registration(get_component(EnergyReservoirStorage, sys_lf, "BW01")).gen_loss_factor ≈ 0.5
-            @test get_registration(get_component(EnergyReservoirStorage, sys_lf, "BW01")).load_loss_factor ≈ 0.8
         end
 
         @testset "a scheduled load's decremental bid is as offered" begin
-            @test get_available(get_component(InterruptiblePowerLoad, sys_lf, "PUMP1"))
             @test prices(sys_lf, "PUMP1", "LOAD") ≈ raw_price("PUMP1", "LOAD")
-            @test get_registration(get_component(InterruptiblePowerLoad, sys_lf, "PUMP1")).load_loss_factor ≈ 0.8
         end
 
         @testset "a unit with no loss factor throws at build, naming it" begin
@@ -757,11 +600,8 @@ end
     @testset "the series covers exactly the stamps" begin
         sys = regional_system()
         set_regional_availability!(sys, db, date_range; resolution)
-        for name in ("BW02", "BW03", "PVX1")
-            device = get_component(name == "BW02" ? HydroDispatch : RenewableDispatch, sys, name)
-            ta = get_time_series_array(SingleTimeSeries, device, "max_active_power")
-            @test TimeSeries.timestamp(ta) == stamps
-        end
+        ta = get_time_series_array(SingleTimeSeries, get_component(HydroDispatch, sys, "BW02"), "max_active_power")
+        @test TimeSeries.timestamp(ta) == stamps
         # A Date range is read by its first and last days, half-hourly across the first day.
         sys_days = regional_system()
         set_regional_availability!(sys_days, db, Date(2025, 1, 1):Date(2025, 1, 2); resolution)

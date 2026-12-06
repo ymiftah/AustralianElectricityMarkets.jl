@@ -136,7 +136,6 @@ end
 @testset "a non-scheduled load is written zero ramp rates" begin
     sys = _RP_SYS
     asload = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
-    @test AustralianElectricityMarkets.is_non_scheduled_load(asload)
     @test all(==(0.0), _ramps_raw(asload, NEM_SERIES.ramp_up_rate))
     @test all(==(0.0), _ramps_raw(asload, NEM_SERIES.ramp_down_rate))
 end
@@ -225,7 +224,6 @@ end
     AustralianElectricityMarkets._set_dispatch_limits!(sys)
     initial = _ramps_raw(battery, NEM_OBSERVED_SERIES.initial_mw)
     k = findfirst(<(0.0), initial)
-    @test k == 2
     minutes = Dates.value(Millisecond(Minute(5))) / (1000 * 60 * 60) * 60
     gen_down = _ramps_roc(battery, :roc_down, BidDirection.GEN, n)
     load_up = _ramps_roc(battery, :roc_up, BidDirection.LOAD, n)

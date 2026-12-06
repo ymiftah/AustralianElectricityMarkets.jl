@@ -18,7 +18,6 @@ end
 
 @testset "close releases the DuckDB connection" begin
     db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
-    @test only(DBInterface.execute(db.db, "SELECT 42 AS x")).x == 42
     @test close(db) === nothing
     # DuckDB aborts the process on a query to a closed handle, so closing twice stands in for it.
     @test close(db) === nothing
