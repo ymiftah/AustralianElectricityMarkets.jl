@@ -1,4 +1,11 @@
-# Interval benchmark against nempy
+# Benchmarks and NEMDE validation
+
+This workspace subproject (`--project=benchmarks`) holds the NEMDE validation and benchmark
+runners, interval lists, diagnosis tools, accuracy gate, and Quarto reports. Detailed options
+and output schemas for `batch_run.jl` and `simulation_statistics.jl` are in
+[`BATCH_RUN.md`](BATCH_RUN.md).
+
+## Interval benchmark against nempy
 
 `nempy_2024h2_intervals.csv` holds the 1000 dispatch intervals of nempy's benchmark
 (`get_test_intervals(number=1000)` in
@@ -12,13 +19,13 @@ header `interval`. An interval ending 00:05 through 04:00 belongs to the previou
 
 ## One-command run
 
-`scripts/nempy_benchmark.jl` does everything below (optional cache population, the 1000 independent solves, the
+`benchmarks/nempy_benchmark.jl` does everything below (optional cache population, the 1000 independent solves, the
 statistics report) and writes analysis-ready files to `<output>/analysis/`: `price_errors.csv`,
 `interval_runtimes.csv`, `fcas_errors.csv`, `dispatch_errors.csv`, `interconnector_errors.csv`,
 `nempy_comparison.md` and `manifest.toml`. The per-day folders keep all raw files.
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
     --populate true --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
 ```
 
@@ -45,20 +52,20 @@ that trading day. `populate` is idempotent and skips months already cached.
 
 ## Run
 
-From the repository root, using the Simulations test environment. Each trading day is one worker
+From the repository root, using the `benchmarks` workspace environment. Each trading day is one worker
 that builds one system and solves its selected intervals one by one, so `--hours` bounds the run
 (days run in a seeded random order). The run folder must not exist.
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
-    --intervals-file benchmarking/nempy_2024h2_intervals.csv \
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+    --intervals-file benchmarks/nempy_2024h2_intervals.csv \
     --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
 ```
 
 Then report it:
 
 ```sh
-julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/simulation_statistics.jl \
     "$HOME/aem_validation/nempy-2024h2"
 ```
 
@@ -73,7 +80,13 @@ falls below its floor. The floors sit just below the 1000-interval 2025 run, so 
 doubles as a regression check:
 
 ```sh
-julia --project=benchmarking/report benchmarking/check_thresholds.jl <output>/analysis
+julia --project=benchmarks benchmarks/check_thresholds.jl <output>/analysis
+```
+
+## Regression tests
+
+```sh
+julia --project=benchmarks benchmarks/test/runtests.jl
 ```
 
 ## nempy's published result

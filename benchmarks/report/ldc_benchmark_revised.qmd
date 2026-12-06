@@ -16,7 +16,7 @@ keywords:
   - economic dispatch
 engine: julia
 julia:
-  exeflags: ["--project=."]
+  exeflags: ["--project=.."]
 format:
   html:
     toc: true
@@ -902,14 +902,14 @@ The benchmark workflow proceeds in six reproducible stages. Environment variable
 1. **Populate the MMSDM cache, draw the LDC-stratified sample, and solve in parallel shards:**
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
     --populate true --workers 8 --output "$AEM_BENCHMARK_RUN"
 ```
 
 2. **Resample and solve intervals affected by upstream MMSDM archive gaps:**
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
     --resample true --workers 8 --output "$AEM_BENCHMARK_RUN"
 ```
 
@@ -931,10 +931,10 @@ targets = vcat(
 CSV.write(joinpath(analysis, "targets.csv"), targets)
 ```
 
-4. **Probe optimal dual intervals (`dual_ranges.csv`) with `scripts/dual_range_probe.jl`:**
+4. **Probe optimal dual intervals (`dual_ranges.csv`) with `benchmarks/dual_range_probe.jl`:**
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/dual_range_probe.jl \
+julia -O1 --project=benchmarks benchmarks/dual_range_probe.jl \
     "$AEM_BENCHMARK_RUN/analysis/targets.csv" \
     "$AEM_BENCHMARK_RUN/analysis/dual_ranges.csv"
 ```
@@ -942,7 +942,7 @@ julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/dual_ra
 5. **Run the disk-backed versus in-memory execution-backend ablation (@sec-overheads):**
 
 ```sh
-julia --project=docs -e 'using DuckDB, DataFrames, Dates
+julia --project=benchmarks -e 'using DuckDB, DataFrames, Dates
     s = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT interval FROM read_csv(\x27$(ENV["AEM_BENCHMARK_RUN"])/analysis/ldc_sample.csv\x27) ORDER BY interval"))
     s.day = Date.(s.interval .- Minute(5) .- Hour(4)); days = sort(unique(s.day))[1:36:end]
     mkpath(ENV["AEM_RUNTIME_AB_RUN"])
@@ -950,7 +950,7 @@ julia --project=docs -e 'using DuckDB, DataFrames, Dates
         println(io, "interval"); foreach(t -> println(io, Dates.format(t, "yyyy-mm-ddTHH:MM:SS")), s.interval[in.(s.day, Ref(days))])
     end'
 for mode in disk memory; do
-    julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
+    julia -O1 --project=benchmarks benchmarks/batch_run.jl \
         --intervals-file "$AEM_RUNTIME_AB_RUN/intervals.csv" --hours 24 \
         --time-series-in-memory $([ "$mode" = memory ] && echo true || echo false) \
         --output "$AEM_RUNTIME_AB_RUN/$mode" &
@@ -966,7 +966,7 @@ done
 6. **Render this report:**
 
 ```sh
-quarto render benchmarking/report/ldc_benchmark_revised.qmd
+quarto render benchmarks/report/ldc_benchmark_revised.qmd
 ```
 
 # References {.unnumbered}

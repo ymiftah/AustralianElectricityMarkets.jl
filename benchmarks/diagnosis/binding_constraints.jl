@@ -1,6 +1,6 @@
 # Binding-constraint diagnosis: re-solves benchmark intervals as the batch runner does, fixes the binaries at the
 # optimum and compares each generic constraint's dual with AEMO's published DISPATCHCONSTRAINT marginal value.
-# Usage: julia --project=AustralianElectricityMarketsSimulations/test benchmarking/diagnosis/binding_constraints.jl \
+# Usage: julia --project=benchmarks benchmarks/diagnosis/binding_constraints.jl \
 #     <intervals.txt> <out.csv> [hive]
 
 using AustralianElectricityMarkets

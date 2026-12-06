@@ -1,6 +1,6 @@
 # Fails when a benchmark run matches AEMO's published outcome less often than the recorded floors.
-# Usage: julia --project=benchmarking/report benchmarking/check_thresholds.jl [<run>/analysis]
-# The analysis folder is the one `scripts/nempy_benchmark.jl` writes; it defaults to the LDC 2025 run.
+# Usage: julia --project=benchmarks benchmarks/check_thresholds.jl [<run>/analysis]
+# The analysis folder is the one `benchmarks/nempy_benchmark.jl` writes; it defaults to the LDC 2025 run.
 
 using CSV, DataFrames
 
