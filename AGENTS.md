@@ -63,15 +63,11 @@ julia --project=AustralianElectricityMarketsSimulations/test \
   `# Arguments` / `# Returns` / `# Fields` / `# Example`; cross-reference with `` [`name`](@ref) ``.
   Design rationale and history go in the pull request, not in docstrings.
 - Comments are one or two lines, reserved for the genuinely non-obvious.
-- Naming: NEMWEB tables and columns stay `SCREAMING_CASE`; the Julia API is `snake_case`; private
-  helpers are `_`-prefixed; mutating functions take `!`.
 - Mutation verbs: `set_...!` assigns or replaces, `add_...!` creates components or services,
   `attach_...!` associates supplemental attributes with existing components. State repeat-call
   behaviour in each public mutator's docstring.
 - Export the user workflow only. Names a sibling package or an advanced user needs are declared
   `public`, not exported. A sibling never imports a `_`-prefixed name: make it `public` first.
-- `date_range` is positional in readers and setters, and a keyword in `nem_system` and
-  `nem_network`. `as_of` and `resolution` are always keywords; `resolution` defaults to `Minute(5)`.
 - Names exported from Cache or the Readers/RegionModel submodules are re-exported at the top level
   with `@doc (@doc Sub.f) f`.
 - DataFrame work uses `@chain`. Parquet access goes through DuckDB.jl: `read_hive` returns a SQL

@@ -8,18 +8,17 @@
 [![BestieTemplate](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/JuliaBesties/BestieTemplate.jl/main/docs/src/assets/badge.json)](https://github.com/JuliaBesties/BestieTemplate.jl)
 [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 
-Julia monorepo for fetching AEMO NEMWEB (MMSDM) market data, constructing `PowerSystems.jl`
-`System`s of the Australian National Electricity Market (NEM), and solving NEMDE dispatch
-replicas with `PowerSimulations.jl`.
+Julia integration of the Australian National Electricty Market into the [`Sienna Platform`](https://github.com/Sienna-Platform) ecosystem. Build a `System`s of the Australian National Electricity Market (NEM), and replicate the NEMDE dispatch
+with `PowerSimulations.jl`.
 
 ## Packages
 
 | Package | Role |
 | --- | --- |
-| `AustralianElectricityMarketsCache` | Shared `HiveConfiguration`, `AEMDB` DuckDB wrapper, table specs, and partition inspection. |
-| `AustralianElectricityMarketsData` | Native NEMWEB downloads and Hive-partitioned Parquet cache population (`populate`, `populate_legacy_archive`). |
-| `AustralianElectricityMarkets` | Typed DuckDB readers (`Readers`), domain types, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`), and per-interval NEMDE input derivations. |
-| `AustralianElectricityMarketsSimulations` | NEMDE dispatch formulations (energy bids, FCAS trapeziums and co-optimisation, generic constraints, interconnector losses, MNSPs, fast-start profiles, tie-breaking), open-loop and closed-loop problems, and comparison utilities. |
+| `AustralianElectricityMarketsCache` | Shared utilities to interact with cached data from NEMWEB. |
+| `AustralianElectricityMarketsData` | Write data from NEMWEB to the cache. |
+| `AustralianElectricityMarkets` | Data readers from the cache and `PowerSystems.jl` system builders. |
+| `AustralianElectricityMarketsSimulations` | Formulations based on `PowerSimulations.jl`, allowing partial or full replication of the NEMDE dispatch. |
 
 ## Installation
 
@@ -30,8 +29,6 @@ using Pkg
 Pkg.add(["AustralianElectricityMarkets", "AustralianElectricityMarketsData"])
 ```
 
-`AustralianElectricityMarketsSimulations` is currently installed from this repository workspace
-(against registered `PowerSimulations.jl` 0.38) until it is registered in General.
 
 ## Quick start
 
@@ -61,28 +58,7 @@ Each of the four packages lives in its own top-level subdirectory (`AustralianEl
 `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
 `AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
 alongside the `benchmarks/` and `docs/` workspace subprojects and each package's nested
-`test/` workspace. `benchmarks/` coordinates historical batch runs, NEMDE comparisons, and
-benchmark reports; `scripts/` holds repository maintenance utilities (`precompile_hive.jl`).
-
-Under `AustralianElectricityMarkets/src/`, code is separated into domain types (`types/`),
-scalar input kernels (`derivations/`), external-data readers (`readers/`), system
-construction (`system/`), network configurations (`network_configurations/`), and attached
-component accessors (`accessors/`).
-
-## Continuous integration
-
-Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`, and
-`TestBenchmarks.yml` (`benchmarks/`).
-Matching pull requests and pushes to `main` run that suite on Julia
-1.13 and `pre`. Filters include source consumers: Cache changes run all
-suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
-(whose package-boundary tests exercise Data), and `benchmarks/`. Changes confined to a
-package's tests run that package, except shared fixtures, which trigger the suites that use
-them. Changes under `benchmarks/` trigger `TestBenchmarks.yml`. Coverage is reported per
-package on Julia 1.13 via Codecov with carryforward enabled.
-
-Test workflow customizations must be preserved when updating the Bestie template.
+`test/` workspace.
 
 ## Data sources
 
