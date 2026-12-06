@@ -4,7 +4,7 @@ const ISP_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "isp2025")
 """
     read_affine_heatrates()
 
-Read affine heat rate model parameters from ISP 2025 data.
+Read affine heat rate model parameters from AEMO's 2025 IASR / ISP data.
 
 The affine heat rate model is of the form:
 
@@ -35,7 +35,7 @@ end
 """
     read_coal_prices()
 
-Reads coal prices from ISP 2025 data.
+Reads coal prices from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `station`, `scenario`, `year` and `price_aud`.
@@ -46,7 +46,7 @@ read_coal_prices() = _read_isp_prices("coal_prices.csv", [:station, :scenario])
 """
     read_gas_prices()
 
-Reads gas prices from ISP 2025 data.
+Reads gas prices from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `station`, `scenario`, `year` and `price_aud`.
@@ -57,7 +57,7 @@ read_gas_prices() = _read_isp_prices("gas_prices.csv", [:station, :scenario])
 """
     read_biomass_prices()
 
-Reads biomass prices from ISP 2025 data.
+Reads biomass prices from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `scenario`, `year` and `price_aud`.
@@ -68,7 +68,7 @@ read_biomass_prices() = _read_isp_prices("biomass_prices.csv", [:scenario])
 """
     read_isp_thermal_costs_parameters(year::Int, scenario::String) -> DataFrame
 
-Reads thermal heat-rate and fuel-price parameters from ISP 2025 data for `year` and `scenario`.
+Reads thermal heat-rate and fuel-price parameters from AEMO's 2025 IASR / ISP data for `year` and `scenario`.
 
 # Arguments
 - `year::Int`: financial start year to read.
@@ -101,7 +101,7 @@ end
 """
     read_isp_fixed_opex() -> DataFrame
 
-Reads fixed OPEX (AUD/kW/year) per generator from ISP 2025 data.
+Reads fixed OPEX (AUD/kW/year) per generator from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `unit` (IASR ID), `isp_technology`, and `fixed_opex_aud_kw_year`.
@@ -117,7 +117,7 @@ end
 """
     read_isp_variable_opex() -> DataFrame
 
-Reads variable OPEX (AUD/MWh sent out) per generator from ISP 2025 data.
+Reads variable OPEX (AUD/MWh sent out) per generator from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `unit` (IASR ID), `isp_technology`, and `variable_opex_aud_mwh`.
@@ -136,7 +136,7 @@ end
 """
     read_isp_renewable_costs_parameters() -> DataFrame
 
-Reads renewable (Wind and Large scale Solar PV) variable OPEX parameters from ISP 2025 data.
+Reads renewable (Wind and Large scale Solar PV) variable OPEX parameters from AEMO's 2025 IASR / ISP data.
 
 # Returns
 A `DataFrame` with `unit` (IASR ID) and `variable_opex_aud_mwh` (AUD/MWh sent out).
