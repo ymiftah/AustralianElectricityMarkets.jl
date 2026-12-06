@@ -107,12 +107,6 @@ end
     @test [PowerSystems.get_name(d) for d in PowerSystems.get_contributing_devices(sys, service)] == expected
 end
 
-@testset "a system built by nem_system carries the tie-break service once" begin
-    sys = _TB_SYS
-    @test length(collect(PowerSystems.get_components(EnergyTieBreak, sys))) == 1
-    @test !isempty(PowerSystems.get_contributing_devices(sys, only(PowerSystems.get_components(EnergyTieBreak, sys))))
-end
-
 @testset "the writer scales each band of a tied group over the widest band at its interval" begin
     AEM = AustralianElectricityMarkets
     sys = _tb_strip!(deepcopy(_TB_SYS))

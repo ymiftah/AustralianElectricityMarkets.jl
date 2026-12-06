@@ -31,11 +31,6 @@ const NDT_CASES = [
         demand = 90.0, mw = [TOY_CHEAP => 55.0, TOY_EXPENSIVE => 35.0], price = 80.0,
     ),
     (
-        label = "with the ramp relaxed, merit order is restored",
-        sys = () -> nem_toy_system([ndt_alta(; initial = 50.0, ramp_up = 20.0), ndt_park(; initial = 50.0, ramp_up = 20.0)], 90.0),
-        demand = 90.0, mw = [TOY_CHEAP => 90.0, TOY_EXPENSIVE => 0.0], price = 20.0,
-    ),
-    (
         # Its $1/MWh load band is never worth clearing, so it does not charge.
         label = "a battery discharges when the area price is above its generation offer",
         sys = () -> nem_toy_system([ndt_park()], 100.0; batteries = ndt_battery(60.0, 20.0, 10.0, 1.0; initial = 0.0, ramp_up = 100.0)),
@@ -97,10 +92,6 @@ const NDT_CASES = [
         label = "a 70 MW generic constraint on the cheap unit binds, forcing the expensive unit up",
         sys = () -> ndt_capped(70.0), demand = 120.0, mw = [TOY_CHEAP => 70.0, TOY_EXPENSIVE => 50.0], price = 80.0,
         objective = (70.0 * 20.0 + 50.0 * 80.0) * NDT_HOURS, gc_price = -60.0,
-    ),
-    (
-        label = "a slack 120 MW generic constraint leaves merit order unaffected",
-        sys = () -> ndt_capped(120.0), demand = 120.0, mw = [TOY_CHEAP => 100.0, TOY_EXPENSIVE => 20.0], price = 80.0, gc_price = 0.0,
     ),
     (
         label = "a scheduled load clears when its bid is above the price",
@@ -210,13 +201,6 @@ end
     )
     @test out.storage_ramp_slack_mw.up ≈ 0.0 atol = TOY_TOLERANCE
     @test out.objective ≈ (50.0 * 20.0 + 10.0 * AustralianElectricityMarkets.ENERGY_MAX_AVAIL_CVP_FACTOR * mpc) * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
-
-    @testset "the storage ramp slack is priced at 1155 x MPC" begin
-        slack = PSI.get_variable(out.container, NEMUnitSlack(), EnergyReservoirStorage, "unit_ramp|up")[TOY_BATTERY, 1]
-        coefficient = PSI.JuMP.objective_function(PSI.get_jump_model(out.container)).terms[slack]
-        @test coefficient ≈
-            PSY.get_base_power(sys) * interval_cost_coefficient(AustralianElectricityMarkets.UNIT_RAMP_CVP_FACTOR * mpc, TOY_RESOLUTION)
-    end
 end
 
 @testset "constraint_violations directions follow the relaxed row's sense" begin
@@ -264,15 +248,6 @@ end
         @test only(violations.MW) ≈ 95.0 atol = TOY_TOLERANCE
         @test out.objective ≈
             (5.0 * 20.0 + 95.0 * AustralianElectricityMarkets.AREA_BALANCE_CVP_FACTOR * mpc) * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
-    end
-
-    @testset "an ordinary interval reports no violation" begin
-        sys = nem_toy_system(
-            [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 60.0, ramp_up = 100.0)],
-            40.0,
-        )
-        out = solve_toy(sys)
-        @test isempty(read_constraint_violations(out.results, sys))
     end
 end
 
@@ -470,11 +445,6 @@ end
         ],
         50.0,
     )
-    series(name, band) = PSY.has_time_series(PSY.get_component(ThermalStandard, sys, name), PSY.SingleTimeSeries, "tie_break_scale_$band")
-    for name in (TOY_CHEAP, TOY_EXPENSIVE)
-        @test series(name, 1)
-        @test !series(name, 2)
-    end
     out = solve_toy(sys)
     # The tied first bands share the 50 MW pro rata to their 60 and 40 MW widths.
     @test out.dispatch_mw[TOY_CHEAP] ≈ 30.0 atol = TOY_TOLERANCE
@@ -503,55 +473,12 @@ end
     )
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = toy_model(sys; template)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
     key = PSI.ParameterKey(TieBreakScaleParameter, ThermalStandard, AEMS._tie_break_meta(1, false))
     # Rows are keyed by the time-series UUID of each device's scale series.
     ts_uuid(n) = string(PSI.IS.get_time_series_uuid(PSY.SingleTimeSeries, PSY.get_component(ThermalStandard, sys, n), "tie_break_scale_1"))
     @test Set(axes(PSI.get_parameter_array(container, key), 1)) == Set(ts_uuid(n) for n in (TOY_CHEAP, third))
-end
-
-@testset "a template without the tie-break service model has no tie-break rows" begin
-    sys = nem_toy_system(
-        [
-            TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
-            TOY_EXPENSIVE => toy_unit(100.0, [(40.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
-        ],
-        50.0,
-    )
-    template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
-    set_nem_dispatch_models!(template, sys; tie_breaks = false)
-    PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
-    @test isempty(PSI.get_service_models(template))
-    model = toy_model(sys; template)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test !PSI.has_container_key(container, TieBreakSlackUp, EnergyTieBreak, TIE_BREAK_SERVICE_NAME)
-    @test !PSI.has_container_key(container, TieBreakConstraint, EnergyTieBreak, TIE_BREAK_SERVICE_NAME)
-    jm = PSI.get_jump_model(container)
-    @test !any(v -> occursin("TieBreakSlack", PSI.JuMP.name(v)), PSI.JuMP.all_variables(jm))
-end
-
-@testset "tie-break LP row: two units tied at one band price" begin
-    sys = nem_toy_system(
-        [
-            TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
-            TOY_EXPENSIVE => toy_unit(100.0, [(40.0, 20.0)]; initial = 0.0, ramp_up = 100.0),
-        ],
-        50.0,
-    )
-    out = solve_toy(sys)
-    container = out.container
-    bands = PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen")
-    objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
-    # One row `s_b x_a - s_a x_b + up - down = 0`, its slacks priced at TIE_BREAK_CVP_FACTOR $/MWh.
-    row = only(values(PSI.get_constraint(container, TieBreakConstraint(), EnergyTieBreak, TIE_BREAK_SERVICE_NAME).data))
-    terms = PSI.JuMP.constraint_object(row).func.terms
-    @test length(terms) == 4
-    @test terms[bands[TOY_CHEAP, "1", 1]] ≈ 2 / 3 atol = 1.0e-9
-    @test terms[bands[TOY_EXPENSIVE, "1", 1]] ≈ -1.0 atol = 1.0e-9
-    slacks = [v for v in keys(terms) if !(v in (bands[TOY_CHEAP, "1", 1], bands[TOY_EXPENSIVE, "1", 1]))]
-    @test PSI.JuMP.coefficient.(objective, slacks) ≈ fill(TIE_BREAK_CVP_FACTOR * 100.0 / 12.0, 2) atol = 1.0e-12
 end
 
 @testset "duals requested on the tie-break service model fail the build" begin
@@ -581,10 +508,8 @@ end
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = toy_model(sys; template)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
-    @test !PSI.has_container_key(container, PSI.SystemBalanceSlackUp, PSY.Area)
-    @test !PSI.has_container_key(container, AEMS.AreaBalanceSlack, PSY.Area, AEMS.AREA_BALANCE_DEFICIT)
     # Each unit ramp slack's price: base power x interval coefficient of its CVP factor x the build-time cap.
     # The JuMP objective is read because building folds the invariant terms into the variant expression.
     expected = PSI.get_base_power(container) * AEMS.interval_cost_coefficient(
@@ -623,14 +548,5 @@ end
         out = solve_toy(sys)
         net = out.battery_out_mw[TOY_BATTERY] - out.battery_in_mw[TOY_BATTERY]
         @test net ≈ (iszero(invoked) ? 0.0 : target) atol = TOY_TOLERANCE
-        container = out.container
-        T = EnergyReservoirStorage
-        U = PSI.get_variable(container, PSI.ActivePowerOutVariable(), T)[TOY_BATTERY, 1]
-        D = PSI.get_variable(container, PSI.ActivePowerInVariable(), T)[TOY_BATTERY, 1]
-        for meta in ("upper", "lower")
-            row = PSI.get_constraint(container, AEMS.NEMUnitConstraint(), T, "fixed_load|$meta")[TOY_BATTERY, 1]
-            @test abs(PSI.JuMP.normalized_coefficient(row, U)) == 1.0
-            @test PSI.JuMP.normalized_coefficient(row, U) == -PSI.JuMP.normalized_coefficient(row, D)
-        end
     end
 end

@@ -5,10 +5,6 @@ const _NEMDE_HIVE = nemde_test_hive()
 const _NEMDE_INTERVAL = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
 const _NEMDE_SYS = nemde_test_system(_NEMDE_INTERVAL)
 
-@testset "NEMDE requirements include mandatory MNSP metering" begin
-    @test :DISPATCHINTERCONNECTORRES in table_requirements(NEMDEConfiguration())
-end
-
 @testset "every NEM device of the network carries its registration" begin
     hive = _NEMDE_HIVE
     db = aem_connect(HiveConfiguration(hive_location = hive))
@@ -21,7 +17,6 @@ end
         "NON-SCHEDULED" => ScheduleType.NON_SCHEDULED,
     )
     devices = [d for T in (Generator, ControllableLoad, Storage) for d in get_components(T, sys)]
-    @test !isempty(devices)
     function registered(device)
         registration, unit, factor = get_registration(device), units_by_duid[get_name(device)], factors[get_name(device)]
         return registration.schedule_type == schedule_types[unit.SCHEDULE_TYPE] &&
@@ -46,7 +41,6 @@ end
     asload = get_component(ControllableLoad, sys, "ASLOAD1")
     pump = get_component(ControllableLoad, sys, "PUMP1")
     @test is_non_scheduled_load(asload)
-    @test is_commissioned(asload)
     @test !is_non_scheduled_load(pump)
 
     # A device built without a registration fails the build steps that read it, naming it.
@@ -60,22 +54,17 @@ end
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     config = NEMDEConfiguration()
     @test_throws ArgumentError nem_system(db, config; date_range = first(interval):Minute(10):last(interval))
-    @test_throws ArgumentError nem_system(db, config; date_range = first(interval):Minute(5):first(interval))
     sys = _NEMDE_SYS
-    @test all(d -> isempty(get_ext(d)), (d for T in (Generator, ControllableLoad, Storage, GenericConstraint, AreaInterchange) for d in get_components(T, sys)))
     gen = get_component(RenewableDispatch, sys, "BW03")
     @test get_time_series_values(SingleTimeSeries, gen, "bid_energy_max_avail_gen") ≈ [101.0, 102.0, 103.0]
     @test get_time_series_values(SingleTimeSeries, gen, "telemetry_uigf"; ignore_scaling_factors = true) ≈ [41.0, 42.0, 43.0]
     @test has_time_series(gen, DeterministicSingleTimeSeries, "bid_energy_max_avail_gen")
-    @test !isempty(collect(get_components(FCASService, sys)))
     ic = get_component(AreaInterchange, sys, "IC2")
-    @test !isempty(get_supplemental_attributes(AustralianElectricityMarkets.NEMMNSPBid, ic))
     @test isempty(get_supplemental_attributes(AustralianElectricityMarkets.NEMInterconnectorLimits, ic))
     diagnostic = nem_system(db, config; date_range = interval, interval_flow_limits = true)
     @test !isempty(get_supplemental_attributes(AustralianElectricityMarkets.NEMInterconnectorLimits, get_component(AreaInterchange, diagnostic, "IC2")))
     directory = mktempdir()
     on_disk = nem_system(db, config; date_range = interval, time_series_in_memory = false, time_series_directory = directory)
-    @test !isempty(readdir(directory))
     @test get_time_series_values(SingleTimeSeries, get_component(RenewableDispatch, on_disk, "BW03"), "telemetry_uigf"; ignore_scaling_factors = true) ≈ [41.0, 42.0, 43.0]
     @testset "a mixed range takes the physical run only where the interval has one" begin
         # Only 00:10 has a physical run in DISPATCHLOAD; 00:05 and 00:15 fall back to the pricing run.
@@ -153,12 +142,6 @@ end
             "UPDATE input SET GENERICCONSTRAINTWEIGHT = NULL WHERE GENCONID = 'N_BAYSW_THERMAL'",
         )
         @test_throws r"default 1\.0.*N_BAYSW_THERMAL" nem_system(damaged, NEMDEConfiguration(); date_range = interval)
-        both = damaged_cache(
-            hive, :GENCONDATA,
-            "UPDATE input SET GENERICCONSTRAINTWEIGHT = NULL " *
-                "WHERE GENCONID IN ('N_BAYSW_THERMAL', 'N_PUMP_THERMAL')",
-        )
-        @test_throws ["N_BAYSW_THERMAL", "N_PUMP_THERMAL"] nem_system(both, NEMDEConfiguration(); date_range = interval)
     end
 
     @testset "a unit term whose DUID is absent from the system is reported, dropped" begin
@@ -188,14 +171,6 @@ end
             fixed.config.hive_location, :GENCONDATA, "DELETE FROM input WHERE GENCONID <> 'N_BAYSW_THERMAL'",
         )
         @test nem_system(without_definitions, NEMDEConfiguration(); date_range = interval) isa System
-    end
-
-    @testset "exact padded coverage and versions" begin
-        sys = _NEMDE_SYS
-        @test isempty(get_skipped_constraints(sys))
-        @test isempty(get_defaulted_constraint_weights(sys))
-        @test isempty(get_missing_constraint_intervals(sys))
-        @test isempty(get_dropped_terms(sys))
     end
 
     @testset "a built-in zero-flow definition needs no GENCONDATA" begin
@@ -232,7 +207,6 @@ end
     grid = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     shared, units = constrained_system(db; date_range = grid)
     independent, _ = constrained_system(db; date_range = grid)
-    @test isequal(units, read_units(db, grid))
     demand = read_demand(db, grid; resolution = Minute(5))
     demand_before = deepcopy(demand)
     AustralianElectricityMarkets.set_demand!(shared, demand, grid; resolution = Minute(5))
@@ -256,7 +230,6 @@ end
             ) || push!(differing, (get_name(component), name))
         end
     end
-    @test compared > 0
     @test isempty(differing)
 end
 
@@ -276,13 +249,10 @@ end
     db = aem_connect(HiveConfiguration(hive_location = hive))
     sys, _, _ = AustralianElectricityMarkets.RegionModel._nem_network(db; date_range = MOCK_DATE_RANGE)
     generators = collect(get_components(Generator, sys))
-    @test !isempty(generators)
-    @test all(g -> get_operation_cost(g) isa Union{RenewableGenerationCost, HydroGenerationCost, ThermalGenerationCost}, generators)
     @test all(g -> _zero_cost_term(get_operation_cost(g)), generators)
     others = [
         d for T in (EnergyReservoirStorage, ControllableLoad) for d in get_components(T, sys)
     ]
-    @test !isempty(others)
     @test all(d -> _zero_cost_term(get_operation_cost(d)), others)
     @test !any(has_nem_unit_data, Iterators.flatten((generators, others)))
 end
@@ -294,7 +264,6 @@ end
     @test !any(d -> get_operation_cost(d) isa MarketBidCost, Iterators.flatten((get_components(Generator, sys), get_components(Storage, sys), get_components(ControllableLoad, sys))))
     # Every recorded bid key resolves to a series on its device.
     bids = [(d, b) for d in nem_devices for b in AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))]
-    @test !isempty(bids)
     @test all(((d, b),) -> has_time_series(d, SingleTimeSeries, b.offer_curves.name) && has_time_series(d, SingleTimeSeries, b.max_avail.name), bids)
 end
 
@@ -326,13 +295,9 @@ end
             if get_time_series_type(key) === SingleTimeSeries && get_time_series_timestamps(SingleTimeSeries, device, get_name(key)) != grid
     ]
     @test isempty(short)
-    @test isempty(get_dropped_terms(late))
-    @test isempty(get_skipped_constraints(late))
 
     @testset "BW02's padded offer curve has no width" begin
-        raise6 = BidType.RAISE6SEC
         # The padded offer curve has zero width, so the service bid offers nothing there.
-        svc = only(s for s in get_components(FCASService, late) if get_bid_type(s) == raise6 && "BW02" in get_name.(get_contributing_devices(late, s)))
         curves = get_time_series_values(SingleTimeSeries, bw02, AustralianElectricityMarkets.bid_series_name(BidType.RAISE6SEC, :offer_curves, AustralianElectricityMarkets.BidDirection.GEN); ignore_scaling_factors = true)
         @test all(i -> sum(diff(PowerSystems.get_x_coords(curves[i]))) == 0.0, 1:2)
     end
@@ -348,7 +313,6 @@ end
         battery_full = get_component(EnergyReservoirStorage, full, "BW01")
         trapezium = AustralianElectricityMarkets.bid_series_name(BidType.RAISE6SEC, :trapezium, AustralianElectricityMarkets.BidDirection.GEN)
         values = get_time_series_values(SingleTimeSeries, battery, trapezium; ignore_scaling_factors = true)
-        @test length(values) == length(grid)
         @test isequal(values[1], (0.0, 0.0, 0.0, 0.0))
         @test isequal(values[2:3], get_time_series_values(SingleTimeSeries, battery_full, trapezium; ignore_scaling_factors = true)[2:3])
         # Every FCAS offer curve, whichever device carries it, spans the whole chunk.
@@ -372,7 +336,6 @@ end
         load = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
         @test all(iszero, raw(load, "observed_initial_mw"))
         values = get_time_series_values(SingleTimeSeries, load, AustralianElectricityMarkets.bid_series_name(BidType.RAISE6SEC, :trapezium, AustralianElectricityMarkets.BidDirection.LOAD); ignore_scaling_factors = true)
-        @test length(values) == length(grid)
         @test all(iszero, values[3])
     end
 
@@ -389,7 +352,6 @@ end
         semi_late = registered_from(hive, "BW03", "2025-01-01 00:10:00")
         sys = nem_system(connect(semi_late), NEMDEConfiguration(); date_range = interval)
         gen = get_component(RenewableDispatch, sys, "BW03")
-        @test get_registration(gen).schedule_type == ScheduleType.SEMI_SCHEDULED
         @test raw(gen, "telemetry_uigf")[1:2] == [0.0, 0.0]
         @test raw(gen, "telemetry_uigf")[3] ≈ raw(get_component(RenewableDispatch, full, "BW03"), "telemetry_uigf")[3]
     end

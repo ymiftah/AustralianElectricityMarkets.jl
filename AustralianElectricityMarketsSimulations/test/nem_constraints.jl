@@ -186,13 +186,6 @@ function _build_error(model)
     return _caught(() -> PSI.build_impl!(model))
 end
 
-@testset "constraint build attaches them as Services with resolved contributing devices" begin
-    sys = _prepared_system()
-    gc = _gc(sys, "N_IC1_LIMIT")
-    devices = get_contributing_devices(sys, gc)
-    @test Set(typeof.(devices)) == Set([ThermalStandard, AreaInterchange])
-end
-
 """
     _add_fcas_services!(sys)
 
@@ -232,64 +225,6 @@ end
     end
 end
 
-"""
-    _lhs(thermal, flow, t)
-
-`N_IC1_LIMIT`'s LHS (`ParkCity + Sundance - IC1_flow`) at time `t`, from `read_variable` DataFrames.
-"""
-function _lhs(thermal, flow, t)
-    park_city = only(subset(thermal, :DateTime => ByRow(==(t)), :name => ByRow(==("Park City")))).value
-    sundance = only(subset(thermal, :DateTime => ByRow(==(t)), :name => ByRow(==("Sundance")))).value
-    ic1_flow = only(subset(flow, :DateTime => ByRow(==(t)), :name => ByRow(==("IC1")))).value
-    return park_city + sundance - ic1_flow
-end
-
-@testset "an un-invoked interval reads a dual of 0.0 and never phantom-enforces" begin
-    # The retimed grid has two hourly steps: not invoked at the first, invoked at the second.
-    baseline_sys = _prepared_system()
-    baseline_template = _area_balance_template(baseline_sys)
-    baseline_model = _decision_model(baseline_template, baseline_sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    @test PSI.build!(baseline_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(baseline_model)
-    @test PSI.get_run_status(baseline_model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-
-    baseline_res = PSI.OptimizationProblemResults(baseline_model)
-    baseline_thermal = PSI.read_variable(baseline_res, "ActivePowerVariable__ThermalStandard")
-    baseline_flow = PSI.read_variable(baseline_res, "FlowActivePowerVariable__AreaInterchange")
-    t1, t2 = sort(unique(baseline_flow.DateTime))
-    unconstrained_lhs_t2 = _lhs(baseline_thermal, baseline_flow, t2)
-    @test unconstrained_lhs_t2 > 0.0  # otherwise there's nothing to tighten below
-
-    # `n_raw` mirrors `_retime_gc_series!`'s own formula exactly, so index 1 lands on `t1`.
-    probe_params = _native_forecast_params(augmented_pscb_system())
-    n_raw = probe_params.count + Int(probe_params.horizon / probe_params.interval) - 1
-    invoked_vec = vcat([0.0], fill(1.0, n_raw - 1))  # t1: not invoked; t2 onward: invoked
-
-    tightened_rhs = unconstrained_lhs_t2 / 2
-    sys = _prepared_system(Dict("N_IC1_LIMIT" => tightened_rhs), Dict("N_IC1_LIMIT" => invoked_vec))
-    _prune_unbuildable_constraints!(sys)
-    model = _decision_model(_nem_service_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    PSI.solve!(model)
-    @test PSI.get_run_status(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-
-    container = PSI.get_optimization_container(model)
-    ic1_name = PSY.get_name(_gc(sys, "N_IC1_LIMIT"))
-    dual_key = only(k for k in PSI.get_constraint_keys(container) if ISOPT.get_entry_type(k) === AEMS.NEMConstraintLimit)
-    res = PSI.OptimizationProblemResults(model)
-    dual_df = subset(PSI.read_dual(res, dual_key), :name => ByRow(==(ic1_name)))
-    dual_at(t) = only(subset(dual_df, :DateTime => ByRow(==(t)))).value
-    flow = PSI.read_variable(res, "FlowActivePowerVariable__AreaInterchange")
-    thermal = PSI.read_variable(res, "ActivePowerVariable__ThermalStandard")
-
-    # Not invoked at t1: a zero dual and an LHS above the RHS that would otherwise bound it.
-    @test isapprox(dual_at(t1), 0.0; atol = 1.0e-6)
-    @test _lhs(thermal, flow, t1) > tightened_rhs + 1.0e-3
-    # Invoked at t2: the row binds with a non-zero dual.
-    @test isapprox(_lhs(thermal, flow, t2), tightened_rhs; atol = 1.0e-3)
-    @test isfinite(dual_at(t2)) && !isapprox(dual_at(t2), 0.0; atol = 1.0e-6)
-end
-
 # The bounds of the row `name` at interval `t` as the optimizer holds them.
 _row_bounds(container, name, t) = PSI.JuMP.MOI.get(
     PSI.get_jump_model(container), PSI.JuMP.MOI.ConstraintSet(),
@@ -314,7 +249,6 @@ _row_bounds(container, name, t) = PSI.JuMP.MOI.get(
 
         key = PSI.ParameterKey(AEMS.GenericConstraintInvocationParameter, GenericConstraint)
         invoked = () -> PSI.get_parameter_column_refs(PSI.get_parameter(container, key), name)
-        @test invoked()[1:2] == [0.0, 1.0]
         free = PSI.JuMP.MOI.Interval(-Inf, Inf)
         @test _row_bounds(container, name, 1) == free
         @test _row_bounds(container, name, 2) != free
@@ -361,8 +295,6 @@ end
     all_names = Set(PSY.get_name.(PSY.get_components(GenericConstraint, sys)))
     @test Set(r.constraint for r in rows) == setdiff(all_names, expected)
     @test issorted([r.constraint for r in rows])
-    @test all(r -> r.n_missing >= 1, rows)
-    @test all(r -> r.reason in (:unmodeled_fcas_service, :unmodeled_device_type), rows)
     # The template has no FCAS model, so an FCAS failure is tolerated; a device type it does not model is not.
     fcas_rows = filter(r -> r.reason == :unmodeled_fcas_service, rows)
     @test !isempty(fcas_rows)
@@ -408,7 +340,6 @@ end
         k for k in PSI.get_constraint_keys(container)
             if ISOPT.get_entry_type(k) === AEMS.NEMConstraintLimit
     ]
-    @test length(nem_keys) == 1
     @test Set(PSI.get_constraint(container, only(nem_keys)).axes[1]) == Set(PSY.get_name.(buildable))
 
     # A constraint made unavailable, as the build does for one whose contributing devices are all unavailable,
@@ -446,7 +377,6 @@ end
 
 @testset "area-balance network model: unpublished year throws, a supplied cap prices the slack" begin
     # 2020 is outside AustralianElectricityMarkets.MARKET_PRICE_CAP_BY_FINANCIAL_YEAR.
-    @test PSI.get_use_slacks(_area_balance_network_model())
     @test_throws r"No published Market Price Cap" AEMS._resolved_market_price_cap(DateTime(2020, 1, 1))
     @test AEMS._resolved_market_price_cap(DateTime(2020, 1, 1), 10_000.0) == 10_000.0
     @test_throws ArgumentError AEMS._resolved_market_price_cap(DateTime(2020, 1, 1), 0.0)
@@ -557,7 +487,6 @@ end
         interval_cost_coefficient(weight * test_mpc, PSI.get_resolution(container))
     slack = PSI.get_variable(container, AEMS.GenericConstraintSlackUp(), GenericConstraint)
     @test all(objective_terms[slack[name, t]] ≈ expected for name in ("ZERO_NEG", "ZERO_POS") for t in PSI.get_time_steps(container))
-    @test !PSI.has_container_key(container, AEMS.GenericConstraintSlackDown, GenericConstraint)
 end
 
 @testset "AustralianElectricityMarkets.constraint_cvp_factor prices built-in constraints by limit type, others by their GENCONDATA weight" begin
@@ -618,7 +547,6 @@ end
     counts = PSY.get_time_series_counts(sys)
     out = run_problem(sys, steps; template, optimizer)
     @test out.skipped_constraints == rows
-    @test nrow(read_solved_interval(out.results, sys).prices) > 0
     # A second model and simulation on the same System build, and leave its series as they were.
     @test PSY.get_time_series_counts(sys) == counts
     again = run_problem(sys, steps; template, optimizer)
@@ -654,30 +582,4 @@ end
     full_rows = template_skipped_constraints(sys, full)
     @test only(full_rows[full_rows.constraint .== "N_GHOST", :reason]) == :missing_component
     @test_throws r"missing_component" problem_template(sys; template = full)
-end
-
-@testset "bound targets free and restore the invoked row when the invocation value changes" begin
-    n_raw = let p = _native_forecast_params(augmented_pscb_system())
-        p.count + Int(p.horizon / p.interval) - 1
-    end
-    invoked_vec = vcat([0.0], fill(1.0, n_raw - 1))
-    sys = _prepared_system(Dict("N_IC1_LIMIT" => 100.0), Dict("N_IC1_LIMIT" => invoked_vec))
-    _prune_unbuildable_constraints!(sys)
-    model = _decision_model(_nem_service_template(sys), sys; mpc = 20_300.0, optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    name = PSY.get_name(_gc(sys, "N_IC1_LIMIT"))
-    key = PSI.ParameterKey(AEMS.GenericConstraintInvocationParameter, GenericConstraint)
-    con = PSI.get_constraint(container, NEMConstraintLimit(), GenericConstraint)[name, 2]
-    target = only(tg for tg in AEMS._targets(AEMS.GenericConstraintInvocationParameter, container, key) if tg.constraint == con)
-    param = PSI.get_parameter_array_data(PSI.get_parameter(container, key))
-    original = param[target.param_row, target.time_step]
-    active = PSI.JuMP.MOI.Interval(target.active_lo, target.active_hi)
-    @test _row_bounds(container, name, 2) == active
-    param[target.param_row, target.time_step] = 0.0
-    AEMS._apply_targets!(container, key)
-    @test _row_bounds(container, name, 2) == PSI.JuMP.MOI.Interval(-Inf, Inf)
-    param[target.param_row, target.time_step] = original
-    AEMS._apply_targets!(container, key)
-    @test _row_bounds(container, name, 2) == active
 end

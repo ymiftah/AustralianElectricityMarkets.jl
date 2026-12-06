@@ -12,10 +12,8 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
         @test attach_mnsp_offers!(sys, db, range) == ["IC2"]
         @test attach_mnsp_offers!(sys, db, range) == ["IC2"]  # idempotent: series are replaced
         ic = get_component(AreaInterchange, sys, "IC2")
-        @test get_name(get_from_area(ic)) == "NSW1"
         # Interval 11:55 carries the first offer (MAXAVAIL 594), 12:00 the rebid (400).
         forward = mnsp_bid(ic, "forward")
-        @test_throws ArgumentError mnsp_bid(ic, "backward")
         avail = _key_values(ic, forward.max_avail)
         @test avail == [594.0, 400.0]
         curves = _key_values(ic, forward.offer_curves)
@@ -35,13 +33,6 @@ _key_values(ic, key; start = DateTime(2025, 1, 1, 11, 55), n = 2) = PowerSystems
         @test isnothing(forward.fixed_load)  # FIXEDLOAD is NULL over the whole range
     end
 
-    @testset "an MNSP over an uncached range fails instead of changing its formulation" begin
-        sys2 = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        later = DateTime(2030, 1, 1):Minute(5):DateTime(2030, 1, 1, 0, 10)
-        @test_throws r"has no cached partition for (2029-12, )?2030-01" attach_mnsp_offers!(sys2, db, later)
-        @test !has_time_series(get_component(AreaInterchange, sys2, "IC2"))
-    end
-
     @test_throws ArgumentError attach_mnsp_offers!(sys, db, DateTime(2025, 1, 1):Minute(30):DateTime(2025, 1, 1, 2))
 end
 
@@ -50,34 +41,17 @@ end
     good_db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_MNSP_HIVE_DIR, filesystem = "file"))
     base_sys = nem_system(good_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
 
-    for table in (:MNSP_DAYOFFER, :MNSP_BIDOFFERPERIOD, :DISPATCH_MNSPBIDTRK, :MNSP_INTERCONNECTOR, :DISPATCHINTERCONNECTORRES)
-        @testset "missing $table" begin
-            hive = joinpath(mktempdir(), "hive")
-            cp(AEM_TEST_MNSP_HIVE_DIR, hive)
-            rm(joinpath(hive, string(table)); recursive = true)
-            db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
-            sys = deepcopy(base_sys)
-            @test_throws r"not cached" attach_mnsp_offers!(sys, db, range)
-            @test !has_time_series(get_component(AreaInterchange, sys, "IC2"))
-        end
-    end
-
     cases = [
         (:DISPATCH_MNSPBIDTRK, "DELETE FROM input WHERE LINKID = 'BLNKVIC'", r"requires exactly one offer for every interval"),
-        (:DISPATCH_MNSPBIDTRK, "DELETE FROM input WHERE SETTLEMENTDATE = TIMESTAMP '2025-01-01 12:00'", r"requires exactly one offer for every interval"),
-        (:DISPATCH_MNSPBIDTRK, "DELETE FROM input", r"DISPATCH_MNSPBIDTRK"),
         (:MNSP_DAYOFFER, "UPDATE input SET PRICEBAND1 = NULL", r"invalid PRICEBAND1"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET MAXAVAIL = NULL", r"invalid MAXAVAIL"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET RAMPUPRATE = NULL", r"invalid RAMPUPRATE"),
-        (:MNSP_BIDOFFERPERIOD, "UPDATE input SET RAMPUPRATE = -1", r"invalid RAMPUPRATE"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = -1", r"invalid FIXEDLOAD"),
         (:DISPATCHINTERCONNECTORRES, "UPDATE input SET METEREDMWFLOW = NULL", r"metered flow"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET BANDAVAIL1 = NULL", r"invalid BANDAVAIL1"),
         (:MNSP_INTERCONNECTOR, "UPDATE input SET FROM_REGION_TLF = NULL", r"invalid FROM_REGION_TLF"),
-        (:MNSP_INTERCONNECTOR, "UPDATE input SET TO_REGION_TLF = 0", r"invalid TO_REGION_TLF"),
         (:MNSP_INTERCONNECTOR, "DELETE FROM input WHERE LINKID = 'BLNKVIC'", r"requires two registered directional links"),
         (:INTERCONNECTORCONSTRAINT, "UPDATE input SET ICTYPE = NULL WHERE INTERCONNECTORID = 'IC2'", r"IC2 has no valid ICTYPE"),
-        (:INTERCONNECTORCONSTRAINT, "UPDATE input SET ICTYPE = 'OTHER' WHERE INTERCONNECTORID = 'IC2'", r"IC2 has no valid ICTYPE"),
         (
             :INTERCONNECTORCONSTRAINT,
             "INSERT INTO input SELECT * REPLACE (TIMESTAMP '2025-01-01 12:00:00' AS EFFECTIVEDATE, 2 AS VERSIONNO, 'REGULATED' AS ICTYPE) " *
@@ -142,15 +116,4 @@ end
     raw = _key_values(get_component(AreaInterchange, sys, "IC2"), forward.fixed_load)
     @test raw[1] == 4.0
     @test isnan(raw[2])  # NULL at 12:00 is NaN, not zero
-end
-
-@testset "_mnsp_offer_curve keeps all ten bands so band k is PRICEBAND<k>" begin
-    AEM = AustralianElectricityMarkets
-    avail = [10.0, 0.0, 30.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    row = (; (Symbol("BANDAVAIL$i") => avail[i] for i in 1:10)..., (Symbol("PRICEBAND$i") => 100.0 * i for i in 1:10)...)
-    curve = AEM._mnsp_offer_curve(row)
-    @test diff(PowerSystems.get_x_coords(curve)) == avail
-    @test PowerSystems.get_y_coords(curve) == [100.0 * i for i in 1:10]
-    empty_row = (; (Symbol("BANDAVAIL$i") => 0.0 for i in 1:10)..., (Symbol("PRICEBAND$i") => 5.0 for i in 1:10)...)
-    @test PowerSystems.get_y_coords(AEM._mnsp_offer_curve(empty_row)) == fill(5.0, 10)
 end

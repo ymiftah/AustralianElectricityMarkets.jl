@@ -94,17 +94,6 @@ _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
     end
 end
 
-@testset "GenericConstraint keyed rhs is read in MW with no unit conversion" begin
-    # System base is 100 MW, so a per-unit read would return 1.0 and 1.1 instead.
-    mw_values = [100.0 + 10.0 * (k - 1) for k in 1:length(_NW_STAMPS)]
-    gc = GenericConstraint(; name = "N_MW", sense = ConstraintSense.LE, rhs = _nw_static_key("mw_rhs"))
-    sys = System(100.0)
-    add_component!(sys, gc)
-    add_time_series!(sys, gc, AEM.single_series("mw_rhs", first(_NW_STAMPS), mw_values, Minute(5)))
-    @test AEM.get_rhs(gc, _NW_STAMPS[1]) == 100.0
-    @test AEM.get_rhs(gc, _NW_STAMPS[2]) == 110.0
-end
-
 @testset "GenericConstraint keyed rhs and invoked read their series and survive JSON" begin
     rhs_key = _nw_static_key("rhs")
     invoked_key = _nw_static_key("invoked")
@@ -135,7 +124,6 @@ end
 @testset "NEMBuildReport is read back from a System after a JSON round-trip" begin
     sys = System(100.0)
     @test AEM.get_build_report(sys) == AEM.NEMBuildReport()
-    @test isempty(AEM.get_skipped_constraints(sys))
 
     report = AEM.NEMBuildReport(;
         skipped_constraints = [

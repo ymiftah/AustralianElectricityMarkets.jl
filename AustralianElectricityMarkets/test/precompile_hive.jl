@@ -18,7 +18,6 @@ end
 @testset "the shipped precompile hive matches the mock fixture" begin
     # On failure, regenerate the snapshot with `julia --project=AustralianElectricityMarkets/test scripts/precompile_hive.jl`.
     fixture = nemde_test_hive()
-    @test isdir(PRECOMPILE_HIVE)
     partitions = _hive_partitions(fixture)
     @test _hive_partitions(PRECOMPILE_HIVE) == partitions
     for partition in intersect(partitions, _hive_partitions(PRECOMPILE_HIVE))

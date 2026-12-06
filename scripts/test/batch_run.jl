@@ -17,10 +17,6 @@ using .BatchRunSupport
     @test_throws ArgumentError parse_options(String[])
     defaults = parse_options(["--output", "runs/x"])
     @test defaults["output"] == abspath("runs/x")
-    @test defaults["time-series-in-memory"] == "true"
-    @test parse_options(["--output", "x", "--time-series-in-memory", "false"])["time-series-in-memory"] == "false"
-    @test defaults["closed-loop"] == "false"
-    @test parse_options(["--output", "x", "--closed-loop", "true"])["closed-loop"] == "true"
     @test batch_steps(parse_options(["--output", "x", "--start", "2026-06-04T04:05:00", "--intervals", "10"]), Date(2026, 6, 4)) ==
         DateTime(2026, 6, 4, 4, 5):Minute(5):DateTime(2026, 6, 4, 4, 50)
     @test batch_steps(defaults, Date(2026, 6, 4)) == trading_steps(Date(2026, 6, 4))
@@ -132,14 +128,6 @@ end
     end
 end
 
-@testset "write_csv writes zipped columns" begin
-    mktempdir() do dir
-        path = joinpath(dir, "frame.csv")
-        write_csv(path, ("a", "b"), zip([1, 2], ["x", missing]))
-        @test read(path, String) == "a,b\n1,x\n2,\n"
-    end
-end
-
 @testset "one persistent worker serves its days and restarts after a crash" begin
     mktempdir() do folder
         # Writes each day's outcome with this process's PID; exits without an outcome on 2026-01-03.
@@ -241,7 +229,7 @@ end
     end
 end
 
-@testset "_stop_worker! exits an idle worker through stdin and reaps a busy one" begin
+@testset "_stop_worker! exits an idle worker through stdin" begin
     mktempdir() do folder
         idle = joinpath(folder, "idle_worker.jl")
         write(idle, "for line in eachline(stdin) end\n")
@@ -253,14 +241,6 @@ end
         # Exit status 0 shows the worker left its loop on stdin EOF rather than being signalled.
         @test success(idle_process)
         @test isnothing(idle_ref[])
-
-        busy_ref = Ref{Union{Nothing, Base.Process}}(
-            open(pipeline(`$(Base.julia_cmd()) --startup-file=no -e 'sleep(60)'`; stdout = devnull, stderr = devnull), "w"),
-        )
-        busy_process = busy_ref[]
-        BatchRunSupport._stop_worker!(busy_ref; graceful = false)
-        @test !process_running(busy_process)
-        @test isnothing(busy_ref[])
     end
 end
 

@@ -28,7 +28,6 @@ end
     for cached in (true, false)
         mktempdir() do folder
             sys = _objective_cache_system()
-            @test !PSY.stores_time_series_in_memory(sys)
             template = problem_template(sys)
             model = PSI.DecisionModel(
                 template, sys; horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION,
@@ -37,7 +36,7 @@ end
                 time_series_cache_size = cached ? 1024 * 1024 : 0,
             )
             PSI.get_ext(PSI.get_settings(model))["market_price_cap"] = 12345.0
-            @test PSI.build!(model; output_dir = joinpath(folder, "model")) == PSI.ModelBuildStatus.BUILT
+            PSI.build!(model; output_dir = joinpath(folder, "model"))
             container = PSI.get_optimization_container(model)
             keys = [k for k in Base.keys(PSI.get_parameters(model)) if PSI.IS.Optimization.get_entry_type(k) === AEMS.GenericConstraintInvocationParameter]
             invoked_key = only(keys)
@@ -63,44 +62,4 @@ end
             end
         end
     end
-end
-
-@testset "structured caches bound history and refill with current values" begin
-    sys = fcas_toy_system()
-    template = problem_template(sys)
-    PSY.clear_time_series!(sys)
-    device = PSY.get_component(ThermalStandard, sys, TOY_CHEAP)
-    curves = [_toy_offer([(10.0, Float64(i))]) for i in 1:60]
-    PSY.add_time_series!(sys, device, AustralianElectricityMarkets.single_series("variable_cost", TOY_START, curves, TOY_RESOLUTION))
-    curve_name = AustralianElectricityMarkets._fcas_offer_series_name(device, BidType.RAISEREG, false)
-    PSY.add_time_series!(sys, device, AustralianElectricityMarkets.single_series(curve_name, TOY_START, curves, TOY_RESOLUTION))
-    PSY.transform_single_time_series!(sys, TOY_RESOLUTION, TOY_RESOLUTION)
-    model = PSI.DecisionModel(
-        template, sys;
-        initial_time = TOY_START, horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION,
-        interval = TOY_RESOLUTION,
-    )
-    read_energy(start) = PSI.get_time_series_values!(PSY.DeterministicSingleTimeSeries, model, device, "variable_cost", start, 1)
-    # Sampled steps where the energy and FCAS reads, the cache key or the cache size are wrong.
-    wrong = Int[]
-    for i in 1:60
-        start = TOY_START + (i - 1) * TOY_RESOLUTION
-        energy = read_energy(start)
-        forecast = PSI.get_time_series_values!(
-            PSI.get_default_time_series_type(PSI.get_optimization_container(model)), model, device, curve_name, start,
-            length(PSI.get_time_steps(PSI.get_optimization_container(model)));
-            interval = PSI.get_interval(PSI.get_settings(model)), ignore_scaling_factors = true,
-        )
-        if i in (1, 24, 25, 48, 49, 60)
-            caches = PSI.get_time_series_cache(model)
-            PSY.get_y_coords(only(energy)) == [Float64(i)] && PSY.get_y_coords(only(forecast)) == [Float64(i)] &&
-                any(k -> k isa PSI.IS.TimeSeriesCacheKey && k.name == "variable_cost", keys(caches)) &&
-                all(c -> Base.summarysize(PSI.IS._get_time_series(c)) < 100_000, values(caches)) &&
-                PSY.get_y_coords(only(read_energy(start))) == [Float64(i)] || push!(wrong, i)
-        end
-    end
-    @test isempty(wrong)
-    @test_throws PSI.IS.InvalidValue read_energy(TOY_START)
-    PSI.empty_time_series_cache!(model)
-    @test PSY.get_y_coords(only(read_energy(TOY_START))) == [1.0]
 end

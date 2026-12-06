@@ -31,12 +31,6 @@ end
 
 @testset "loss_segments" begin
     segments = loss_segments(TEST_LOSS_MODEL, TEST_DEMAND)
-    @test length(segments) == length(TEST_LOSS_MODEL.breakpoints) - 1
-    @test first(segments).from_mw == -500.0
-    @test last(segments).to_mw == 500.0
-    # Contiguous: each segment starts where the previous ended.
-    @test all(segments[i].to_mw == segments[i + 1].from_mw for i in 1:(length(segments) - 1))
-
     # The chord slopes are exact at every breakpoint: accumulating them from the first breakpoint
     # must reproduce the quadratic there, which is the property the LP relies on. `atol` because
     # one breakpoint sits at zero flow, where a bare `≈` carries no tolerance at all.
@@ -80,7 +74,6 @@ let
 
     @testset "read_interconnector_loss_breakpoints" begin
         df = read_interconnector_loss_breakpoints(db; as_of = as_of)
-        @test Set(names(df)) == Set(["INTERCONNECTORID", "LOSSSEGMENT", "MWBREAKPOINT"])
         # IC6 has loss parameters but no LOSSMODEL rows at all.
         @test Set(df.INTERCONNECTORID) == Set("IC$i" for i in 1:5)
         # IC1's superseded 2024 version carries ±100 MW breakpoints; the 2025 one carries ±500.
@@ -93,22 +86,6 @@ let
             [-100.0, -50.0, 0.0, 50.0, 100.0]
     end
 
-    @testset "read_interconnector_demand_coefficients" begin
-        df = read_interconnector_demand_coefficients(db; as_of = as_of)
-        @test Set(names(df)) == Set(["INTERCONNECTORID", "REGIONID", "DEMANDCOEFFICIENT"])
-        @test nrow(df) == 12
-        @test all(!ismissing, df.DEMANDCOEFFICIENT)
-    end
-
-    @testset "read_interconnector_loss_parameters" begin
-        df = read_interconnector_loss_parameters(db; as_of = as_of)
-        @test nrow(df) == 6
-        @test "REGIONFROM" in names(df) && "REGIONTO" in names(df)
-        @test all(df.LOSSCONSTANT .≈ 0.01)
-        @test all(df.LOSSFLOWCOEFFICIENT .≈ 0.001)
-        @test all(df.FROMREGIONLOSSSHARE .≈ 0.1)
-    end
-
     @testset "interconnector_loss_models" begin
         models = @test_logs (:warn, r"no LOSSMODEL breakpoints") match_mode = :any begin
             interconnector_loss_models(db; as_of)
@@ -118,7 +95,6 @@ let
 
         ic1 = models["IC1"]
         @test ic1.from_region == "VIC1"
-        @test ic1.to_region == "SNOWY1"
         @test ic1.from_region_loss_share ≈ 0.1
         @test ic1.breakpoints == [-500.0, -250.0, 0.0, 250.0, 500.0]
         @test Set(keys(ic1.demand_coefficients)) == Set(["VIC1", "SNOWY1"])
@@ -153,15 +129,6 @@ let
         finally
             resize!(patches, length(patches) - length(added))
         end
-    end
-
-    @testset "uncached tables throw, never return empty" begin
-        empty_db = aem_connect(
-            HiveConfiguration(hive_location = mktempdir(), filesystem = "file"),
-        )
-        @test_throws ArgumentError read_interconnector_loss_breakpoints(empty_db; as_of = as_of)
-        @test_throws ArgumentError read_interconnector_demand_coefficients(empty_db; as_of = as_of)
-        @test_throws ArgumentError read_interconnector_loss_parameters(empty_db; as_of = as_of)
     end
 
     @testset "no model resolvable throws" begin

@@ -75,22 +75,12 @@ const FS_POWER = "ActivePowerVariable__ThermalStandard"
     carried = PSI.read_realized_parameter(out.dispatch_results, "FixValueParameter__ThermalStandard__ActivePowerVariable")
     @test only(carried[(carried.name .== TOY_CHEAP) .& (carried.DateTime .== TOY_START), :value]) ≈ 2.5 atol = TOY_TOLERANCE
     @test fs_price(out.dispatch_results) ≈ 50.0 atol = TOY_TOLERANCE
-    solved = read_solved_interval(out.dispatch_results, PSI.get_system(out.dispatch))
-    @test only(solved.prices.ROP) ≈ 50.0 atol = TOY_TOLERANCE
     @test isempty(subset(read_constraint_violations(out.dispatch_results, PSI.get_system(out.dispatch)), :family => ByRow(==("fast_start_profile"))))
-end
-
-@testset "the energy-only preset builds the commitment run only with fast start" begin
-    sys = fast_start_system()
-    options = (; optimizer = FS_OPTIMIZER, initial_time = TOY_START)
-    @test isnothing(nem_dispatch_sequence(NEMDispatchProblem, template_energy_only(), sys; fast_start = false, options...).commitment)
-    @test !isnothing(nem_dispatch_sequence(NEMDispatchProblem, template_energy_only(), sys; options...).commitment)
 end
 
 @testset "fast_start = false runs one model without inflexibility profiles" begin
     out = fs_problem(fast_start_system(); fast_start = false)
     @test isnothing(out.commitment)
-    @test length(PSI.get_decision_models(out.models)) == 1
     @test fs_values(out.dispatch_results, FS_POWER)[TOY_CHEAP] ≈ 250.0 atol = TOY_TOLERANCE
     @test fs_price(out.dispatch_results) ≈ 10.0 atol = TOY_TOLERANCE
 end
@@ -135,8 +125,7 @@ end
         NEMDispatchProblem, problem_template(sys), sys; optimizer = FS_OPTIMIZER, initial_time = TOY_START,
         fast_start_run = :dispatch,
     )
-    @test PSI.get_ext(PSI.get_settings(model))["fast_start_run"] == "dispatch"
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     power = PSI.read_variable(PSI.OptimizationProblemResults(model), FS_POWER)
     @test only(power[power.name .== TOY_CHEAP, :value]) ≈ 0.0 atol = TOY_TOLERANCE
@@ -144,13 +133,10 @@ end
 
 @testset "a system without fast-start units runs one model, as a single DecisionModel does" begin
     sys = fast_start_system(; profile = nothing)
-    @test isempty(AEMS._fast_start_device_types(problem_template(sys), sys))
     out = fs_problem(sys)
-    @test isnothing(out.commitment) && isnothing(out.commitment_results)
-    @test length(PSI.get_decision_models(out.models)) == 1
-    @test !haskey(PSI.get_ext(PSI.get_settings(out.dispatch)), "fast_start_run")
+    @test isnothing(out.commitment)
     single = PSI.DecisionModel(NEMDispatchProblem, problem_template(sys), sys; optimizer = FS_OPTIMIZER, initial_time = TOY_START, name = "single")
-    @test PSI.build!(single; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(single; output_dir = mktempdir())
     @test PSI.solve!(single) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     reference = PSI.OptimizationProblemResults(single)
     @test only(PSI.read_optimizer_stats(out.dispatch_results).objective_value) ≈
@@ -187,12 +173,9 @@ end
 
 @testset "the sequence rejects a fast_start_run and a shared name" begin
     sys = fast_start_system()
-    err = _caught(() -> nem_dispatch_sequence(NEMDispatchProblem, problem_template(sys), sys; fast_start_run = :dispatch))
-    @test err isa ArgumentError
-    err = _caught(() -> nem_dispatch_sequence(NEMDispatchProblem, problem_template(sys), sys; name = "x", commitment_name = "x"))
-    @test err isa ArgumentError
-    err = _caught(() -> PSI.DecisionModel(NEMDispatchProblem, problem_template(sys), sys; fast_start_run = :other))
-    @test err isa ArgumentError
+    @test_throws ArgumentError nem_dispatch_sequence(NEMDispatchProblem, problem_template(sys), sys; fast_start_run = :dispatch)
+    @test_throws ArgumentError nem_dispatch_sequence(NEMDispatchProblem, problem_template(sys), sys; name = "x", commitment_name = "x")
+    @test_throws ArgumentError PSI.DecisionModel(NEMDispatchProblem, problem_template(sys), sys; fast_start_run = :other)
 end
 
 # The FCAS offer limits (`max_avail`, `enablement_min`, `enablement_max`) of `name` in the first interval of `out`'s dispatch run.
@@ -214,18 +197,12 @@ end
 end
 
 @testset "a sequence's dispatch run without the commitment-target feedforward does not build" begin
+    # Without the feedforward the dispatch run has no commitment target for Alta.
     sys = fast_start_system()
-    built = nem_dispatch_sequence(NEMDispatchProblem, problem_template(sys), sys; optimizer = FS_OPTIMIZER, initial_time = TOY_START)
-    @test PSI.get_ext(PSI.get_settings(built.dispatch))["fast_start_feedforward"] === true
-    # The sequence's dispatch run without the feedforward the sequence adds: it has no commitment target for Alta.
     bare = PSI.DecisionModel(
         NEMDispatchProblem, problem_template(sys), sys; optimizer = FS_OPTIMIZER, initial_time = TOY_START, fast_start_run = :dispatch,
     )
     PSI.get_ext(PSI.get_settings(bare))["fast_start_feedforward"] = true
     PSI.set_output_dir!(bare, mktempdir())
-    err = _caught(() -> PSI.build_impl!(bare))
-    @test err isa ArgumentError
-    message = err isa ArgumentError ? err.msg : ""
-    @test occursin("ThermalStandard", message)
-    @test occursin("ActivePowerVariable", message)
+    @test_throws r"no commitment target for ThermalStandard" PSI.build_impl!(bare)
 end

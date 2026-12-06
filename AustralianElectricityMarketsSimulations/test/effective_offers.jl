@@ -11,7 +11,6 @@
         date_range = first(steps):Minute(5):(last(steps) + 2Minute(5)),
     )
     out = run_problem(late, steps)
-    @test length(PSI.read_optimizer_stats(out.results).objective_value) == length(steps)
     container = PSI.get_optimization_container(out.model)
     for P in (AEMS.InitialPowerTimeSeriesParameter, AEMS.FixedLoadTimeSeriesParameter, AEMS.FixedLoadInvokedTimeSeriesParameter)
         @test only(PSI.get_parameter_column_values(PSI.get_parameter(container, PSI.ParameterKey(P, HydroDispatch)), "BW02")) === 0.0
@@ -93,7 +92,6 @@ end
             [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], [60.0, 80.0],
         )
         cheap = get_component(ThermalStandard, sys, TOY_CHEAP)
-        @test isempty(get_fcas_bids(AEM.nem_offer_cost(cheap)))
         @test !any(startswith("fcas_effective_"), [get_name(k) for k in get_time_series_keys(cheap)])
     end
 

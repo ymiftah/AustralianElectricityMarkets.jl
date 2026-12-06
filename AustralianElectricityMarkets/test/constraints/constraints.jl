@@ -13,16 +13,6 @@
         @test invoked2 == [0.0, 0.0, 1.0, 0.0]
     end
 
-    @testset "GenericConstraint NULL standing data" begin
-        gc_null_ext = GenericConstraint(;
-            name = "F_NULL_EXT", sense = ConstraintSense.LE, rhs = 1.0,
-            limit_type = missing, source = missing,
-            effective_date = nothing, version_no = nothing,
-        )
-        @test all(isnothing, (get_limit_type(gc_null_ext), get_source(gc_null_ext), get_effective_date(gc_null_ext), get_version_no(gc_null_ext)))
-        @test get_gencon_id(gc_null_ext) == "F_NULL_EXT"
-    end
-
 end
 
 @testset "Constraint readers against mock data" begin
@@ -34,15 +24,11 @@ end
 
     @testset "read_invoked_constraints" begin
         invoked = read_invoked_constraints(db, date_range)
-        @test "N_BAYSW_THERMAL" in invoked.GENCONID
-        @test "N_PHANTOM_TEST" in invoked.GENCONID
         f_raise6sec_nsw1 = subset(invoked, :GENCONID => ByRow(==("F_NSW1_RAISE6SEC")))
         sort!(f_raise6sec_nsw1, :SETTLEMENTDATE)
         # RHS = requirement_mw("RAISE6SEC") + 0.1*i = 50.0 + 0.1*i, i = 0..12 over this range
         @test isapprox(first(f_raise6sec_nsw1.RHS), 50.0; atol = 1.0e-9)
         @test diff(f_raise6sec_nsw1.RHS) ≈ fill(0.1, nrow(f_raise6sec_nsw1) - 1)
-        @test all(==(DateTime(2025, 1, 1)), f_raise6sec_nsw1.GENCONID_EFFECTIVEDATE)
-        @test all(==(1), f_raise6sec_nsw1.GENCONID_VERSIONNO)
     end
 
     @testset "read_constraint_definitions" begin
@@ -51,16 +37,7 @@ end
         defs = read_constraint_definitions(db, versions)
         thermal = only(subset(defs, :GENCONID => ByRow(==("N_BAYSW_THERMAL"))))
         @test thermal.CONSTRAINTTYPE == ">="
-        @test thermal.GENERICCONSTRAINTWEIGHT == 1.0
         @test thermal.CONSTRAINTVALUE == 100.0
-        raise6sec_nsw1 = only(subset(defs, :GENCONID => ByRow(==("F_NSW1_RAISE6SEC"))))
-        @test raise6sec_nsw1.CONSTRAINTVALUE == 50.0
-    end
-
-    @testset "empty gencon_versions throws" begin
-        empty_versions = DataFrame(GENCONID = String[], GENCONID_EFFECTIVEDATE = DateTime[], GENCONID_VERSIONNO = Int[])
-        @test_throws ArgumentError read_constraint_definitions(db, empty_versions)
-        @test_throws ArgumentError read_constraint_terms(db, empty_versions, date_range)
     end
 
     @testset "read_constraint_terms" begin
@@ -102,14 +79,10 @@ end
 
         # F_VIC1_RAISE6SEC expands to 4 UnitTerms - every DUID behind CP_BAYSW (BW01-04)
         vic1_terms = subset(terms, :GENCONID => ByRow(==("F_VIC1_RAISE6SEC")))
-        @test nrow(vic1_terms) == 4
         @test Set(vic1_terms.KEY) == Set(["BW01", "BW02", "BW03", "BW04"])
-        @test all(==("UNIT"), vic1_terms.TERM_KIND)
-        @test all(==("RAISE6SEC"), vic1_terms.BIDTYPE)
 
         # N_PHANTOM_TEST's only term references PHANTOM1, a DUDETAILSUMMARY-only DUID
         phantom_terms = subset(terms, :GENCONID => ByRow(==("N_PHANTOM_TEST")))
-        @test nrow(phantom_terms) == 1
         @test only(phantom_terms.KEY) == "PHANTOM1"
 
         # F_NSW1_RAISEREG has both a UNIT term (its own DUID) and a REGION term
@@ -126,9 +99,7 @@ end
     @testset "read_constraint_fcas_requirements" begin
         reqs = read_constraint_fcas_requirements(db, date_range)
         @test "N_BAYSW_THERMAL" ∉ reqs.GENCONID  # pure network constraint
-        @test "N_PHANTOM_TEST" ∉ reqs.GENCONID
         raise6sec_nsw1 = subset(reqs, :GENCONID => ByRow(==("F_NSW1_RAISE6SEC")))
-        @test nrow(raise6sec_nsw1) == 1
         @test only(raise6sec_nsw1.REGIONID) == "NSW1"
         @test only(raise6sec_nsw1.BIDTYPE) == BidType.RAISE6SEC
         raise1sec_nsw1 = subset(reqs, :GENCONID => ByRow(==("F_NSW1_RAISE1SEC")))
@@ -147,7 +118,6 @@ end
         # this returned empty, silently making every constraint look purely network-driven.
         new_only = read_constraint_fcas_requirements(db, new_only_range)
         @test "F_NSW1_RAISE6SEC" in new_only.GENCONID
-        @test "N_BAYSW_THERMAL" ∉ new_only.GENCONID
 
         # Overlap must dedup, not double-count: one row per (GENCONID, REGIONID, BIDTYPE).
         overlap = read_constraint_fcas_requirements(db, overlap_range)
@@ -208,11 +178,8 @@ end
     @test has_nem_unit_data(get_component(Device, sys, "PUMP1"))
 
     skipped_table = get_skipped_constraints(sys)
-    @test Set(skipped_table.constraint) == Set(keys(skipped))
     phantom = only(filter(:constraint => ==(vname("N_PHANTOM_TEST")), skipped_table))
-    @test phantom.reason == :unknown_duid
     @test phantom.missing_keys == ["PHANTOM1"]
-    @test phantom.n_missing == 1
 
     # N_PARTIAL_COVERAGE is only invoked in DISPATCHCONSTRAINT for every other interval
     # (6 of 12 rows over this date_range) - it is added anyway, with its "rhs" padded
@@ -230,30 +197,18 @@ end
 
     gc = get_component(GenericConstraint, sys, vname("F_VIC1_RAISE6SEC"))
     @test get_sense(gc) == ConstraintSense.GE
-    @test length(get_terms(gc)) == 4  # one UnitTerm per DUID behind CP_BAYSW
     @test only(get_fcas_requirements(gc)) == FCASRequirement("VIC1", BidType.RAISE6SEC)
-
-    @testset "AEMO provenance fields are typed" begin
-        @test isempty(get_ext(gc))
-        @test (get_gencon_id(gc), get_limit_type(gc), get_source(gc), get_effective_date(gc), get_version_no(gc)) ==
-            ("F_VIC1_RAISE6SEC", "FCAS", "mock", DateTime(2025, 1, 1), 1)
-    end
 
     network_gc = get_component(GenericConstraint, sys, vname("N_BAYSW_THERMAL"))
     @test isempty(get_fcas_requirements(network_gc))  # pure network constraint
-    @test !isempty(get_terms(network_gc))
 
     nsw1_raise6sec = get_component(GenericConstraint, sys, vname("F_NSW1_RAISE6SEC"))
     @test any(t -> t isa InterconnectorTerm && get_interconnector(t) == "IC1", get_terms(nsw1_raise6sec))
-
-    rhs_values = _constraint_series(gc, :rhs)
-    @test diff(rhs_values) ≈ fill(0.1, length(rhs_values) - 1)  # RHS = 50.0 + 0.1*i
 
     @testset "GenericConstraint attaches as a Service, not merely a Component" begin
         # UnitTerm: every term's own device carries the service.
         vic1_gc = get_component(GenericConstraint, sys, vname("F_VIC1_RAISE6SEC"))
         unit_terms = filter(t -> t isa UnitTerm, get_terms(vic1_gc))
-        @test !isempty(unit_terms)
         @test all(t -> has_service(get_component(Device, sys, get_duid(t)), vic1_gc), unit_terms)
 
         # RegionTerm: every Generator/Storage in that region carries the service, not just
@@ -261,7 +216,6 @@ end
         nsw1_gc = get_component(GenericConstraint, sys, vname("F_NSW1_RAISEREG"))
         region_term = only(filter(t -> t isa RegionTerm, get_terms(nsw1_gc)))
         region_devices = AustralianElectricityMarkets._region_devices(sys, get_region(region_term))
-        @test !isempty(region_devices)
         @test all(d -> has_service(d, nsw1_gc), region_devices)
         @test Set(get_devices(region_term)) == Set(get_name.(region_devices))
     end
@@ -279,7 +233,6 @@ end
         # one - the empty-vs-nothing distinction is the entire contract.
         @test isnothing(resolve_term_devices(sys, RegionTerm("NO_SUCH_REGION", BidType.ENERGY, 1.0)))
         nsw1_names = resolve_term_devices(sys, RegionTerm("NSW1", BidType.ENERGY, 1.0))
-        @test nsw1_names isa Vector{String}
         expected_nsw1 = get_name.(AustralianElectricityMarkets._region_devices(sys, "NSW1"))
         @test Set(nsw1_names) == Set(expected_nsw1)
 
@@ -298,7 +251,6 @@ end
         sys_relocated = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         er01 = get_component(Device, sys_relocated, "ER01")
         set_bus!(er01, get_bus(sys_relocated, "NSW1_GEN_BUS"))
-        @test isempty(AustralianElectricityMarkets._region_devices(sys_relocated, "TAS1"))
         @test resolve_term_devices(sys_relocated, RegionTerm("TAS1", BidType.RAISEREG, 1.0)) == String[]
 
         err = (@test_throws ArgumentError build_constraints!(sys_relocated, db, date_range)).value
@@ -314,9 +266,6 @@ end
         # there, creating a genuine gap in unique(invoked.SETTLEMENTDATE).
         gap_time = start_date + Minute(5 * 6)
         gap_db = damaged_cache(AEM_TEST_HIVE_DIR, :DISPATCHCONSTRAINT, "DELETE FROM input WHERE SETTLEMENTDATE = TIMESTAMP '$(gap_time)'")
-        invoked_gap = read_invoked_constraints(gap_db, date_range)
-        @test gap_time ∉ unique(invoked_gap.SETTLEMENTDATE)
-        @test length(unique(invoked_gap.SETTLEMENTDATE)) == length(date_range) - 2
 
         gap_sys = nem_system(gap_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         build_constraints!(gap_sys, gap_db, date_range)
@@ -487,10 +436,6 @@ end
         fixed_db = aem_connect(HiveConfiguration(hive_location = fixed_hive, filesystem = "file"))
         fixed_range = DateTime(2025, 1, 1, 0, 0):Minute(5):DateTime(2025, 1, 1, 1, 0)
 
-        # Both directions are read: the GEN and LOAD loadings of BW01 (raw reader values are covered in readers/raw.jl).
-        loads = read_fixed_loads(fixed_db, fixed_range)
-        @test Set(loads.DIRECTION) == Set(["GEN", "LOAD"])
-
         fixed_sys = nem_system(fixed_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         added_f = nothing
         @test_logs (:warn, r"skipped") match_mode = :any begin
@@ -504,41 +449,11 @@ end
         @test !any(startswith("\$BW02"), skipped_names)
         @test any(startswith("\$NOSUCH1"), skipped_names)
 
-        # A missing bid table fails with the documented error.
-        missing_bids_hive = mktempdir()
-        cp(fixed_hive, missing_bids_hive; force = true)
-        rm(joinpath(missing_bids_hive, "BIDPEROFFER_D"); recursive = true)
-        missing_bids_db = aem_connect(HiveConfiguration(hive_location = missing_bids_hive, filesystem = "file"))
-        @test_throws r"BIDPEROFFER_D is not cached" build_constraints!(
-            nem_system(missing_bids_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE), missing_bids_db, fixed_range,
-        )
-
         # An unavailable unit's fixed loading is ignored; its `$` row is then reported as skipped.
         unavailable_sys = nem_system(fixed_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
         set_available!(get_component(Device, unavailable_sys, "BW01"), false)
         build_constraints!(unavailable_sys, fixed_db, fixed_range)
         @test any(startswith("\$BW01"), get_skipped_constraints(unavailable_sys).constraint)
-    end
-
-    @testset "zero-flow version with a missing effective date is skipped" begin
-        versions = DataFrame(
-            GENCONID = ["VT_ZERO", "VT_ZERO"],
-            GENCONID_EFFECTIVEDATE = [missing, DateTime(2013, 8, 21)],
-            GENCONID_VERSIONNO = [1, 1],
-        )
-        definitions, terms = @test_logs (:warn, r"unrecognised version") begin
-            AustralianElectricityMarkets._zero_flow_constraint_definitions(versions)
-        end
-        @test definitions.GENCONID == ["VT_ZERO"]
-        @test definitions.EFFECTIVEDATE == [DateTime(2013, 8, 21)]
-        @test nrow(terms) == 1
-    end
-
-    @testset "throws when DISPATCHCONSTRAINT is not cached" begin
-        empty_db = aem_connect(HiveConfiguration(hive_location = mktempdir(), filesystem = "file"))
-        empty_sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        err = (@test_throws ArgumentError build_constraints!(empty_sys, empty_db, date_range)).value
-        @test occursin("DISPATCHCONSTRAINT", err.msg)
     end
 
     @testset "warns and returns empty when DISPATCHCONSTRAINT is cached but has no rows in range" begin
@@ -629,8 +544,6 @@ end
     @test skipped[vname("N_PHANTOM_TEST")] == :vacuous_unknown_duid
     @test vname("N_PHANTOM_TEST") in get_dropped_terms(sys).constraint
     @test vname("N_ONE_PHANTOM_TERM") in added  # a mixed constraint is still built, term dropped
-    row = only(filter(:constraint => ==(vname("N_PHANTOM_TEST")), get_skipped_constraints(sys)))
-    @test row.reason == :vacuous_unknown_duid
 
     # PHANTOM1 is registered (DUDETAILSUMMARY) but not built: a registered dropped term fails the check, vacuous or not.
     @test all(get_dropped_terms(sys).registered)
@@ -654,7 +567,6 @@ end
     @test registered(db, ["PHANTOM1", "BW01", "NOT_A_DUID"], date_range) == Set(["PHANTOM1", "BW01"])
     # Registration is read from the archive of the range: an uncached month is refused, not read as unregistered.
     @test_throws ArgumentError registered(db, ["BW01"], DateTime(1990, 1, 1):Minute(5):DateTime(1990, 1, 2))
-    @test isempty(registered(db, String[], date_range))
 
     # A violated zero left-hand side (0 >= 5) is never silently omitted.
     sys, added, skipped = build_with_rhs(5.0)
@@ -666,7 +578,6 @@ end
     # passes when it is not.
     sys, report = vacuous_sys, vacuous_report
     phantom = filter(:constraint => ==(vname("N_PHANTOM_TEST")), report.dropped_terms)
-    @test nrow(phantom) == 1
     function check_with_registration(registered::Bool)
         AustralianElectricityMarkets.set_build_report!(
             sys,

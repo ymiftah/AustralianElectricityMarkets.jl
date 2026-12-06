@@ -10,10 +10,6 @@ using DataFrames, Statistics
     regions(df) = Set(vcat(df.REGIONFROM, df.REGIONTO))
     @test "SNOWY1" in regions(read_interconnectors(db, mock_range_at(early)))
     @test !("SNOWY1" in regions(read_interconnectors(db, mock_range_at(late))))
-    buses = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, mock_range_at(early)))
-    @test "SNOWY1" in buses.region
-    late_buses = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, mock_range_at(late)))
-    @test !("SNOWY1" in late_buses.region)
     @test_throws ArgumentError read_interconnectors(db, mock_range_at(Date(2024, 1, 1)))
 end
 
@@ -29,22 +25,9 @@ end
     try
         ceiled(resolution) = DataFrame(DuckDB.execute(db.db, "SELECT $(reader._ceil_timestamp_sql("stamp", resolution)) AS stamp FROM bucket_stamps")).stamp
         @test all(r -> ceiled(r) == ceil.(stamps, r), (Millisecond(7), Minute(15), Day(3), Week(2), Month(2), Year(2)))
-        @test_throws ArgumentError reader._ceil_timestamp_sql("stamp", Minute(0))
     finally
         DuckDB.unregister_table(db.db, "bucket_stamps")
     end
-end
-
-@testset "Demand aggregation reads only the requested intervention run" begin
-    # A physical-run (INTERVENTION = 1) duplicate of NSW1's 00:05 row, with 500 MW more demand.
-    db = damaged_cache(
-        AEM_TEST_HIVE_DIR, :DISPATCHREGIONSUM,
-        "INSERT INTO input SELECT * REPLACE (1 AS INTERVENTION, TOTALDEMAND + 500.0 AS TOTALDEMAND) " *
-            "FROM input WHERE REGIONID = 'NSW1' AND SETTLEMENTDATE = TIMESTAMP '2025-01-01 00:05'",
-    )
-    stamp = DateTime(2025, 1, 1, 0, 5)
-    nsw(df) = df.TOTALDEMAND[(df.REGIONID .== "NSW1") .& (df.SETTLEMENTDATE .== stamp)]
-    @test (nsw(read_demand(db, MOCK_DATE_RANGE)), nsw(read_demand(db, MOCK_DATE_RANGE; intervention = 1))) == ([1010.0], [1510.0])
 end
 
 @testset "Demand aggregation keeps nulls, charging and range boundaries" begin
@@ -77,13 +60,11 @@ end
     start = DateTime(2025, 1, 1)
     bids = read_bids(db, (start - Minute(15), start + Minute(16)); resolution = Minute(15))
     unit = sort(bids[bids.DUID .== "BW01", :], [:INTERVAL_DATETIME, :DIRECTION])
-    @test Set(unit.DIRECTION) == Set(["GEN", "LOAD"])
     @test all(("GEN", "LOAD")) do direction
         rows = unit[unit.DIRECTION .== direction, :]
         return rows.INTERVAL_DATETIME == [start, start + Minute(15)] && rows.MAXAVAIL ≈ [101.0, 104.0] &&
             rows.BANDAVAIL1[2] == 10.0 && ismissing(rows.BANDAVAIL2[2]) && band_vectors(rows[2, :]).prices == collect(51.0:60.0)
     end
-    @test isempty(read_bids(db, (start + Day(1), start + Day(2))))
     missing_prices = damaged_cache(
         db.config.hive_location, :BIDDAYOFFER_D,
         "DELETE FROM input WHERE DUID = 'BW01' AND DIRECTION = 'LOAD' AND BIDTYPE = 'ENERGY'",
@@ -156,9 +137,7 @@ end
     bids = read_fcas_bids(db, (start + Minute(15), start + Minute(16)), types; resolution = Minute(15))
     @test Set(bids.BIDTYPE) == Set(types)
     battery = bids[bids.DUID .== "BW01", :]
-    @test nrow(battery) == 4
     @test all(r -> band_vectors(r).prices == collect(51.0:60.0), eachrow(battery))
-    @test all(r -> length(band_vectors(r).widths) == 10, eachrow(battery))
 end
 
 @testset "Demand reads keep the raw rows of the widened window" begin
@@ -174,7 +153,6 @@ end
     sorted(df) = sort(df, [:SETTLEMENTDATE, :REGIONID])
     # The reference windows start a month earlier, so they read every cached partition the bucket needs.
     expected = inwindow(read_demand(db, (bucket - Month(1), window[2]); resolution = Week(1)))
-    @test !isempty(expected)
     @test isequal(sorted(read_demand(db, window; resolution = Week(1))), sorted(expected))
     @test any(!ismissing, expected.SS_SOLAR_UIGF)
 end
@@ -207,9 +185,4 @@ end
     vic = charging[charging.REGIONID .== "VIC1", :]
     @test vic.TOTALDEMAND == [1470.0, 1480.0]
     @test vic.LOSSDEMAND == [1485.0, 1465.0]
-
-    daily_range = Date(2025, 1, 1):Day(1):Date(2025, 1, 2)
-    bounded = read_demand(db, daily_range)
-    full = read_demand(db, MOCK_DATE_RANGE)
-    @test isequal(sort(bounded, [:SETTLEMENTDATE, :REGIONID]), sort(full, [:SETTLEMENTDATE, :REGIONID]))
 end

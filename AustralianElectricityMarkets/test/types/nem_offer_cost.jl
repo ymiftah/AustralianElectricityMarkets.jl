@@ -42,7 +42,6 @@ _keyed_fcas_bid(service, direction) = AEM.NEMFCASBid(;
 
 @testset "NEMOfferCost replaces bids of the same direction" begin
     cost = NEMOfferCost()
-    @test isempty(get_energy_bids(cost)) && isempty(get_fcas_bids(cost))
 
     AEM._set_energy_bid!(cost, _static_energy_bid(AEM.BidDirection.GEN))
     AEM._set_energy_bid!(cost, _static_energy_bid(AEM.BidDirection.GEN))

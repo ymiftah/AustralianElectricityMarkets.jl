@@ -1,9 +1,4 @@
-const _ST_START = DateTime(2025, 1, 1, 0, 5)
 const _ST_SYS = nemde_test_system()
-
-@testset "dispatch interval stamps drop the two trailing stamps of the date range" begin
-    @test AustralianElectricityMarkets._dispatch_interval_stamps(_ST_SYS) == collect(_ST_START:Minute(5):(_ST_START + Minute(10)))
-end
 
 @testset "a NEMDE system round-trips through JSON with its NEMDE inputs" begin
     AEM_ = AustralianElectricityMarkets

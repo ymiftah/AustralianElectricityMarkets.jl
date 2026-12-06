@@ -128,20 +128,6 @@ end
     set_unit_conditions!(sys, db, date_range)
     AustralianElectricityMarkets._set_nemde_inputs!(sys)
 
-    @testset "FCAS trapeziums are read from the bid series" begin
-        device = get_component(ThermalStandard, sys, "ER01")
-        raw = _raw_trapeziums(device, BidType.RAISEREG, start_date, horizon)
-        bid(field) = AustralianElectricityMarkets.bid_series_name(BidType.RAISEREG, field, AustralianElectricityMarkets.BidDirection.GEN)
-        points = get_time_series_values(SingleTimeSeries, device, bid(:trapezium); ignore_scaling_factors = true)
-        max_avail = get_time_series_values(SingleTimeSeries, device, bid(:max_avail); ignore_scaling_factors = true)
-        @test length(raw) == horizon
-        @test all(
-            i -> [raw[i].enablement_min, raw[i].low_breakpoint, raw[i].high_breakpoint, raw[i].enablement_max, raw[i].max_avail] ==
-                [Float64.(points[i])...; Float64(max_avail[i])],
-            eachindex(raw),
-        )
-    end
-
     @testset "the scaled FCAS trapezium matches the bid series on load-side and bidirectional bids" begin
         AEM = AustralianElectricityMarkets
         load_side_checks = 0

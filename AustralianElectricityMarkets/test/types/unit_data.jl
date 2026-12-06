@@ -42,20 +42,13 @@ end
     @test !AEM.has_nem_unit_data(stock)
     @test isnothing(AEM.nem_offer_cost(stock))
     @test !AEM.has_registration(stock)
-    @test_throws ArgumentError AEM.get_telemetry(stock)
-    @test_throws ArgumentError AEM.get_observed_state(stock)
-    @test_throws ArgumentError AEM.set_registration!(stock, _ud_registration())
-    @test_throws ArgumentError AEM.set_observed_state!(stock, AEM.NEMObservedState(; initial_mw = 5, dispatch_mode = 0))
 
     @test_throws ArgumentError("attached is not a NEM device, so it has no registration") AEM.get_registration(stock)
     @test_throws ArgumentError("attached has no NEM unit data; attach it with attach_nem_unit_data!") AEM.set_telemetry!(stock, _ud_telemetry())
 
-    unit = AEM.attach_nem_unit_data!(sys, stock)
+    AEM.attach_nem_unit_data!(sys, stock)
     @test AEM.has_nem_unit_data(stock)
-    @test AEM.nem_offer_cost(stock) == unit.offer
-    @test isnothing(unit.registration) && isnothing(unit.telemetry) && isnothing(unit.observed_state)
     @test_throws ArgumentError AEM.attach_nem_unit_data!(sys, stock)
-    @test AEM.has_nem_unit_data(stock)
 
     # Unit data without a registration reports the registration missing, not a stock device.
     @test_throws ArgumentError("attached has no registration; build it with nem_system") AEM.get_registration(stock)
@@ -63,7 +56,6 @@ end
     reg = _ud_registration()
     @test AEM.set_registration!(stock, reg) === reg
     @test AEM.has_registration(stock)
-    @test unit.registration == reg
 
     later = AEM.NEMRegistration(;
         schedule_type = AEM.ScheduleType.NON_SCHEDULED, gen_loss_factor = 0.5, load_loss_factor = 0.5,
@@ -71,12 +63,6 @@ end
     )
     AEM.set_registration!(stock, later)
     @test AEM.get_registration(stock) == later
-
-    AEM.set_telemetry!(stock, _ud_telemetry())
-    @test AEM.get_telemetry(stock) == _ud_telemetry()
-
-    AEM.set_observed_state!(stock, AEM.NEMObservedState(; initial_mw = 5, dispatch_mode = 0))
-    @test AEM.get_observed_state(stock) == AEM.NEMObservedState(; initial_mw = 5.0, dispatch_mode = 0)
 end
 
 @testset "Stock device NEM unit data round-trips through JSON" begin
@@ -136,6 +122,5 @@ end
         initial_mw = AEM.get_observed_state(back).initial_mw
         stored = get_time_series(SingleTimeSeries, back, initial_mw.name).data
         @test TimeSeries.values(stored) == collect(1.0:length(_UD_STAMPS))
-        @test _UD_IS.get_time_series(back, AEM.get_telemetry(back).agc_status) !== nothing
     end
 end

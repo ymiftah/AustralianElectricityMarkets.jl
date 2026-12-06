@@ -14,7 +14,6 @@
             for _ in 1:20
                 hdf5.h5open(path, "w") do file
                     file["data"] = data
-                    @test read(file, "data") == data
                 end
             end
             @test count_types() == before

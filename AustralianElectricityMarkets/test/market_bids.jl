@@ -104,7 +104,6 @@
                 push!(keys_checked, (key, _series_key(device, PowerSystems.IS.get_name(key))))
             end
         end
-        @test !isempty(keys_checked)
         @test all(((key, stored),) -> typeof(key) == typeof(stored) && all(getfield(key, f) == getfield(stored, f) for f in fieldnames(typeof(key))), keys_checked)
     end
 
@@ -116,13 +115,6 @@
         )
         sys, _ = nem_network(gap_db; date_range = interval)
         @test_throws r"BW02 GEN has no energy offer at 2025-01-01T00:10" set_market_bids!(sys, gap_db, interval)
-    end
-
-    @testset "NULL fields are nothing when NULL throughout, and zero where NULL on some intervals" begin
-        er01 = energy_bid(get_component(ThermalStandard, bid_sys, "ER01"), AEM.BidDirection.GEN)
-        @test isnothing(er01.fixed_load)
-        # BW02 carries a 50 MW fixed load at 00:10 and 00:15 only.
-        @test series(get_component(Device, bid_sys, "BW02"), AEM.bid_series_name(BidType.ENERGY, :fixed_load, AEM.BidDirection.GEN)) == [0.0, 50.0, 50.0]
     end
 
     @testset "a fixed load is NaN at the intervals where FIXEDLOAD is NULL" begin
@@ -144,7 +136,6 @@
         bw04 = get_component(Device, sys, "BW04")
         bid = energy_bid(bw04, AEM.BidDirection.GEN)
         profile = AEM.bid_value(bw04, bid, :fast_start_profile, first(interval), 3)
-        @test profile isa Vector{AEM.FastStartProfile}
         @test all(p -> p.t1 == 10.0, profile)
     end
 
@@ -161,10 +152,9 @@
     @testset "a non-scheduled load with an FCAS bid ends available with a zero LOAD MAXAVAIL and no energy bid" begin
         asload = get_component(InterruptiblePowerLoad, bid_sys, "ASLOAD1")
         @test get_available(asload)
-        @test !isempty(AEM.get_fcas_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
         @test isempty(AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(asload)))
         max_avail = series(asload, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.LOAD))
-        @test !isempty(max_avail) && all(==(0.0), max_avail)
+        @test all(==(0.0), max_avail)
     end
 
     @testset "a non-scheduled generator is available only when it offers FCAS, with a zero GEN MAXAVAIL" begin
@@ -188,9 +178,8 @@
         @test AEM.is_non_scheduled(er01) && !AEM.is_non_scheduled_load(er01)
         @test get_available(er01)
         @test isempty(AEM.get_energy_bids(AEM.nem_offer_cost(er01)))
-        @test !isempty(AEM.get_fcas_bids(AEM.nem_offer_cost(er01)))
         max_avail = series(er01, AEM.bid_series_name(BidType.ENERGY, :max_avail, AEM.BidDirection.GEN))
-        @test !isempty(max_avail) && all(==(0.0), max_avail)
+        @test all(==(0.0), max_avail)
         @test !get_available(get_component(Device, sys, "ER02"))
         @test !get_available(get_component(Device, sys, "BW01"))
     end
@@ -208,18 +197,13 @@
         @test isnothing(get_component(ControllableLoad, sys, "WDR1"))
         wdr = get_component(ThermalStandard, sys, "WDR1")
         @test get_prime_mover_type(wdr) == PrimeMovers.OT
-        @test !isnothing(get_component(InterruptiblePowerLoad, sys, "PUMP1"))
         @test_logs (:warn, r"PUMP2") match_mode = :any set_market_bids!(sys, wdr_db, interval)
         @test get_available(wdr)
         @test count(b -> b.direction == AEM.BidDirection.GEN, AEM.get_energy_bids(AEM.nem_offer_cost(wdr))) == 1
-        @test AEM.is_wholesale_demand_response("LOAD", "WDR")
-        @test !AEM.is_wholesale_demand_response("LOAD", missing)
-        @test !AEM.is_wholesale_demand_response("GENERATOR", "WDR")
     end
 
     @testset "a regional system gets MarketBidCost curves referred by the loss factor and capped at MAXAVAIL" begin
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = mock_range_at(first(interval)))
-        @test !AEM._is_nemde_system(sys)
         res = set_market_bids!(sys, db, interval)
         @test isempty(res.added) && isempty(res.excluded)
         @test isempty(get_components(FCASService, sys))

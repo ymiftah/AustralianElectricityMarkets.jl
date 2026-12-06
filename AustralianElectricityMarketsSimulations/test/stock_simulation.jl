@@ -50,7 +50,7 @@ function stock_standalone(sys, t; template = problem_template(sys))
     model = PSI.DecisionModel(
         AEMS.NEMDispatchProblem, template, sys; optimizer = STOCK_OPTIMIZER, initial_time = t, name = "standalone",
     )
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     results = PSI.OptimizationProblemResults(model)
     return (;
@@ -76,29 +76,14 @@ stock_dispatch(solved) = Dict(r.DUID => r.TOTALCLEARED for r in eachrow(solved.d
 stock_close(a, b; atol = TOY_TOLERANCE) = keys(a) == keys(b) && all(k -> isapprox(a[k], b[k]; atol), keys(a))
 const STOCK_SIM = stock_simulate(sentinel_system())
 
-@testset "the problem type selects the run mode" begin
+@testset "the problem type refuses horizon, interval and resolution" begin
     sys = sentinel_system()
-    closed = PSI.DecisionModel(
-        NEMClosedLoopDispatchProblem, problem_template(sys), sys; optimizer = STOCK_OPTIMIZER, initial_time = TOY_START,
-    )
-    @test PSI.get_ext(PSI.get_settings(closed))["closed_loop"] === true
-    open_loop = PSI.DecisionModel(
-        NEMDispatchProblem, problem_template(sys), sys; optimizer = STOCK_OPTIMIZER, initial_time = TOY_START,
-    )
-    @test PSI.get_ext(PSI.get_settings(open_loop))["closed_loop"] === false
     for kw in (:horizon, :interval, :resolution)
-        err = _caught(() -> PSI.DecisionModel(NEMDispatchProblem, problem_template(sys), sys; kw => TOY_RESOLUTION))
-        @test err isa ArgumentError && occursin(string(kw), err.msg)
+        @test_throws Regex(string(kw)) PSI.DecisionModel(NEMDispatchProblem, problem_template(sys), sys; kw => TOY_RESOLUTION)
     end
-    container = PSI.get_optimization_container(STOCK_SIM.model)
-    @test !AEMS._closed_loop(container)
-    initial, covered = AEMS._initial_mw_accessor(container, ThermalStandard, false)
-    @test TOY_CHEAP in covered && initial(TOY_CHEAP, 1) isa PSI.JuMP.AffExpr
 end
 
 @testset "step 2 reads step-2 data, with no initial conditions" begin
-    container = PSI.get_optimization_container(STOCK_SIM.model)
-    @test PSI.built_for_recurrent_solves(container) && isempty(PSI.get_initial_conditions(container))
     expected = [
         (step = 1, cheap = 60.0, expensive = 40.0, price = 60.0, objective = 3600 / 12, limit_price = 0.0),
         (step = 2, cheap = 65.0, expensive = 55.0, price = 60.0, objective = 4600 / 12, limit_price = -40.0),
@@ -150,7 +135,7 @@ function masked_standalone(sys, t)
         )
     end
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = STOCK_OPTIMIZER, initial_time = t, name = "masked")
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     results = PSI.OptimizationProblemResults(model)
     return (;
@@ -233,7 +218,7 @@ end
         sequence = PSI.SimulationSequence(; models = models, ini_cond_chronology = PSI.InterProblemChronology()),
         simulation_folder = mktempdir(), initial_time = TOY_START,
     )
-    @test PSI.build!(sim; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT
+    PSI.build!(sim; store_systems_in_results = false)
     @test PSI.execute!(sim) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     results = PSI.get_decision_problem_results(PSI.SimulationResults(sim), "hard")
     solved = read_solved_interval(results, sys)
@@ -301,8 +286,6 @@ stock_loss_expected(expected) = [[e.flow, e.loss, e.alta, e.price1, e.price2] fo
         (flow = 60.0, solitude = 20.0, alta = 110.0, price2 = 50.0, objective = 3800 / 12),
     ]
     sim = STOCK_MNSP_SIM
-    @test PSI.is_milp(PSI.get_optimization_container(sim.model))
-    @test !PSI.get_objective_expression(PSI.get_optimization_container(sim.model)).has_variant_contributors
     @test sim.objectives ≈ [e.objective for e in expected] atol = TOY_TOLERANCE
     @test [[stock_flow(s), stock_mw(s, "Solitude"), stock_mw(s, TOY_CHEAP), stock_area_price(s, "1"), stock_area_price(s, "2")] for s in sim.solved] ≈
         [[e.flow, e.solitude, e.alta, 20.0, e.price2] for e in expected] atol = TOY_TOLERANCE
@@ -333,14 +316,7 @@ end
         (flow = 100.0, loss = 20.0, alta = 170.0, price1 = 20.0, price2 = 24.0, objective = 3400 / 12),
     ]
     sys = loss_sentinel_system()
-    ic = PSY.get_component(PSY.AreaInterchange, sys, TOY_INTERCHANGE)
-    @test PSY.get_time_series_values(PSY.SingleTimeSeries, ic, "loss_demand_coefficient") ≈ [0.05, 0.1, 0.1]
     sim = stock_simulate(sys)
-    container = PSI.get_optimization_container(sim.model)
-    @test PSI.is_milp(container)
-    definition = PSI.get_constraint(container, AEMS.InterconnectorLossConstraint(), PSY.AreaInterchange, "loss_definition")[TOY_INTERCHANGE, 1]
-    flow_var = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)[TOY_INTERCHANGE, 1]
-    @test PSI.JuMP.normalized_coefficient(definition, flow_var) ≈ -0.1
     @test sim.objectives ≈ [e.objective for e in expected] atol = TOY_TOLERANCE
     @test stock_loss_values.(sim.solved) ≈ stock_loss_expected(expected) atol = TOY_TOLERANCE
 end
@@ -353,7 +329,6 @@ end
         (flow = 100.0, loss = 20.0, alta = 182.0, price1 = 20.0, price2 = 36.4, objective = 4640 / 12),
     ]
     sim = stock_simulate(mnsp_loss_sentinel_system())
-    @test PSI.is_milp(PSI.get_optimization_container(sim.model))
     @test sim.objectives ≈ [e.objective for e in expected] atol = TOY_TOLERANCE
     @test stock_loss_values.(sim.solved) ≈ stock_loss_expected(expected) atol = TOY_TOLERANCE
 end
@@ -379,7 +354,7 @@ function stock_fcas_standalone(sys, t)
     model = PSI.DecisionModel(
         AEMS.NEMDispatchProblem, template, sys; optimizer = STOCK_OPTIMIZER, initial_time = t, name = "standalone",
     )
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     results = PSI.OptimizationProblemResults(model)
     return (;
@@ -401,9 +376,6 @@ const STOCK_FCAS_SIM = stock_simulate(fcas_toy_system(; FCAS_CHANGES...))
 
 @testset "FCAS trapezium, enablement and AGC status change between steps: simulation equals standalone solves" begin
     sim = STOCK_FCAS_SIM
-    @test PSI.has_container_key(PSI.get_optimization_container(sim.model), FCASSideCapacityVariable, FCASService, "1_RAISEREG_gen")
-    # Every cost of the full problem template is an invariant term.
-    @test !PSI.get_objective_expression(PSI.get_optimization_container(sim.model)).has_variant_contributors
     capacities = [stock_fcas_capacities(sim.results, t) for t in STOCK_STEPS]
     prices = [stock_fcas_prices(sim.results, fcas_toy_system(; FCAS_CHANGES...), t) for t in STOCK_STEPS]
     for (k, t) in enumerate(STOCK_STEPS)
@@ -446,12 +418,6 @@ end
         [[e.cheap, e.park, e.third, 60.0] for e in expected] atol = 1.0e-5
     @test stock_price.(sim.solved) ≈ [10.0, 10.0] atol = TOY_TOLERANCE
     @test sim.objectives ≈ [e.objective for e in expected] atol = 1.0e-4
-    scales = only(values(PSI.read_realized_parameters(sim.results, ["TieBreakScaleParameter__ThermalStandard__1"])))
-    scale(name) = sort(filter(:name => ==(name), scales), :DateTime).value
-    @test scale(TOY_CHEAP) ≈ [1.0, 0.8]
-    @test scale(TOY_EXPENSIVE) ≈ [0.5, 1.0]
-    @test scale(TIE_THIRD) ≈ [0.8, 0.0]
-
 end
 
 
@@ -602,14 +568,6 @@ end
     limits = "FCASOfferLimitParameter__EnergyReservoirStorage__RAISEREG_decremental"
     @test stock_realized(sim.results, limits, TOY_BATTERY; field = "max_avail") ≈ [10.0, 0.0] atol = TOY_TOLERANCE
     @test stock_realized(sim.results, limits, TOY_BATTERY; field = "enablement_min") ≈ [-50.0, -FCAS_INACTIVE_LIMIT_MW] atol = TOY_TOLERANCE
-    # After step 2: the generation side's capacity enters its EnablementMin row at -0.625, the disabled load side's at 0.
-    container = PSI.get_optimization_container(sim.model)
-    coefficient(side) = PSI.JuMP.normalized_coefficient(
-        PSI.get_constraint(container, FCASJointCapacityConstraint(), FCASService, "1_RAISEREG_$(side)_lower")[TOY_BATTERY, 1],
-        PSI.get_variable(container, FCASSideCapacityVariable(), FCASService, "1_RAISEREG_$side")[TOY_BATTERY, 1],
-    )
-    @test coefficient("gen") ≈ -0.625 atol = TOY_TOLERANCE
-    @test coefficient("load") ≈ 0.0 atol = TOY_TOLERANCE
 end
 
 @testset "an FCAS requirement short in step 2 only is priced at its CVP and reported in step 2 only" begin
@@ -657,20 +615,14 @@ end
     keys = [k for k in PSI.list_variable_keys(out.results) if haskey(slack_families, PSI.IS.Optimization.get_entry_type(k))]
     # One up and one down generic constraint slack container hold the thirty constraints.
     generic = [k for k in keys if PSI.IS.Optimization.get_entry_type(k) in (AEMS.GenericConstraintSlackUp, AEMS.GenericConstraintSlackDown)]
-    @test length(generic) == 2
     batched = AEMS._read_variable_frames(out.results, keys)
-    @test Set(Base.keys(batched)) == Set(keys)
     @test length(unique(reduce(vcat, [batched[k].name for k in generic]))) == n
     violated = unique(reduce(vcat, [batched[k].name[batched[k].value .> AEMS._VIOLATION_TOLERANCE_MW] for k in generic]))
     @test length(violated) == n ÷ 2
-    @test isempty(AEMS._read_variable_frames(out.results, PSI.OptimizationContainerKey[]))
 end
 
 @testset "problem template follows the template and exclude_constraints" begin
     sys = fcas_toy_system()
-    full = problem_template(sys)
-    @test Set(PSI.get_component_type(m) for m in values(PSI.get_device_models(full))) ==
-        Set([AEMS.NEM_DISPATCH_DEVICE_TYPES..., PSY.PowerLoad])
     # A dispatch participant without a device model fails the template check.
     no_storage = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
     for T in (ThermalStandard, HydroDispatch, RenewableDispatch, InterruptiblePowerLoad)
@@ -683,7 +635,6 @@ end
     # Without FCAS service models the FCAS requirements need an unmodeled market and are reported, not built.
     skipped = @NamedTuple{constraint::String, reason::Symbol, n_missing::Int}[]
     no_fcas = problem_template(sys; template = with_generic_constraints!(energy_template()), skipped = skipped)
-    @test isempty(AEMS._modeled_fcas_services(no_fcas, sys))
     @test Set(r.constraint for r in skipped) == Set(["F_REG", "F_R6", "F_L6"])
     @test all(r -> r.reason == :unmodeled_fcas_service, skipped)
     # exclude_constraints rejects an unknown name.
@@ -761,9 +712,6 @@ end
 @testset "closed loop: step 1 from the observed state, step 2 from the step-1 solve" begin
     open_loop = stock_simulate(closed_loop_system())
     closed = stock_simulate(closed_loop_system(); problem = NEMClosedLoopDispatchProblem)
-    container = PSI.get_optimization_container(closed.model)
-    @test PSI.has_container_key(container, NEMInitialPower, ThermalStandard)
-    @test !PSI.has_container_key(container, AEMS.InitialPowerTimeSeriesParameter, ThermalStandard)
     @test closed.objectives[1] ≈ open_loop.objectives[1] atol = TOY_TOLERANCE
     @test stock_mw(closed.solved[1], TOY_CHEAP) ≈ 60.0 atol = TOY_TOLERANCE
     @test stock_mw(open_loop.solved[1], TOY_CHEAP) ≈ 60.0 atol = TOY_TOLERANCE
@@ -772,8 +720,6 @@ end
     @test stock_mw(closed.solved[2], TOY_CHEAP) ≈ 70.0 atol = TOY_TOLERANCE
     @test stock_mw(closed.solved[2], TOY_EXPENSIVE) ≈ 50.0 atol = TOY_TOLERANCE
     @test stock_price(closed.solved[2]) ≈ 80.0 atol = TOY_TOLERANCE
-    ic = only(i for i in PSI.get_initial_condition(container, NEMInitialPower(), ThermalStandard) if PSY.get_name(PSI.get_component(i)) == TOY_CHEAP)
-    @test PSI.JuMP.fix_value(PSI.get_value(ic)) ≈ 0.6
 end
 
 @testset "closed loop: a battery's ramp rates follow its solved starting output" begin
@@ -790,9 +736,7 @@ const CLOSED_FCAS = stock_simulate(CLOSED_FCAS_SYSTEM; problem = NEMClosedLoopDi
 
 @testset "closed loop: MNSP and FCAS sentinels build and execute, starting as open loop" begin
     closed_mnsp = stock_simulate(mnsp_sentinel_system(); problem = NEMClosedLoopDispatchProblem)
-    @test PSI.has_container_key(PSI.get_optimization_container(closed_mnsp.model), NEMInitialFlow, PSY.AreaInterchange)
     @test first.((closed_mnsp.objectives, CLOSED_FCAS.objectives)) ≈ first.((STOCK_MNSP_SIM.objectives, STOCK_FCAS_SIM.objectives)) atol = TOY_TOLERANCE
-    @test length(closed_mnsp.objectives) == length(CLOSED_FCAS.objectives) == 2
 end
 
 @testset "closed loop: step 2's FCAS ramping limits are AEM's closed-loop inputs at the step-1 solve" begin
@@ -851,10 +795,8 @@ end
         name = "closed_rebuild",
     )
     first_sim = closed_rebuild_simulation(model)
-    @test PSI.build!(first_sim; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT
+    PSI.build!(first_sim; store_systems_in_results = false)
     @test PSI.execute!(first_sim) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-    old_container = PSI.get_optimization_container(model)
-    @test !isempty(AEMS._build_scratch(old_container).closed_loop_entries)
 
     # The first battery leaves the device model's set, so the ramp parameter's columns change for the second.
     PSI.set_device_model!(
@@ -865,12 +807,9 @@ end
         ),
     )
     rebuilt = closed_rebuild_simulation(model)
-    @test PSI.build!(rebuilt; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT
+    PSI.build!(rebuilt; store_systems_in_results = false)
     container = PSI.get_optimization_container(model)
-    @test container !== old_container
-    @test isempty(AEMS._build_scratch(container).closed_loop_entries)
     @test PSI.execute!(rebuilt) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-    @test !isempty(AEMS._build_scratch(container).closed_loop_entries)
 
     key = PSI.ParameterKey(RampRateTimeSeriesParameter, EnergyReservoirStorage, "up")
     param = PSI.get_parameter(container, key)

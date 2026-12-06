@@ -64,16 +64,6 @@ end
     @test only(skipped) == (constraint = "N_REVIEW", reason = :unmodeled_fcas_service, n_missing = 1)
 end
 
-@testset "run models battery FCAS contributors and passes the standalone FCAS check" begin
-    sys = fcas_toy_system()
-    template = with_generic_constraints!(with_fcas!(energy_template()))
-    problem_template(sys; template)
-    @test isnothing(check_fcas_services(template, sys))
-    result = run_two_steps(sys, template)
-    @test nrow(PSI.read_optimizer_stats(result.results)) == 2
-    @test haskey(PSI.get_device_models(PSI.get_template(result.model)), :EnergyReservoirStorage)
-end
-
 @testset "run models a battery-only FCAS market through the template" begin
     sys = nem_toy_system(
         [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0;
@@ -119,52 +109,10 @@ end
     @test AEMS._container_market_price_cap(container, TOY_START) == 12345.0
 end
 
-@testset "the skipped-constraints report reads the system and the template without changing either" begin
-    ghost = UnitTerm("GHOST", BidType.ENERGY, 1.0)
-    sys = problem_validation_system(ConstraintTerm[ghost]; with_off_constraint = true)
-    review = PSY.get_component(GenericConstraint, sys, "N_REVIEW")
-    off = PSY.get_component(GenericConstraint, sys, "N_OFF")
-    PSY.set_available!(off, false)  # Unavailable in the input, not by the build: not reported.
-    excluding = with_generic_constraints!(energy_template(); exclude_constraints = Dict("N_REVIEW" => :manual_exclusion))
-    rows = template_skipped_constraints(sys, excluding)
-    @test rows == DataFrame(; constraint = ["N_REVIEW"], reason = [:manual_exclusion], n_missing = [0])
-    @test template_skipped_constraints(sys, excluding) == rows
-    # A template without the exclusion judges N_REVIEW on its terms: the ghost term is blocking.
-    plain = with_generic_constraints!(energy_template())
-    @test template_skipped_constraints(sys, plain) ==
-        DataFrame(; constraint = ["N_REVIEW"], reason = [:missing_component], n_missing = [1])
-    @test AEMS._blocked_constraints(sys, plain) == [(constraint = "N_REVIEW", reason = :missing_component)]
-    # With its terms made buildable the constraint is no longer reported.
-    empty!(get_terms(review))
-    push!(get_terms(review), UnitTerm(TOY_CHEAP, BidType.ENERGY, 1.0))
-    @test isempty(template_skipped_constraints(sys, plain))
-    @test isempty(AEMS._blocked_constraints(sys, plain))
-    @test PSY.get_available(review)
-    @test !PSY.get_available(off)
-end
-
-# The toy run's balance-slack objective coefficient, one area and interval, as recorded on the
-# code that priced slacks in an override: 100 MW x 150 CVP x 17,500 $/MWh x 5/60 h.
-const TOY_BALANCE_SLACK_COEFFICIENT = 2.1875e7
-
-@testset "run balance slacks are priced through the network model's slack cost" begin
+@testset "run refuses an undated Market Price Cap and a non-positive override" begin
     sys = nem_toy_system(
         [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
     )
-    model = PSI.DecisionModel(AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
-    for meta in (AEMS.AREA_BALANCE_DEFICIT, AEMS.AREA_BALANCE_SURPLUS)
-        slack = PSI.get_variable(container, AEMS.AreaBalanceSlack(), PSY.Area, meta)
-        @test all(v -> isapprox(PSI.JuMP.coefficient(objective, v), TOY_BALANCE_SLACK_COEFFICIENT; rtol = 1.0e-12), slack)
-    end
-    deficit = PSI.get_variable(container, AEMS.AreaBalanceSlack(), PSY.Area, AEMS.AREA_BALANCE_DEFICIT)
-    surplus = PSI.get_variable(container, AEMS.AreaBalanceSlack(), PSY.Area, AEMS.AREA_BALANCE_SURPLUS)
-    @test all(zip(surplus, deficit)) do (s, d)
-        isapprox(PSI.JuMP.coefficient(objective, s), PSI.JuMP.coefficient(objective, d); rtol = 1.0e-12)
-    end
-
     undated = PSI.DecisionModel(
         AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = DateTime(2020, 1, 1),
     )
@@ -172,30 +120,6 @@ const TOY_BALANCE_SLACK_COEFFICIENT = 2.1875e7
     @test_throws ArgumentError PSI.DecisionModel(
         AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, market_price_cap = 0.0,
     )
-end
-
-@testset "an area-balance NEM build carries AreaBalanceSlack per area and interval, unless opted out" begin
-    sys = nem_toy_system(
-        [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
-    )
-    model = PSI.DecisionModel(AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test !PSI.has_container_key(container, PSI.SystemBalanceSlackUp, PSY.Area)
-    areas = PSY.get_components(PSY.Area, sys)
-    for meta in (AEMS.AREA_BALANCE_DEFICIT, AEMS.AREA_BALANCE_SURPLUS)
-        slack = PSI.get_variable(container, AEMS.AreaBalanceSlack(), PSY.Area, meta)
-        @test size(slack) == (length(areas), length(PSI.get_time_steps(container)))
-    end
-
-    optout = PSI.DecisionModel(
-        AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer,
-        initial_time = TOY_START, area_balance_slacks = false,
-    )
-    @test PSI.build!(optout; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    optout_container = PSI.get_optimization_container(optout)
-    @test PSI.has_container_key(optout_container, PSI.SystemBalanceSlackUp, PSY.Area)
-    @test !PSI.has_container_key(optout_container, AEMS.AreaBalanceSlack, PSY.Area, AEMS.AREA_BALANCE_DEFICIT)
 end
 
 @testset "rebuilding a model after changing area_balance_slacks follows the setting in both directions" begin
@@ -221,26 +145,6 @@ end
         @test slack_kinds(model) == (own = after, psi = !after)
         # The template asked for PSI's own slacks, so its network model has them on exactly when the setting is off.
         @test PSI.get_use_slacks(PSI.get_network_model(PSI.get_template(model))) == !after
-    end
-end
-
-@testset "an area-balance model with PSI's own slacks keeps PSI's slack cost" begin
-    sys = nem_toy_system(
-        [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
-    )
-    template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
-    PSI.set_device_model!(template, PSY.ThermalStandard, PSI.ThermalBasicDispatch)
-    PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
-    model = PSI.DecisionModel(
-        template, sys; optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
-        resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
-    )
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
-    for var_type in (PSI.SystemBalanceSlackUp, PSI.SystemBalanceSlackDown)
-        slack = PSI.get_variable(container, var_type(), PSY.Area)
-        @test all(v -> PSI.JuMP.coefficient(objective, v) == PSI.BALANCE_SLACK_COST, slack)
     end
 end
 

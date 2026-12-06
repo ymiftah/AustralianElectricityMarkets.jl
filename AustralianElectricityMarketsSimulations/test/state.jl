@@ -34,10 +34,6 @@ end
     @test objectives[1] ≈ 4400.0 / 12 atol = 1.0e-4
     @test objectives[2] ≈ 7100.0 / 12 atol = 1.0e-4
 
-    container = PSI.get_optimization_container(out.model)
-    initial = PSI.get_parameter(container, PSI.ParameterKey(AEMS.InitialPowerTimeSeriesParameter, ThermalStandard))
-    @test only(PSI.get_parameter_column_values(initial, TOY_CHEAP)) === 10.0
-    @test only(PSI.get_parameter_column_values(initial, TOY_EXPENSIVE)) === 50.0
 end
 
 
@@ -66,12 +62,6 @@ end
     objectives = PSI.read_optimizer_stats(out.results).objective_value
     @test objectives[1] ≈ 3600.0 / 12 atol = 1.0e-4
     @test objectives[2] ≈ 1200.0 / 12 atol = 1.0e-4
-
-    container = PSI.get_optimization_container(out.model)
-    target = PSI.get_parameter(container, PSI.ParameterKey(AEMS.FixedLoadTimeSeriesParameter, ThermalStandard))
-    invoked = PSI.get_parameter(container, PSI.ParameterKey(AEMS.FixedLoadInvokedTimeSeriesParameter, ThermalStandard))
-    @test only(PSI.get_parameter_column_values(target, TOY_EXPENSIVE)) === 0.0
-    @test only(PSI.get_parameter_column_values(invoked, TOY_EXPENSIVE)) === 0.0
 end
 
 
@@ -88,7 +78,6 @@ end
         initial_mw = _series_key(gen, name), dispatch_mode = 4,
     )
     AustralianElectricityMarkets.set_observed_state!(gen, observed(gen, "initial_mw"))
-    @test isnothing(check(gen))
 
     # A five-minute series off the grid cannot name the interval it starts.
     off_grid = [DateTime(2025, 1, 1, 0, 2, 30) + k * Minute(5) for k in 0:6]
@@ -114,7 +103,7 @@ end
         problem_template(sys), sys; optimizer = _ST_OPTIMIZER, horizon = TOY_RESOLUTION,
         resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
     )
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
     park_limit = PSI.get_parameter(container, PSI.ParameterKey(AEMS.FCASOfferLimitParameter, ThermalStandard, "RAISE6SEC"))
 

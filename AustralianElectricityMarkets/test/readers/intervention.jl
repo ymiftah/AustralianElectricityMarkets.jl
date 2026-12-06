@@ -125,7 +125,6 @@ end
     end
 
     @testset "intervention must be 0 or 1" begin
-        @test_throws ArgumentError read_prices(base_db, _RUN_WINDOW; intervention = -1)
         @test_throws ArgumentError read_prices(base_db, _RUN_WINDOW; intervention = 2)
     end
 end

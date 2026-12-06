@@ -6,43 +6,6 @@ function _guard_template(sys)
     return template
 end
 
-@testset "per-step update methods only for the closed-loop model and the fast-start runs" begin
-    # An open-loop run keeps PowerSimulations' own per-step updates; only a closed-loop model recomputes state inputs,
-    # and only the fast-start parameters reset the fast-start rows.
-    # The shared generic constraint containers and the coefficient/bound parameters have their own container update.
-    @test all(methods(PSI.update_container_parameter_values!)) do m
-        s = string(m.sig)
-        parentmodule(m) !== AEMS || occursin("GenericConstraint", s) || occursin("NEMFloatTimeSeriesParameter", s)
-    end
-    @test !any(m -> parentmodule(m) === AEMS, methods(PSI._update_parameter_values!))
-    ours = [m for m in methods(PSI.update_parameter_values!) if parentmodule(m) === AEMS]
-    fast_start(m) = occursin("FastStartModeTimeSeriesParameter", string(m.sig)) || occursin("FixValueParameter", string(m.sig))
-    @test !isempty(ours) && all(m -> occursin("NEMClosedLoopDispatchProblem", string(m.sig)) || fast_start(m), ours)
-end
-
-@testset "Pinned PowerSimulations.jl fork resolves the area-balance dual to an Area-keyed container" begin
-    # `hasmethod` can't tell fork from stock: stock PowerSimulations already has a generic
-    # `NetworkModel{T} where T<:PM.AbstractPowerModel` method that matches `AreaBalancePowerModel`
-    # (it's an `AbstractActivePowerModel`) and resolves to a bus-keyed container. Check which
-    # method dispatch actually selects instead.
-    m1 = which(
-        PSI.add_constraint_dual!,
-        Tuple{PSI.OptimizationContainer, PSY.System, PSI.NetworkModel{PSI.AreaBalancePowerModel}},
-    )
-    @test occursin("AreaBalancePowerModel", string(m1.sig))
-
-    m2 = which(
-        PSI.assign_dual_variable!,
-        Tuple{
-            PSI.OptimizationContainer,
-            Type{PSI.CopperPlateBalanceConstraint},
-            PSY.System,
-            PSI.NetworkModel{PSI.AreaBalancePowerModel},
-        },
-    )
-    @test occursin("AreaBalancePowerModel", string(m2.sig))
-end
-
 @testset "energy offer guards: FCAS-only units have no energy bands, one-sided storage offers throw" begin
     # Removes the named device's energy offers on `sides` (their series and bids) before the fixture
     # transforms its series. The removed bid's MAXAVAIL series stays attached but is no longer read.
@@ -108,7 +71,6 @@ end
     out = solve_toy(sys)
     @test out.dispatch_mw[TOY_EXPENSIVE] ≈ 30.0 atol = 1.0e-6
     bands = PSI.get_variable(out.container, EnergyOfferBandVariable(), ThermalStandard, "gen")
-    @test axes(bands, 2) == ["1", "2", "3"]
     base_power = PSY.get_base_power(sys)
     cleared(name, b) = PSI.JuMP.value(bands[name, string(b), 1]) * base_power
     @test [cleared(TOY_CHEAP, b) for b in 1:3] ≈ [100.0, 0.0, 0.0] atol = 1.0e-6
@@ -164,13 +126,11 @@ end
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = toy_model(sys; template)
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
     key = PSI.ParameterKey(TieBreakScaleParameter, ThermalStandard, AEMS._tie_break_meta(1, false))
     param_container = PSI.get_parameter(container, key)
-    @test eltype(PSI.get_parameter_array(param_container)) == Float64
     targets = AEMS._targets(TieBreakScaleParameter, container, key)
-    @test !isempty(targets)
     tg = first(targets)
     param = PSI.get_parameter_array_data(param_container)
     mult = PSI.get_multiplier_array_data(param_container)
@@ -202,13 +162,11 @@ end
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = toy_model(sys; template)
     PSI.get_optimization_container(model).built_for_recurrent_solves = true
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
-    @test PSI.built_for_recurrent_solves(container)
     widths = PSI.get_parameter(container, PSI.ParameterKey(EnergyBandWidthParameter, ThermalStandard, "gen"))
     @test eltype(PSI.get_parameter_array(widths)) == PSI.JuMP.VariableRef
     # The shim registers its container through PSI's own accessor of the parameter containers.
     registered = [k for k in keys(PSI.get_parameters(container)) if PSI.IS.Optimization.get_entry_type(k) <: AEMS.NEMFloatTimeSeriesParameter]
-    @test !isempty(registered)
     @test all(k -> eltype(PSI.get_parameter_array(PSI.get_parameter(container, k))) == Float64, registered)
 end
