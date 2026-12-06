@@ -1,22 +1,27 @@
 # Roadmap
 
-Planned and completed milestones for modelling the National Electricity Market from public
-Australian Energy Market Operator (AEMO) market data and GIS sources.
+Planned, in-progress, and completed milestones for modelling the Australian National
+Electricity Market from public AEMO market data, ISP inputs, and open grid data.
 
-## Open
+## Near-term and in progress
+
+- Run `AustralianElectricityMarketsSimulations` on stock registered `PowerSimulations.jl` (removing pinned forks) and register all four v0.2 packages (`Cache`, `Data`, `AustralianElectricityMarkets`, `Simulations`) in General.
+- Ingest 2026 ISP / IASR assumptions and build forward-looking generation portfolios.
+- Add an ISP sub-regional network configuration (inter-sub-regional limits and losses from IASR) and open-data grid models for AC/DC power flow studies.
+- Publish benchmark validation against historical NEMDE outcomes and nempy (JOSS manuscript).
+
+## NEMDE fidelity backlog
 
 - Carry fast-start end state from one interval to the next in closed-loop runs (`NEMClosedLoopDispatchProblem`).
-- Build a full nodal network configuration from public GIS line data for AC/DC power flow problems (initial work in [nemdb](https://github.com/ymiftah/nemdb)).
-- Review operational cost assumptions and expand ISP assumption parsing.
-- Release pinned `PowerSimulations.jl`, `InfrastructureSystems.jl`, and `HDF5.jl` fork changes upstream so `AustralianElectricityMarketsSimulations` can be registered in General.
-- Interface with [GenX](https://github.com/GenXProject/GenX.jl) for capacity expansion modelling.
-- Extract a general market-interface package (`ElectricityMarkets.jl`) and validate it against a second electricity market.
+- Model over-constrained dispatch (OCD) pricing re-runs and administered price adjustments (`RRP` vs `ROP`).
+- Compute post-solve FCAS actual availability per unit and service.
+- Support optional dynamic right-hand-side evaluation for generic constraints.
 
-## Completed
+## Completed (v0.2)
 
-- Separate data download and cache population into `AustralianElectricityMarketsData` and shared cache infrastructure into `AustralianElectricityMarketsCache`.
+- Reorganise the repository into four peer monorepo packages (`AustralianElectricityMarketsCache`, `AustralianElectricityMarketsData`, `AustralianElectricityMarkets`, `AustralianElectricityMarketsSimulations`) sharing a Julia 1.12+ workspace.
+- Replace the Python `nemdb` dependency with native Julia NEMWEB archive downloads (`populate`, `populate_legacy_archive`) and DuckDB Parquet readers.
 - Model all NEM dispatchable unit types (scheduled, semi-scheduled, bidirectional batteries, scheduled loads, wholesale demand response, and FCAS-only non-scheduled units) with registration resolved over the requested `date_range`.
-- Enforce the FCAS trapezium, joint capacity and ramping constraints, generic constraints, and piecewise-linear interconnector losses inside `AustralianElectricityMarketsSimulations`.
-- Run NEMDE dispatch on real intervals and compare against published AEMO outcomes ([Running NEMDE dispatch](@ref run-nemde)).
-- Support closed-loop runs (`NEMClosedLoopDispatchProblem`) where each interval starts from the previous solve.
-- Model fast-start inflexibility profiles in two sequential runs per interval ([Fast-start dispatch](@ref nemde-fast-start)).
+- Enforce 10-band energy and FCAS bids, FCAS trapeziums and joint capacity/ramping constraints, generic constraints, piecewise-linear interconnector losses, MNSP offers, and energy tie-breaking in `AustralianElectricityMarketsSimulations`.
+- Model fast-start inflexibility profiles in two sequential runs per interval with starting-mode pre-processing resets ([Fast-start dispatch](@ref nemde-fast-start)).
+- Support both open-loop (`NEMDispatchProblem`) and closed-loop (`NEMClosedLoopDispatchProblem`) dispatch runs and comparison against published NEMDE outcomes ([Running NEMDE dispatch](@ref run-nemde)).
