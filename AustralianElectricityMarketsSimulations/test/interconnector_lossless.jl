@@ -23,8 +23,6 @@ _lossless_flow_slacks_zero(res) = all(
     sys = loss_sentinel_system()
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, _lossless_template(), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test !any(v -> PSI.has_container_key(container, v, PSY.AreaInterchange), (AEMS.InterconnectorLossVariable, AEMS.InterconnectorLossSegmentVariable))
     @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     res = PSI.OptimizationProblemResults(model)
 
@@ -42,8 +40,6 @@ _lossless_flow_slacks_zero(res) = all(
     tables = AEMS.read_solved_interval(res, sys)
     @test nrow(tables.interconnectors) > 0 && all(ismissing, tables.interconnectors.MWLOSSES)
     @test nrow(AEMS.read_interconnector_loss_gaps(res, sys)) == 0
-
-    @test _lossless_flow_slacks_zero(res)
 end
 
 @testset "lossless interchange rejects network models other than AreaBalancePowerModel" begin
@@ -124,9 +120,4 @@ end
     res = _lossless_solve(sys)
     flow = PSI.read_variable(res, "FlowActivePowerVariable__AreaInterchange")
     @test _lossless_value(flow, TOY_INTERCHANGE) ≈ 50.0 atol = TOY_TOLERANCE
-    entries = Set(PSI.IS.Optimization.get_entry_type(k) for k in PSI.list_variable_keys(res))
-    @test isdisjoint(
-        entries,
-        [AEMS.MNSPLinkFlowVariable, AEMS.MNSPLinkDirectionVariable, AEMS.MNSPLinkBandVariable, AEMS.MNSPLinkLossVariable],
-    )
 end

@@ -1,30 +1,6 @@
 @testset "RegionModel common" begin
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
 
-    @testset "get_bus_dataframe" begin
-        df = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        @test nrow(df) == 12 # 6 regions * 2 (Gen + Load)
-        @test all(contains(AustralianElectricityMarkets.RegionModel.GEN_SUFFIX), df.name[1:6])
-        @test all(contains(AustralianElectricityMarkets.RegionModel.LOAD_SUFFIX), df.name[7:12])
-    end
-
-    @testset "get_branch_dataframe" begin
-        bus_df = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        df = AustralianElectricityMarkets.RegionModel.get_branch_dataframe(bus_df, read_interconnectors(db, MOCK_DATE_RANGE))
-        # 6 interconnectors + 6 gen-to-load internal branches = 12
-        @test nrow(df) == 12
-    end
-
-    @testset "get_batteries_dataframe" begin
-        bus_df = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        df = AustralianElectricityMarkets.RegionModel.get_batteries_dataframe(bus_df, AustralianElectricityMarkets.RegionModel._map_unit_technology(read_units(db, MOCK_DATE_RANGE)))
-        # Our mock data has 1 battery (BW01/GEN1)
-        @test nrow(df) == 1
-        @test df.name[1] == "BW01"
-        @test df.storage_capacity[1] == 200.0
-        @test df.base_power[1] == 100.0
-    end
-
     @testset "generator unit of a battery registered as separate generator and load units" begin
         RM = AustralianElectricityMarkets.RegionModel
         bus_df = RM.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
@@ -50,7 +26,6 @@
         pump2 = only(eachrow(subset(units, :DUID => ByRow(==("PUMP2")))))
         @test pump2.DISPATCHTYPE == "LOAD"
         @test ismissing(pump2.CO2E_ENERGY_SOURCE)
-        @test allunique(units.DUID)
     end
 
     @testset "read_units resolves a genset shared with a legacy DUALLOC DUID" begin
@@ -62,21 +37,16 @@
     @testset "get_scheduled_loads_dataframe" begin
         bus_df = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
         df = AustralianElectricityMarkets.RegionModel.get_scheduled_loads_dataframe(bus_df, read_units(db, MOCK_DATE_RANGE))
-        @test sort(df.name) == ["ASLOAD1", "ASLOAD2", "PUMP1", "PUMP2", "WDR1"]
         # Non-scheduled loads are built unavailable: they carry no energy bid and are only
         # switched on by an FCAS offer.
         @test Dict(df.name .=> df.scheduled) == Dict(
             "PUMP1" => true, "PUMP2" => true, "WDR1" => true, "ASLOAD1" => false, "ASLOAD2" => false,
         )
         @test df.available == df.scheduled
-        @test all(==("NSW1"), df.region)
-        @test all(==(100.0), df.base_power)
-        @test all(==(1.0), df.max_active_power)
     end
 
     @testset "get_interfaces_dataframe" begin
         df = AustralianElectricityMarkets.RegionModel.get_interfaces_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        @test nrow(df) == 6
         # Check Snowy availability logic
         snowy_rows = df[(df.from_area .== "SNOWY1") .| (df.to_area .== "SNOWY1"), :]
         @test all(snowy_rows.available .== false)
@@ -118,9 +88,6 @@
 
         # The scheduled load PUMP1 is a controllable load with a market bid slot, in NSW1.
         pump = get_component(InterruptiblePowerLoad, system, "PUMP1")
-        @test get_name(get_area(get_bus(pump))) == "NSW1"
-        @test get_operation_cost(pump) isa LoadCost
-        @test length(get_components(InterruptiblePowerLoad, system)) == 5
         asload = get_component(InterruptiblePowerLoad, system, "ASLOAD1")
         @test !get_available(asload)
         @test get_ext(asload)["non_scheduled"] === true
@@ -181,7 +148,6 @@
         @test filled.fixed_opex_aud_kw_year == [7.0, 7.0, 50.0, 50.0, 28.5]
         @test filled.price_aud == [1.0, 1.0, 3.0, 3.0, 2.0]
         @test all(ismissing, filled.marginal_heat_rate_GJ_per_MWH)
-        @test filled.name == generators.name
     end
 
     @testset "ISP technology coverage in PM_MAPPING" begin

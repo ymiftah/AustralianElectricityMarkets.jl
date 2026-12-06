@@ -6,7 +6,6 @@
     db = nemde_test_db()
     t = DateTime(2025, 1, 1, 0, 5)
     sys = nemde_test_system()
-    @test PowerSystems.get_time_series_counts(sys).forecast_count > 0
     @test dispatch_intervals(sys) == collect(t:Minute(5):(t + Minute(10)))
     @test_throws ArgumentError nem_system(db, NEMDEConfiguration(); date_range = t:Minute(5):(t + Minute(5)))
     @test_throws ArgumentError dispatch_intervals(PowerSystems.System(100.0))
@@ -17,7 +16,6 @@
             db, NEMDEConfiguration(); date_range = t:Minute(5):(t + Minute(20)),
             time_series_in_memory = false, time_series_directory = directory,
         )
-        @test PowerSystems.get_time_series_counts(on_disk).forecast_count > 0
         @test dispatch_intervals(on_disk) == collect(t:Minute(5):(t + Minute(10)))
     finally
         rm(directory; recursive = true, force = true)

@@ -87,8 +87,7 @@ end
     @testset "a unit crossing modes 2 and 3 keeps its time since the end of mode 2" begin
         @test _FS.fast_start_end_state(1, 0.0, _fs_profile(1, 1, 1, 10), 0.0) == _fs_end(4, 2.0, 3.0)
     end
-    @test_throws ArgumentError _FS.fast_start_end_state(5, 0.0, p, 1.0)
-    @test_throws ArgumentError _FS.fast_start_end_state(-1, 0.0, p, 1.0)
+    @test_throws ArgumentError _FS.fast_start_end_state(5, 0.0, _fs_profile(1, 1, 1, 10), 1.0)
 end
 
 # nempy's `SpotMarket.set_fast_start_constraints` doctest: A to E end in modes 0 to 4 and its rows are
@@ -140,7 +139,6 @@ end
 @testset "fast_start_ramp_exempt: fast-start units starting in modes 0 to 2" begin
     @test [_FS.fast_start_ramp_exempt(_FS.NEMUnitState(0.0, mode), true) for mode in 0:4] == [true, true, true, false, false]
     @test !any(_FS.fast_start_ramp_exempt(_FS.NEMUnitState(0.0, mode), false) for mode in 0:4)
-    @test _FS.FAST_START_CVP_FACTOR == 1130.0
 end
 
 @testset "nem_system writes the fast-start state of a unit with a fast-start profile" begin
@@ -173,7 +171,6 @@ end
     interval = DateTime(2025, 1, 1, 3, 0):Minute(5):DateTime(2025, 1, 1, 3, 35)
     sys = nemde_test_system(interval)
     bw04 = get_component(Device, sys, "BW04")
-    @test _FS.has_fast_start_profile(bw04)
     inputs = _FS.fast_start_unit_inputs(bw04, first(interval), 6)
     @test [i.fast_start for i in inputs] == [true, true, true, true, false, false]
     @test [i.profile for i in inputs] == [

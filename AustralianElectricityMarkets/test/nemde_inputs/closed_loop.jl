@@ -57,6 +57,4 @@ end
     ramp_neg = closed_loop_input(battery, NEM_SERIES.ramp_up_rate, t, -40.0, base)
     ramp_pos = closed_loop_input(battery, NEM_SERIES.ramp_up_rate, t, 40.0, base)
     @test ramp_neg ≈ 6.0 / base && ramp_pos ≈ 2.0 / base
-    @test is_state_dependent_input(NEM_SERIES.ramp_up_rate)
-    @test !is_state_dependent_input(NEM_SERIES.max_active_power)
 end

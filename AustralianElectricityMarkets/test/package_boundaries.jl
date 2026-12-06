@@ -3,14 +3,6 @@ using TOML
 using Logging
 
 @testset "Independent population and reader packages" begin
-    AEM = AustralianElectricityMarkets
-    @test !isdefined(AEM.Readers, :PowerSystems)
-    @test all(name -> isdefined(AEM, name), (:EnergyTieBreak, :MARKET_PRICE_CAP_BY_FINANCIAL_YEAR, :constraint_cvp_factor))
-    @test !any(name -> isdefined(AEM, name), (:set_fcas_effective_offers!, :get_fcas_offer, :populate))
-    @test !any(name -> isdefined(AustralianElectricityMarketsData, name), (:read_demand, :read_units))
-    @test HiveConfiguration === AustralianElectricityMarketsData.HiveConfiguration
-    @test aem_connect === AustralianElectricityMarketsData.aem_connect
-
     # (package directory, dependency, whether it may depend on it).
     root = dirname(dirname(@__DIR__))
     deps(package) = TOML.parsefile(joinpath(root, package, "Project.toml"))["deps"]

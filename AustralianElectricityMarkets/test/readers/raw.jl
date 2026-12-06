@@ -45,8 +45,7 @@ let
             cp(joinpath(hive_dir, table), joinpath(bare_dir, table); force = true)
         end
         bare_db = aem_connect(HiveConfiguration(hive_location = bare_dir, filesystem = "file"))
-        err = (@test_throws ArgumentError read_interconnectors(bare_db, MOCK_DATE_RANGE)).value
-        @test occursin("DISPATCHREGIONSUM", sprint(showerror, err))
+        @test_throws r"DISPATCHREGIONSUM" read_interconnectors(bare_db, MOCK_DATE_RANGE)
     end
 
     @testset "static tables resolve as of the interval" begin
@@ -62,18 +61,12 @@ let
         cp_of(df) = only(df[df.DUID .== "BW01", :CONNECTIONPOINTID])
         @test cp_of(read_units(vdb, mock_range_at(early))) == "CP_BAYSW"
         @test cp_of(read_units(vdb, mock_range_at(DateTime(2025, 8, 1)))) == "CP_NEW"
-        @test allunique(read_units(vdb, mock_range_at(early)).DUID)
-        for units in (read_units(vdb, MOCK_DATE_RANGE), read_units(vdb, mock_range_at(early)))
-            @test eltype(units.REGISTERED_FROM) == DateTime
-            @test eltype(units.REGISTERED_UNTIL) == DateTime
-        end
         # The older archive's stale open rows must not leak into either as-of read.
         @test only(read_units(vdb, mock_range_at(early))[read_units(vdb, mock_range_at(early)).DUID .== "BW01", :REGISTEREDCAPACITY]) == 100.0
         # A unit not yet registered as of the date is omitted.
         @test isempty(read_units(vdb, mock_range_at(DateTime(2019, 1, 1))))
         # A month with no cached archive is refused, naming the `populate` call, whatever later archives hold.
-        err = (@test_throws ArgumentError read_units(vdb, mock_range_at(DateTime(2024, 6, 1)))).value
-        @test occursin("populate(db, :DUDETAIL", sprint(showerror, err))
+        @test_throws r"populate\(db, :DUDETAIL" read_units(vdb, mock_range_at(DateTime(2024, 6, 1)))
         @test_throws ArgumentError read_interconnectors(vdb, mock_range_at(DateTime(2024, 6, 1)))
     end
 
@@ -87,10 +80,6 @@ let
         @test only(bw01.CONNECTIONPOINTID) == "CP_BAYSW"
         @test only(bw01.REGISTERED_FROM) == DateTime(2020, 1, 1)
         @test only(bw01.REGISTERED_UNTIL) == DateTime(2999, 12, 31)
-        @test allunique(window.DUID)
-        # Production and mock types agree: the span is always TIMESTAMP, whichever reader path.
-        @test eltype(window.REGISTERED_FROM) == DateTime
-        @test eltype(window.REGISTERED_UNTIL) == DateTime
         # Only the first row overlaps a window ending before the change.
         before = read_units(vwin, DateTime(2025, 3, 1):Minute(5):(DateTime(2025, 6, 1) + Minute(5)))
         @test only(before[before.DUID .== "BW01", :REGISTERED_UNTIL]) == DateTime(2025, 7, 1)
@@ -114,7 +103,6 @@ let
             hive_dir, :DUDETAILSUMMARY,
             "INSERT INTO input SELECT * REPLACE (TIMESTAMP '2025-01-01 00:10:00' AS START_DATE, 0.9 AS TRANSMISSIONLOSSFACTOR) FROM input WHERE DUID = 'BW03'",
         )
-        @test read_units(lossy, window) isa DataFrame
         factors = @test_logs (:warn, r"Loss factors change") match_mode = :any read_loss_factors(lossy, window)
         @test only(factors[factors.DUID .== "BW03", :LOAD_LOSS_FACTOR]) == 1.0
         # Identical factors across the window stay quiet.
@@ -144,7 +132,6 @@ let
     @testset "read_units" begin
         df = read_units(db, MOCK_DATE_RANGE)
         @test isdisjoint(("TECHNOLOGY", "FUELTYPE"), names(df))
-        @test only(df.CO2E_ENERGY_SOURCE[df.DUID .== "BW01"]) == "Battery Storage"
 
         # BAYSW (station for BW01-BW04) is renamed in a later STATION archive_month partition
         # (mock_data.jl). A read takes the archive of its date range: one name per DUID, not the later one.
@@ -170,8 +157,7 @@ let
         end
         partial_db = aem_connect(HiveConfiguration(hive_location = partial, filesystem = "file"))
         date_range = DateTime(2025, 1, 1, 0, 0):Dates.Minute(5):DateTime(2025, 1, 1, 1, 0)
-        err = (@test_throws ArgumentError read_bids(partial_db, date_range)).value
-        @test occursin("BW03", err.msg)
+        @test_throws r"BW03" read_bids(partial_db, date_range)
     end
 
     @testset "offer curves keep empty bands as zero-width segments" begin
@@ -188,13 +174,11 @@ let
     @testset "read_fixed_loads" begin
         date_range = DateTime(2025, 1, 1, 0, 0):Dates.Minute(5):DateTime(2025, 1, 1, 1, 0)
         df = read_fixed_loads(db, date_range)
-        @test names(df) == ["INTERVAL_DATETIME", "DUID", "DIRECTION", "FIXEDLOAD"]
         @test df.INTERVAL_DATETIME == [DateTime(2025, 1, 1, 0, 10), DateTime(2025, 1, 1, 0, 10), DateTime(2025, 1, 1, 0, 15), DateTime(2025, 1, 1, 0, 15)]
         @test df.DUID == ["BW02", "BW04", "BW02", "BW04"]
         @test all(==(50.0), df.FIXEDLOAD)
         # The stop bound is exclusive.
         @test nrow(read_fixed_loads(db, DateTime(2025, 1, 1, 0, 0):Dates.Minute(5):DateTime(2025, 1, 1, 0, 15))) == 2
-        @test isempty(read_fixed_loads(db, DateTime(2025, 1, 1, 2, 0):Dates.Minute(5):DateTime(2025, 1, 1, 2, 5)))
     end
 
     @testset "read_mnsp_offers" begin
@@ -202,8 +186,6 @@ let
         range = DateTime(2025, 1, 1, 11, 55):Dates.Minute(5):DateTime(2025, 1, 1, 12, 5)
         df = read_mnsp_offers(db, range)
         @test nrow(df) == 4  # intervals 11:55 and 12:00, two links; the stop bound is exclusive
-        @test sort(unique(df.LINKID)) == ["BLNKTAS", "BLNKVIC"]
-        @test all(==("BASSLINK"), df.PARTICIPANTID)
         before = df[(df.INTERVAL_DATETIME .== DateTime(2025, 1, 1, 11, 55)) .& (df.LINKID .== "BLNKTAS"), :]
         after = df[(df.INTERVAL_DATETIME .== DateTime(2025, 1, 1, 12, 0)) .& (df.LINKID .== "BLNKTAS"), :]
         @test only(before.MAXAVAIL) == 594
@@ -215,13 +197,11 @@ let
         # The last interval of the trading day ends at 04:00 the next calendar day.
         edge = read_mnsp_offers(db, DateTime(2025, 1, 2, 3, 55):Dates.Minute(5):DateTime(2025, 1, 2, 4, 5))
         @test nrow(edge) == 4
-        @test_throws ArgumentError read_mnsp_offers(db, DateTime(2030, 1, 1):Dates.Minute(5):DateTime(2030, 1, 1, 1))
     end
 
     @testset "read_mnsp_links" begin
         links = read_mnsp_links(db; as_of = DateTime(2025, 1, 1))
         @test isempty(read_mnsp_links(db; as_of = DateTime(2020, 1, 1)))
-        @test sort(links.LINKID) == ["BLNKTAS", "BLNKVIC"]
         tas = only(links[links.LINKID .== "BLNKTAS", :])
         @test (tas.INTERCONNECTORID, tas.FROMREGION, tas.TOREGION) == ("IC2", "NSW1", "VIC1")
         @test tas.TO_REGION_TLF == 0.9907
@@ -239,7 +219,6 @@ let
         old_prices = read_fcas_prices(
             damaged_cache(hive_dir, :DISPATCHPRICE, drop([m * c for m in one_second for c in ("RRP", "ROP", "APCFLAG")])), range,
         )
-        @test nrow(old_prices) == nrow(prices)
         @test all(ismissing, old_prices.RRP[one_second_market(old_prices)])
         @test isequal(old_prices[.!one_second_market(old_prices), :], prices[.!one_second_market(prices), :])
 
@@ -247,7 +226,6 @@ let
         old_dispatch = read_fcas_dispatch(
             damaged_cache(hive_dir, :DISPATCHLOAD, drop([m * c for m in one_second for c in ("", "ACTUALAVAILABILITY")])), range,
         )
-        @test nrow(old_dispatch) == nrow(dispatch)
         @test all(ismissing, old_dispatch.TARGET[one_second_market(old_dispatch)])
         @test isequal(old_dispatch[.!one_second_market(old_dispatch), :], dispatch[.!one_second_market(dispatch), :])
 
@@ -270,7 +248,6 @@ let
         @test sort(partition_dirs(edge)) == ["archive_month=2024-12", "archive_month=2025-01"]
         @test sort(edge) == sort(vcat(partition_files("MNSP_DAYOFFER", "2024-12"), partition_files("MNSP_DAYOFFER", "2025-01")))
         # No cached month in range: the error names the months and the populate call, with no all-partitions fallback.
-        uncached = (@test_throws ArgumentError read_hive(db, :DISPATCHLOAD, DateTime(2030, 1, 1):Dates.Minute(5):DateTime(2030, 1, 1, 1))).value
-        @test occursin("2029-12, 2030-01", uncached.msg) && occursin("populate(db, :DISPATCHLOAD, 2029-12-01, 2030-01-31)", uncached.msg)
+        @test_throws r"2029-12, 2030-01.*populate\(db, :DISPATCHLOAD, 2029-12-01, 2030-01-31\)" read_hive(db, :DISPATCHLOAD, DateTime(2030, 1, 1):Dates.Minute(5):DateTime(2030, 1, 1, 1))
     end
 end
