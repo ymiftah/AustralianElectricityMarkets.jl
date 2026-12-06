@@ -129,6 +129,10 @@ against 0.1.3.
   parameter attributes use its accessors where it has them.
 - Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
   split into smaller steps. NEMDE system output is unchanged.
+- `AustralianElectricityMarketsSimulations` is dual-licensed under GNU `AGPL-3.0-or-later`
+  (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
+  `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
+  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
 
 ### Fixed
 
