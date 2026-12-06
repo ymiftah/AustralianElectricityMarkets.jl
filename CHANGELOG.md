@@ -127,8 +127,22 @@ against 0.1.3.
   setting; PSI's own balance slacks are no longer left off by an earlier build.
 - The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
   parameter attributes use its accessors where it has them.
+- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38.5 release
+  instead of a fork, with its compat held at that version, and InfrastructureSystems is taken from
+  its upstream repository.
+- A NEM dispatch `DecisionModel` defaults `warm_start` to `false` and does not run PowerSimulations'
+  numerical-bounds check; `check_numerical_bounds = true` throws an `ArgumentError`. A solve whose
+  pricing run fails is a failed solve, and its integer variables are made integer again.
+- `PSI.serialize_optimization_model(model, path, format)` of a NEM dispatch model writes JSON with
+  its infinite row bounds one-sided or left out.
+- A stock PowerSimulations problem type that carries NEM formulations must be built with
+  `check_numerical_bounds = false` and solved with `export_optimization_problem = false`.
 - Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
   split into smaller steps. NEMDE system output is unchanged.
+- `AustralianElectricityMarketsSimulations` is dual-licensed under GNU `AGPL-3.0-or-later`
+  (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
+  `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
+  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
 
 ### Fixed
 

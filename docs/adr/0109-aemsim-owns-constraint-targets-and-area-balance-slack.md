@@ -67,6 +67,8 @@ Accepted. Supersedes the fork-parameter bullet of [0101](0101-aem-writes-aemsim-
 
 ## Remaining fork dependencies
 
+Superseded by [0121](0121-aemsim-runs-on-registered-powersimulations.md): the fork is no longer pinned.
+
 AEMSim still needs the pinned PowerSimulations fork after this change, for:
 
 - meta-keyed `add_parameters!(...; meta, time_series_name)` (used in `formulations/{fcas,tie_break,energy_offers,mnsp,fixed_loads,closed_loop,fast_start}.jl`);

@@ -205,6 +205,23 @@ end
     @test abs(duals["N_TOY_LIMIT@B"][t1]) <= 1.0e-9 && abs(duals["N_TOY_LIMIT@A"][t2]) <= 1.0e-9
 end
 
+@testset "a constraint named with a '/' is written to the simulation store and read back" begin
+    units = [
+        TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0),
+        TOY_EXPENSIVE => toy_unit(100.0, [(100.0, 80.0)]; initial = 0.0, ramp_up = 100.0),
+    ]
+    name = "N>>N_TOY/1_LIMIT"
+    sys = nem_toy_system(
+        units, 100.0; horizon = TOY_RESOLUTION,
+        mutate! = (s, stamps) -> add_toy_generic_constraint!(s, stamps, TOY_CHEAP, 60.0; invoked = [1.0, 1.0], name),
+    )
+    out = stock_simulate(sys)
+    @test name ∉ out.skipped_constraints.constraint
+    duals = stock_gc_duals(out.results)
+    @test [stock_mw(out.solved[k], TOY_CHEAP) for k in 1:2] ≈ [60.0, 60.0] atol = TOY_TOLERANCE
+    @test all(t -> isapprox(stock_gc_price(duals[name][t]), -60.0; atol = TOY_TOLERANCE), STOCK_STEPS)
+end
+
 @testset "a recurrent build without slacks builds and solves, since non-invoked rows are freed by the invocation parameter" begin
     sys = masked_system(ConstraintSense.LE, TOY_CHEAP, 60.0)
     template = problem_template(sys; template = energy_template())

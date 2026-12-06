@@ -166,7 +166,7 @@ end
 "Runs `PSI.build_impl!` on a one-interval model of `sys`/`service_names` and returns the error it throws, or `nothing`."
 function fcas_build_error(sys, service_names; recurrent = false)
     model = PSI.DecisionModel(
-        fcas_toy_template(sys, service_names), sys; optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
+        fcas_toy_template(sys, service_names), sys; check_numerical_bounds = false, optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
         resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
     )
     PSI.set_output_dir!(model, mktempdir())
@@ -944,14 +944,14 @@ function solve_fcas_requirement(sys, service_names, gc_names; use_slacks = false
         )
     end
     model = PSI.DecisionModel(
-        template, sys;
+        template, sys; check_numerical_bounds = false,
         optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
         horizon = steps * TOY_RESOLUTION, resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION,
         initial_time = TOY_START, name = "fcas_req_toy", store_variable_names = true,
     )
     isnothing(mpc) || (PSI.get_ext(PSI.get_settings(model))["market_price_cap"] = mpc)
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test PSI.solve!(model; export_optimization_problem = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     return PSI.OptimizationProblemResults(model)
 end
 
@@ -1040,7 +1040,7 @@ end
     model = _build_bdu_regulation(service_name, 15.0, 15.0; scaling = (; agc_max_avail = 12.0), solve = false, requirement_mw = 11.0)
     sys = PSI.get_system(model)
     fix_storage!(PSI.get_optimization_container(model), 15.0, 15.0)
-    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test PSI.solve!(model; export_optimization_problem = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     results = PSI.OptimizationProblemResults(model)
     gen = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_gen")
     load = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_load")
@@ -1091,7 +1091,7 @@ end
         PSI.set_service_model!(template, "F_ABSENT_$i", PSI.ServiceModel(GenericConstraint, LinearFactorLimit, "F_ABSENT_$i"))
     end
     model = PSI.DecisionModel(
-        template, sys; optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
+        template, sys; check_numerical_bounds = false, optimizer = HiGHS.Optimizer, horizon = TOY_RESOLUTION,
         resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
     )
     PSI.set_output_dir!(model, mktempdir())
@@ -1286,11 +1286,11 @@ end
     template = fcas_toy_template(sys, ["TAS1_RAISE6SEC"])
     PSI.set_service_model!(template, "PULL_LOAD", PSI.ServiceModel(GenericConstraint, LinearFactorLimit, "PULL_LOAD"; use_slacks = true))
     model = PSI.DecisionModel(
-        template, sys; optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
+        template, sys; check_numerical_bounds = false, optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
         horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
     )
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    @test PSI.solve!(model; export_optimization_problem = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
     var = PSI.get_variable(PSI.get_optimization_container(model), PSI.ActivePowerVariable(), InterruptiblePowerLoad)
     @test PSI.JuMP.value(var["ASLOAD", 1]) ≈ 0.0 atol = FCAS_TOY_TOLERANCE
 end

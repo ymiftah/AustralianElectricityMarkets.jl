@@ -64,7 +64,7 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
     (isnothing(run) || T <: PSY.Storage) && return
     fast = T[d for d in devices if has_fast_start_profile(d)]
     isempty(fast) && return
-    PSI.add_parameters!(
+    _add_time_series_parameters!(
         container, FastStartModeTimeSeriesParameter, fast, model; time_series_name = NEM_FAST_START_SERIES.start_mode,
     )
     names = PSY.get_name.(fast)
