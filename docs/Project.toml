@@ -38,7 +38,7 @@ PowerSystems = "5.12.4"
 StorageSystemsSimulations = "0.20"
 
 [sources]
-AustralianElectricityMarkets = {path = ".."}
+AustralianElectricityMarkets = {path = "../AustralianElectricityMarkets"}
 AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
 AustralianElectricityMarketsData = {path = "../AustralianElectricityMarketsData"}
 AustralianElectricityMarketsSimulations = {path = "../AustralianElectricityMarketsSimulations"}

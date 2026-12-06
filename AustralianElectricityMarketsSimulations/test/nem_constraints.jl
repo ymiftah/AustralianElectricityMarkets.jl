@@ -1,5 +1,5 @@
 # `GenericConstraint` as a `PSI.Service` (`LinearFactorLimit`), energy terms only. Built
-# against the PSCB fixture (`test/integration/pscb_fixture.jl`/`pscb_nemweb_data.jl`), which
+# against the PSCB fixture (`AustralianElectricityMarkets/test/integration/pscb_fixture.jl`/`pscb_nemweb_data.jl`), which
 # `runtests.jl` loads.
 
 using HiGHS

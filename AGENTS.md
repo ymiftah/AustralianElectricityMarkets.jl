@@ -8,7 +8,7 @@ four packages sharing the root `Manifest.toml`:
 | --- | --- | --- |
 | `AustralianElectricityMarketsCache` | `AustralianElectricityMarketsCache/` | Shared configuration, DuckDB connections, cache metadata and partition inspection. No market readers or population pipeline. |
 | `AustralianElectricityMarketsData` | `AustralianElectricityMarketsData/` | NEMWEB download and Hive-partitioned parquet population. Depends on Cache, with no AEM, AEMSim or PowerSystems dependency. |
-| `AustralianElectricityMarkets` | repo root (`src/`) | Domain types, Readers submodule, PSY system construction and modification, attached-data accessors, per-interval NEM inputs and market-rule tables (CVP factors, MPC). Depends on Cache, with no Data or Simulations dependency. |
+| `AustralianElectricityMarkets` | `AustralianElectricityMarkets/` | Domain types, Readers submodule, PSY system construction and modification, attached-data accessors, per-interval NEM inputs and market-rule tables (CVP factors, MPC). Depends on Cache, with no Data or Simulations dependency. |
 | `AustralianElectricityMarketsSimulations` | `AustralianElectricityMarketsSimulations/` | NEMDE problems in PSI: `AbstractNEMDispatch` device formulations (batteries included), FCAS market and trapezium formulations, NEM constraint formulations, NEMDE template builder and its presets, decision-model constructor and pre-flight checks. The overnight batch runner is in `scripts/batch_run.jl`. |
 
 ## Quick start
@@ -32,7 +32,7 @@ via the `HiveConfiguration` struct (`filesystem = "file" | "s3" | "gs"`); no env
 ## Commands
 
 ```bash
-julia --project -e 'using Pkg; Pkg.test()'                                         # root suite
+julia --project=AustralianElectricityMarkets -e 'using Pkg; Pkg.test()'            # AEM suite (or `julia --project -e 'using Pkg; Pkg.test("AustralianElectricityMarkets")'`)
 julia --project=AustralianElectricityMarketsCache -e 'using Pkg; Pkg.test()'       # Cache suite
 julia --project=AustralianElectricityMarketsData -e 'using Pkg; Pkg.test()'        # Data suite
 julia --project=AustralianElectricityMarketsSimulations -e 'using Pkg; Pkg.test()' # Simulations suite
@@ -48,21 +48,21 @@ its own CI workflow with native `paths` filters including its source dependencie
 fixtures. Dependency or test CI changes and tags run all packages. Manual dispatch tests the
 selected workflow's package. See the README's continuous integration section.
 
-**Run only the test groups your change touches.** The root and Simulations runners take group
+**Run only the test groups your change touches.** The AEM and Simulations runners take group
 names (listed in `TEST_GROUPS` at the top of each `runtests.jl`; no arguments runs everything):
 
 ```bash
-julia --project -e 'using Pkg; Pkg.test(; test_args = ["fcas", "timeseries_setters"])'
+julia --project=AustralianElectricityMarkets -e 'using Pkg; Pkg.test(; test_args = ["fcas", "timeseries_setters"])'
 julia --project=AustralianElectricityMarketsSimulations/test \
     AustralianElectricityMarketsSimulations/test/runtests.jl fcas_market effective_offers
 ```
 
-Pick the groups whose test file covers the source you edited (e.g. `src/types/fcas.jl` → `fcas`,
+Pick the groups whose test file covers the source you edited (e.g. `AustralianElectricityMarkets/src/types/fcas.jl` → `fcas`,
 `fcas_scaling`, `fcas_service`; `…Simulations/src/formulations/fcas.jl` → `fcas_market`). Run the full
 suites only for cross-cutting changes (shared fixtures, runner, dependencies, a change in one
 package that the next one consumes) or before opening a PR. Use absolute paths when launching Julia
-from a backgrounded subshell. Shared fixtures: `test/fixtures/mock_data.jl`
-(root and Simulations), `test/integration/pscb_*.jl` (root and Simulations), and
+from a backgrounded subshell. Shared fixtures: `AustralianElectricityMarkets/test/fixtures/mock_data.jl`
+(AEM and Simulations), `AustralianElectricityMarkets/test/integration/pscb_*.jl` (AEM and Simulations), and
 `…Simulations/test/toy_fixture.jl` / `template_helpers.jl`; each runner loads its fixtures up
 front, so every group runs on its own.
 
@@ -72,14 +72,14 @@ front, so every group runs on its own.
 | --- | --- |
 | `…Cache/src/tables.jl` | `TABLE_SPECS`, table lookup and supported-table metadata |
 | `…Data/src/nemweb_load/column_types.jl` | `COLUMN_TYPES`; unlisted columns silently become `VARCHAR` |
-| `src/AustralianElectricityMarkets.jl` | exports, includes, `@doc` re-binding of Readers/Cache/RegionModel names |
-| `src/types/` | Domain types, constructors, field accessors and type-specific calculations (`NEMUnitData`, `NEMUnitState`, bids, FCAS, generic constraints, losses, tie-break) |
-| `src/readers/` | Readers submodule; one file per external-data category |
-| `src/system/` | System construction and modification; RegionModel submodule |
-| `src/system/nemde_inputs.jl`, `src/system/nemde_inputs/` | `_set_nemde_inputs!`, the last stage of `nem_system(db, NEMDEConfiguration(); date_range)`: one writer per input family, the forecast transform and the availability record |
-| `src/derivations/` | Scalar run-input kernels (state, energy, ramps, FCAS, fast-start, tie-break, loss demand): `Float64` inputs and an `NEMUnitState`, no System access |
-| `src/network_configurations/` | `NetworkConfiguration` and its `RegionalNetworkConfiguration` and `NEMDEConfiguration` variants |
-| `src/accessors/` | Attached component data and time-series lookup |
+| `AustralianElectricityMarkets/src/AustralianElectricityMarkets.jl` | exports, includes, `@doc` re-binding of Readers/Cache/RegionModel names |
+| `AustralianElectricityMarkets/src/types/` | Domain types, constructors, field accessors and type-specific calculations (`NEMUnitData`, `NEMUnitState`, bids, FCAS, generic constraints, losses, tie-break) |
+| `AustralianElectricityMarkets/src/readers/` | Readers submodule; one file per external-data category |
+| `AustralianElectricityMarkets/src/system/` | System construction and modification; RegionModel submodule |
+| `AustralianElectricityMarkets/src/system/nemde_inputs.jl`, `…/nemde_inputs/` | `_set_nemde_inputs!`, the last stage of `nem_system(db, NEMDEConfiguration(); date_range)`: one writer per input family, the forecast transform and the availability record |
+| `AustralianElectricityMarkets/src/derivations/` | Scalar run-input kernels (state, energy, ramps, FCAS, fast-start, tie-break, loss demand): `Float64` inputs and an `NEMUnitState`, no System access |
+| `AustralianElectricityMarkets/src/network_configurations/` | `NetworkConfiguration` and its `RegionalNetworkConfiguration` and `NEMDEConfiguration` variants |
+| `AustralianElectricityMarkets/src/accessors/` | Attached component data and time-series lookup |
 | `…Simulations/src/types/` | PSI parameter, variable, constraint and slack types and formulation structs; `dispatch.jl` holds the dispatch, initial-condition and fast-start types and the telemetry and observed-state accessors of a NEMDE unit |
 | `…Simulations/src/formulations/` | `AbstractNEMDispatch` device formulations, FCAS, generic-constraint, loss, MNSP, slack and tie-break formulations |
 | `…Simulations/src/templates/` | `template_nemde`, the keyword builder, and its presets |
@@ -88,7 +88,7 @@ front, so every group runs on its own.
 | `…Simulations/src/checks/` | Pre-flight checks run before a build, one file per thing checked |
 | `…Simulations/src/psi_compat.jl` | overrides of, and calls into, private PowerSimulations internals |
 | `scripts/batch_run.jl` | overnight batch run of random trading days or sampled intervals on the AEMSim run API |
-| `data/precompile_hive/` | committed mock NEMWEB cache that the AEM and AEMSim precompile workloads run on; regenerated by `scripts/precompile_hive.jl` |
+| `AustralianElectricityMarkets/data/precompile_hive/` | committed mock NEMWEB cache that the AEM and AEMSim precompile workloads run on; regenerated by `scripts/precompile_hive.jl` |
 | `docs/adr/` | architecture decisions; design rationale goes here |
 | `docs/adr/nemde-documentation-audit.md` | conformance register against AEMO's documentation; record follow-up work here or in an ADR |
 
@@ -131,7 +131,7 @@ front, so every group runs on its own.
 ## NEM correctness
 
 Any change to the optimisation model (a dispatch, FCAS, constraint or loss formulation in
-`…Simulations/src/`, or the NEM types, bids and limits it reads from `src/`) must be checked against
+`…Simulations/src/`, or the NEM types, bids and limits it reads from `AustralianElectricityMarkets/src/`) must be checked against
 AEMO's official documentation. Load the user-level `nem-expert` skill during planning and again when
 reviewing the change. It is installed in `~/.agents/skills/nem-expert/` and is shared across
 projects. Follow its source-routing guidance and cite the matching AEMO source for every variable
@@ -139,20 +139,20 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 
 ## Releasing
 
-- Packages are registered separately from their folders: `@JuliaRegistrator register subdir=<Folder>`, the root package without `subdir`.
+- Packages are registered separately from their folders: `@JuliaRegistrator register subdir=<Folder>` (including `subdir=AustralianElectricityMarkets`).
 - Order: Cache, then AEMData and AEM, then AEMSim.
 - A version-bump PR bumps every changed package and the compat of its siblings together. Sibling
   compat pins the minor series (`~0.2.0`), since siblings share `public` internals.
 - Registrator comment per package, in order, each after the previous merges in General.
-- Tags: root `vX.Y.Z`; subfolder packages `<PackageName>-vX.Y.Z` (TagBot).
-- `TestRegistered` (manual) strips `[sources]`, workspace and manifests, then tests each package against registered siblings.
+- Tags: `AustralianElectricityMarkets` keeps `vX.Y.Z` (`tag_prefix: NO_PREFIX`); the other packages use `<PackageName>-vX.Y.Z` (TagBot).
+- `TestRegistered` (manual) strips sibling/fork `[sources]`, the root workspace and manifests, then tests each package against registered siblings.
 - AEMSim is blocked until the `[sources]` revisions of HDF5 and InfrastructureSystems are in tagged releases.
 
 ## Gotchas
 
-- The precompile workloads read `data/precompile_hive/`, a snapshot of `test/fixtures/mock_data.jl`, so
+- The precompile workloads read `AustralianElectricityMarkets/data/precompile_hive/`, a snapshot of `AustralianElectricityMarkets/test/fixtures/mock_data.jl`, so
   they ship with the registered packages. After changing the fixture or the tables `nem_system` reads,
-  run `julia --project=test scripts/precompile_hive.jl`; the root `precompile_hive` test group fails
+  run `julia --project=AustralianElectricityMarkets/test scripts/precompile_hive.jl`; the AEM `precompile_hive` test group fails
   until the snapshot matches, and a stale snapshot can fail AEM's precompilation.
 - `populate` is idempotent (skips months already cached); pass `force_new = true` after changing a
   `TABLE_SPECS` column list.
@@ -172,7 +172,8 @@ bound, constraint and cost term. Record any departure from AEMO in an ADR.
 - Simulations runs on the **registered PowerSimulations 0.38** release, with no fork. What stock PSI
   lacks lives in `psi_compat.jl` and `problems/solve.jl`; re-check both on a PSI upgrade. Its
   `OrderedCollections = "1"` compat is only there because PSI 0.38.5 fails to build a model under
-  OrderedCollections 2. `[sources]` pins unreleased upstream commits of InfrastructureSystems and HDF5.
+  OrderedCollections 2. `[sources]` in
+  `AustralianElectricityMarkets/Project.toml` pins unreleased upstream commits of InfrastructureSystems and HDF5.
 - NEM rows carry infinite bounds (free rows of non-invoked constraints). PSI's numerical-bounds check
   and JSON model export do not accept them: NEM problem types handle both themselves, and a stock
   problem type with AEMSim formulations needs `check_numerical_bounds = false` and

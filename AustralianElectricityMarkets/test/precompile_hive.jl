@@ -16,7 +16,7 @@ function _missing_rows(a, b, partition)
 end
 
 @testset "the shipped precompile hive matches the mock fixture" begin
-    # On failure, regenerate the snapshot with `julia --project=test scripts/precompile_hive.jl`.
+    # On failure, regenerate the snapshot with `julia --project=AustralianElectricityMarkets/test scripts/precompile_hive.jl`.
     fixture = nemde_test_hive()
     @test isdir(PRECOMPILE_HIVE)
     partitions = _hive_partitions(fixture)

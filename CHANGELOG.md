@@ -13,7 +13,10 @@ against 0.1.3.
 
 ### Breaking
 
-- The project is split into four packages sharing one workspace:
+- The project is split into four packages in peer subdirectories (`AustralianElectricityMarkets/`,
+  `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
+  `AustralianElectricityMarketsSimulations/`) sharing a root Julia workspace and nested per-package
+  `test/` workspaces:
   `AustralianElectricityMarketsCache` (configuration, DuckDB connection, cache metadata),
   `AustralianElectricityMarketsData` (NEMWEB download and cache population),
   `AustralianElectricityMarkets` (readers and PowerSystems.jl system construction) and
@@ -131,6 +134,8 @@ against 0.1.3.
   pricing run leaves the integer variables relaxed now fails.
 - A stock PowerSimulations problem type that carries NEM formulations must be built with
   `check_numerical_bounds = false` and solved with `export_optimization_problem = false`.
+- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
+  split into smaller steps. NEMDE system output is unchanged.
 
 ### Fixed
 
@@ -146,11 +151,6 @@ against 0.1.3.
 - `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
   registration row that a later archive closed could still map a connection point to a unit.
   `read_constraint_terms` now uses the registration predicate of `read_units`.
-
-### Changed
-
-- Internal cleanup of `src/system`: one dispatch-grid and device-loop helper, and the large builders
-  split into smaller steps. NEMDE system output is unchanged.
 
 ### Documentation
 

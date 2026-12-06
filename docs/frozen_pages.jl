@@ -23,7 +23,10 @@ const FROZEN_PAGES = [n for (_, ns) in LITERATE_PAGES for n in ns]
 # The versions the frozen pages were rendered with, as one string.
 function _package_versions()
     root = dirname(@__DIR__)
-    projects = (joinpath(root, "Project.toml"), joinpath(root, "AustralianElectricityMarketsSimulations", "Project.toml"))
+    projects = (
+        joinpath(root, "AustralianElectricityMarkets", "Project.toml"),
+        joinpath(root, "AustralianElectricityMarketsSimulations", "Project.toml"),
+    )
     return join((TOML.parsefile(p)["version"] for p in projects), ",")
 end
 

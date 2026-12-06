@@ -13,10 +13,10 @@ end
 
 const AEMS = AustralianElectricityMarketsSimulations
 
-include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "mock_data.jl"))
-include(joinpath(@__DIR__, "..", "..", "test", "integration", "pscb_fixture.jl"))
-include(joinpath(@__DIR__, "..", "..", "test", "integration", "pscb_nemweb_data.jl"))
-include(joinpath(@__DIR__, "..", "..", "test", "fixtures", "input_builders.jl"))
+include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "fixtures", "mock_data.jl"))
+include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "integration", "pscb_fixture.jl"))
+include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "integration", "pscb_nemweb_data.jl"))
+include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "fixtures", "input_builders.jl"))
 include(joinpath(@__DIR__, "template_helpers.jl"))
 include(joinpath(@__DIR__, "toy_fixture.jl"))
 
@@ -45,7 +45,7 @@ const TEST_GROUPS = [
     "stock_simulation" => ("Stock simulation run", "stock_simulation.jl"),
     "fast_start" => ("Two-run fast-start dispatch", "fast_start.jl"),
     "problem_workflow" => ("Run workflow on the mock cache", "problem_workflow.jl"),
-    "problem_scripts" => ("Repository run workflow", "../../test/scripts/problem_workflow.jl"),
+    "problem_scripts" => ("Repository run workflow", "../../scripts/test/problem_workflow.jl"),
 ]
 
 const SELECTED_GROUPS = let known = first.(TEST_GROUPS)

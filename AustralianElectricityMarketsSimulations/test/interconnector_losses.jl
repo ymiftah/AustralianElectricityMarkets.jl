@@ -1,7 +1,7 @@
 # `NEMInterconnectorLoss`, a `PSY.AreaInterchange` device formulation putting the loss curve from
 # a `PSY.SupplementalAttribute`-attached `InterconnectorLossModel` (root package) into the
 # from/to area power balance. Built against `augmented_pscb_system()`
-# (`test/integration/pscb_fixture.jl`), which `runtests.jl` loads.
+# (`AustralianElectricityMarkets/test/integration/pscb_fixture.jl`), which `runtests.jl` loads.
 
 using HiGHS
 using DataFrames: subset, ByRow

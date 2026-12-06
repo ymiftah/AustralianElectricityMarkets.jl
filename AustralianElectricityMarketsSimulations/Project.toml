@@ -3,6 +3,9 @@ uuid = "262ca99f-a0b8-4426-9e4f-bb8b4568790b"
 version = "0.1.0"
 authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
 
+[workspace]
+projects = ["test"]
+
 [deps]
 AustralianElectricityMarkets = "1bf50fc4-d6fd-47c1-85ec-4976c2b5cc58"
 Chain = "8be319e6-bccf-4806-a6f7-6fae938471bc"
@@ -31,5 +34,5 @@ PrecompileTools = "1"
 julia = "1.13"
 
 [sources]
-AustralianElectricityMarkets = {path = ".."}
+AustralianElectricityMarkets = {path = "../AustralianElectricityMarkets"}
 HDF5 = {url = "https://github.com/JuliaIO/HDF5.jl.git", rev = "4c4592a397a4e4f6045a56003ca4d038c8eb3a78"}

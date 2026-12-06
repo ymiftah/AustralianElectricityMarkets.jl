@@ -48,7 +48,9 @@ consequence of [0072](0072-separately-registered-packages.md).
   (see the known issue in 0109). A caller who passes `warm_start = true` brings that cause back.
 - **Performance.** The dropped performance commits were measured on the fork at 74% of result-writing time in a
   288-step replay (output cache size) and 42 ms against 20 ms per step of parameter updates (in-memory time series).
-  Neither is re-measured on stock PSI here.
+  A profiled 24-step run of 2026-06-04 on stock PSI 0.38.5 (about 2.4 s per step) spends 84% of the run in the
+  solver, 11% in parameter updates (7% in time-series metadata queries), 1% in result writing and 0.2% in the output
+  cache size sum. The cache size change is not worth carrying; the metadata queries are the larger cost.
 - **Registration.** AEMSim is still blocked by the `[sources]` pins of unreleased upstream commits of HDF5 and
   InfrastructureSystems.
 

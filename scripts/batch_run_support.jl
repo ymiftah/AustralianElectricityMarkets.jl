@@ -12,7 +12,13 @@ export scheduled_days, trading_steps, batch_steps, may_start_day, parse_options,
 # The package files whose sources are hashed and snapshotted: a commit alone does not identify a dirty checkout.
 function package_source_files(root)
     files = String[]
-    for package in ("", "AustralianElectricityMarketsCache", "AustralianElectricityMarketsData", "AustralianElectricityMarketsSimulations")
+    for package in (
+            "",
+            "AustralianElectricityMarkets",
+            "AustralianElectricityMarketsCache",
+            "AustralianElectricityMarketsData",
+            "AustralianElectricityMarketsSimulations",
+        )
         for name in ("Project.toml", "Manifest.toml", joinpath("test", "Project.toml"), joinpath("test", "Manifest.toml"))
             path = joinpath(root, package, name)
             isfile(path) && push!(files, path)
