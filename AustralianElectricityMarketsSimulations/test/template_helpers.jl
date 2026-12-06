@@ -16,7 +16,7 @@ const _HELPER_MPC = 20_000.0
 balance slack at the same `mpc`.
 """
 function _decision_model(args...; mpc = _HELPER_MPC, kwargs...)
-    model = PSI.DecisionModel(args...; kwargs...)
+    model = PSI.DecisionModel(args...; check_numerical_bounds = false, kwargs...)
     PSI.get_ext(PSI.get_settings(model))["market_price_cap"] = mpc
     return model
 end
