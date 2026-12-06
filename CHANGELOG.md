@@ -153,6 +153,9 @@ against 0.1.3.
   each NEMDE template preset.
 - Literate pages are pre-rendered into `docs/frozen/`, so the docs build runs no Literate code.
 - Exported names are documented and checked in the docs build.
+- Added AEMO data attribution and BSD-3-Clause software vs. bundled data license-scope notices in
+  `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
+  removed unused `docs/data/` Git LFS snapshots.
 
 ## [0.1.3] - 2026-03-09
 
