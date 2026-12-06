@@ -83,6 +83,9 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 - DataFrame work uses `@chain`. Parquet access goes through DuckDB.jl: `read_hive` returns a SQL
   source fragment you query with `DuckDB.execute`.
 - No em-dashes in prose.
+- Licensing is per package: Cache, Data and AEM are BSD-3-Clause; AEMSim and Portfolio are
+  dual-licensed AGPL-3.0-or-later or commercial. A new modelling package (planning included)
+  takes the dual license and ships its own `LICENSE` and `README.md`.
 - PRs need green tests and Lint, updated docs, and an entry under `## [Unreleased]` in
   `CHANGELOG.md`.
 

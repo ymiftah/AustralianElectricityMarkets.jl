@@ -161,6 +161,9 @@ against 0.1.3.
   (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
   `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
   `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
+- `AustralianElectricityMarketsPortfolio` is dual-licensed on the same terms as
+  `AustralianElectricityMarketsSimulations`: GNU `AGPL-3.0-or-later`
+  (`AustralianElectricityMarketsPortfolio/LICENSE`) or a separate commercial license.
 
 ### Fixed
 
