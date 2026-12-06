@@ -1,4 +1,4 @@
-<!-- frozen source=8ceafb43d6148135ed31c045f095f0fa2ebd2ac1416e1f8282020744ec309197 -->
+<!-- frozen source=b94eb4130d9919c87bde466dc59eb932431c2fed6636a1c1f6520a2a2a1ebc0d -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_aem.jl"
 ```
@@ -268,14 +268,13 @@ attach_generic_constraints!(sys, market);
 
 ### The derived NEMDE inputs
 
-`nem_system` ends by deriving the inputs the run reads from the raw ones: the offers referred to
-the regional reference node, the effective FCAS trapeziums, the loss demand coefficients, the
-tie-break scales, the starting output of each unit, and the five-minute forecast windows. That
-stage has no public entry point, because `nem_system` always runs it; the toy calls the internal
-function directly on its hand-built `System`, which then runs the one interval `T0`.
+`nem_system` ends by deriving the inputs the run reads from the raw ones: loss-adjusted
+offers, effective FCAS trapeziums, loss demand coefficients, tie-break scales, observed
+starting state, and five-minute forecast windows. For custom-assembled systems such as this
+toy, call the public `AustralianElectricityMarkets.set_nemde_inputs!` stage directly:
 
 ````julia
-AEM._set_nemde_inputs!(sys)
+AEM.set_nemde_inputs!(sys)
 dispatch_intervals(sys)
 ````
 

@@ -93,7 +93,7 @@ function AustralianElectricityMarkets.nem_system(
     interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
 
     # 6. Derive the NEMDE inputs, then validate the built inputs
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     AustralianElectricityMarkets._check_nemde_inputs(sys)
     return sys
 end

@@ -76,7 +76,7 @@ front, so every group runs on its own.
 | `AustralianElectricityMarkets/src/types/` | Domain types, constructors, field accessors and type-specific calculations (`NEMUnitData`, `NEMUnitState`, bids, FCAS, generic constraints, losses, tie-break) |
 | `AustralianElectricityMarkets/src/readers/` | Readers submodule; one file per external-data category |
 | `AustralianElectricityMarkets/src/system/` | System construction and modification; RegionModel submodule |
-| `AustralianElectricityMarkets/src/system/nemde_inputs.jl`, `…/nemde_inputs/` | `_set_nemde_inputs!`, the last stage of `nem_system(db, NEMDEConfiguration(); date_range)`: one writer per input family, the forecast transform and the availability record |
+| `AustralianElectricityMarkets/src/system/nemde_inputs.jl`, `…/nemde_inputs/` | `set_nemde_inputs!`, the last stage of `nem_system(db, NEMDEConfiguration(); date_range)`: one writer per input family, the forecast transform and the availability record |
 | `AustralianElectricityMarkets/src/derivations/` | Scalar run-input kernels (state, energy, ramps, FCAS, fast-start, tie-break, loss demand): `Float64` inputs and an `NEMUnitState`, no System access |
 | `AustralianElectricityMarkets/src/network_configurations/` | `NetworkConfiguration` and its `RegionalNetworkConfiguration` and `NEMDEConfiguration` variants |
 | `AustralianElectricityMarkets/src/accessors/` | Attached component data and time-series lookup |

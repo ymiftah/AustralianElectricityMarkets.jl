@@ -188,13 +188,12 @@ attach_generic_constraints!(sys, market);
 
 # ### The derived NEMDE inputs
 #
-# `nem_system` ends by deriving the inputs the run reads from the raw ones: the offers referred to
-# the regional reference node, the effective FCAS trapeziums, the loss demand coefficients, the
-# tie-break scales, the starting output of each unit, and the five-minute forecast windows. That
-# stage has no public entry point, because `nem_system` always runs it; the toy calls the internal
-# function directly on its hand-built `System`, which then runs the one interval `T0`.
+# `nem_system` ends by deriving the inputs the run reads from the raw ones: loss-adjusted
+# offers, effective FCAS trapeziums, loss demand coefficients, tie-break scales, observed
+# starting state, and five-minute forecast windows. For custom-assembled systems such as this
+# toy, call the public `AustralianElectricityMarkets.set_nemde_inputs!` stage directly:
 
-AEM._set_nemde_inputs!(sys)
+AEM.set_nemde_inputs!(sys)
 dispatch_intervals(sys)
 
 # The `System` now holds the whole market:

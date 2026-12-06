@@ -1,5 +1,5 @@
 # The run-unit offers and limits that AustralianElectricityMarketsSimulations reads, with the
-# `_set_nemde_inputs!` series they are derived from.
+# `set_nemde_inputs!` series they are derived from.
 
 @testset "a device with no dispatch rows before its registration does not abort the run" begin
     # BW02 registers after 00:10, so both steps precede its registration and must read the zero seed state
@@ -38,7 +38,7 @@ end
         set_available!(get_component(ThermalStandard, sys, "ER02"), false)
         set_available!(get_component(HydroDispatch, sys, "BW02"), false)
         set_unit_conditions!(sys, db, date_range)
-        AEM._set_nemde_inputs!(sys)
+        AEM.set_nemde_inputs!(sys)
         return sys
     end
 

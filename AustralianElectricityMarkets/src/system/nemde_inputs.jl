@@ -1,4 +1,4 @@
-# The NEMDE input stage: each family's writer is called from `_set_nemde_inputs!` in a fixed order.
+# The NEMDE input stage: each family's writer is called from `set_nemde_inputs!` in a fixed order.
 include("nemde_inputs/common.jl")
 include("nemde_inputs/energy_offers.jl")
 include("nemde_inputs/dispatch_limits.jl")
@@ -83,18 +83,21 @@ end
 
 
 """
-    _set_nemde_inputs!(sys::PSY.System) -> Nothing
+    set_nemde_inputs!(sys::PSY.System) -> Nothing
 
 Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
-bid band prices and five-minute forecast windows on `sys`.
+bid band prices, five-minute forecast windows, and availability fingerprint on `sys`.
+Intended to run once as the final stage of system assembly (called automatically by
+[`nem_system`](@ref)); calling it again on a `System` that already holds derived series or
+forecasts replaces the derived series and forecasts.
 
 # Arguments
-- `sys`: the system built by [`nem_system`](@ref).
+- `sys`: the `PowerSystems.System` carrying raw NEM offers, telemetry, observed state, and constraints.
 
 # Returns
 `nothing`. Throws `ArgumentError` when a single time series of `sys` is not at the dispatch interval.
 """
-function _set_nemde_inputs!(sys::PSY.System)
+function set_nemde_inputs!(sys::PSY.System)
     _check_nemde_resolution(sys)
     _check_fcas_bid_sides(sys)
     grid = _nemde_grid(sys)

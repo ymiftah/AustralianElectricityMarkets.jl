@@ -12,7 +12,7 @@ const RU_NETWORK = first(nem_network(RU_DB; date_range = MOCK_DATE_RANGE))
 const RU_STAGED = let sys = deepcopy(RU_NETWORK)
     set_market_bids!(sys, RU_DB, RU_RANGE)
     set_unit_conditions!(sys, RU_DB, RU_RANGE)
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     sys
 end
 
