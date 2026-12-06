@@ -39,7 +39,7 @@ import PowerSimulations as PSI
 import PowerSystems as PSY
 
 # Reached through PSI/PSY rather than declared as direct dependencies, so they cannot version-skew
-# from the pinned PowerSimulations.
+# from PowerSimulations.
 const IS = PSY.IS
 const PM = PSI.PM
 
@@ -77,6 +77,7 @@ include("checks/template.jl")
 include("templates/template_nemde.jl")
 include("problems/optimizer.jl")
 include("problems/nem_dispatch.jl")
+include("problems/solve.jl")
 include("formulations/closed_loop.jl")
 include("formulations/fast_start.jl")
 include("build_scratch.jl")

@@ -176,7 +176,7 @@ function _add_energy_offer_bands!(
     bands = PSI.add_variable_container!(container, EnergyOfferBandVariable(), T, names, labels, time_steps; meta)
     series = energy_offer_series_name(side)
     Base.ScopedValues.@with _ENERGY_BAND_COUNT => count begin
-        PSI.add_parameters!(container, EnergyBandWidthParameter, selected, model; meta, time_series_name = series)
+        _add_time_series_parameters!(container, EnergyBandWidthParameter, selected, model; meta, time_series_name = series)
     end
 
     power = PSI.get_variable(container, _energy_offer_power_variable(T, side)(), T)
