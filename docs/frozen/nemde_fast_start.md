@@ -1,4 +1,4 @@
-<!-- frozen source=206adcaa0d923da6a158a6acba216492f07f2a0cdb4fe71a42b409f3b1bdb50a -->
+<!-- frozen source=273314570acf1fdf984fc193e329d27ff4243236671fb4905d7dcfc845471224 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_fast_start.jl"
 ```
@@ -110,6 +110,12 @@ metered output ``p^0_u``.
 In both cases, mode 4 with ``T_4`` completed means the unit is treated as an ordinary
 running unit that can be ramped down and shut down.
 
+![Fast-start mode transition diagram showing modes 0 to 4 and pre-solve starting-mode resets](nemde_fast_start-6.png)
+
+*Fast-start mode progression and pre-solve starting-mode resets. Fixed-output modes hold
+the target on the profile, floor modes set a lower bound, and pre-solve resets move
+unavailable or newly profiled running units to unrestricted mode 4.*
+
 ## A worked example
 
 Take the profile in the figure: ``M=40`` MW and durations of 2, 4, 3 and 4 minutes. The
@@ -125,6 +131,12 @@ unit is started.
 The unit spends minutes 6 to 9 in mode 3, entirely inside the second interval. In the first
 interval it produces 30 MW whatever the price turns out to be. The cost of those fixed MW
 is the risk the two-solve scheme is designed to weigh.
+
+![Worked example of five-minute interval sampling and two-solve fast-start commitment along an inflexibility profile](nemde_fast_start-8.png)
+
+*Sampling the worked-example profile (``M = 40`` MW, durations 2, 4, 3 and 4 minutes) at
+five-minute interval ends. At ``t = 5`` minutes a positive Pass 1 target commits the start
+and fixes Pass 2 at 30 MW; mode 3 passes entirely inside the second interval.*
 
 ## How the run implements it
 
@@ -154,6 +166,12 @@ output, ``p_u\le M+R^{\uparrow}t_2``, where ``t_2`` is the time since the end of
 ``R^{\uparrow}`` the lesser of the offered and telemetered ramp-up rates per minute. Every other
 unit keeps its usual ramp rows. Participant fixed loadings are dropped while the unit starts
 the interval in mode 1 or 2.
+
+![Post-mode-2 ramp-up ceiling restarted from minimum load compared with standard ramping from metered output](nemde_fast_start-10.png)
+
+*Illustrative interval with ``p^0 = 15`` MW, ``M = 40`` MW, ``R^{\uparrow} = 6`` MW/min
+and mode 2 ending at minute 3 (``t_2 = 2`` minutes remaining). Restarting the ramp-up bound
+from ``M`` permits up to 52 MW instead of the 45 MW limit from standard ramping.*
 
 The starting mode and minutes in mode come from the previous interval's `DISPATCHMODE` and
 `DISPATCHMODETIME` in `DISPATCHLOAD`, the minutes capped at the length of the mode and

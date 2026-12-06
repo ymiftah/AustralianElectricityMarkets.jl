@@ -107,7 +107,7 @@ let #hide
     lines!(ax, xs, analytic; color = :gray, linewidth = 2, label = "Quadratic loss equation") #hide
     lines!(ax, bps, vertices; color = :darkorange, linewidth = 3, label = "Chords between breakpoints") #hide
     lines!(ax, bps, vertices .- minimum(vertices); color = :steelblue, linewidth = 3, label = "Chords shifted to zero at zero flow") #hide
-    vlines!(ax, [0]; color = (:black, 0.2), linestyle = :dash) #hide
+    vlines!(ax, [0]; color = (:gray, 0.45), linestyle = :dash) #hide
     axislegend(ax; position = :lt, labelsize = 12) #hide
     fig #hide
 end #hide
@@ -122,6 +122,41 @@ end #hide
 #     though the curves are convex, negative regional prices require ordering constraints.
 #     Prices are taken from a second solve with those binaries fixed. The first and last breakpoints also bound the flow as hard limits,
 #     whatever the flow-limit slacks allow.
+
+let #hide
+    bps = [0.0, 100.0, 200.0, 300.0] #hide
+    losses = [0.0, 2.0, 8.0, 18.0] #hide
+    fig = Figure(size = (880, 340)) #hide
+    ax1 = Axis(fig[1, 1]; xlabel = "Flow x (MW)", ylabel = "Loss L(x) (MW)", title = "Positive prices: natural ordering", titlesize = 14) #hide
+    lines!(ax1, bps, losses; color = :lightgray, linewidth = 2, linestyle = :dash, label = "Piecewise loss curve") #hide
+    lines!(ax1, [0.0, 100.0], [0.0, 2.0]; color = :mediumseagreen, linewidth = 4.5, label = "Segment 1 filled (slope 0.02)") #hide
+    vlines!(ax1, [100.0]; color = (:gray, 0.45), linestyle = :dash) #hide
+    scatter!(ax1, [100.0], [2.0]; color = :mediumseagreen, markersize = 11) #hide
+    text!(ax1, 50.0, 2.4; text = "Seg 1\n(0.02)", align = (:center, :bottom), fontsize = 9.5, color = :lightgray) #hide
+    text!(ax1, 150.0, 6.2; text = "Seg 2\n(0.06)", align = (:center, :bottom), fontsize = 9.5, color = :lightgray) #hide
+    text!(ax1, 248.0, 14.2; text = "Seg 3\n(0.10)", align = (:center, :bottom), fontsize = 9.5, color = :lightgray) #hide
+    text!(ax1, 108.0, 1.5; text = "x = 100 MW, L = 2 MW\n(lowest loss is cheapest)", align = (:left, :center), fontsize = 10, color = :mediumseagreen) #hide
+    xlims!(ax1, -10.0, 315.0) #hide
+    ylims!(ax1, -0.8, 20.5) #hide
+    axislegend(ax1; position = :lt, labelsize = 10.5) #hide
+    ax2 = Axis(fig[1, 2]; xlabel = "Flow x (MW)", ylabel = "", title = "Negative prices without binaries: artificial losses", titlesize = 14) #hide
+    lines!(ax2, bps, losses; color = :deepskyblue, linewidth = 2.5, label = "True piecewise curve") #hide
+    lines!(ax2, [0.0, 100.0], [0.0, 10.0]; color = :tomato, linewidth = 3.5, linestyle = :dash, label = "LP jumps to Seg 3 (slope 0.10)") #hide
+    lines!(ax2, [100.0, 100.0], [2.0, 10.0]; color = (:tomato, 0.55), linewidth = 2, linestyle = :dot) #hide
+    vlines!(ax2, [100.0]; color = (:gray, 0.45), linestyle = :dash) #hide
+    scatter!(ax2, [100.0], [10.0]; color = :tomato, marker = :xcross, markersize = 13) #hide
+    scatter!(ax2, [100.0], [2.0]; color = :mediumseagreen, markersize = 11) #hide
+    text!(ax2, 108.0, 10.8; text = "LP without binaries:\nL = 10 MW (artificial loss)", align = (:left, :bottom), fontsize = 10, color = :tomato) #hide
+    text!(ax2, 108.0, 1.8; text = "With binaries:\nL = 2 MW (true)", align = (:left, :center), fontsize = 10, color = :mediumseagreen) #hide
+    xlims!(ax2, -10.0, 315.0) #hide
+    ylims!(ax2, -0.8, 20.5) #hide
+    axislegend(ax2; position = :lt, labelsize = 10.5) #hide
+    fig #hide
+end #hide
+
+# *Three-segment loss curve on breakpoints 0, 100, 200 and 300 MW (slopes 0.02, 0.06 and
+# 0.10). Under positive prices minimising loss fills segment 1 first; under negative regional
+# prices an LP without binary ordering variables can jump to segment 3 to burn energy.*
 #
 # ### Who supplies the losses
 #
@@ -153,6 +188,50 @@ end #hide
 # With a marginal loss of 0.04, an even split ``\rho=0.5`` and a sending price of \$50/MWh,
 # the receiving price is ``50\times1.02/0.98`` = \$52.04/MWh. When a flow limit or a generic
 # constraint binds, the prices separate further and this relation no longer holds.
+
+let #hide
+    xs = range(0.0, 200.0; length = 201) #hide
+    ml_smooth = 0.0004 .* xs #hide
+    p_smooth = 50.0 .* (1.0 .+ 0.5 .* ml_smooth) ./ (1.0 .- 0.5 .* ml_smooth) #hide
+    p_seg1 = 50.0 * 1.01 / 0.99 #hide
+    p_seg2 = 50.0 * 1.03 / 0.97 #hide
+    fig = Figure(size = (860, 480)) #hide
+    ax1 = Axis(fig[1, 1]; ylabel = "Marginal loss (MW/MW)", title = "Piecewise marginal losses and inter-regional price separation", titlesize = 15) #hide
+    vspan!(ax1, 200.0, 224.0; color = (:tomato, 0.16)) #hide
+    lines!(ax1, xs, ml_smooth; color = :lightgray, linestyle = :dash, linewidth = 2, label = "Smooth marginal loss: 0.0004 x") #hide
+    stairs!(ax1, [0.0, 100.0, 200.0], [0.02, 0.06, 0.06]; step = :post, color = :deepskyblue, linewidth = 3, label = "Piecewise segment slope") #hide
+    vlines!(ax1, [100.0]; color = (:gray, 0.45), linestyle = :dash) #hide
+    vlines!(ax1, [200.0]; color = (:tomato, 0.7), linestyle = :dash, linewidth = 1.8) #hide
+    scatter!(ax1, [150.0], [0.06]; color = :darkorange, markersize = 10) #hide
+    text!(ax1, 50.0, 0.024; text = "Seg 1: 0.02", align = (:center, :bottom), fontsize = 10.5, color = :deepskyblue) #hide
+    text!(ax1, 150.0, 0.064; text = "Seg 2: 0.06", align = (:center, :bottom), fontsize = 10.5, color = :deepskyblue) #hide
+    hidexdecorations!(ax1; grid = false) #hide
+    ylims!(ax1, 0.0, 0.092) #hide
+    axislegend(ax1; position = :lt, labelsize = 11) #hide
+    ax2 = Axis(fig[2, 1]; xlabel = "Interconnector flow x (MW)", ylabel = "Receiving price (\$/MWh)", xticks = [0, 50, 100, 150, 200]) #hide
+    vspan!(ax2, 200.0, 224.0; color = (:tomato, 0.16)) #hide
+    hlines!(ax2, [50.0]; color = (:gray, 0.55), linestyle = :dot, linewidth = 1.8, label = "Sending price: \$50.00/MWh") #hide
+    lines!(ax2, xs, p_smooth; color = :lightgray, linestyle = :dash, linewidth = 2, label = "Smooth implied price") #hide
+    stairs!(ax2, [0.0, 100.0, 200.0], [p_seg1, p_seg2, p_seg2]; step = :post, color = :deepskyblue, linewidth = 3, label = "Piecewise receiving price") #hide
+    vlines!(ax2, [100.0]; color = (:gray, 0.45), linestyle = :dash) #hide
+    vlines!(ax2, [200.0]; color = (:tomato, 0.7), linestyle = :dash, linewidth = 1.8) #hide
+    scatter!(ax2, [150.0], [p_seg2]; color = :darkorange, markersize = 11) #hide
+    lines!(ax2, [200.0, 200.0], [p_seg2, 57.6]; color = :tomato, linewidth = 2.5) #hide
+    scatter!(ax2, [200.0], [57.6]; color = :tomato, marker = :utriangle, markersize = 11) #hide
+    text!(ax2, 50.0, p_seg1 + 0.35; text = "\$51.01/MWh", align = (:center, :bottom), fontsize = 10.5, color = :deepskyblue) #hide
+    text!(ax2, 146.0, p_seg2 + 0.55; text = "Worked example (x = 150 MW):\n\$53.09/MWh", align = (:right, :bottom), fontsize = 10.5, color = :darkorange) #hide
+    text!(ax2, 212.0, 55.2; text = "Limit binds\n(congestion\nrent)", align = (:center, :center), fontsize = 9.5, color = :tomato) #hide
+    linkxaxes!(ax1, ax2) #hide
+    xlims!(ax2, 0.0, 224.0) #hide
+    ylims!(ax2, 49.3, 58.8) #hide
+    axislegend(ax2; position = :lt, labelsize = 11) #hide
+    rowgap!(fig.layout, 10) #hide
+    fig #hide
+end #hide
+
+# *Worked-example loss curve ``L(x)=0.0002\,x^2`` with breakpoints at 0, 100 and 200 MW,
+# ``\rho=0.5`` and sending price \$50/MWh. Piecewise slopes hold the implied receiving price
+# constant on each segment until a binding flow limit decouples regional prices further.*
 #
 # ## An interconnector that offers its capacity
 #
@@ -182,6 +261,55 @@ end #hide
 # When the flow reverses, the sending and receiving regions swap, so the loss always falls
 # on the region that is exporting. AEMO describes this convention in its
 # [Marginal Loss Factors for 2025-26, §5.1, p. 63](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/loss_factors_and_regional_boundaries/2025-26-marginal-loss-factors/marginal-loss-factors-for-the-2025-26-fin-year.pdf?la=en).
+
+let #hide
+    fig = Figure(size = (900, 360)) #hide
+    ax1 = Axis( #hide
+        fig[1, 1]; #hide
+        ylabel = "Regional balance injection (MW)", #hide
+        title = "Loss allocation at x = 150 MW, L = 5 MW", #hide
+        titlesize = 14, #hide
+        xticks = (1:2, ["Regulated\n(rho = 0.5)", "MNSP\n(before TLF)"]), #hide
+    ) #hide
+    hlines!(ax1, [0.0]; color = (:gray, 0.6), linewidth = 1.5) #hide
+    barplot!(ax1, [1, 2], [147.5, 150.0]; width = 0.42, color = :deepskyblue, label = "Receiving region (+)") #hide
+    barplot!(ax1, [1, 2], [-152.5, -155.0]; width = 0.42, color = :darkorange, label = "Sending region (-)") #hide
+    text!(ax1, 1.0, 152.0; text = "+147.5 MW\n(150 - 2.5 loss)", align = (:center, :bottom), fontsize = 10, color = :deepskyblue) #hide
+    text!(ax1, 2.0, 152.0; text = "+150.0 MW\n(0 loss)", align = (:center, :bottom), fontsize = 10, color = :deepskyblue) #hide
+    text!(ax1, 1.0, -157.0; text = "-152.5 MW\n(-150 - 2.5 loss)", align = (:center, :top), fontsize = 10, color = :darkorange) #hide
+    text!(ax1, 2.0, -157.0; text = "-155.0 MW\n(-150 - 5.0 loss)", align = (:center, :top), fontsize = 10, color = :darkorange) #hide
+    xlims!(ax1, 0.4, 2.6) #hide
+    ylims!(ax1, -218.0, 218.0) #hide
+    Legend(fig[2, 1], ax1; orientation = :horizontal, tellwidth = false, labelsize = 10.5) #hide
+    ax2 = Axis( #hide
+        fig[1, 2]; #hide
+        xlabel = "Transfer flow (MW)", #hide
+        ylabel = "Price / spread (\$/MWh)", #hide
+        title = "MNSP stepped offer bands vs price spread", #hide
+        titlesize = 14, #hide
+        xticks = [0, 100, 200, 300], #hide
+    ) #hide
+    poly!(ax2, Rect2f(0.0, 0.0, 100.0, 10.0); color = (:mediumseagreen, 0.28), strokecolor = :mediumseagreen, strokewidth = 1.5) #hide
+    poly!(ax2, Rect2f(100.0, 0.0, 100.0, 30.0); color = (:mediumseagreen, 0.28), strokecolor = :mediumseagreen, strokewidth = 1.5) #hide
+    poly!(ax2, Rect2f(200.0, 0.0, 100.0, 60.0); color = (:gray, 0.18), strokecolor = (:gray, 0.6), strokewidth = 1.5) #hide
+    stairs!(ax2, [0.0, 100.0, 200.0, 300.0], [10.0, 30.0, 60.0, 60.0]; step = :post, color = :deepskyblue, linewidth = 3, label = "MNSP offer curve") #hide
+    hlines!(ax2, [40.0]; color = :gold, linestyle = :dash, linewidth = 2.5, label = "Price spread: \$40/MWh") #hide
+    vlines!(ax2, [200.0]; color = :mediumseagreen, linestyle = :dot, linewidth = 2) #hide
+    text!(ax2, 50.0, 12.5; text = "Band 1: \$10\n(cleared)", align = (:center, :bottom), fontsize = 9.5, color = :mediumseagreen) #hide
+    text!(ax2, 150.0, 32.0; text = "Band 2: \$30\n(cleared)", align = (:center, :bottom), fontsize = 9.5, color = :mediumseagreen) #hide
+    text!(ax2, 250.0, 62.5; text = "Band 3: \$60\n(uncleared)", align = (:center, :bottom), fontsize = 9.5, color = :lightgray) #hide
+    text!(ax2, 195.0, 42.5; text = "Cleared: 200 MW", align = (:right, :bottom), fontsize = 10, color = :gold) #hide
+    xlims!(ax2, 0.0, 310.0) #hide
+    ylims!(ax2, 0.0, 78.0) #hide
+    Legend(fig[2, 2], ax2; orientation = :horizontal, tellwidth = false, labelsize = 10.5) #hide
+    rowgap!(fig.layout, 8) #hide
+    fig #hide
+end #hide
+
+# *Left: regional balance injections at 150 MW flow and 5 MW loss for a regulated
+# interconnector (``\rho=0.5``) versus an MNSP (all loss borne by the sending region, before
+# TLF scaling). Right: an MNSP clears bands whose offer price is below the inter-regional
+# price spread.*
 #
 # AEMO's penalty schedule also gives an MNSP a ramp-rate limit (item 4, factor 1155), and
 # priced violations of its total offer (item 9, factor 1135), its availability (item 16,

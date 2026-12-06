@@ -1,4 +1,4 @@
-<!-- frozen source=0ac4456e3c1f33eaa40449ae84d37283629d0ed3375126ff8f08c15d8fae9de4 -->
+<!-- frozen source=8bc312e28c4e474c018c1ffea9cf02eb9a4b4021a3548d666ebb452972f1abd4 -->
 ```@meta
 EditURL = "../../literate/howto/economic_dispatch.jl"
 ```

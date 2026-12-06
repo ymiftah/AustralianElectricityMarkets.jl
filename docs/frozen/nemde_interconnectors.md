@@ -1,4 +1,4 @@
-<!-- frozen source=b3c341e1d427d179284c0937b95244fd29cc35dad355d1cf6b7488decd65c4f6 -->
+<!-- frozen source=25202cd7b9937018d2e518c610a0b97d9f85b48554ca49d03aaebe99c95773a2 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_interconnectors.jl"
 ```
@@ -114,6 +114,12 @@ Subtracting 5 MW from every breakpoint value moves the curve down and keeps its 
     Prices are taken from a second solve with those binaries fixed. The first and last breakpoints also bound the flow as hard limits,
     whatever the flow-limit slacks allow.
 
+![Three-segment piecewise loss curve showing natural ordering under positive prices and artificial losses without binary ordering variables under negative prices](nemde_interconnectors-6.png)
+
+*Three-segment loss curve on breakpoints 0, 100, 200 and 300 MW (slopes 0.02, 0.06 and
+0.10). Under positive prices minimising loss fills segment 1 first; under negative regional
+prices an LP without binary ordering variables can jump to segment 3 to burn energy.*
+
 ### Who supplies the losses
 
 The losses must be generated somewhere. For a regulated interconnector, a fixed share
@@ -145,6 +151,12 @@ With a marginal loss of 0.04, an even split ``\rho=0.5`` and a sending price of 
 the receiving price is ``50\times1.02/0.98`` = \$52.04/MWh. When a flow limit or a generic
 constraint binds, the prices separate further and this relation no longer holds.
 
+![Piecewise marginal losses and implied inter-regional receiving price across flow segments, with a binding limit congestion zone](nemde_interconnectors-8.png)
+
+*Worked-example loss curve ``L(x)=0.0002\,x^2`` with breakpoints at 0, 100 and 200 MW,
+``\rho=0.5`` and sending price \$50/MWh. Piecewise slopes hold the implied receiving price
+constant on each segment until a binding flow limit decouples regional prices further.*
+
 ## An interconnector that offers its capacity
 
 An MNSP submits two offers, one for each direction of flow. Each has ten price bands
@@ -173,6 +185,13 @@ I_{\mathrm{recv},i}=\mathrm{LF}^{\mathrm{recv}}_i\,q^d_i.
 When the flow reverses, the sending and receiving regions swap, so the loss always falls
 on the region that is exporting. AEMO describes this convention in its
 [Marginal Loss Factors for 2025-26, §5.1, p. 63](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/loss_factors_and_regional_boundaries/2025-26-marginal-loss-factors/marginal-loss-factors-for-the-2025-26-fin-year.pdf?la=en).
+
+![Regulated interconnector versus MNSP regional loss allocation and stepped MNSP offer bands clearing against the inter-regional price spread](nemde_interconnectors-10.png)
+
+*Left: regional balance injections at 150 MW flow and 5 MW loss for a regulated
+interconnector (``\rho=0.5``) versus an MNSP (all loss borne by the sending region, before
+TLF scaling). Right: an MNSP clears bands whose offer price is below the inter-regional
+price spread.*
 
 AEMO's penalty schedule also gives an MNSP a ramp-rate limit (item 4, factor 1155), and
 priced violations of its total offer (item 9, factor 1135), its availability (item 16,

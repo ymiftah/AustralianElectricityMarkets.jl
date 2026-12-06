@@ -1,7 +1,8 @@
-<!-- frozen source=6cab31d8de329cbf294bf6440cb5c4ded88cf86a910c793599977cc86f979638 -->
+<!-- frozen source=d4bbb0c7b70bcb9a19812175bbd4be97685fdccd25799ae28ae01e770e95364f -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
+
 
 # [Violations, tie-breaking and prices](@id nemde-prices)
 
@@ -109,6 +110,12 @@ before it asks a unit to ramp faster than it can (1155). Generic constraints car
 own factor, and most network limits rank below the regional energy balance. The schedule
 lists further items that are outside these chapters.
 
+![Constraint violation penalty factors on a logarithmic scale grouped by priority tier](nemde_prices-4.png)
+
+*CVP factors from AEMO's schedule on a logarithmic scale (multiples of the market price
+cap). When constraints conflict, lower factors yield first; factors above 1 outrank any
+energy offer.*
+
 ## Offers at the same price
 
 When two offer bands in a region have the same price, the cost is the same whichever one
@@ -136,6 +143,10 @@ dispatched in whatever proportion the solver arrives at.
 For example, two generators each offer a band at \$50/MWh, of 100 MW and 50 MW, and 90 MW
 is needed from them. Tie-breaking gives 60 MW and 30 MW, 60 per cent of each.
 
+![Comparison of arbitrary LP dispatch, NEMDE proportional tie-breaking and a constrained tie break for two equally priced bands](nemde_prices-6.png)
+
+*Three ways to clear 90 MW from two bands offered at \$50/MWh (100 MW and 50 MW). NEMDE
+tie-breaking clears 60 per cent of each band unless a tighter constraint caps one band.*
 
 ## From the solution to prices
 
@@ -207,6 +218,13 @@ G2 to G1, saving \$80 less \$30, or \$50 per MWh. Over a five-minute interval th
 Now suppose G2 has only 60 MW available. Supply falls 10 MW short. The cheapest violation
 decides the outcome. If the network constraint has a factor of 30, below the energy
 balance's 150, NEMDE exceeds the network limit by 10 MW and serves all demand.
+
+![Worked example showing constrained-off generation, constraint shadow price and CVP-ordered network violation versus load shedding](nemde_prices-8.png)
+
+*Worked example with 250 MW demand, G1 (200 MW at \$30/MWh) capped at 180 MW and G2 (at
+\$80/MWh). Left: G1 has 20 MW constrained off below the \$80/MWh price and the constraint
+shadow price is \$50/MWh. Right: when G2 has only 60 MW available, violating the network
+constraint (CVP 30) is cheaper than leaving 10 MW of demand unserved (CVP 150).*
 
 ## References
 

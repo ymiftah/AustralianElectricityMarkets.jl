@@ -53,7 +53,7 @@ let #hide
     ax = Axis(fig[1, 1]; xlabel = "Minutes since the instruction to start", ylabel = "Profile (MW)", title = "Illustrative inflexibility profile") #hide
     lines!(ax, minutes, lower; linewidth = 3, color = :steelblue, label = "Floor in modes 3 and 4") #hide
     lines!(ax, [0, 2, 6], [0, 0, 40]; linewidth = 6, color = (:darkorange, 0.5), label = "Fixed output in modes 1 and 2") #hide
-    vlines!(ax, [2, 6, 9, 13]; linestyle = :dash, color = (:black, 0.25)) #hide
+    vlines!(ax, [2, 6, 9, 13]; linestyle = :dash, color = (:gray, 0.45)) #hide
     axislegend(ax; position = :rt, labelsize = 12) #hide
     fig #hide
 end #hide
@@ -115,6 +115,80 @@ end #hide
 #
 # In both cases, mode 4 with ``T_4`` completed means the unit is treated as an ordinary
 # running unit that can be ramped down and shut down.
+
+let #hide
+    fig = Figure(size = (960, 380)) #hide
+    ax = Axis(fig[1, 1]; title = "Fast-start modes and pre-solve starting-mode resets", titlesize = 15) #hide
+    hidedecorations!(ax) #hide
+    hidespines!(ax) #hide
+    xs = [1.0, 3.1, 5.2, 7.3, 9.4, 11.5] #hide
+    labels = [ #hide
+        "Mode 0\nOffline", #hide
+        "Mode 1\nSync (T1)", #hide
+        "Mode 2\nStart-up (T2)", #hide
+        "Mode 3\nMin load (T3)", #hide
+        "Mode 4\nFloor (T4)", #hide
+        "Mode 4\nFree", #hide
+    ] #hide
+    fills = [ #hide
+        (:gray, 0.28), #hide
+        (:darkorange, 0.25), #hide
+        (:darkorange, 0.25), #hide
+        (:deepskyblue, 0.22), #hide
+        (:deepskyblue, 0.22), #hide
+        (:mediumseagreen, 0.22), #hide
+    ] #hide
+    strokes = [:lightgray, :darkorange, :darkorange, :deepskyblue, :deepskyblue, :mediumseagreen] #hide
+    bw = 1.65 #hide
+    bh = 1.0 #hide
+    ymid = 2.25 #hide
+    for i in eachindex(xs) #hide
+        poly!(ax, Rect2f(xs[i] - bw / 2, ymid - bh / 2, bw, bh); color = fills[i], strokecolor = strokes[i], strokewidth = 2) #hide
+        text!(ax, xs[i], ymid; text = labels[i], align = (:center, :center), fontsize = 12, color = :white) #hide
+    end #hide
+    for i in 1:5 #hide
+        x1 = xs[i] + bw / 2 + 0.04 #hide
+        x2 = xs[i + 1] - bw / 2 - 0.08 #hide
+        lines!(ax, [x1, x2], [ymid, ymid]; color = :white, linewidth = 2) #hide
+        scatter!(ax, [x2], [ymid]; marker = :rtriangle, markersize = 10, color = :white) #hide
+    end #hide
+    text!(ax, 2.05, 2.95; text = "Pass 1 > 0", align = (:center, :bottom), fontsize = 10.5, color = :gold) #hide
+    yret = 1.12 #hide
+    lines!(ax, [11.5, 11.5, 1.4, 1.4], [ymid - bh / 2, yret, yret, ymid - bh / 2 - 0.08]; color = :mediumseagreen, linewidth = 2) #hide
+    scatter!(ax, [1.4], [ymid - bh / 2 - 0.08]; marker = :utriangle, markersize = 10, color = :mediumseagreen) #hide
+    text!(ax, 6.45, 0.96; text = "Normal shutdown (target = 0 MW)", align = (:center, :top), fontsize = 11, color = :mediumseagreen) #hide
+    ybus = 3.65 #hide
+    for xt in (1.45, 3.1, 5.2, 7.3, 9.4) #hide
+        lines!(ax, [xt, xt], [ymid + bh / 2, ybus]; color = :tomato, linestyle = :dash, linewidth = 1.8) #hide
+    end #hide
+    lines!(ax, [1.45, 11.5, 11.5], [ybus, ybus, ymid + bh / 2 + 0.08]; color = :tomato, linestyle = :dash, linewidth = 1.8) #hide
+    scatter!(ax, [11.5], [ymid + bh / 2 + 0.08]; marker = :dtriangle, markersize = 10, color = :tomato) #hide
+    text!(ax, 6.45, 3.82; text = "Pre-solve reset to Mode 4 (Free): unavailable (modes 1 to 4), or mode 0 with p0 >= 1 MW", align = (:center, :bottom), fontsize = 10.5, color = :tomato) #hide
+    lines!(ax, [0.42, 0.42, 0.92, 0.92], [ymid - bh / 2, 1.24, 1.24, ymid - bh / 2 - 0.08]; color = :mediumpurple, linestyle = :dash, linewidth = 1.8) #hide
+    scatter!(ax, [0.92], [ymid - bh / 2 - 0.08]; marker = :utriangle, markersize = 10, color = :mediumpurple) #hide
+    text!(ax, 0.67, 1.08; text = "Reset: mode 0\n(p0 < 1 MW)", align = (:center, :top), fontsize = 10, color = :mediumpurple) #hide
+    xlims!(ax, 0.0, 12.6) #hide
+    ylims!(ax, 0.42, 4.25) #hide
+    Legend( #hide
+        fig[2, 1], #hide
+        [ #hide
+            PolyElement(color = (:gray, 0.35), strokecolor = :lightgray, strokewidth = 1.5), #hide
+            PolyElement(color = (:darkorange, 0.32), strokecolor = :darkorange, strokewidth = 1.5), #hide
+            PolyElement(color = (:deepskyblue, 0.3), strokecolor = :deepskyblue, strokewidth = 1.5), #hide
+            PolyElement(color = (:mediumseagreen, 0.3), strokecolor = :mediumseagreen, strokewidth = 1.5), #hide
+        ], #hide
+        ["Offline (mode 0)", "Fixed output (modes 1 and 2)", "Profile floor (modes 3 and 4)", "Unrestricted (mode 4 free)"]; #hide
+        orientation = :horizontal, #hide
+        tellwidth = false, #hide
+        labelsize = 11, #hide
+    ) #hide
+    rowgap!(fig.layout, 6) #hide
+    fig #hide
+end #hide
+
+# *Fast-start mode progression and pre-solve starting-mode resets. Fixed-output modes hold
+# the target on the profile, floor modes set a lower bound, and pre-solve resets move
+# unavailable or newly profiled running units to unrestricted mode 4.*
 #
 # ## A worked example
 #
@@ -131,6 +205,42 @@ end #hide
 # The unit spends minutes 6 to 9 in mode 3, entirely inside the second interval. In the first
 # interval it produces 30 MW whatever the price turns out to be. The cost of those fixed MW
 # is the risk the two-solve scheme is designed to weigh.
+
+let #hide
+    fig = Figure(size = (880, 390)) #hide
+    ax = Axis( #hide
+        fig[1, 1]; #hide
+        xlabel = "Minutes since the instruction to start", #hide
+        ylabel = "Dispatch target / profile (MW)", #hide
+        title = "Worked example: five-minute sampling and two-solve commitment", #hide
+        xticks = [0, 5, 10, 15, 18], #hide
+    ) #hide
+    vspan!(ax, 6.0, 9.0; color = (:mediumpurple, 0.16)) #hide
+    band!(ax, [6.0, 9.0, 13.0, 18.0], [40.0, 40.0, 0.0, 0.0], [62.0, 62.0, 62.0, 62.0]; color = (:deepskyblue, 0.14), label = "Feasible region (modes 3 and 4)") #hide
+    lines!(ax, [0.0, 2.0, 6.0], [0.0, 0.0, 40.0]; color = :darkorange, linewidth = 4, label = "Fixed profile (modes 1 and 2)") #hide
+    lines!(ax, [6.0, 9.0, 13.0, 18.0], [40.0, 40.0, 0.0, 0.0]; color = :deepskyblue, linewidth = 3, label = "Profile floor (modes 3 and 4)") #hide
+    vlines!(ax, [5.0, 10.0, 15.0]; linestyle = :dash, color = (:gray, 0.55), linewidth = 1.5) #hide
+    scatter!(ax, [5.0], [25.0]; color = :gold, marker = :diamond, markersize = 13, label = "Pass 1 target (commits start)") #hide
+    scatter!(ax, [5.0], [30.0]; color = :tomato, marker = :circle, markersize = 12, label = "Pass 2 fixed target (mode 2)") #hide
+    lines!(ax, [10.0, 10.0], [30.0, 62.0]; color = :mediumseagreen, linewidth = 5, label = "Feasible dispatch at interval end") #hide
+    scatter!(ax, [10.0], [30.0]; color = :mediumseagreen, markersize = 10) #hide
+    lines!(ax, [15.0, 15.0], [0.0, 62.0]; color = (:mediumseagreen, 0.8), linewidth = 5, linestyle = :dot) #hide
+    scatter!(ax, [15.0], [0.0]; color = :mediumseagreen, markersize = 10) #hide
+    text!(ax, 4.7, 21.5; text = "Pass 1: 25 MW > 0\n(triggers start)", align = (:right, :center), fontsize = 10.5, color = :gold) #hide
+    text!(ax, 4.7, 35.5; text = "Pass 2: 30 MW\n(mode 2, tau = 3)", align = (:right, :center), fontsize = 10.5, color = :tomato) #hide
+    text!(ax, 7.5, 55.0; text = "Mode 3 (min 6 to 9)\ninside interval 2", align = (:center, :center), fontsize = 10, color = :mediumpurple) #hide
+    text!(ax, 10.35, 34.0; text = "t = 10: >= 30 MW\n(mode 4, tau = 1)", align = (:left, :bottom), fontsize = 10.5, color = :mediumseagreen) #hide
+    text!(ax, 15.35, 18.0; text = "t = 15: unrestricted\n(mode 4, T4 done)", align = (:left, :center), fontsize = 10.5, color = :mediumseagreen) #hide
+    xlims!(ax, 0.0, 18.5) #hide
+    ylims!(ax, -3.0, 64.0) #hide
+    Legend(fig[2, 1], ax; orientation = :horizontal, nbanks = 2, tellwidth = false, labelsize = 11) #hide
+    rowgap!(fig.layout, 8) #hide
+    fig #hide
+end #hide
+
+# *Sampling the worked-example profile (``M = 40`` MW, durations 2, 4, 3 and 4 minutes) at
+# five-minute interval ends. At ``t = 5`` minutes a positive Pass 1 target commits the start
+# and fixes Pass 2 at 30 MW; mode 3 passes entirely inside the second interval.*
 #
 # ## How the run implements it
 #
@@ -160,6 +270,38 @@ end #hide
 # ``R^{\uparrow}`` the lesser of the offered and telemetered ramp-up rates per minute. Every other
 # unit keeps its usual ramp rows. Participant fixed loadings are dropped while the unit starts
 # the interval in mode 1 or 2.
+
+let #hide
+    fig = Figure(size = (840, 360)) #hide
+    ax = Axis( #hide
+        fig[1, 1]; #hide
+        xlabel = "Minutes within the dispatch interval", #hide
+        ylabel = "Output (MW)", #hide
+        title = "Post-mode-2 ramp-up ceiling versus standard ramping", #hide
+        xticks = 0:5, #hide
+    ) #hide
+    band!(ax, [3.0, 5.0], [40.0, 40.0], [40.0, 52.0]; color = (:deepskyblue, 0.18), label = "Reachable above M in t2 = 2 min") #hide
+    lines!(ax, [0.0, 3.0], [15.0, 40.0]; color = :darkorange, linewidth = 3.5, label = "Mode 2 fixed start-up trajectory") #hide
+    lines!(ax, [3.0, 5.0], [40.0, 52.0]; color = :deepskyblue, linewidth = 3.5, label = "Post-mode-2 ceiling: M + R_up * t2") #hide
+    lines!(ax, [3.0, 5.0], [40.0, 40.0]; color = :mediumseagreen, linewidth = 2.5, linestyle = :dot, label = "Mode 3 floor (M = 40 MW)") #hide
+    lines!(ax, [0.0, 5.0], [15.0, 45.0]; color = :tomato, linewidth = 2.5, linestyle = :dash, label = "Standard ramp from p0: p0 + 5 * R_up") #hide
+    vlines!(ax, [3.0]; color = (:gray, 0.5), linestyle = :dash) #hide
+    scatter!(ax, [0.0, 3.0, 5.0, 5.0], [15.0, 40.0, 52.0, 45.0]; color = [:white, :darkorange, :deepskyblue, :tomato], markersize = 10) #hide
+    text!(ax, 0.12, 13.5; text = "p0 = 15 MW", align = (:left, :top), fontsize = 10.5, color = :white) #hide
+    text!(ax, 2.88, 41.5; text = "Mode 2 ends (t = 3)\nM = 40 MW", align = (:right, :bottom), fontsize = 10.5, color = :darkorange) #hide
+    text!(ax, 4.92, 53.3; text = "M + R_up * t2 = 52 MW", align = (:right, :bottom), fontsize = 10.5, color = :deepskyblue) #hide
+    text!(ax, 4.92, 43.2; text = "p0 + 5 * R_up = 45 MW", align = (:right, :top), fontsize = 10.5, color = :tomato) #hide
+    text!(ax, 4.0, 37.5; text = "t2 = 2 min remaining", align = (:center, :top), fontsize = 10.5, color = :lightgray) #hide
+    xlims!(ax, -0.2, 5.35) #hide
+    ylims!(ax, 8.0, 60.0) #hide
+    Legend(fig[2, 1], ax; orientation = :horizontal, nbanks = 2, tellwidth = false, labelsize = 11) #hide
+    rowgap!(fig.layout, 8) #hide
+    fig #hide
+end #hide
+
+# *Illustrative interval with ``p^0 = 15`` MW, ``M = 40`` MW, ``R^{\uparrow} = 6`` MW/min
+# and mode 2 ending at minute 3 (``t_2 = 2`` minutes remaining). Restarting the ramp-up bound
+# from ``M`` permits up to 52 MW instead of the 45 MW limit from standard ramping.*
 #
 # The starting mode and minutes in mode come from the previous interval's `DISPATCHMODE` and
 # `DISPATCHMODETIME` in `DISPATCHLOAD`, the minutes capped at the length of the mode and

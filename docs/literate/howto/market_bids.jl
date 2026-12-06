@@ -76,9 +76,9 @@ res = OptimizationProblemResults(problem)
 
 function filter_non_all_zero(df, group_by) #hide
     gdf = groupby(df, group_by) #hide
-    is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero) #hide
-    subset!(is_all_zero, :all_zero => x -> .!x) #hide
-    return innerjoin(df, is_all_zero, on = group_by) #hide
+    active = combine(gdf, :value => (x -> maximum(abs, x) > 1.0e-3) => :is_active) #hide
+    subset!(active, :is_active) #hide
+    return innerjoin(df, select!(active, group_by), on = group_by) #hide
 end #hide
 begin #hide
     renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch") #hide
