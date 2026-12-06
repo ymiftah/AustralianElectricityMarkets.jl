@@ -93,8 +93,8 @@ these folders.
 ## Continuous integration
 
 Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`, and
-`TestBenchmarks.yml` (`benchmarks/`).
+`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`,
+`TestPortfolio.yml`, and `TestBenchmarks.yml` (`benchmarks/`).
 Matching pull requests and pushes to `main` run that suite on Julia
 1.13 and `pre`. Filters include source consumers: Cache changes run all
 suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
@@ -125,8 +125,8 @@ AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`)
 The software in this repository is licensed per package:
 
 * `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData` (as well as repository-level scripts and tooling) are licensed under the BSD-3-Clause License (see `LICENSE` and each package's `LICENSE`).
-* `AustralianElectricityMarketsSimulations` is dual-licensed:
-  * **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see `AustralianElectricityMarketsSimulations/LICENSE`).
+* `AustralianElectricityMarketsSimulations` and `AustralianElectricityMarketsPortfolio` are each dual-licensed:
+  * **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see the `LICENSE` in each package's directory).
   * **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft obligations. Contact Youssef Miftah (`miftahyo@outlook.fr`) for commercial licensing inquiries.
 
 Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO (and any applicable third-party contributors) under their respective terms.

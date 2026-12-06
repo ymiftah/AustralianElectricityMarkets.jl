@@ -2,17 +2,19 @@
 
 Julia monorepo that turns AEMO **NEMWEB (MMSDM)** market data into **PowerSystems.jl** `System`s and
 solves NEM dispatch replicas of them with **PowerSimulations.jl**. It is a Julia 1.13 workspace of
-four packages, plus the `benchmarks` and `docs` subprojects, sharing the root `Manifest.toml`:
+four packages, plus the `benchmarks` and `docs` subprojects, sharing the root `Manifest.toml`, and
+one standalone package with its own manifest:
 
 | Package (and folder) | Responsible for | Depends on |
 | --- | --- | --- |
 | `AustralianElectricityMarketsCache` | Configuration, DuckDB connections, cache metadata, table specs | none of the others |
-| `AustralianElectricityMarketsData` | NEMWEB download and Hive-partitioned parquet population | Cache |
+| `AustralianElectricityMarketsData` | NEMWEB download and Hive-partitioned parquet population; ISP PLEXOS XML load and cache build | Cache |
 | `AustralianElectricityMarkets` (AEM) | Domain types, readers, PowerSystems system construction, per-interval NEM inputs | Cache |
 | `AustralianElectricityMarketsSimulations` (AEMSim) | NEMDE problems in PowerSimulations: formulations, templates, problems, results, pre-flight checks | AEM |
+| `AustralianElectricityMarketsPortfolio` | 2026 ISP PLEXOS source records and property resolution. Standalone: its own `Manifest.toml`, because PowerSystemsInvestmentsPortfolios needs HTTP 1.x and the workspace resolves 2.x | Cache |
 
-Keep these dependency directions: Data and AEM never depend on each other, and nothing depends on
-AEMSim.
+Keep these dependency directions: Data, AEM and Portfolio never depend on each other, and nothing
+depends on AEMSim.
 
 ## Commands
 
@@ -21,12 +23,13 @@ julia --project=AustralianElectricityMarketsCache -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsData -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarkets -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsSimulations -e 'using Pkg; Pkg.test()'
+julia --project=AustralianElectricityMarketsPortfolio -e 'using Pkg; Pkg.test()'
 julia --project=benchmarks benchmarks/test/runtests.jl   # benchmarks and batch-runner suite
 julia --project=docs docs/make.jl                        # documentation
 pre-commit run -a                                        # Runic, markdownlint, YAML checks (CI "Lint" job)
 ```
 
-All five suites run on generated test data and never hit the network. The AEM and Simulations
+All six suites run on generated test data and never hit the network. The AEM and Simulations
 runners take test group names, listed in `TEST_GROUPS` at the top of each `test/runtests.jl`. Run
 the groups covering the source you edited, and the full suites for cross-cutting changes or before
 opening a PR:
@@ -42,6 +45,8 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | Path | Role |
 | --- | --- |
 | `…Cache/src/tables.jl` | `TABLE_SPECS`: the supported NEMWEB tables and their columns |
+| `…Cache/src/isp_cache.jl` | ISP cache path and scenario schema helpers |
+| `…Data/src/isp2026/` | ISP PLEXOS XML load and cache build |
 | `…Data/src/nemweb_load/column_types.jl` | `COLUMN_TYPES`; unlisted columns silently become `VARCHAR` |
 | `AustralianElectricityMarkets/src/AustralianElectricityMarkets.jl` | Exports and includes |
 | `AustralianElectricityMarkets/src/types/` | Domain types, their accessors and type-specific calculations |
@@ -52,6 +57,7 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | `…Simulations/src/types/`, `formulations/` | PowerSimulations types and the NEM device, FCAS, constraint and loss formulations |
 | `…Simulations/src/templates/`, `problems/`, `results/`, `checks/` | Template builder, problem types, result readers, pre-flight checks |
 | `…Simulations/src/psi_compat.jl` | Overrides of, and calls into, private PowerSimulations internals |
+| `…Portfolio/src/` | `isp_source.jl` reads ISP source records; `isp_properties.jl` resolves PLEXOS properties (precedence, timeslices, catalogue) |
 | `benchmarks/` | Workspace subproject for NEMDE validation and benchmarking: batch runner, statistics, benchmark and diagnosis scripts, reports and their regression tests |
 | `AustralianElectricityMarkets/test/fixtures/mock_data.jl` | Generated test data shared by the AEM, Simulations and benchmarks suites |
 
@@ -77,6 +83,9 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 - DataFrame work uses `@chain`. Parquet access goes through DuckDB.jl: `read_hive` returns a SQL
   source fragment you query with `DuckDB.execute`.
 - No em-dashes in prose.
+- Licensing is per package: Cache, Data and AEM are BSD-3-Clause; AEMSim and Portfolio are
+  dual-licensed AGPL-3.0-or-later or commercial. A new modelling package (planning included)
+  takes the dual license and ships its own `LICENSE` and `README.md`.
 - PRs need green tests and Lint, updated docs, and an entry under `## [Unreleased]` in
   `CHANGELOG.md`.
 

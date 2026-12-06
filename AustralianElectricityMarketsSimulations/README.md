@@ -12,6 +12,6 @@ for `AustralianElectricityMarkets.jl` systems.
 - **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft
   obligations. Contact Youssef Miftah (`miftahyo@outlook.fr`) for commercial licensing inquiries.
 
-The sibling packages in this workspace (`AustralianElectricityMarkets`,
-`AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData`) remain permissively
-licensed under the BSD-3-Clause License.
+`AustralianElectricityMarkets`, `AustralianElectricityMarketsCache` and
+`AustralianElectricityMarketsData` remain permissively licensed under the BSD-3-Clause License.
+`AustralianElectricityMarketsPortfolio` is dual-licensed on the same terms as this package.
