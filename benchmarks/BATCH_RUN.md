@@ -2,19 +2,18 @@
 
 These scripts build systems from the local NEMWEB cache, solve five-minute dispatch
 replicas, and compare them with AEMO's published NEMDE outcomes. Run commands from
-the repository root, using the Simulations test environment and the installed Julia
-workspace runtime:
+the repository root, using the `benchmarks` workspace environment:
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl --help
+julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 ```
 
 ## Detailed statistics from saved runs
 
-`scripts/simulation_statistics.jl` reports saved outputs without running another simulation:
+`benchmarks/simulation_statistics.jl` reports saved outputs without running another simulation:
 
 ```sh
-julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/simulation_statistics.jl \
     $HOME/aem_validation/overnight_10h_20261027T120955Z \
     $HOME/aem_validation/overnight_10h_parallel_20261027T131045Z \
     --hive "$HOME/.nemdb_cache"
@@ -80,10 +79,10 @@ The default `--cache-windows 24` only labels likely refill boundaries. Set it to
 the input-cache window count used by the source run; it does not change a run's
 cache. The labels identify a timing pattern, not a measured attribution to IO.
 
-Its regression tests run in the Simulations suite's `problem_scripts` group:
+Its regression tests run in the `benchmarks` test suite:
 
 ```sh
-julia --project=AustralianElectricityMarketsSimulations/test scripts/test/simulation_statistics.jl
+julia --project=benchmarks benchmarks/test/runtests.jl
 ```
 
 ## Overnight: random trading days for ten hours
@@ -97,7 +96,7 @@ construction, execution, comparisons and exports. It is checked between days;
 there is no solver time limit.
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
     --output "$HOME/aem_validation/overnight-2026-01-to-06"
 ```
 
@@ -113,12 +112,12 @@ it on launch.
 For an unattended run that survives closing the terminal:
 
 ```sh
-mkdir -p scripts/results
-nohup julia -O1 --project=AustralianElectricityMarketsSimulations/test \
-    scripts/batch_run.jl --output "$HOME/aem_validation/overnight" \
-    > scripts/results/overnight-launch.log 2>&1 < /dev/null &
-echo $! > scripts/results/overnight.pid
-tail -f scripts/results/overnight-launch.log
+mkdir -p benchmarks/results
+nohup julia -O1 --project=benchmarks \
+    benchmarks/batch_run.jl --output "$HOME/aem_validation/overnight" \
+    > benchmarks/results/overnight-launch.log 2>&1 < /dev/null &
+echo $! > benchmarks/results/overnight.pid
+tail -f benchmarks/results/overnight-launch.log
 ```
 
 The launch log shows the output folder and each phase change of the worker, with elapsed time. The
@@ -128,8 +127,8 @@ The machine must remain awake and the output drive mounted during the run.
 An explicit configuration equivalent to the defaults:
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test \
-    scripts/batch_run.jl \
+julia -O1 --project=benchmarks \
+    benchmarks/batch_run.jl \
     --first 2026-01-01 --last 2026-06-30 --hours 10 --seed 20261026 \
     --hive "$HOME/.nemdb_cache" \
     --output $HOME/aem_validation/overnight-2026-01-to-06 \
@@ -157,8 +156,8 @@ trading day of `--start`. Both options must be given together, and they replace 
 and `--seed` for scheduling. This runs 10 intervals from 2026-06-04T04:05:00:
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test \
-    scripts/batch_run.jl \
+julia -O1 --project=benchmarks \
+    benchmarks/batch_run.jl \
     --start 2026-06-04T04:05:00 --intervals 10 \
     --output $HOME/aem_validation/range-2026-06-04-10
 ```
@@ -173,7 +172,7 @@ at random over `--first` 04:05 through `--last` plus one day 04:00, seeded by `-
 random subset.
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
     --sample 1000 --first 2026-01-01 --last 2026-06-30 --seed 1 --hours 14 \
     --output "$HOME/aem_validation/sample-1000"
 ```
@@ -189,8 +188,8 @@ The day folders hold the same CSVs as a whole-day run, restricted to the selecte
 has one row per interval; `simulation_build_s` is the build of both models and `execute_s` their solves).
 Each interval's simulation folder is removed once read, so there are no native PSI simulation folders,
 `interval_timings.csv` or `timers_*.toml` files. `provenance.toml`
-records the sampling settings under `interval_sampling`. `scripts/simulation_statistics.jl` reads the run
-unchanged. `benchmarking/` has the interval list of nempy's 2024 H2 benchmark.
+records the sampling settings under `interval_sampling`. `benchmarks/simulation_statistics.jl` reads the run
+unchanged. `benchmarks/nempy_2024h2_intervals.csv` has the interval list of nempy's 2024 H2 benchmark.
 
 The seed fixes the shuffled order for the same Julia version. Change `--seed` for
 a different order. Failed days are recorded and skipped, with no automatic retry.
@@ -363,7 +362,7 @@ for (k, steps) in enumerate(dispatch_chunks(trading_day_steps(Date(2026, 1, 1)))
 end
 ```
 
-The overnight runner in `scripts/batch_run.jl` runs this same sequence per trading
+The overnight runner in `benchmarks/batch_run.jl` runs this same sequence per trading
 day, writes the tables as CSVs and records the phase timings. A loop like this has
 no ten-hour budget.
 
@@ -432,4 +431,4 @@ whole-run coverage.
 
 ## Dual price range probe
 
-`scripts/dual_range_probe.jl <targets.csv> <out.csv> [hive_location]` brackets the optimal prices of benchmark intervals whose solved price differs from AEMO's, within ±h MW of the operating point; the `targets.csv` columns are `interval,market,region,published,solved`.
+`benchmarks/dual_range_probe.jl <targets.csv> <out.csv> [hive_location]` brackets the optimal prices of benchmark intervals whose solved price differs from AEMO's, within ±h MW of the operating point; the `targets.csv` columns are `interval,market,region,published,solved`.

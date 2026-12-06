@@ -1,7 +1,7 @@
 # Summarises saved NEM run batch runs: NEMDE errors, error distributions by category, timings and
 # provenance. From the repository root:
 #
-#     julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_statistics.jl \
+#     julia --project=benchmarks benchmarks/simulation_statistics.jl \
 #         RUN [RUN...] [--output FOLDER] [--cache-windows N] [--hive FOLDER]
 module SimulationStatistics
 

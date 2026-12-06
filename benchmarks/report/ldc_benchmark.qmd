@@ -5,7 +5,7 @@ author: "AustralianElectricityMarkets.jl"
 date: today
 engine: julia
 julia:
-  exeflags: ["--project=."]
+  exeflags: ["--project=.."]
 format:
   html:
     toc: true
@@ -107,7 +107,7 @@ nlarge = count(>(1.0), ae)
 nint_large = length(unique(prices.SETTLEMENTDATE[abs.(prices.error_rop) .> 1.0]))
 nint_diff = length(unique(prices.SETTLEMENTDATE[abs.(prices.error_rop) .> EXACT]))
 
-# Dual-range probe (scripts/dual_range_probe.jl): the optimal-price range of each differing price.
+# Dual-range probe (benchmarks/dual_range_probe.jl): the optimal-price range of each differing price.
 const H_MW = ["0.0001", "0.001", "0.01", "0.1", "1.0", "10.0"]
 const DR_ORDER = ["degenerate (0.0001 MW)", "within 0.001 MW", "within 0.01 MW", "within 0.1 MW", "within 1 MW", "within 10 MW", "beyond 10 MW"]
 # Smallest move at which the price is an optimal price of the model within that many MW of the operating point.
@@ -784,7 +784,7 @@ AEMO's September 2025 `DISPATCHLOAD` and `DISPATCH_MNSPBIDTRK` archive files end
 
 Where the LP has several optimal duals, the price it reports depends on the vertex the solver returns, and no formulation can be expected to reproduce NEMDE's choice. For energy, AEMO's tie-break constraint (item 53 of the schedule of constraint violation penalty factors) resolves dispatch among price-tied offers [@aemo_cvp_schedule], and NEMDE's tie-break rows apply to energy offers only [@aemo_constraint_faq]. AEMO publishes no selection rule for FCAS prices, so an FCAS tie has no rule for a formulation to reproduce. Differences of this kind are therefore not evidence of model error. The question is how many of the remaining differences are of this kind.
 
-A price difference is explained by degeneracy only if AEMO's published price is itself an optimal price of our model. This can be tested directly. For an LP with its binaries fixed, the optimal cost is a convex, piecewise-linear function of the right-hand side of any row, and the set of optimal duals of that row is the interval between its left and right slopes. We re-solved every interval with a differing energy or FCAS price, fixed the binaries at the optimum as the dual pass does, and moved the right-hand side of the rows behind each differing price by ±h MW for each h in `{julia} join(H_MW, ", ")`: the regional energy balance for an energy price, or every FCAS requirement constraint of that region and service for an FCAS price, whose summed dual is the regional FCAS price as in `DISPATCH_FCAS_REQ`. The dual of each moved LP is the price on that side. A price is labelled degenerate (h MW) when it lies between the two sides at h. That means it is an optimal price of our model within ±h MW of its operating point, not at it. If it is reached only at a larger h, our model would produce it with that much more or less demand or requirement, so the published price sits at a nearby breakpoint and the difference is not explained by degeneracy at that size. The probe is `scripts/dual_range_probe.jl`, and its output `dual_ranges.csv` is read here.
+A price difference is explained by degeneracy only if AEMO's published price is itself an optimal price of our model. This can be tested directly. For an LP with its binaries fixed, the optimal cost is a convex, piecewise-linear function of the right-hand side of any row, and the set of optimal duals of that row is the interval between its left and right slopes. We re-solved every interval with a differing energy or FCAS price, fixed the binaries at the optimum as the dual pass does, and moved the right-hand side of the rows behind each differing price by ±h MW for each h in `{julia} join(H_MW, ", ")`: the regional energy balance for an energy price, or every FCAS requirement constraint of that region and service for an FCAS price, whose summed dual is the regional FCAS price as in `DISPATCH_FCAS_REQ`. The dual of each moved LP is the price on that side. A price is labelled degenerate (h MW) when it lies between the two sides at h. That means it is an optimal price of our model within ±h MW of its operating point, not at it. If it is reached only at a larger h, our model would produce it with that much more or less demand or requirement, so the published price sits at a nearby breakpoint and the difference is not explained by degeneracy at that size. The probe is `benchmarks/dual_range_probe.jl`, and its output `dual_ranges.csv` is read here.
 
 Of the `{julia} fint(nrow(dr_all))` probed prices, `{julia} n_failed` failed or returned no rows and are excluded, and `{julia} n_fixed_bad` more are excluded because the re-solved price lies outside the optimal-dual range of their fixed LP (`fixed_lp_matches == false`), so the re-solve fixed different binaries. The remaining `{julia} fint(n_probe)` energy and FCAS prices differ from the published value by more than 0.001 in their unit (\$/MWh for energy, \$/MW for FCAS) in `{julia} fint(n_probe_int)` intervals. The probe classifies them in @tbl-dualrange.
 
@@ -888,10 +888,10 @@ The benchmark runs in six steps. Steps 1 and 2 populate the cache, draw the load
 
 ```sh
 # 1. populate the cache, draw the sample and solve it in parallel shards
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
     --populate true --workers 6 --output "$HOME/aem_validation/ldc-2025"
 # 2. redraw and solve the failed intervals (source gaps)
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
     --resample true --workers 6 --output "$HOME/aem_validation/ldc-2025"
 ```
 
@@ -899,7 +899,7 @@ The results in this report solve that final sample again at a later revision, wi
 
 ```julia
 # 2b. solve the final sample of the first run again
-include("scripts/nempy_benchmark.jl")
+include("benchmarks/nempy_benchmark.jl")
 first_run, run = joinpath(homedir(), "aem_validation", "ldc-2025"), joinpath(homedir(), "aem_validation", "ldc-2025-rerun")
 options = parse_args(["--output", run, "--workers", "8", "--hours", "24"])
 mkpath(run)
@@ -929,7 +929,7 @@ CSV.write(joinpath(analysis, "targets.csv"), targets)
 
 ```sh
 # 4. probe the optimal-price range of each differing price
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/dual_range_probe.jl \
+julia -O1 --project=benchmarks benchmarks/dual_range_probe.jl \
     "$HOME/aem_validation/ldc-2025-rerun/analysis/targets.csv" \
     "$HOME/aem_validation/ldc-2025-rerun/analysis/dual_ranges.csv"
 ```
@@ -945,7 +945,7 @@ CSV.write(joinpath(analysis, "dual_ranges.csv"), reduce(vcat, [CSV.read(f, DataF
 
 ```sh
 # 5. the runner-overhead measurement (@sec-overheads): ten spread trading days, disk then memory
-julia --project=docs -e 'using DuckDB, DataFrames, Dates
+julia --project=benchmarks -e 'using DuckDB, DataFrames, Dates
     s = DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT interval FROM read_csv(\'$(homedir())/aem_validation/ldc-2025/analysis/ldc_sample.csv\') ORDER BY interval"))
     s.day = Date.(s.interval .- Minute(5) .- Hour(4)); days = sort(unique(s.day))[1:36:end]
     mkpath(joinpath(homedir(), "aem_validation", "runtime-ab"))
@@ -953,7 +953,7 @@ julia --project=docs -e 'using DuckDB, DataFrames, Dates
         println(io, "interval"); foreach(t -> println(io, Dates.format(t, "yyyy-mm-ddTHH:MM:SS")), s.interval[in.(s.day, Ref(days))])
     end'
 for mode in disk memory; do
-    julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
+    julia -O1 --project=benchmarks benchmarks/batch_run.jl \
         --intervals-file "$HOME/aem_validation/runtime-ab/intervals.csv" --hours 24 \
         --time-series-in-memory $([ $mode = memory ] && echo true || echo false) \
         --output "$HOME/aem_validation/runtime-ab/$mode" &
@@ -969,7 +969,7 @@ done
 
 ```sh
 # 6. this report
-quarto render benchmarking/report/ldc_benchmark.qmd
+quarto render benchmarks/report/ldc_benchmark.qmd
 ```
 
 Set `AEM_BENCHMARK_RUN` to render the notebook against another run folder.

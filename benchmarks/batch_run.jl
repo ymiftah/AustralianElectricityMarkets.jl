@@ -11,7 +11,7 @@ function main(args = ARGS)
             """
             Run randomly ordered trading days, or selected intervals, against published NEMDE outcomes.
 
-            julia --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl [options]
+            julia --project=benchmarks benchmarks/batch_run.jl [options]
 
               --first DATE          First trading day, inclusive (2026-01-01)
               --last DATE           Last trading day, inclusive (2026-06-30)
@@ -32,7 +32,7 @@ function main(args = ARGS)
                                     false solves the single model, without inflexibility profiles
 
             HiGHS mip_rel_gap=1e-9, mip_abs_gap=1e-10.
-            See scripts/README.md for outputs and overnight launch commands.
+            See benchmarks/BATCH_RUN.md for outputs and overnight launch commands.
             """
         )
         return

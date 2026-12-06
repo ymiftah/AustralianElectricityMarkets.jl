@@ -1,20 +1,20 @@
 # [Batch runs and benchmark](@id run-batch)
 
 [Running NEMDE dispatch](@ref run-nemde) runs a few intervals in one Julia session. For
-days or months of intervals, the repository ships a batch runner and a report script in
-`scripts/`. Both read the local cache and download nothing: populate the tables of
-`table_requirements(NEMDEConfiguration())` for the period first. They run from the repository
-root in the Simulations test environment.
+days or months of intervals, the repository ships a batch runner and a report script in the
+`benchmarks/` workspace subproject. Both read the local cache and download nothing: populate the
+tables of `table_requirements(NEMDEConfiguration())` for the period first. They run from the
+repository root in the `benchmarks` workspace environment.
 
 ## The batch runner
 
-`scripts/batch_run.jl` runs intervals against the published NEMDE outcome. A supervisor
+`benchmarks/batch_run.jl` runs intervals against the published NEMDE outcome. A supervisor
 process schedules trading days and runs each in a fresh worker process, which builds the
 `System` with `nem_system`, the models with `nem_dispatch_sequence` and writes the comparisons
 as CSV files under the run folder. `--output` names the run folder, which must not exist.
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl --help
+julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 ```
 
 | Mode | Options | What is run |
@@ -37,17 +37,17 @@ Each day folder holds the comparisons with the published outcome (`comparison_pr
 `comparison_dispatch.csv`, `comparison_interconnectors.csv`, `comparison_fcas_prices.csv`), a
 `summary.csv` of paired errors, the skipped constraints and constraint violations, solver
 statistics and phase timings. Energy prices compare the solved price with the published
-regional original price (ROP). `scripts/README.md` lists every option, output file and timing
+regional original price (ROP). `benchmarks/BATCH_RUN.md` lists every option, output file and timing
 column.
 
 ## The report
 
-`scripts/simulation_statistics.jl` summarises one or more saved runs without solving anything:
+`benchmarks/simulation_statistics.jl` summarises one or more saved runs without solving anything:
 runtime breakdowns, error distributions by region, service, interconnector and unit, the
 energy price tail and the largest errors.
 
 ```sh
-julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/simulation_statistics.jl \
     RUN [RUN...] [--output FOLDER] [--hive FOLDER]
 ```
 
@@ -58,15 +58,15 @@ type. Closed-loop and open-loop days are never pooled.
 ## The nempy benchmark
 
 [nempy](https://github.com/UNSW-CEEM/nempy) publishes a benchmark of its own NEMDE replica over
-1000 random dispatch intervals of July to December 2024. `benchmarking/nempy_2024h2_intervals.csv`
+1000 random dispatch intervals of July to December 2024. `benchmarks/nempy_2024h2_intervals.csv`
 holds the same intervals, so the run can be compared like for like, each interval solved
 independently:
 
 ```sh
-julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/batch_run.jl \
-    --intervals-file benchmarking/nempy_2024h2_intervals.csv \
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+    --intervals-file benchmarks/nempy_2024h2_intervals.csv \
     --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
-julia --project=AustralianElectricityMarketsSimulations/test scripts/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/simulation_statistics.jl \
     "$HOME/aem_validation/nempy-2024h2"
 ```
 
@@ -77,4 +77,4 @@ published energy price error over these intervals, in \$/MWh against the publish
 | --- | --- | --- | --- |
 | 0.13818 | 0.0 | -0.13336 | 0.01353 |
 
-`benchmarking/README.md` describes how the intervals were drawn and the cache the run needs.
+`benchmarks/README.md` describes how the intervals were drawn and the cache the run needs.
