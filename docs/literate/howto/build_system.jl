@@ -17,7 +17,7 @@ using DuckDB
 using PowerSystems
 using DataFrames
 using Chain
-using CairoMakie, AlgebraOfGraphics
+using CairoMakie, AlgebraOfGraphics #hide
 
 db = aem_connect();
 date_range = Date(2025, 1, 20):Date(2025, 1, 31)
@@ -40,38 +40,32 @@ capacity_by_fuel = @chain units begin
     sort!(:installed_capacity_gw)
     subset!(:installed_capacity_gw => ByRow(>=(0.1))) ## Ignore marginal sources
 end
-
-spec = mapping(
-    :REGIONID,
-    :installed_capacity_gw => "Installed capacity [GW]",
-    stack = :CO2E_ENERGY_SOURCE,
-    color = :CO2E_ENERGY_SOURCE => "Fuel source"
-) * visual(BarPlot, alpha = 0.8)
-fig = data(capacity_by_fuel) * spec
-draw(
-    fig,
-    figure = (; title = "Installed capacity in the National Electricity Market by energy source"),
-    scales(Color = (; palette = from_continuous(:Paired_12)))
-)
+spec = mapping( #hide
+    :REGIONID, #hide
+    :installed_capacity_gw => "Installed capacity [GW]", #hide
+    stack = :CO2E_ENERGY_SOURCE, #hide
+    color = :CO2E_ENERGY_SOURCE => "Fuel source" #hide
+) * visual(BarPlot, alpha = 0.8) #hide
+fig = data(capacity_by_fuel) * spec #hide
+draw( #hide
+    fig, #hide
+    figure = (; title = "Installed capacity in the National Electricity Market by energy source"), #hide
+    scales(Color = (; palette = from_continuous(:Paired_12))) #hide
+) #hide
 
 # Regional operational demand from [`read_demand`](@ref). Operational demand is met by local
 # scheduled and semi-scheduled generation plus net imports; behind-the-meter rooftop PV is
 # netted out.
 
 demand = read_demand(db, date_range)
-
-begin
-    spec = data(
-        subset(demand, :SETTLEMENTDATE => ByRow(x -> (Date(2025, 1, 20) <= x <= Date(2025, 1, 31))))
-    )
-    spec *= mapping(:SETTLEMENTDATE => "Date", :TOTALDEMAND => "Total Demand [MW]", color = :REGIONID => "State")
-    spec *= visual(Lines)
-    figure_options = (;
-        title = "Regional demand in each Australian state",
-        subtitle = "Period of January 20th 2025 to January 31st 2025",
-    )
-    draw(spec; figure = figure_options)
-end
+begin #hide
+    spec = data( #hide
+        subset(demand, :SETTLEMENTDATE => ByRow(x -> (Date(2025, 1, 20) <= x <= Date(2025, 1, 31)))) #hide
+    ) #hide
+    spec *= mapping(:SETTLEMENTDATE => "Date", :TOTALDEMAND => "Total Demand [MW]", color = :REGIONID => "State") #hide
+    spec *= visual(Lines) #hide
+    draw(spec; figure = (; title = "Regional demand in each Australian state", subtitle = "Period of January 20th 2025 to January 31st 2025")) #hide
+end #hide
 
 # `read_demand` does not return semi-scheduled solar availability; query
 # `SS_SOLAR_AVAILABILITY` directly from `DISPATCHREGIONSUM` via [`read_hive`](@ref):
@@ -88,19 +82,14 @@ solar = DataFrame(
         """,
     ),
 )
-
-begin
-    spec = data(
-        subset(solar, :SETTLEMENTDATE => ByRow(x -> (Date(2025, 1, 20) <= x <= Date(2025, 1, 31))))
-    )
-    spec *= mapping(:SETTLEMENTDATE => "Date", :SS_SOLAR_AVAILABILITY => "Semi-scheduled solar availability [MW]", color = :REGIONID => "State")
-    spec *= visual(Lines)
-    figure_options = (;
-        title = "Solar generation from semi-scheduled units per state",
-        subtitle = "Period of January 20th 2025 to January 31st 2025",
-    )
-    draw(spec; figure = figure_options)
-end
+begin #hide
+    spec = data( #hide
+        subset(solar, :SETTLEMENTDATE => ByRow(x -> (Date(2025, 1, 20) <= x <= Date(2025, 1, 31)))) #hide
+    ) #hide
+    spec *= mapping(:SETTLEMENTDATE => "Date", :SS_SOLAR_AVAILABILITY => "Semi-scheduled solar availability [MW]", color = :REGIONID => "State") #hide
+    spec *= visual(Lines) #hide
+    draw(spec; figure = (; title = "Solar generation from semi-scheduled units per state", subtitle = "Period of January 20th 2025 to January 31st 2025")) #hide
+end #hide
 
 # ## Build and inspect the `PowerSystems.System`
 #

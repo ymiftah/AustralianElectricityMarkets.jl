@@ -1,4 +1,4 @@
-<!-- frozen source=83e9fa713856e3d7500fc0d2838accd148256fcb5c49a010b0bf9e1ad03e6469 -->
+<!-- frozen source=9f9c8bd74f631869b4a3633d679ab6a08ed69f232e286c045f0b0634e9ffed13 -->
 ```@meta
 EditURL = "../../literate/howto/interchanges.jl"
 ```
@@ -9,24 +9,28 @@ using AustralianElectricityMarketsData: populate
 using PowerSystems
 using PowerSimulations
 using HydroPowerSimulations
-using Chain
-using DataFrames
-using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 ````
 
 # [Interchanges](@id regional-interchanges)
 
-Replaces the copper-plate network with `AreaBalancePowerModel` and `AreaInterchange` limits
-between the five NEM regions. Inter-regional transfer limits are enforced; intra-regional
-generic constraints are omitted (for generic constraints, see
-[Running NEMDE dispatch](@ref run-nemde)).
+In the [previous tutorial](@ref regional-market-bids), we cleared 10-band bids on a
+copper-plate network. Here we add inter-regional transmission limits by treating each NEM
+region as a single node (its Regional Reference Node) linked by `AreaInterchange`
+components.
 
-## Build the system
+When an interconnector reaches its transfer limit, cheaper generation in one region can no
+longer serve demand in its neighbour, leading to **price separation** across regions. This
+zonal model captures inter-regional transfer limits; intra-regional congestion (handled by
+AEMO's generic constraint equations) is covered in [Running NEMDE dispatch](@ref run-nemde).
 
-Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
-`2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
+## Set up the system
+
+Connect to the local cache (requires cached tables for
+`table_requirements(RegionalNetworkConfiguration())` over `2025-01-02` to `2025-01-03`;
+see [Gather and manage market data](@ref gather-data)) and build the regional system with
+5-minute demand, market bids and availability.
 
 ````julia
 db = aem_connect();
@@ -560,7 +564,11 @@ transform_single_time_series!(sys, horizon, interval);
 
 ```
 
-## Build and solve the problem
+## Set up and solve the problem
+
+Two lines in the template change compared with the copper-plate model: the network switches
+from `CopperPlatePowerModel` to `AreaBalancePowerModel`, and `AreaInterchange` receives a
+`StaticBranch` formulation so interconnector flow limits are enforced.
 
 ````julia
 begin
@@ -731,108 +739,40 @@ res = OptimizationProblemResults(problem)
 
 ```
 
-## Inspect results
+## Inspect the dispatch
 
-Dispatch by fuel source and region against regional demand:
+First, let's check how each region meets its own demand once transfers between states are
+bounded:
 
-````julia
-begin
-    function filter_non_all_zero(df, group_by)
-        gdf = groupby(df, group_by)
-        is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-        subset!(is_all_zero, :all_zero => x -> .!x)
-        return innerjoin(df, is_all_zero, on = group_by)
-    end
-
-    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
-    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
-    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
-    gens_long = vcat(renewables, thermal, hydro)
-    select!(gens_long, :DateTime, :name => :DUID, :value)
-
-    by_fuel = @chain select(
-        read_units(db, date_range),
-        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID]
-    ) begin
-        rightjoin(gens_long, on = :DUID)
-        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime])
-        combine(:value => sum => :value)
-        dropmissing!
-        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value)
-        filter_non_all_zero([:REGIONID, :Source])
-    end
-
-    loads = @chain res begin
-        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad")
-        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID)
-        subset!(:REGIONID => ByRow(!=("SNOWY1")))
-        insertcols!(:Source => "Region demand")
-        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value)
-    end
-
-    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense))
-    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines)
-    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
-end
-````
 ![](interchanges-8.png)
 
-Sample of five active thermal units:
+Individual trajectories for five active thermal units:
 
-````julia
-begin
-    thermals_non_zero = filter_non_all_zero(thermal, :name)
-    sample = first(unique(thermals_non_zero.name), 5)
-    sample = subset!(thermals_non_zero, :name => ByRow(in(sample)))
-    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
-````
 ![](interchanges-10.png)
 
-Sample of five active renewable units:
+And five active renewable units:
 
-````julia
-begin
-    renewables_non_zero = filter_non_all_zero(renewables, :name)
-    sample = first(unique(renewables_non_zero.name), 5)
-    sample = subset!(renewables_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-````
 ![](interchanges-12.png)
 
-Solar availability (`max_active_power`) for `COLEASF1` remains positive during hours when
-lower-priced bids displace solar generation:
+As in the copper-plate bid run, `COLEASF1` remains available through the middle of the day
+even during hours when lower-priced bids displace solar generation:
 
-````julia
-begin
-    ren = get_component(RenewableDispatch, sys, "COLEASF1")
-    ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
-    index, values = ts.timestamp, ts.A .* get_base_power(sys)
-    fig = Figure()
-    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW")
-    lines!(index, values; label = "COLEASF1")
-    axislegend(ax)
-    fig
-end
-````
 ![](interchanges-14.png)
 
 ## Interchange flows
 
-Binding interconnector limits separate clearing prices between adjacent regions. Solved
-flows across all interconnectors:
+Reading `FlowActivePowerVariable__AreaInterchange` shows how close each interconnector
+operates to its limits over the day:
 
 ````julia
-begin
-    interchange_flow = read_variable(res, "FlowActivePowerVariable__AreaInterchange")
-    spec = data(interchange_flow) * mapping(:DateTime, :value => "Interchange flow (MW)", color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
+interchange_flow = read_variable(res, "FlowActivePowerVariable__AreaInterchange")
 ````
 ![](interchanges-16.png)
 
-`V-S-MNSP1` (Victoria to South Australia) and `T-V-MNSP1` (Tasmania to Victoria) sit at
-their bounds for most of the day, while `NSW1-QLD1` and `VIC1-NSW1` reverse direction
-within their limits.
+`V-S-MNSP1` (between Victoria and South Australia) and `T-V-MNSP1` (between Tasmania and
+Victoria) sit at their bounds for most of the day, separating prices between those regions.
+By contrast, `NSW1-QLD1` and `VIC1-NSW1` stay within their limits and reverse direction
+depending on the time of day and regional generation mix.
+
+In [Clearing with batteries](@ref regional-batteries), we add utility-scale storage to
+this zonal market model.

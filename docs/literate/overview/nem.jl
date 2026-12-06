@@ -6,7 +6,7 @@ begin
     using DataFrames
     using Statistics
     using Chain
-    using AlgebraOfGraphics, CairoMakie
+    using AlgebraOfGraphics, CairoMakie #hide
 end
 
 # # The National Electricity Market
@@ -150,15 +150,15 @@ prices = read_prices(db, date_range)
 first(prices, 5)
 
 #-
-begin
-    plt = data(prices) *
-        mapping(:SETTLEMENTDATE => "Time (13 January 2025)", :RRP => "Spot price (\$/MWh)", color = :REGIONID => "Region") *
-        visual(Lines)
-    draw(
-        plt;
-        figure = (; size = (700, 400), title = "Regional energy prices, 13 January 2025"),
-    )
-end
+begin #hide
+    plt = data(prices) * #hide
+        mapping(:SETTLEMENTDATE => "Time (13 January 2025)", :RRP => "Spot price (\$/MWh)", color = :REGIONID => "Region") * #hide
+        visual(Lines) #hide
+    draw( #hide
+        plt; #hide
+        figure = (; size = (700, 400), title = "Regional energy prices, 13 January 2025"), #hide
+    ) #hide
+end #hide
 
 # Every mainland region turns negative around the midday solar peak, while Tasmania stays
 # above \$110/MWh all day due to Basslink congestion between Tasmania and Victoria:

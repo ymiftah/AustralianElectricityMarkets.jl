@@ -1,4 +1,4 @@
-<!-- frozen source=b94eb4130d9919c87bde466dc59eb932431c2fed6636a1c1f6520a2a2a1ebc0d -->
+<!-- frozen source=fb0518a483167877e61503e69c5bd2c41733004e7497a42a5dc5d5782316dc09 -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_aem.jl"
 ```
@@ -13,7 +13,6 @@ begin
     using HiGHS
     using DataFrames
     using Dates
-    using CairoMakie
 end;
 
 import PowerSystems as PSY
@@ -25,10 +24,12 @@ import AustralianElectricityMarkets as AEM
 
 # [Building it with AEM and AEMSim](@id nemde-aem)
 
-Adds FCAS, interconnector losses and generic constraints to the toy market from
-[the JuMP model](@ref nemde-jump) using `AustralianElectricityMarkets` and
-`AustralianElectricityMarketsSimulations`, then verifies dispatch, flows and prices against
-the JuMP solution. Official AEMO sources are listed in [References](@ref nemde-aem-references).
+In [the previous tutorial](@ref nemde-psi), we solved an energy-only market with
+PowerSimulations.jl (PSI). Now we add FCAS, interconnector losses, and generic constraints
+to the toy market from [the JuMP model](@ref nemde-jump) using
+`AustralianElectricityMarkets` and `AustralianElectricityMarketsSimulations`, then check
+that dispatch, flows, and prices match the JuMP solution. Official AEMO sources are listed
+in [References](@ref nemde-aem-references).
 
 ## Step 1: the market as a `System`
 

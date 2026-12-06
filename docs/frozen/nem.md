@@ -1,4 +1,4 @@
-<!-- frozen source=d37573f2e06ca1802cf7bd15ec4772ab1c7ba3859402a064b4163030a228bb53 -->
+<!-- frozen source=ed051c3a9b2e6ae92f99063b0d54b5046d16ce598b6c0f922614308644eef982 -->
 ```@meta
 EditURL = "../../literate/overview/nem.jl"
 ```
@@ -12,7 +12,6 @@ begin
     using DataFrames
     using Statistics
     using Chain
-    using AlgebraOfGraphics, CairoMakie
 end
 ````
 
@@ -161,17 +160,6 @@ first(prices, 5)
 <div><div style = "float: left;"><span>5×5 DataFrame</span></div><div style = "clear: both;"></div></div><div class = "data-frame" style = "overflow-x: scroll;"><table class = "data-frame" style = "margin-bottom: 6px;"><thead><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;">Row</th><th style = "text-align: left;">SETTLEMENTDATE</th><th style = "text-align: left;">REGIONID</th><th style = "text-align: left;">RRP</th><th style = "text-align: left;">ROP</th><th style = "text-align: left;">APCFLAG</th></tr><tr class = "columnLabelRow"><th class = "stubheadLabel" style = "font-weight: bold; text-align: right;"></th><th title = "Dates.DateTime" style = "text-align: left;">DateTime</th><th title = "String" style = "text-align: left;">String</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Float64" style = "text-align: left;">Float64</th><th title = "Int32" style = "text-align: left;">Int32</th></tr></thead><tbody><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">1</td><td style = "text-align: left;">2025-01-13T00:00:00</td><td style = "text-align: left;">NSW1</td><td style = "text-align: right;">121.92</td><td style = "text-align: right;">121.92</td><td style = "text-align: right;">0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">2</td><td style = "text-align: left;">2025-01-13T00:00:00</td><td style = "text-align: left;">QLD1</td><td style = "text-align: right;">110.83</td><td style = "text-align: right;">110.83</td><td style = "text-align: right;">0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">3</td><td style = "text-align: left;">2025-01-13T00:00:00</td><td style = "text-align: left;">SA1</td><td style = "text-align: right;">138.0</td><td style = "text-align: right;">138.0</td><td style = "text-align: right;">0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">4</td><td style = "text-align: left;">2025-01-13T00:00:00</td><td style = "text-align: left;">TAS1</td><td style = "text-align: right;">123.197</td><td style = "text-align: right;">123.197</td><td style = "text-align: right;">0</td></tr><tr class = "dataRow"><td class = "rowLabel" style = "font-weight: bold; text-align: right;">5</td><td style = "text-align: left;">2025-01-13T00:00:00</td><td style = "text-align: left;">VIC1</td><td style = "text-align: right;">130.461</td><td style = "text-align: right;">130.461</td><td style = "text-align: right;">0</td></tr></tbody></table></div>
 ```
 
-````julia
-begin
-    plt = data(prices) *
-        mapping(:SETTLEMENTDATE => "Time (13 January 2025)", :RRP => "Spot price (\$/MWh)", color = :REGIONID => "Region") *
-        visual(Lines)
-    draw(
-        plt;
-        figure = (; size = (700, 400), title = "Regional energy prices, 13 January 2025"),
-    )
-end
-````
 ![](nem-11.png)
 
 Every mainland region turns negative around the midday solar peak, while Tasmania stays

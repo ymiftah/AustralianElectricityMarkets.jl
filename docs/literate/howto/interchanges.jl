@@ -3,25 +3,33 @@ using AustralianElectricityMarketsData: populate
 using PowerSystems
 using PowerSimulations
 using HydroPowerSimulations
-using Chain
-using DataFrames
-using AlgebraOfGraphics, CairoMakie
+using Chain #hide
+using DataFrames #hide
+using AlgebraOfGraphics, CairoMakie #hide
 using Dates
 using HiGHS
 
 # # [Interchanges](@id regional-interchanges)
 #
-# Replaces the copper-plate network with `AreaBalancePowerModel` and `AreaInterchange` limits
-# between the five NEM regions. Inter-regional transfer limits are enforced; intra-regional
-# generic constraints are omitted (for generic constraints, see
-# [Running NEMDE dispatch](@ref run-nemde)).
+# In the [previous tutorial](@ref regional-market-bids), we cleared 10-band bids on a
+# copper-plate network. Here we add inter-regional transmission limits by treating each NEM
+# region as a single node (its Regional Reference Node) linked by `AreaInterchange`
+# components.
 #
-# ## Build the system
+# When an interconnector reaches its transfer limit, cheaper generation in one region can no
+# longer serve demand in its neighbour, leading to **price separation** across regions. This
+# zonal model captures inter-regional transfer limits; intra-regional congestion (handled by
+# AEMO's generic constraint equations) is covered in [Running NEMDE dispatch](@ref run-nemde).
 #
-# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
-# `2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
+# ## Set up the system
+#
+# Connect to the local cache (requires cached tables for
+# `table_requirements(RegionalNetworkConfiguration())` over `2025-01-02` to `2025-01-03`;
+# see [Gather and manage market data](@ref gather-data)) and build the regional system with
+# 5-minute demand, market bids and availability.
 
 db = aem_connect();
+nothing #hide
 
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
 
@@ -37,7 +45,11 @@ set_regional_availability!(sys, db, date_range; resolution = interval)
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Build and solve the problem
+# ## Set up and solve the problem
+#
+# Two lines in the template change compared with the copper-plate model: the network switches
+# from `CopperPlatePowerModel` to `AreaBalancePowerModel`, and `AreaInterchange` receives a
+# `StaticBranch` formulation so interconnector flow limits are enforced.
 
 begin
     template = ProblemTemplate()
@@ -57,93 +69,94 @@ build!(problem; output_dir = mktempdir())
 solve!(problem)
 res = OptimizationProblemResults(problem)
 
-# ## Inspect results
+# ## Inspect the dispatch
 #
-# Dispatch by fuel source and region against regional demand:
+# First, let's check how each region meets its own demand once transfers between states are
+# bounded:
 
-begin
-    function filter_non_all_zero(df, group_by)
-        gdf = groupby(df, group_by)
-        is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-        subset!(is_all_zero, :all_zero => x -> .!x)
-        return innerjoin(df, is_all_zero, on = group_by)
-    end
+begin #hide
+    function filter_non_all_zero(df, group_by) #hide
+        gdf = groupby(df, group_by) #hide
+        is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero) #hide
+        subset!(is_all_zero, :all_zero => x -> .!x) #hide
+        return innerjoin(df, is_all_zero, on = group_by) #hide
+    end #hide
+    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch") #hide
+    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard") #hide
+    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch") #hide
+    gens_long = vcat(renewables, thermal, hydro) #hide
+    select!(gens_long, :DateTime, :name => :DUID, :value) #hide
+    by_fuel = @chain select( #hide
+        read_units(db, date_range), #hide
+        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID] #hide
+    ) begin #hide
+        rightjoin(gens_long, on = :DUID) #hide
+        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime]) #hide
+        combine(:value => sum => :value) #hide
+        dropmissing! #hide
+        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value) #hide
+        filter_non_all_zero([:REGIONID, :Source]) #hide
+    end #hide
+    loads = @chain res begin #hide
+        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad") #hide
+        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID) #hide
+        subset!(:REGIONID => ByRow(!=("SNOWY1"))) #hide
+        insertcols!(:Source => "Region demand") #hide
+        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value) #hide
+    end #hide
+    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense)) #hide
+    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines) #hide
+    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom)) #hide
+end #hide
 
-    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
-    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
-    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
-    gens_long = vcat(renewables, thermal, hydro)
-    select!(gens_long, :DateTime, :name => :DUID, :value)
+# Individual trajectories for five active thermal units:
 
-    by_fuel = @chain select(
-        read_units(db, date_range),
-        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID]
-    ) begin
-        rightjoin(gens_long, on = :DUID)
-        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime])
-        combine(:value => sum => :value)
-        dropmissing!
-        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value)
-        filter_non_all_zero([:REGIONID, :Source])
-    end
+begin #hide
+    thermals_non_zero = filter_non_all_zero(thermal, :name) #hide
+    sample = first(unique(thermals_non_zero.name), 5) #hide
+    sample = subset!(thermals_non_zero, :name => ByRow(in(sample))) #hide
+    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) #hide
+    draw(spec; figure = (; size = (500, 500))) #hide
+end #hide
 
-    loads = @chain res begin
-        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad")
-        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID)
-        subset!(:REGIONID => ByRow(!=("SNOWY1")))
-        insertcols!(:Source => "Region demand")
-        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value)
-    end
+# And five active renewable units:
 
-    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense))
-    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines)
-    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
-end
+begin #hide
+    renewables_non_zero = filter_non_all_zero(renewables, :name) #hide
+    sample = first(unique(renewables_non_zero.name), 5) #hide
+    sample = subset!(renewables_non_zero, :name => ByRow(in(sample))) #hide
+    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw #hide
+end #hide
 
-# Sample of five active thermal units:
+# As in the copper-plate bid run, `COLEASF1` remains available through the middle of the day
+# even during hours when lower-priced bids displace solar generation:
 
-begin
-    thermals_non_zero = filter_non_all_zero(thermal, :name)
-    sample = first(unique(thermals_non_zero.name), 5)
-    sample = subset!(thermals_non_zero, :name => ByRow(in(sample)))
-    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
-
-# Sample of five active renewable units:
-
-begin
-    renewables_non_zero = filter_non_all_zero(renewables, :name)
-    sample = first(unique(renewables_non_zero.name), 5)
-    sample = subset!(renewables_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-
-# Solar availability (`max_active_power`) for `COLEASF1` remains positive during hours when
-# lower-priced bids displace solar generation:
-
-begin
-    ren = get_component(RenewableDispatch, sys, "COLEASF1")
-    ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
-    index, values = ts.timestamp, ts.A .* get_base_power(sys)
-    fig = Figure()
-    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW")
-    lines!(index, values; label = "COLEASF1")
-    axislegend(ax)
-    fig
-end
+begin #hide
+    ren = get_component(RenewableDispatch, sys, "COLEASF1") #hide
+    ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame #hide
+    index, values = ts.timestamp, ts.A .* get_base_power(sys) #hide
+    fig = Figure() #hide
+    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW") #hide
+    lines!(index, values; label = "COLEASF1") #hide
+    axislegend(ax) #hide
+    fig #hide
+end #hide
 
 # ## Interchange flows
 #
-# Binding interconnector limits separate clearing prices between adjacent regions. Solved
-# flows across all interconnectors:
+# Reading `FlowActivePowerVariable__AreaInterchange` shows how close each interconnector
+# operates to its limits over the day:
 
-begin
-    interchange_flow = read_variable(res, "FlowActivePowerVariable__AreaInterchange")
-    spec = data(interchange_flow) * mapping(:DateTime, :value => "Interchange flow (MW)", color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
+interchange_flow = read_variable(res, "FlowActivePowerVariable__AreaInterchange")
+begin #hide
+    spec = data(interchange_flow) * mapping(:DateTime, :value => "Interchange flow (MW)", color = :name) * visual(Lines) #hide
+    draw(spec; figure = (; size = (500, 500))) #hide
+end #hide
 
-# `V-S-MNSP1` (Victoria to South Australia) and `T-V-MNSP1` (Tasmania to Victoria) sit at
-# their bounds for most of the day, while `NSW1-QLD1` and `VIC1-NSW1` reverse direction
-# within their limits.
+# `V-S-MNSP1` (between Victoria and South Australia) and `T-V-MNSP1` (between Tasmania and
+# Victoria) sit at their bounds for most of the day, separating prices between those regions.
+# By contrast, `NSW1-QLD1` and `VIC1-NSW1` stay within their limits and reverse direction
+# depending on the time of day and regional generation mix.
+#
+# In [Clearing with batteries](@ref regional-batteries), we add utility-scale storage to
+# this zonal market model.

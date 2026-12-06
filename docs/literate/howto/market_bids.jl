@@ -3,27 +3,38 @@ using AustralianElectricityMarketsData: populate
 using PowerSystems
 using PowerSimulations
 using HydroPowerSimulations
-using Chain
-using DataFrames
-using AlgebraOfGraphics, CairoMakie
+using Chain #hide
+using DataFrames #hide
+using AlgebraOfGraphics, CairoMakie #hide
 using Dates
 using HiGHS
 
 # # [Market bids](@id regional-market-bids)
 #
-# Replaces ISP operational costs with 10-band NEM energy bids (`set_market_bids!`) in a
-# 24-hour, 5-minute copper-plate market clearing problem. See
-# [Prices, caps and floors](@ref nem-price-settings) for NEM bid price bounds.
+# In the [previous tutorial](@ref regional-economic-dispatch), generators were dispatched
+# according to ISP operational cost assumptions. In the real NEM, participants instead submit
+# energy offers consisting of up to **10 price-quantity bands** per 5-minute dispatch
+# interval, with prices spanning from the market floor (-\$1,000/MWh) to the market price cap
+# (see [Prices, caps and floors](@ref nem-price-settings) for current reliability settings).
 #
-# ## Build the system
+# Here we replace ISP costs with historical market bids via [`set_market_bids!`](@ref) and
+# solve a 24-hour market clearing problem at 5-minute resolution. We keep the copper-plate
+# network model for now so we can isolate the effect of bidding behaviour before adding
+# interconnector limits.
 #
-# Requires cached tables for `table_requirements(RegionalNetworkConfiguration())` over
-# `2025-01-02` to `2025-01-03` (see [Gather and manage market data](@ref gather-data)).
+# ## Set up the system
+#
+# Connect to the local cache (requires cached tables for
+# `table_requirements(RegionalNetworkConfiguration())` over `2025-01-02` to `2025-01-03`;
+# see [Gather and manage market data](@ref gather-data)) and build the regional system.
 
 db = aem_connect();
 nothing #hide
 
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
+
+# Switch to 5-minute dispatch intervals starting at 04:00 (the start of the NEM trading day)
+# and attach demand, 10-band market bids, and availability before generating forecast windows.
 
 interval = Minute(5)
 horizon = Hour(24)
@@ -37,7 +48,10 @@ set_regional_availability!(sys, db, date_range; resolution = interval)
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 
-# ## Build and solve the problem
+# ## Set up and solve the problem
+#
+# We use `ThermalBasicUnitCommitment` for thermal generators alongside the same copper-plate
+# network model as before, then solve with HiGHS.
 
 begin
     template = ProblemTemplate()
@@ -56,80 +70,92 @@ build!(problem; output_dir = mktempdir())
 solve!(problem)
 res = OptimizationProblemResults(problem)
 
-# ## Inspect results
+# ## Inspect the dispatch
 #
-# Dispatch by fuel source and region against regional demand:
+# Let's see how the regional fuel mix changes once generators are cleared on their bids:
 
-function filter_non_all_zero(df, group_by)
-    gdf = groupby(df, group_by)
-    is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-    subset!(is_all_zero, :all_zero => x -> .!x)
-    return innerjoin(df, is_all_zero, on = group_by)
-end
+function filter_non_all_zero(df, group_by) #hide
+    gdf = groupby(df, group_by) #hide
+    is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero) #hide
+    subset!(is_all_zero, :all_zero => x -> .!x) #hide
+    return innerjoin(df, is_all_zero, on = group_by) #hide
+end #hide
+begin #hide
+    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch") #hide
+    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard") #hide
+    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch") #hide
+    gens_long = vcat(renewables, thermal, hydro) #hide
+    select!(gens_long, :DateTime, :name => :DUID, :value) #hide
+    by_fuel = @chain select( #hide
+        read_units(db, date_range), #hide
+        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID] #hide
+    ) begin #hide
+        rightjoin(gens_long, on = :DUID) #hide
+        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime]) #hide
+        combine(:value => sum => :value) #hide
+        dropmissing! #hide
+        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value) #hide
+        filter_non_all_zero([:REGIONID, :Source]) #hide
+    end #hide
+    loads = @chain res begin #hide
+        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad") #hide
+        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID) #hide
+        subset!(:REGIONID => ByRow(!=("SNOWY1"))) #hide
+        insertcols!(:Source => "Region demand") #hide
+        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value) #hide
+    end #hide
+    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense)) #hide
+    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines) #hide
+    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom)) #hide
+end #hide
 
-begin
-    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
-    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
-    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
-    gens_long = vcat(renewables, thermal, hydro)
-    select!(gens_long, :DateTime, :name => :DUID, :value)
+# Individual trajectories for five active thermal units:
 
-    by_fuel = @chain select(
-        read_units(db, date_range),
-        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID]
-    ) begin
-        rightjoin(gens_long, on = :DUID)
-        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime])
-        combine(:value => sum => :value)
-        dropmissing!
-        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value)
-        filter_non_all_zero([:REGIONID, :Source])
-    end
+begin #hide
+    thermals_non_zero = filter_non_all_zero(thermal, :name) #hide
+    sample = first(unique(thermals_non_zero.name), 5) #hide
+    sample = subset!(thermals_non_zero, :name => ByRow(in(sample))) #hide
+    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) #hide
+    draw(spec; figure = (; size = (500, 500))) #hide
+end #hide
 
-    loads = @chain res begin
-        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad")
-        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID)
-        subset!(:REGIONID => ByRow(!=("SNOWY1")))
-        insertcols!(:Source => "Region demand")
-        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value)
-    end
+# And five active renewable units:
 
-    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense))
-    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines)
-    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
-end
+begin #hide
+    renewables_non_zero = filter_non_all_zero(renewables, :name) #hide
+    sample = first(unique(renewables_non_zero.name), 5) #hide
+    sample = subset!(renewables_non_zero, :name => ByRow(in(sample))) #hide
+    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw #hide
+end #hide
 
-# Sample of five active thermal units:
+# ## Why solar is displaced under bids
+#
+# Notice that most solar farms are **not** dispatched during the day here, even though their
+# availability (`max_active_power`) is strongly positive. Plotting `COLEASF1` confirms it
+# had plenty of available solar capacity throughout the day:
 
-begin
-    thermals_non_zero = filter_non_all_zero(thermal, :name)
-    sample = first(unique(thermals_non_zero.name), 5)
-    sample = subset!(thermals_non_zero, :name => ByRow(in(sample)))
-    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
+ren = get_component(RenewableDispatch, sys, "COLEASF1")
+ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
+begin #hide
+    index, values = ts.timestamp, ts.A .* get_base_power(sys) #hide
+    fig = Figure() #hide
+    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW") #hide
+    lines!(index, values; label = "COLEASF1") #hide
+    axislegend(ax) #hide
+    fig #hide
+end #hide
 
-# Sample of five active renewable units:
-
-begin
-    renewables_non_zero = filter_non_all_zero(renewables, :name)
-    sample = first(unique(renewables_non_zero.name), 5)
-    sample = subset!(renewables_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-
-# Most solar units are not dispatched despite positive availability (`max_active_power`), as
-# shown for `COLEASF1`. Unlike the ISP cost-based dispatch, bid-based clearing dispatches
-# units bidding below solar offers, including thermal units offering negative prices to stay
-# online or cover contract positions.
-
-begin
-    ren = get_component(RenewableDispatch, sys, "COLEASF1")
-    ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
-    index, values = ts.timestamp, ts.A .* get_base_power(sys)
-    fig = Figure()
-    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW")
-    lines!(index, values; label = "COLEASF1")
-    axislegend(ax)
-    fig
-end
+# This did not happen in the [economic dispatch tutorial](@ref regional-economic-dispatch),
+# where zero-cost renewables always cleared first. Three real-world bidding dynamics explain
+# the difference:
+#
+# - **Negative bidding**: thermal generators (especially coal) face high shutdown and restart
+#   costs. To stay online through midday solar peaks, they often bid their minimum stable
+#   generation at deeply negative prices (down to -\$1,000/MWh).
+# - **Contract positions**: generators hedged with financial contracts have an incentive to
+#   ensure they are dispatched regardless of the spot price.
+# - **Ten-band offer structure**: participants split capacity across ten price bands to
+#   reflect physical and commercial constraints that simple marginal-cost curves omit.
+#
+# Next, in [Interchanges](@ref regional-interchanges), we replace the copper-plate network
+# with inter-regional transfer limits and observe price separation across states.
