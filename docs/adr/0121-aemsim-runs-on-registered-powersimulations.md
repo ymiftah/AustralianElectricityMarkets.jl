@@ -51,6 +51,11 @@ consequence of [0072](0072-separately-registered-packages.md).
   A profiled 24-step run of 2026-06-04 on stock PSI 0.38.5 (about 2.4 s per step) spends 84% of the run in the
   solver, 11% in parameter updates (7% in time-series metadata queries), 1% in result writing and 0.2% in the output
   cache size sum. The cache size change is not worth carrying; the metadata queries are the larger cost.
+  Run back to back over the trading day of 2026-06-04 (288 steps), the fork takes 438.7 s (1523 ms per step, 100 GiB
+  allocated) and stock PSI 445.5 s (1547 ms per step, 119 GiB): 1.5% slower, from one run of each.
+- **Results.** On that day the two give the same energy prices (1440 of 1440) and the same FCAS prices but for 16 of
+  14,400, all in Tasmania and 15 of them raise regulation at \$4.72 against \$5.72. The published price agrees with
+  the fork on 8 of the 16 and with stock PSI on the other 8.
 - **Registration.** AEMSim is still blocked by the `[sources]` pins of unreleased upstream commits of HDF5 and
   InfrastructureSystems.
 
