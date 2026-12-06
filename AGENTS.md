@@ -2,7 +2,7 @@
 
 Julia monorepo that turns AEMO **NEMWEB (MMSDM)** market data into **PowerSystems.jl** `System`s and
 solves NEM dispatch replicas of them with **PowerSimulations.jl**. It is a Julia 1.13 workspace of
-four packages sharing the root `Manifest.toml`:
+four packages, plus the `benchmarks` and `docs` subprojects, sharing the root `Manifest.toml`:
 
 | Package (and folder) | Responsible for | Depends on |
 | --- | --- | --- |
@@ -21,11 +21,12 @@ julia --project=AustralianElectricityMarketsCache -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsData -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarkets -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsSimulations -e 'using Pkg; Pkg.test()'
-julia --project=docs docs/make.jl            # documentation
-pre-commit run -a                            # Runic, markdownlint, YAML checks (CI "Lint" job)
+julia --project=benchmarks benchmarks/test/runtests.jl   # benchmarks and batch-runner suite
+julia --project=docs docs/make.jl                        # documentation
+pre-commit run -a                                        # Runic, markdownlint, YAML checks (CI "Lint" job)
 ```
 
-All four suites run on generated test data and never hit the network. The AEM and Simulations
+All five suites run on generated test data and never hit the network. The AEM and Simulations
 runners take test group names, listed in `TEST_GROUPS` at the top of each `test/runtests.jl`. Run
 the groups covering the source you edited, and the full suites for cross-cutting changes or before
 opening a PR:
@@ -51,7 +52,8 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | `…Simulations/src/types/`, `formulations/` | PowerSimulations types and the NEM device, FCAS, constraint and loss formulations |
 | `…Simulations/src/templates/`, `problems/`, `results/`, `checks/` | Template builder, problem types, result readers, pre-flight checks |
 | `…Simulations/src/psi_compat.jl` | Overrides of, and calls into, private PowerSimulations internals |
-| `AustralianElectricityMarkets/test/fixtures/mock_data.jl` | Generated test data shared by the AEM and Simulations suites |
+| `benchmarks/` | Workspace subproject for NEMDE validation and benchmarking: batch runner, statistics, benchmark and diagnosis scripts, reports and their regression tests |
+| `AustralianElectricityMarkets/test/fixtures/mock_data.jl` | Generated test data shared by the AEM, Simulations and benchmarks suites |
 
 ## Standards
 
