@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Superseded by [0121](0121-aemsim-runs-on-registered-powersimulations.md): PowerSimulations 0.38.5 has the
+`AreaBalancePowerModel` dual methods and the fork is no longer pinned.
 
 ## What
 

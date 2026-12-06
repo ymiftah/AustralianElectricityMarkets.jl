@@ -34,7 +34,8 @@ const _FIXED_TIME_SETTINGS = (:horizon, :interval, :resolution)
 
 Constructs a single-interval NEM dispatch model of `template` on `sys` with horizon, resolution
 and interval fixed to one dispatch interval. Extra keyword arguments are forwarded to
-`PSI.Settings` (for example `optimizer` and `initial_time`).
+`PSI.Settings` (for example `optimizer` and `initial_time`). `warm_start` defaults to `false`, so the
+linear program that prices a model with integer variables is solved without primal starts.
 
 # Arguments
 - `template`: a `PSI.ProblemTemplate`, e.g. [`template_nemde`](@ref)`()`.
@@ -46,8 +47,8 @@ and interval fixed to one dispatch interval. Extra keyword arguments are forward
   [`nem_dispatch_sequence`](@ref)), or `nothing` for a single run.
 - `area_balance_slacks`: when `true` and `AreaBalancePowerModel` is used, replaces PSI's balance
   slacks with [`AreaBalanceSlack`](@ref) priced at the Market Price Cap.
-- `kwargs...`: keyword arguments for `PSI.Settings`; passing `ext`, `horizon`, `interval` or
-  `resolution` throws `ArgumentError`.
+- `kwargs...`: keyword arguments for `PSI.Settings`; passing `ext`, `horizon`, `interval`,
+  `resolution` or `check_numerical_bounds = true` throws `ArgumentError`.
 
 # Returns
 A `PSI.DecisionModel{M}`. Throws `ArgumentError` on invalid `market_price_cap` or
@@ -65,6 +66,10 @@ function PSI.DecisionModel{M}(
             ArgumentError("DecisionModel{$M}: `$kw` is fixed at one dispatch interval and cannot be given"),
         )
     end
+    # PSI's check reads the infinite bounds of free and one-sided rows as numerical scales.
+    get(kwargs, :check_numerical_bounds, false) && throw(
+        ArgumentError("DecisionModel{$M}: `check_numerical_bounds` is not supported, the model has rows with infinite bounds"),
+    )
     ext = Dict{String, Any}("closed_loop" => M === NEMClosedLoopDispatchProblem, "area_balance_slacks" => area_balance_slacks)
     isnothing(market_price_cap) || (ext["market_price_cap_override"] = _checked_market_price_cap(market_price_cap))
     if !isnothing(fast_start_run)
@@ -74,7 +79,8 @@ function PSI.DecisionModel{M}(
         ext["fast_start_run"] = run
     end
     settings = PSI.Settings(
-        sys; horizon = DISPATCH_INTERVAL, resolution = DISPATCH_INTERVAL, interval = DISPATCH_INTERVAL, ext = ext, kwargs...,
+        sys; horizon = DISPATCH_INTERVAL, resolution = DISPATCH_INTERVAL, interval = DISPATCH_INTERVAL, ext = ext,
+        check_numerical_bounds = false, warm_start = false, kwargs...,
     )
     return PSI.DecisionModel{M}(template, sys, settings, jump_model; name = name)
 end

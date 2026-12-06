@@ -26,7 +26,7 @@ observed output at the build's initial time in a closed-loop run.
 """
 function _add_initial_power!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T}) where {T}
     if !_closed_loop(container)
-        PSI.add_parameters!(container, InitialPowerTimeSeriesParameter, devices, model; time_series_name = NEM_STATE_INPUT_SERIES.initial_mw)
+        _add_time_series_parameters!(container, InitialPowerTimeSeriesParameter, devices, model; time_series_name = NEM_STATE_INPUT_SERIES.initial_mw)
         return
     end
     seeded = [d for d in devices if PSY.has_time_series(d, PSY.SingleTimeSeries, NEM_STATE_INPUT_SERIES.initial_mw)]
