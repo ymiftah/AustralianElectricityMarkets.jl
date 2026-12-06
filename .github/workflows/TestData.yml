@@ -35,9 +35,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - "1.13"
-          - "pre"
+        # Julia pre-releases run only for changes targeting main, not for development branches.
+        version: ${{ fromJSON((github.base_ref == 'main' || github.ref == 'refs/heads/main') && '["1.13","pre"]' || '["1.13"]') }}
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v2
