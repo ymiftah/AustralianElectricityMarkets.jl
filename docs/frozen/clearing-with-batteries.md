@@ -117,7 +117,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -133,7 +133,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -235,7 +235,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -251,7 +251,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -430,7 +430,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">SingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">30 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">96</td>
     </tr>
     <tr class = "dataRow">
@@ -440,7 +440,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">SingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">30 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">96</td>
     </tr>
   </tbody>
@@ -651,7 +651,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">DeterministicSingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">30 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">2 days</td>
       <td style = "text-align: left;">30 minutes</td>
       <td style = "text-align: left;">1</td>
@@ -663,7 +663,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">DeterministicSingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">30 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">2 days</td>
       <td style = "text-align: left;">30 minutes</td>
       <td style = "text-align: left;">1</td>
@@ -723,40 +723,40 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerBalance__Area</td>
+      <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
+      <td style = "text-align: left;">ActivePowerBalance__Area</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
     </tr>
   </tbody>
 </table>
@@ -769,16 +769,16 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">StorageEnergyOutput__EnergyReservoirStorage</td>
+      <td style = "text-align: left;">TimeDurationOff__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">TimeDurationOn__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">TimeDurationOff__ThermalStandard</td>
+      <td style = "text-align: left;">HydroEnergyOutput__HydroDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">HydroEnergyOutput__HydroDispatch</td>
+      <td style = "text-align: left;">StorageEnergyOutput__EnergyReservoirStorage</td>
     </tr>
   </tbody>
 </table>
@@ -791,31 +791,16 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__EnergyReservoirStorage</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__EnergyReservoirStorage</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">DecrementalPiecewiseLinearBreakpointParameter__EnergyReservoirStorage</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__PowerLoad</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerTimeSeriesParameter__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__HydroDispatch</td>
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__EnergyReservoirStorage</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerTimeSeriesParameter__HydroDispatch</td>
@@ -824,13 +809,28 @@ res = OptimizationProblemResults(problem)
       <td style = "text-align: left;">DecrementalPiecewiseLinearSlopeParameter__EnergyReservoirStorage</td>
     </tr>
     <tr class = "dataRow">
+      <td style = "text-align: left;">DecrementalPiecewiseLinearBreakpointParameter__EnergyReservoirStorage</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__PowerLoad</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">IncrementalCostAtMinParameter__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__RenewableDispatch</td>
+      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__RenewableDispatch</td>
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__EnergyReservoirStorage</td>
     </tr>
   </tbody>
 </table>
@@ -843,31 +843,16 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">EnergyVariable__EnergyReservoirStorage</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FlowActivePowerVariable__AreaInterchange</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">StopVariable__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">SystemBalanceSlackUp__Area</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">StartVariable__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">OnVariable__ThermalStandard</td>
+      <td style = "text-align: left;">SystemBalanceSlackDown__Area</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerVariable__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerInVariable__EnergyReservoirStorage</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerOutVariable__EnergyReservoirStorage</td>
@@ -876,10 +861,25 @@ res = OptimizationProblemResults(problem)
       <td style = "text-align: left;">ReservationVariable__EnergyReservoirStorage</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">SystemBalanceSlackDown__Area</td>
+      <td style = "text-align: left;">StartVariable__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerInVariable__EnergyReservoirStorage</td>
+      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">EnergyVariable__EnergyReservoirStorage</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">SystemBalanceSlackUp__Area</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StopVariable__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FlowActivePowerVariable__AreaInterchange</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">OnVariable__ThermalStandard</td>
     </tr>
   </tbody>
 </table>
@@ -920,3 +920,4 @@ and negative when charging:
 Ready to move from stock regional models to the full NEM Dispatch Engine? Start with
 [NEMDE as a JuMP model](@ref nemde-jump) or jump straight to
 [Running NEMDE dispatch](@ref run-nemde).
+

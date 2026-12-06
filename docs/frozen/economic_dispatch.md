@@ -117,7 +117,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -133,7 +133,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -232,7 +232,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -248,7 +248,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -543,43 +543,43 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerBalance__System</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+      <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
+      <td style = "text-align: left;">FuelConsumptionExpression__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">FuelConsumptionExpression__ThermalStandard</td>
+      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerBalance__System</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
     </tr>
   </tbody>
 </table>
@@ -624,13 +624,13 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerVariable__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
     </tr>
   </tbody>
 </table>
@@ -665,3 +665,4 @@ And five active hydro units:
 
 In [the next tutorial](@ref regional-market-bids), we replace these ISP operational costs
 with actual 10-band NEM energy bids and see how bidding behaviour changes the dispatch.
+

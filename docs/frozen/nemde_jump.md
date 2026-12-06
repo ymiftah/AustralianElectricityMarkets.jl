@@ -331,7 +331,7 @@ constrained = solve!(model)
 ````
 
 ````
-(dispatch = Dict(:GAS1 => 306.640625, :WIND1 => 150.0, :COAL1 => 375.0), flow = 74.17968749999997, loss = 1.6406249999999982, price = Dict("NSW1" => 238.28125, "VIC1" => 250.0), objective = 4153.763020833332, raise = Dict(:GAS1 => 30.0, :COAL1 => 40.0), generic = Dict("F_VIC_R6" => 12.0, "N_COAL_LIMIT" => -183.28125, "F_NSW_R6" => 8.0), violation = Dict("F_VIC_R6" => 0.0, "N_COAL_LIMIT" => 0.0, "F_NSW_R6" => 0.0))
+(dispatch = Dict(:GAS1 => 306.640625, :WIND1 => 150.0, :COAL1 => 375.0), flow = 74.17968749999997, loss = 1.6406249999999982, price = Dict("NSW1" => 238.28125, "VIC1" => 250.0), objective = 4153.763020833333, raise = Dict(:GAS1 => 30.0, :COAL1 => 40.0), generic = Dict("F_VIC_R6" => 12.0, "N_COAL_LIMIT" => -183.28125, "F_NSW_R6" => 8.0), violation = Dict("F_VIC_R6" => 0.0, "N_COAL_LIMIT" => 0.0, "F_NSW_R6" => 0.0))
 ````
 
 ## Results
@@ -397,3 +397,4 @@ reference = solve_toy_jump(sys, market)
 @assert maximum(abs, [constrained.dispatch[u] - reference.dispatch[u] for u in keys(reference.dispatch)]) < 1.0e-6
 @assert abs(constrained.objective - reference.objective) < 1.0e-6
 ````
+

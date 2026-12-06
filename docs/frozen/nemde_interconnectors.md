@@ -251,3 +251,4 @@ The **Table** column is the MMSDM table and the cache directory; see
 An MNSP's two directions are stored as two **links**, each with its own `LINKID` and its
 own from and to region. Older archives hold MNSP quantities in `MNSP_PEROFFER` instead of
 `MNSP_BIDOFFERPERIOD`. Loss equations are revised each financial year, on 1 July.
+
