@@ -1,4 +1,4 @@
-<!-- frozen source=7643aed6ff019a2fc7c992380bc95c4b1cdcb29f80d508f07c7632dd5c219908 -->
+<!-- frozen source=b28d76243d8cd6c02e615139e92a8ca87fcf9361da4150c5b87d0bb54c992a58 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -141,13 +141,17 @@ unless stated.
 | Non-scheduled unit | A unit that does not take part in dispatch. Its output is netted from demand |
 | UIGF | Unconstrained intermittent generation forecast. AEMO's forecast of the output a wind or solar farm could reach |
 
-## [Where this package differs](@id nemde-deviations)
+## [Where this package differs from AEMO's NEMDE](@id nemde-deviations)
 
-These chapters describe AEMO's dispatch. The table lists where the NEM inputs read by
-`AustralianElectricityMarkets` and the NEM dispatch formulations and run workflow of
-`AustralianElectricityMarketsSimulations` depart from it; other PowerSimulations
-formulations can behave differently. The chapter notes give the details.
-Availability, UIGF and total offered energy are enforced with separate priced violations.
+AEMO's full production NEMDE formulation is not publicly available; these chapters describe
+what is explicitly documented in AEMO's procedures or inferred from its documentation and
+published data. The table below lists where the NEM inputs read by
+`AustralianElectricityMarkets` and the NEMDE formulations and run workflow of
+`AustralianElectricityMarketsSimulations` depart from that documented or inferred
+formulation (stock `PowerSimulations.jl` formulations can behave differently). Some
+departures are modelling simplifications, while others were introduced to match AEMO's
+published dispatch outputs more closely. In addition, availability, UIGF and total offered
+energy are enforced with separate priced violations. The chapter notes give the details.
 
 | Area | Deviation | Chapter |
 | --- | --- | --- |
