@@ -982,6 +982,12 @@ end
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [3.0] atol = FCAS_TOY_TOLERANCE
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [-10.0] atol = 1.0e-4
+    # One interval needs the resolution, and a constraint without a dual warns.
+    @test_throws ArgumentError read_solved_fcas_prices(results, sys)
+    PSY.add_component!(
+        sys, GenericConstraint(; name = "F_UNBUILT", sense = ConstraintSense.GE, rhs = 0.0, fcas_requirements = [FCASRequirement("1", BidType.LOWER6SEC)]),
+    )
+    @test_logs (:warn, r"F_UNBUILT") read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
 end
 
 @testset "constraints naming the same (region, service) sum, and one naming two services feeds both" begin
@@ -1040,20 +1046,6 @@ end
     load = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_load")
     @test only(gen.value + load.value) * PSY.get_base_power(sys) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [15.0] atol = 1.0e-4
-end
-
-@testset "read_solved_fcas_prices needs a resolution for one interval, and warns on constraints without a dual" begin
-    bid_type = BidType.RAISE6SEC
-    gcs = [("F_TOY", ConstraintSense.GE, 5.0, [UnitTerm(TOY_CHEAP, bid_type, 1.0)], [bid_type])]
-    sys = fcas_requirement_toy_system([(bid_type, 10.0)], gcs)
-    results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
-    @test_throws ArgumentError read_solved_fcas_prices(results, sys)
-    extra = GenericConstraint(;
-        name = "F_UNBUILT", sense = ConstraintSense.GE, rhs = 0.0, fcas_requirements = [FCASRequirement("1", BidType.LOWER6SEC)],
-    )
-    PSY.add_component!(sys, extra)
-    prices = @test_logs (:warn, r"F_UNBUILT") read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
-    @test nrow(prices) == 1
 end
 
 @testset "an FCAS term's service must be modelled when it has devices; absent or empty services count as zero" begin

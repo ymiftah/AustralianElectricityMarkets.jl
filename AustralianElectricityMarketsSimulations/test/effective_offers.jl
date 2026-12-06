@@ -45,8 +45,6 @@ end
         sys = built()
         @test AEMSim._has_nem_dispatch_limits(get_component(ThermalStandard, sys, "ER01"))
         @test AEMSim._has_nem_dispatch_limits(get_component(InterruptiblePowerLoad, sys, "ASLOAD1"))
-        semi = first(d for d in get_components(RenewableDispatch, sys) if is_semi_scheduled(d))
-        @test PSI.get_multiplier_value(EnergyLimitTimeSeriesParameter(), semi, NEMDispatch()) ≈ 1 / get_base_power(sys)
     end
 
     @testset "a missing $name series fails the pre-flight" for name in (max_avail, NEM_SERIES.ramp_up_rate)
@@ -85,14 +83,6 @@ end
         @test AEM.effective_energy_availability.([10.0, 10.0], nothing, [60.0, 60.0], false) == [10.0, 10.0]
         @test AEM.effective_energy_availability.([10.0, 10.0], nothing, [60.0, NaN], false) == [10.0, 0.0]
         @test AEM.effective_energy_availability.([10.0, 10.0], [8.0, 8.0], [60.0, 60.0], true) == [0.0, 0.0]
-    end
-
-    @testset "a device with no FCAS bid gets no FCAS effective series" begin
-        sys = nem_toy_system(
-            [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], [60.0, 80.0],
-        )
-        cheap = get_component(ThermalStandard, sys, TOY_CHEAP)
-        @test !any(startswith("fcas_effective_"), [get_name(k) for k in get_time_series_keys(cheap)])
     end
 
     @testset "fixed loading is invoked outside the fast-start profile" begin

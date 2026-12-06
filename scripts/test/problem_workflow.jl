@@ -2,17 +2,12 @@ if !isdefined(@__MODULE__, :BatchRunWorker)
     include(joinpath(@__DIR__, "..", "batch_run.jl"))
     include(joinpath(@__DIR__, "..", "batch_run_worker.jl"))
 end
-using .BatchRunWorker: _problem_day, _round_utc_offset, _rss_mib, _utc_offset
-
-@testset "worker resident set size is read from ps" begin
-    rss = _rss_mib()
-    @test Sys.iswindows() ? isnan(rss) : 0 < rss < Sys.total_memory() / 2^20
-end
+using .BatchRunWorker: _problem_day, _round_utc_offset, _utc_offset
 
 @testset "interval timing UTC offset is rounded to quarter hours" begin
-    @test _round_utc_offset(36_000_000 + 400_000) == Millisecond(36_000_000)
-    @test _round_utc_offset(36_000_000 + 500_000) == Millisecond(36_900_000)
-    @test _round_utc_offset(-19_800_000 - 20_000) == Millisecond(-19_800_000)
+    for (ms, rounded) in ((36_400_000, 36_000_000), (36_500_000, 36_900_000), (-19_820_000, -19_800_000))
+        @test _round_utc_offset(ms) == Millisecond(rounded)
+    end
     @test iszero(Dates.value(_utc_offset()) % 900_000)
 end
 

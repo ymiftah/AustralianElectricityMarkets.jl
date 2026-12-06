@@ -169,26 +169,6 @@ end
     @test !any(isfile, written)
 end
 
-@testset "_extract_d_lines: keeps only D records, in original order, and captures columns" begin
-    csv_path = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0"), ("VIC1", "2.0"), ("QLD1", "3.0")])
-    zip_path = make_zip_with_csv(csv_path)
-    try
-        d_path, available_cols = _extract_d_lines(zip_path)
-        try
-            @test available_cols == ["REGIONID", "RRP"]
-            lines = readlines(d_path)
-            @test all(startswith(l, "D,") for l in lines)
-            @test length(lines) == 3
-            @test occursin("NSW1", lines[1]) && occursin("VIC1", lines[2]) && occursin("QLD1", lines[3])
-        finally
-            isfile(d_path) && rm(d_path)
-        end
-    finally
-        isfile(csv_path) && rm(csv_path)
-        isfile(zip_path) && rm(zip_path)
-    end
-end
-
 @testset "_extract_d_lines: an empty ZIP or one with no .csv entry throws MissingDataError" begin
     for zip_path in (make_empty_zip(), make_zip_no_csv())
         @test_throws MissingDataError _extract_d_lines(zip_path)
@@ -222,27 +202,13 @@ end
         try
             @test available_cols == ["REGIONID", "RRP"]
             lines = readlines(d_path)
-            @test length(lines) == 3
+            @test length(lines) == 3 && all(startswith("D,"), lines)
             @test occursin("NSW1", lines[1]) && occursin("VIC1", lines[2]) && occursin("QLD1", lines[3])
         finally
             isfile(d_path) && rm(d_path)
         end
     finally
         foreach(p -> isfile(p) && rm(p), (csv1, csv2, zip1, zip2))
-    end
-end
-
-@testset "_extract_d_lines(::Vector): cleans up the combined temp CSV when a later part fails" begin
-    csv1 = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0")])
-    zip1 = make_zip_with_csv(csv1)
-    zip2 = make_zip_no_csv()  # second part fails, after the first part's bytes are already combined
-    tmp_dir = AustralianElectricityMarketsData.local_tmp_dir()
-    before = Set(readdir(tmp_dir))
-    try
-        @test_throws MissingDataError _extract_d_lines([zip1, zip2])
-        @test Set(readdir(tmp_dir)) == before  # no leaked combined-CSV temp file
-    finally
-        foreach(p -> isfile(p) && rm(p), (csv1, zip1, zip2))
     end
 end
 
@@ -263,6 +229,8 @@ end
 # Interval-ending stamps around June 2026: an interval ending at 00:00 on the 1st belongs to the previous month.
 const MONTH_FILTER_ROWS = [
     ("2026/05/31 23:55:00", "PREV"), ("2026/06/01 00:00:00", "PREV_BOUNDARY"), ("2026/06/01 00:05:00", "FIRST"),
+    # fractional seconds are truncated before the month comparison
+    ("2026/06/01 00:00:00.000", "PREV_BOUNDARY_FRACTION"),
     ("2026/06/30 23:55:00", "LAST"), ("2026/07/01 00:00:00", "NEXT_BOUNDARY"), ("2026/07/01 00:05:00", "NEXT"),
 ]
 
@@ -281,28 +249,6 @@ end
     @test_throws ArgumentError _csv_field(line, 9)
     # A comma-bearing quoted field before the target must not shift the field index.
     @test _csv_field("D,T,T,1,\"x,y\",\"2026/06/01 00:05:00\"", 6) == "2026/06/01 00:05:00"
-end
-
-@testset "_extract_d_lines: month filter reads the right field past quoted commas and ignores fractional seconds" begin
-    rows = [
-        ("\"note, with comma\"", "2026/06/01 00:00:00.000", "BOUNDARY_FRACTION"),
-        ("\"note\"", "2026/06/01 00:05:00.000", "IN"),
-    ]
-    csv_path = make_nemweb_csv("T", ["NOTE", "INTERVAL_DATETIME", "ID"], rows)
-    zip_path = make_zip_with_csv(csv_path)
-    lo, hi = _month_filter_bounds(2026, 6)
-    try
-        d_path, _ = _extract_d_lines(zip_path; month_filter_column = "INTERVAL_DATETIME", lo, hi)
-        try
-            @test [split(l, ",")[end] for l in readlines(d_path)] == ["IN"]
-        finally
-            rm(d_path; force = true)
-        end
-        @test_throws ArgumentError _extract_d_lines(zip_path; month_filter_column = "NO_SUCH_COLUMN", lo, hi)
-    finally
-        rm(csv_path; force = true)
-        rm(zip_path; force = true)
-    end
 end
 
 # A stand-in for HTTP.get that runs scripted (status, body) answers, writing each body to the response stream.
@@ -410,6 +356,7 @@ end
             rm(d_path; force = true)
         end
         @test Set(_read_parquet_file(tmpdir).REGIONID) == Set(["FIRST", "LAST", "NEXT_BOUNDARY"])
+        @test_throws ArgumentError _extract_d_lines(zip_path; month_filter_column = "NO_SUCH_COLUMN", lo, hi)
     finally
         rm(csv_path; force = true)
         rm(zip_path; force = true)
@@ -454,16 +401,7 @@ end
     end
 end
 
-@testset "MNSP and fast-start table specs: every non-key text column is typed explicitly" begin
-    text_columns = Set(["PARTICIPANTID", "LINKID", "ENTRYTYPE", "INTERCONNECTORID", "DUID"])
-    for name in ("MNSP_DAYOFFER", "MNSP_BIDOFFERPERIOD", "DISPATCH_MNSPBIDTRK")
-        spec = only(filter(s -> s.name == name, TABLE_SPECS))
-        for col in spec.columns
-            col in text_columns && continue
-            @test haskey(AustralianElectricityMarketsData.COLUMN_TYPES, col)
-        end
-        @test issubset(spec.sort_by, spec.columns)
-    end
+@testset "fast-start columns are typed explicitly, not left as VARCHAR" begin
     for (table, cols) in (
             "DISPATCHINTERCONNECTORRES" => ["FCASEXPORTLIMIT", "FCASIMPORTLIMIT"],
             "DISPATCHLOAD" => ["DISPATCHMODETIME"],

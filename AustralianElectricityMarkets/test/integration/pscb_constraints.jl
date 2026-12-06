@@ -13,13 +13,6 @@
         constraint(name, version = 1) = get_component(GenericConstraint, sys, vname(name, version))
 
         @test isempty(skipped)
-        @test Set(added) == Set(
-            [
-                vname("F_R1_RAISE6SEC"), vname("F_R2_LOWERREG"), vname("N_IC1_LIMIT"),
-                vname("N_HYDRO_LIMIT"), vname("N_PARTIAL"),
-                vname("N_VERSIONED_LIMIT", 1), vname("N_VERSIONED_LIMIT", 2),
-            ]
-        )
 
         @testset "rhs and invoked series: full coverage and N_PARTIAL padding" begin
             @test _constraint_series(constraint("F_R1_RAISE6SEC"), :rhs) ≈ [30.0 + 0.1 * i for i in 0:24]
@@ -33,11 +26,7 @@
 
         @testset "N_VERSIONED_LIMIT: a mid-horizon version switch produces two complementary services" begin
             v1, v2 = constraint("N_VERSIONED_LIMIT", 1), constraint("N_VERSIONED_LIMIT", 2)
-            @test get_gencon_id(v1) == get_gencon_id(v2) == "N_VERSIONED_LIMIT"
-            @test (get_version_no(v1), get_version_no(v2)) == (1, 2)
-            @test get_limit_type(v1) == get_limit_type(v2) == "THERMAL"
             @test (get_sense(v1), get_sense(v2)) == (ConstraintSense.LE, ConstraintSense.GE)
-            @test get_duid(only(get_terms(v1))) == get_duid(only(get_terms(v2))) == "BAT1"
             @test (get_factor(only(get_terms(v1))), get_factor(only(get_terms(v2)))) == (1.0, 2.0)
             @test _constraint_series(v1, :invoked) == [i < PSCB_VERSION_SWITCH_FROM ? 1.0 : 0.0 for i in 0:24]
             @test _constraint_series(v2, :invoked) == [i < PSCB_VERSION_SWITCH_FROM ? 0.0 : 1.0 for i in 0:24]

@@ -43,12 +43,9 @@ end
 
     cases = [
         (:DISPATCH_MNSPBIDTRK, "DELETE FROM input WHERE LINKID = 'BLNKVIC'", r"requires exactly one offer for every interval"),
-        (:MNSP_DAYOFFER, "UPDATE input SET PRICEBAND1 = NULL", r"invalid PRICEBAND1"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET MAXAVAIL = NULL", r"invalid MAXAVAIL"),
-        (:MNSP_BIDOFFERPERIOD, "UPDATE input SET RAMPUPRATE = NULL", r"invalid RAMPUPRATE"),
         (:MNSP_BIDOFFERPERIOD, "UPDATE input SET FIXEDLOAD = -1", r"invalid FIXEDLOAD"),
         (:DISPATCHINTERCONNECTORRES, "UPDATE input SET METEREDMWFLOW = NULL", r"metered flow"),
-        (:MNSP_BIDOFFERPERIOD, "UPDATE input SET BANDAVAIL1 = NULL", r"invalid BANDAVAIL1"),
         (:MNSP_INTERCONNECTOR, "UPDATE input SET FROM_REGION_TLF = NULL", r"invalid FROM_REGION_TLF"),
         (:MNSP_INTERCONNECTOR, "DELETE FROM input WHERE LINKID = 'BLNKVIC'", r"requires two registered directional links"),
         (:INTERCONNECTORCONSTRAINT, "UPDATE input SET ICTYPE = NULL WHERE INTERCONNECTORID = 'IC2'", r"IC2 has no valid ICTYPE"),

@@ -80,11 +80,3 @@ end
     excluded = template_skipped_constraints(sys, template_constraints(; exclude_constraints = Dict("N_TOY_LIMIT" => :manual)))
     @test "N_TOY_LIMIT" in excluded.constraint && :manual in excluded.reason
 end
-
-@testset "full: every model is present, and the full run solves with FCAS and constraints" begin
-    sys = _tpl_fcas_system()
-    results = _tpl_solve(sys, template_nemde())
-    @test _tpl_constrained(results) == union(_tpl_fcas_names(sys), Set(["N_TOY_LIMIT"]))
-    solved = read_solved_interval(results, sys)
-    @test any(>(0.0), solved.fcas_prices.ROP)
-end

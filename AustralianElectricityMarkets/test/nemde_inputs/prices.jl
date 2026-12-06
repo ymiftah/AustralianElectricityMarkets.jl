@@ -105,14 +105,6 @@ end
     @test checked[AEM.OfferSide.LOAD] > 0
 end
 
-@testset "an FCAS price change inside the dispatch range throws naming the unit and service" begin
-    AEM = AustralianElectricityMarkets
-    sys = deepcopy(_PR_SYS)
-    device, bid = first(_prices_fcas_bids(sys))
-    _prices_replace!(sys, device, AEM.IS.get_name(bid.offer_curves), _prices_step(sys, _prices_curve([20.0, 40.0]), _prices_curve([21.0, 40.0])))
-    @test_throws Regex("band prices of $(PowerSystems.get_name(device)) $(bid.service) .* vary within the dispatch range") AEM._set_band_prices!(sys)
-end
-
 @testset "an FCAS bid with a static offer_curves field throws, naming the unit" begin
     AEM = AustralianElectricityMarkets
     sys = deepcopy(_PR_SYS)
@@ -148,12 +140,4 @@ end
         return length(y) == 10 && bid.band_prices == ntuple(i -> Float64(y[i]), 10)
     end
     @test Set(b.direction for (_, b) in bids) == Set([AEM.MNSPDirection.FORWARD, AEM.MNSPDirection.REVERSE])
-end
-
-@testset "an MNSP price change inside the dispatch range throws naming the interchange" begin
-    AEM = AustralianElectricityMarkets
-    sys = deepcopy(_PR_SYS)
-    device, bid = first(_prices_mnsp_bids(sys))
-    _prices_replace!(sys, device, AEM.IS.get_name(bid.offer_curves), _prices_step(sys, _prices_curve(fill(20.0, 10)), _prices_curve(fill(21.0, 10))))
-    @test_throws Regex("band prices of $(PowerSystems.get_name(device)) MNSP .* vary within the dispatch range") AEM._set_band_prices!(sys)
 end

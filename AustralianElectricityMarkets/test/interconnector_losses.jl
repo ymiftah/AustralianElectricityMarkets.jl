@@ -1,4 +1,4 @@
-using DataFrames: DataFrame, nrow
+using DataFrames: DataFrame
 
 # A hand-built model with realistic NEMDE magnitudes: LOSSCONSTANT is a loss *factor*, so it sits
 # near 1.0, and the mock hive's 0.01 is deliberately not reused here - the closed forms below are

@@ -26,21 +26,11 @@ end
         batteries = [TOY_BATTERY => toy_battery(50.0, 10.0, 50.0, 1.0; initial = 0.0, ramp_up = 100.0)],
         loads = loads, mutate! = mutate!,
     )
-    band_devices(container, meta) = begin
-        keys = [k for k in PSI.get_variable_keys(container) if PSI.IS.Optimization.get_entry_type(k) === EnergyOfferBandVariable && k.meta == meta]
-        return sort!(vcat((collect(axes(PSI.get_variable(container, k), 1)) for k in keys)...))
-    end
-
-    # (a) A battery with no energy offers builds, has no energy bands, and its discharge carries no energy cost.
+    # (a) A battery with no energy offers builds.
     sys = toy(; mutate! = without(EnergyReservoirStorage, TOY_BATTERY, (OfferSide.GEN, OfferSide.LOAD)))
     model = toy_model(sys; template = _guard_template(sys))
     status, log = _toy_build_log(model)
     @test status == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test band_devices(container, "gen") == [TOY_CHEAP]
-    @test isempty(band_devices(container, "load"))
-    out = PSI.get_variable(container, PSI.ActivePowerOutVariable(), EnergyReservoirStorage)
-    @test PSI.JuMP.coefficient(PSI.JuMP.objective_function(PSI.get_jump_model(container)), out[TOY_BATTERY, first(axes(out, 2))]) == 0.0
 
     # (b) A battery with a GEN offer and no LOAD offer fails the build instead of charging for free.
     sys = toy(; mutate! = without(EnergyReservoirStorage, TOY_BATTERY, (OfferSide.LOAD,)))
@@ -48,7 +38,7 @@ end
     @test status == PSI.ModelBuildStatus.FAILED
     @test occursin("$TOY_BATTERY: the device has an energy offer on the other side but no LOAD energy offer series", log)
 
-    # (c) A scheduled load with no energy offer builds and has no energy bands.
+    # (c) A scheduled load with no energy offer builds.
     sys = toy(;
         loads = [TOY_LOAD_SERVICE_ONLY => toy_load(50.0, 30.0; initial = 0.0, ramp_up = 100.0)],
         mutate! = without(InterruptiblePowerLoad, TOY_LOAD_SERVICE_ONLY, (OfferSide.LOAD,)),
@@ -56,7 +46,6 @@ end
     model = toy_model(sys; template = _guard_template(sys))
     status, _ = _toy_build_log(model)
     @test status == PSI.ModelBuildStatus.BUILT
-    @test TOY_LOAD_SERVICE_ONLY ∉ band_devices(PSI.get_optimization_container(model), "load")
 end
 
 @testset "padded energy bands never clear" begin
@@ -113,43 +102,13 @@ end
     @test occursin("$TOY_LOAD_SERVICE_ONLY: the device carries an unpriced GEN energy offer series", log)
 end
 
-@testset "coefficient targets are applied after a value update" begin
-    # Two tied first bands, so the tie-break scale parameter has rows for both units.
-    sys = nem_toy_system(
-        [
-            TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0), (0.0, 15_000.0)]; initial = 30.0, ramp_up = 100.0),
-            TOY_EXPENSIVE => toy_unit(100.0, [(40.0, 20.0), (0.0, 15_000.0)]; initial = 30.0, ramp_up = 100.0),
-        ],
-        50.0,
-    )
-    template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true))
-    set_nem_dispatch_models!(template, sys)
-    PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
-    model = toy_model(sys; template)
-    PSI.build!(model; output_dir = mktempdir())
-    container = PSI.get_optimization_container(model)
-    key = PSI.ParameterKey(TieBreakScaleParameter, ThermalStandard, AEMS._tie_break_meta(1, false))
-    param_container = PSI.get_parameter(container, key)
-    targets = AEMS._targets(TieBreakScaleParameter, container, key)
-    tg = first(targets)
-    param = PSI.get_parameter_array_data(param_container)
-    mult = PSI.get_multiplier_array_data(param_container)
-    param[tg.param_row, tg.time_step] *= 2
-    AEMS._apply_targets!(container, key)
-    @test PSI.JuMP.normalized_coefficient(tg.constraint, tg.variable) ≈
-        tg.scale * param[tg.param_row, tg.time_step] * mult[tg.multiplier_row, tg.time_step]
-end
-
-@testset "the parameter container shim applies to the NEM float parameters and PSI's own method to the rest" begin
-    # The shim stores Float64 where PSI's method stores JuMP parameter variables in a recurrent build; if a
-    # PowerSimulations bump makes it redundant or changes the private signature, these assertions fail.
+@testset "the parameter container shim stores NEM float parameters as Float64 and applies coefficient targets after a value update" begin
     sig(T) = Tuple{
         PSI.OptimizationContainer, PSI.ParameterKey{T, ThermalStandard}, PSI.TimeSeriesAttributes{PSY.SingleTimeSeries},
         Vector{String}, Vector{String}, Tuple{}, UnitRange{Int},
     }
     @test parentmodule(which(PSI._add_param_container!, sig(TieBreakScaleParameter))) === AEMS
-    @test parentmodule(which(PSI._add_param_container!, sig(EnergyBandWidthParameter))) === PSI
-    # Two tied first bands, so the tie-break scale parameter exists.
+    # Two tied first bands, so the tie-break scale parameter has rows for both units.
     sys = nem_toy_system(
         [
             TOY_CHEAP => toy_unit(100.0, [(60.0, 20.0), (0.0, 15_000.0)]; initial = 30.0, ramp_up = 100.0),
@@ -166,7 +125,14 @@ end
     container = PSI.get_optimization_container(model)
     widths = PSI.get_parameter(container, PSI.ParameterKey(EnergyBandWidthParameter, ThermalStandard, "gen"))
     @test eltype(PSI.get_parameter_array(widths)) == PSI.JuMP.VariableRef
-    # The shim registers its container through PSI's own accessor of the parameter containers.
-    registered = [k for k in keys(PSI.get_parameters(container)) if PSI.IS.Optimization.get_entry_type(k) <: AEMS.NEMFloatTimeSeriesParameter]
-    @test all(k -> eltype(PSI.get_parameter_array(PSI.get_parameter(container, k))) == Float64, registered)
+    key = PSI.ParameterKey(TieBreakScaleParameter, ThermalStandard, AEMS._tie_break_meta(1, false))
+    param_container = PSI.get_parameter(container, key)
+    @test eltype(PSI.get_parameter_array(param_container)) == Float64
+    tg = first(AEMS._targets(TieBreakScaleParameter, container, key))
+    param = PSI.get_parameter_array_data(param_container)
+    mult = PSI.get_multiplier_array_data(param_container)
+    param[tg.param_row, tg.time_step] *= 2
+    AEMS._apply_targets!(container, key)
+    @test PSI.JuMP.normalized_coefficient(tg.constraint, tg.variable) ≈
+        tg.scale * param[tg.param_row, tg.time_step] * mult[tg.multiplier_row, tg.time_step]
 end

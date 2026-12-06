@@ -47,6 +47,10 @@ end
         @test stats["p95"] ≈ 9.2
         @test stats["signed_p5"] ≈ -9
         @test SS.distribution(Float64[])["n"] == 0
+        for c in (-7.5, 0.0, 3.0)  # a constant sample has bias c and every absolute statistic |c|
+            constant = SS.error_distribution(fill(c, 5))
+            @test constant["bias"] ≈ c && constant["mae"] ≈ abs(c) && constant["p95"] ≈ abs(c)
+        end
     end
 
     @testset "the day window is the trading day's 288 interval-ending stamps" begin

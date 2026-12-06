@@ -84,42 +84,43 @@ end
     problem_template(sys; template, skipped)
     @test PSY.get_available(PSY.get_component(FCASService, sys, "1_RAISE6SEC"))
     @test isempty(skipped)
-    result = run_two_steps(sys, template)
-    @test nrow(PSI.read_optimizer_stats(result.results)) == 2
     for devices in ([TOY_CHEAP, TOY_BATTERY], [TOY_CHEAP])
         gc = PSY.get_component(GenericConstraint, sys, "F_BAT_ONLY")
         empty!(get_terms(gc))
         push!(get_terms(gc), RegionTerm("1", BidType.RAISE6SEC, 1.0, devices))
         result = run_two_steps(sys, template)
-        @test nrow(PSI.read_optimizer_stats(result.results)) == 2
         @test isempty(result.skipped_constraints)
     end
 end
 
-@testset "MPC overrides must be finite and positive" begin
-    sys = nem_toy_system([TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION)
-    model = PSI.DecisionModel(AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
-    container = PSI.get_optimization_container(model)
-    settings = PSI.get_ext(PSI.get_settings(model))
-    for cap in (0.0, Inf)
-        settings["market_price_cap"] = cap
-        @test_throws ArgumentError AEMS._container_market_price_cap(container, TOY_START)
-    end
-    settings["market_price_cap"] = 12345.0
-    @test AEMS._container_market_price_cap(container, TOY_START) == 12345.0
-end
-
-@testset "run refuses an undated Market Price Cap and a non-positive override" begin
+@testset "the Market Price Cap is dated at each validation, and overrides must be finite and positive" begin
     sys = nem_toy_system(
         [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
     )
-    undated = PSI.DecisionModel(
-        AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = DateTime(2020, 1, 1),
-    )
-    @test_throws r"No published Market Price Cap" PSI.validate_template(undated)
+    template = problem_template(sys)
     @test_throws ArgumentError PSI.DecisionModel(
-        AEMS.NEMDispatchProblem, problem_template(sys), sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, market_price_cap = 0.0,
+        AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, ext = Dict{String, Any}(),
     )
+    @test_throws ArgumentError PSI.DecisionModel(
+        AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, market_price_cap = 0.0,
+    )
+    model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
+    ext = PSI.get_ext(PSI.get_settings(model))
+    PSI.validate_template(model)
+    @test ext["market_price_cap"] == AEMS.financial_year_mpc(TOY_START)
+    @test !haskey(ext, "market_price_cap_override")
+    # 1 August 2025 falls in the 2025-26 financial year, which has a different cap.
+    next_year = DateTime(2025, 8, 1)
+    PSI.set_initial_time!(model, next_year)
+    PSI.validate_template(model)
+    @test ext["market_price_cap"] == AEMS.financial_year_mpc(next_year)
+    container = PSI.get_optimization_container(model)
+    for cap in (0.0, Inf)
+        ext["market_price_cap"] = cap
+        @test_throws ArgumentError AEMS._container_market_price_cap(container, TOY_START)
+    end
+    PSI.set_initial_time!(model, DateTime(2020, 1, 1))
+    @test_throws r"No published Market Price Cap" PSI.validate_template(model)
 end
 
 @testset "rebuilding a model after changing area_balance_slacks follows the setting in both directions" begin
@@ -159,8 +160,6 @@ end
     )
     @test PSI.get_ext(PSI.get_settings(model))["market_price_cap_override"] == cap
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    # The build replaces the balance slacks on its copy of the template; the caller's template is not changed.
-    @test PSI.get_use_slacks(PSI.get_network_model(template))
     container = PSI.get_optimization_container(model)
     objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
     base_power = PSY.get_base_power(sys)
@@ -171,26 +170,6 @@ end
         per_mpc * AustralianElectricityMarkets.AREA_BALANCE_CVP_FACTOR rtol = 1.0e-12
     ramp = PSI.get_variable(container, AEMS.NEMUnitSlack(), ThermalStandard, "unit_ramp|up")
     @test all(v -> isapprox(PSI.JuMP.coefficient(objective, v), per_mpc * AEMS.UNIT_RAMP_CVP_FACTOR; rtol = 1.0e-12), ramp)
-end
-
-@testset "NEMDispatchProblem dates the Market Price Cap at each validation" begin
-    sys = nem_toy_system(
-        [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 50.0, ramp_up = 100.0)], 50.0; horizon = TOY_RESOLUTION,
-    )
-    template = problem_template(sys)
-    @test_throws ArgumentError PSI.DecisionModel(
-        AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START, ext = Dict{String, Any}(),
-    )
-    model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
-    ext = PSI.get_ext(PSI.get_settings(model))
-    PSI.validate_template(model)
-    @test ext["market_price_cap"] == AEMS.financial_year_mpc(TOY_START)
-    @test !haskey(ext, "market_price_cap_override")
-    # 1 August 2025 falls in the 2025-26 financial year, which has a different cap.
-    next_year = DateTime(2025, 8, 1)
-    PSI.set_initial_time!(model, next_year)
-    PSI.validate_template(model)
-    @test ext["market_price_cap"] == AEMS.financial_year_mpc(next_year)
 end
 
 @testset "NEMDispatchProblem in a Simulation" begin

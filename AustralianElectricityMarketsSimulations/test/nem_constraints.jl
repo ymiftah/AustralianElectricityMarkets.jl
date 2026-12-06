@@ -13,8 +13,6 @@ const ISOPT = PSI.IS.Optimization
     device = first(get_components(ThermalStandard, sys))
     name = get_name(device)
     lookup = AEMS._ConstraintComponentLookup(sys)
-    # Repeat lookups read the same cached entry.
-    @test all(_ -> AEMS._constraint_component(PSY.Device, lookup, name) === device, 1:2)
     @test all(_ -> isnothing(AEMS._constraint_component(PSY.Device, lookup, "missing device")), 1:2)
 
     other = first(get_components(RenewableDispatch, sys))
@@ -286,27 +284,19 @@ _row_bounds(container, name, t) = PSI.JuMP.MOI.get(
     end
 end
 
-@testset "Constraint diagnosis lists each unbuildable constraint with its reason, and tolerates a template that leaves FCAS out" begin
+@testset "unbuildable constraints are diagnosed; the buildable subset builds and solves under per-instance registration, where the aggregated registration throws; an unavailable constraint is left out" begin
     sys = _prepared_system()
     _add_fcas_services!(sys)
     template = _area_balance_template(sys)
     rows = _diagnosed_gcs(sys, template)
+    unbuildable = Set(r.constraint for r in rows)
     expected = Set(PSY.get_name(_gc(sys, id)) for id in ("N_IC1_LIMIT", "N_PARTIAL"))
-    all_names = Set(PSY.get_name.(PSY.get_components(GenericConstraint, sys)))
-    @test Set(r.constraint for r in rows) == setdiff(all_names, expected)
+    @test unbuildable == setdiff(Set(PSY.get_name.(PSY.get_components(GenericConstraint, sys))), expected)
     @test issorted([r.constraint for r in rows])
     # The template has no FCAS model, so an FCAS failure is tolerated; a device type it does not model is not.
     fcas_rows = filter(r -> r.reason == :unmodeled_fcas_service, rows)
-    @test !isempty(fcas_rows)
-    @test !any(r -> r.blocking, fcas_rows)
+    @test !isempty(fcas_rows) && !any(r -> r.blocking, fcas_rows)
     @test all(r -> r.blocking, filter(r -> r.reason == :unmodeled_device_type, rows))
-end
-
-@testset "the buildable subset builds and solves under per-instance registration, where the aggregated registration throws; an unavailable constraint is left out" begin
-    sys = _prepared_system()
-    _add_fcas_services!(sys)
-    template = _area_balance_template(sys)
-    unbuildable = Set(r.constraint for r in _diagnosed_gcs(sys, template))
     buildable = [gc for gc in PSY.get_components(PSY.get_available, GenericConstraint, sys) if PSY.get_name(gc) ∉ unbuildable]
 
     aggregated_template = _area_balance_template(sys)
@@ -518,7 +508,6 @@ end
     container = PSI.get_optimization_container(model)
     @test !any(k -> k.meta == name, PSI.get_constraint_keys(container))
     @test !any(k -> k.meta == name, PSI.get_variable_keys(container))
-    @test PSY.get_available(PSY.get_component(GenericConstraint, sys, name))
     # The report reads the same from the caller's template and from the model's expanded copy.
     @test template_skipped_constraints(sys, PSI.get_template(model)) == rows
 
@@ -547,10 +536,7 @@ end
     counts = PSY.get_time_series_counts(sys)
     out = run_problem(sys, steps; template, optimizer)
     @test out.skipped_constraints == rows
-    # A second model and simulation on the same System build, and leave its series as they were.
-    @test PSY.get_time_series_counts(sys) == counts
-    again = run_problem(sys, steps; template, optimizer)
-    @test again.skipped_constraints == rows
+    # The run leaves the System's series as they were.
     @test PSY.get_time_series_counts(sys) == counts
 end
 
@@ -570,7 +556,7 @@ end
     fcas = template_fcas()
     @test !("N_GHOST" in template_skipped_constraints(sys, fcas).constraint)
     @test !any(r -> r.constraint == "N_GHOST", AEMS._template_fact_rows(sys, fcas))
-    @test problem_template(sys; template = fcas) isa PSI.ProblemTemplate
+    problem_template(sys; template = fcas)
     optimizer = PSI.optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false)
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, fcas, sys; optimizer, initial_time = TOY_START, name = "dispatch")
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT

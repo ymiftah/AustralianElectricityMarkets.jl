@@ -22,16 +22,25 @@ function _check_runs(reader, base_db, db, ids, value, shift)
 end
 
 @testset "Intervention run is chosen per interval" begin
-    base_db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR))
+    hive = joinpath(mktempdir(), "hive")
+    cp(AEM_TEST_HIVE_DIR, hive)
+    write_mock_interconnector_results(hive)
+    base_db = aem_connect(HiveConfiguration(hive_location = hive))
+    price_change = "TRY_CAST(RRP AS DOUBLE) + 3.0 AS RRP, TRY_CAST(ROP AS DOUBLE) + 3.0 AS ROP, " *
+        "TRY_CAST(RAISEREGRRP AS DOUBLE) + 3.0 AS RAISEREGRRP, TRY_CAST(RAISEREGROP AS DOUBLE) + 3.0 AS RAISEREGROP"
 
-    @testset "DISPATCHLOAD" begin
-        db = damaged_cache(AEM_TEST_HIVE_DIR, :DISPATCHLOAD, _physical_copy("TRY_CAST(INITIALMW AS DOUBLE) + 7.0 AS INITIALMW"))
-        _check_runs(read_dispatch_limits, base_db, db, [:DUID], :INITIALMW, 7.0)
-    end
-
-    @testset "DISPATCHLOAD UIGF" begin
-        db = damaged_cache(AEM_TEST_HIVE_DIR, :DISPATCHLOAD, _physical_copy("TRY_CAST(UIGF AS DOUBLE) + 6.0 AS UIGF"))
-        _check_runs(read_uigf, base_db, db, [:DUID], :UIGF, 6.0)
+    # (table, physical-run change, reader, key columns, shifted column, shift).
+    for (table, change, reader, ids, value, shift) in [
+            (:DISPATCHLOAD, "TRY_CAST(INITIALMW AS DOUBLE) + 7.0 AS INITIALMW", read_dispatch_limits, [:DUID], :INITIALMW, 7.0),
+            (:DISPATCHLOAD, "TRY_CAST(UIGF AS DOUBLE) + 6.0 AS UIGF", read_uigf, [:DUID], :UIGF, 6.0),
+            (:DISPATCHREGIONSUM, "TRY_CAST(TOTALDEMAND AS DOUBLE) + 500.0 AS TOTALDEMAND", read_demand, [:REGIONID], :TOTALDEMAND, 500.0),
+            (:DISPATCHPRICE, price_change, read_prices, [:REGIONID], :RRP, 3.0),
+            (:DISPATCHCONSTRAINT, "TRY_CAST(RHS AS DOUBLE) + 5.0 AS RHS", read_invoked_constraints, [:GENCONID], :RHS, 5.0),
+            (:DISPATCH_FCAS_REQ, "TRY_CAST(MARGINALVALUE AS DOUBLE) + 1.0 AS MARGINALVALUE", read_fcas_requirements, [:REGIONID, :BIDTYPE, :GENCONID], :MARGINALVALUE, 1.0),
+            (:DISPATCHINTERCONNECTORRES, "TRY_CAST(METEREDMWFLOW AS DOUBLE) + 4.0 AS METEREDMWFLOW", read_interconnector_limits, [:INTERCONNECTORID], :METEREDMWFLOW, 4.0),
+        ]
+        db = damaged_cache(hive, table, _physical_copy(change))
+        _check_runs(reader, base_db, db, ids, value, shift)
     end
 
     @testset "read_demand charging rows follow the run of their interval" begin
@@ -55,76 +64,15 @@ end
         @test [v for (_, v) in sort(collect(physical))] ≈ [-10.0, -30.0]
     end
 
-    @testset "DISPATCHREGIONSUM" begin
-        # read_demand also returns the regional solar UIGF, which is checked with the same cache.
-        db = damaged_cache(
-            AEM_TEST_HIVE_DIR, :DISPATCHREGIONSUM,
-            _physical_copy("TRY_CAST(TOTALDEMAND AS DOUBLE) + 500.0 AS TOTALDEMAND, TRY_CAST(SS_SOLAR_UIGF AS DOUBLE) + 9.0 AS SS_SOLAR_UIGF"),
-        )
-        _check_runs(read_demand, base_db, db, [:REGIONID], :TOTALDEMAND, 500.0)
-        _check_runs(read_demand, base_db, db, [:REGIONID], :SS_SOLAR_UIGF, 9.0)
+    @testset "published prices and FCAS prices stay on run 0" begin
+        published_db = damaged_cache(hive, :DISPATCHPRICE, _physical_copy(price_change))
+        steps = _PRICING_STAMP:Minute(5):_PHYSICAL_STAMP
+        published = read_published_interval(published_db, steps; intervention = 1)
+        pricing = read_published_interval(base_db, steps)
+        @test !isequal(read_fcas_prices(published_db, _RUN_WINDOW; intervention = 1), read_fcas_prices(base_db, _RUN_WINDOW))
+        @test isequal(published.prices, pricing.prices)
+        @test isequal(published.fcas_prices, pricing.fcas_prices)
     end
 
-    @testset "DISPATCHPRICE" begin
-        # The run-1 copy changes RRP, ROP and the RAISEREG prices, so every price reader sees a difference.
-        db = damaged_cache(
-            AEM_TEST_HIVE_DIR, :DISPATCHPRICE,
-            _physical_copy(
-                "TRY_CAST(RRP AS DOUBLE) + 3.0 AS RRP, TRY_CAST(ROP AS DOUBLE) + 3.0 AS ROP, " *
-                    "TRY_CAST(RAISEREGRRP AS DOUBLE) + 3.0 AS RAISEREGRRP, TRY_CAST(RAISEREGROP AS DOUBLE) + 3.0 AS RAISEREGROP",
-            ),
-        )
-        _check_runs(read_prices, base_db, db, [:REGIONID], :RRP, 3.0)
-
-        @testset "published prices and FCAS prices stay on run 0" begin
-            # read_published_interval also reads the interconnector results, so this hive carries them.
-            hive = joinpath(mktempdir(), "hive")
-            cp(AEM_TEST_HIVE_DIR, hive)
-            write_mock_interconnector_results(hive)
-            published_base = aem_connect(HiveConfiguration(hive_location = hive))
-            published_db = damaged_cache(
-                hive, :DISPATCHPRICE,
-                _physical_copy(
-                    "TRY_CAST(RRP AS DOUBLE) + 3.0 AS RRP, TRY_CAST(ROP AS DOUBLE) + 3.0 AS ROP, " *
-                        "TRY_CAST(RAISEREGRRP AS DOUBLE) + 3.0 AS RAISEREGRRP, TRY_CAST(RAISEREGROP AS DOUBLE) + 3.0 AS RAISEREGROP",
-                ),
-            )
-            steps = _PRICING_STAMP:Minute(5):_PHYSICAL_STAMP
-            published = read_published_interval(published_db, steps; intervention = 1)
-            pricing = read_published_interval(published_base, steps)
-            @test !isequal(read_prices(published_db, _RUN_WINDOW; intervention = 1), read_prices(published_base, _RUN_WINDOW))
-            @test !isequal(read_fcas_prices(published_db, _RUN_WINDOW; intervention = 1), read_fcas_prices(published_base, _RUN_WINDOW))
-            @test isequal(published.prices, pricing.prices)
-            @test isequal(published.fcas_prices, pricing.fcas_prices)
-        end
-    end
-
-    @testset "DISPATCHCONSTRAINT" begin
-        db = damaged_cache(AEM_TEST_HIVE_DIR, :DISPATCHCONSTRAINT, _physical_copy("TRY_CAST(RHS AS DOUBLE) + 5.0 AS RHS"))
-        _check_runs(read_invoked_constraints, base_db, db, [:GENCONID], :RHS, 5.0)
-    end
-
-    @testset "DISPATCH_FCAS_REQ" begin
-        db = damaged_cache(
-            AEM_TEST_HIVE_DIR, :DISPATCH_FCAS_REQ,
-            _physical_copy("TRY_CAST(MARGINALVALUE AS DOUBLE) + 1.0 AS MARGINALVALUE"),
-        )
-        _check_runs(read_fcas_requirements, base_db, db, [:REGIONID, :BIDTYPE, :GENCONID], :MARGINALVALUE, 1.0)
-    end
-
-    @testset "DISPATCHINTERCONNECTORRES" begin
-        hive = joinpath(mktempdir(), "hive")
-        cp(AEM_TEST_HIVE_DIR, hive)
-        write_mock_interconnector_results(hive)
-        interconnector_base = aem_connect(HiveConfiguration(hive_location = hive))
-        db = damaged_cache(
-            hive, :DISPATCHINTERCONNECTORRES,
-            _physical_copy("TRY_CAST(METEREDMWFLOW AS DOUBLE) + 4.0 AS METEREDMWFLOW"),
-        )
-        _check_runs(read_interconnector_limits, interconnector_base, db, [:INTERCONNECTORID], :METEREDMWFLOW, 4.0)
-    end
-
-    @testset "intervention must be 0 or 1" begin
-        @test_throws ArgumentError read_prices(base_db, _RUN_WINDOW; intervention = 2)
-    end
+    @test_throws ArgumentError read_prices(base_db, _RUN_WINDOW; intervention = 2)
 end

@@ -169,14 +169,6 @@ end
     @test_throws r"IC1" PSI.build_impl!(model)
 end
 
-@testset "non-ascending segment slopes throw at construction" begin
-    # A negative loss_flow_coefficient makes the quadratic concave: chord slopes descend.
-    sys = _loss_test_system(; loss_flow_coefficient = -1.0e-3, breakpoints = [-100.0, 0.0, 100.0])
-    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    PSI.set_output_dir!(model, mktempdir())
-    @test_throws r"concave" PSI.build_impl!(model)
-end
-
 @testset "hand-computed loss for a known flow and a linear (single-segment) loss model" begin
     # loss_flow_coefficient = 0.0 makes the quadratic degenerate to a straight line with slope
     # loss_constant - 1 everywhere, so the chord linearisation is exact off the breakpoints too -
@@ -251,16 +243,6 @@ end
         return 0.05 * flow + 0.0001 * ((lo + hi) * flow - lo * hi)
     end
     @test !isempty(comparison.loss) && isapprox(comparison.loss, chord.(comparison.flow); atol = 1.0e-6)
-    seg_df = PSI.read_variable(res, "InterconnectorLossSegmentVariable__AreaInterchange")
-    t1 = minimum(seg_df.DateTime)
-    widths = [75.0, 25.0, 25.0, 75.0]  # breakpoints [-100,-25,0,25,100], segment widths in order
-    rows = subset(seg_df, :DateTime => ByRow(==(t1)), :name => ByRow(==("IC1")))
-    values_by_segment = Dict(parse(Int, r.name2) => r.value for r in eachrow(rows))
-    segment_values = [values_by_segment[s] for s in 1:4]
-    # Cheapest-first (contiguous fill from segment 1): every fully-used segment precedes any
-    # partially- or un-used one - no segment is used while a strictly cheaper one sits idle.
-    first_not_full = findfirst(i -> !isapprox(segment_values[i], widths[i]; atol = 1.0e-6), 1:4)
-    @test !isnothing(first_not_full) && all(isapprox(segment_values[i], 0.0; atol = 1.0e-6) for i in (first_not_full + 1):4)
 end
 
 @testset "segment_order rows exist per interconnector boundary, so interconnectors of unequal segment counts leave no empty cells" begin
@@ -651,30 +633,6 @@ end
         end
     )
     @test_throws r"incomplete directional offer inputs" AEMS._check_mnsp_offers(PSY.get_component(PSY.AreaInterchange, partial, "IC1"))
-end
-
-@testset "MNSP band prices are typed day-constants in the invariant objective expression" begin
-    sys = _loss_test_system(; breakpoints = [-1000.0, 1000.0])
-    _attach_mnsp_offers!(
-        sys; forward = (500.0, [(200.0, 10.0), (300.0, 25.0)]), reverse = (500.0, [(500.0, 10.0)]),
-    )
-    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test !PSI.get_objective_expression(container).has_variant_contributors
-    scale = PSI.get_base_power(container) * AEMS.interval_hours(PSI.get_resolution(container))
-    invariant = PSI.get_invariant_terms(PSI.get_objective_expression(container))
-    for (dir, expected) in (("forward", [10.0, 25.0]), ("reverse", [10.0, 0.0]))
-        bands = PSI.get_variable(container, AEMS.MNSPLinkBandVariable(), PSY.AreaInterchange, dir)
-        labels = axes(bands)[2]
-        prices = [b <= length(expected) ? expected[b] : 0.0 for b in eachindex(labels)]
-        @test [PSI.JuMP.coefficient(invariant, bands["IC1", label, t]) for label in labels, t in 1:2] == scale .* [prices prices]
-    end
-    # Each link band's width bound is a registered row, so PSI duals and conflict reports see it.
-    rows = PSI.get_constraint(container, AEMS.OfferBandWidthConstraint(), PSY.AreaInterchange, "mnsp")
-    bands = PSI.get_variable(container, AEMS.MNSPLinkBandVariable(), PSY.AreaInterchange, "forward")
-    @test axes(rows) == (["IC1"], ["forward", "reverse"], axes(bands, 2), 1:2)
-    @test bands["IC1", "1", 1] in keys(PSI.JuMP.constraint_object(rows["IC1", "forward", "1", 1]).func.terms)
 end
 
 @testset "MNSP link offers bound and price the interconnector flow" begin

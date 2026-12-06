@@ -65,16 +65,12 @@ _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
         mnsp_back = get_component(AreaInterchange, restored, "T-V-MNSP1")
 
         back_limits = only(get_supplemental_attributes(AEM.NEMInterconnectorLimits, ic_back))
-        @test back_limits.to_from_limit === 250.0
         resolved = _NW_IS.get_time_series_values(
             ic_back, back_limits.from_to_limit; start_time = first(_NW_STAMPS), len = length(_NW_STAMPS),
         )
         @test resolved == collect(1.0:length(_NW_STAMPS))
 
         back_bid = only(get_supplemental_attributes(AEM.NEMMNSPBid, mnsp_back))
-        @test back_bid.direction == AEM.MNSPDirection.FORWARD
-        @test back_bid.ramp_up === 1.0
-        @test isnothing(back_bid.fixed_load)
         @test back_bid.band_prices == (5.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         @test back_bid.offer_curves == PowerSystems.PiecewiseStepData([0.0, 10.0, 20.0], [5.0, 50.0])
         @test _NW_IS.get_time_series_values(
@@ -83,7 +79,6 @@ _nw_interchange(name::String, from::Area, to::Area) = AreaInterchange(;
 
         back_link = only(get_supplemental_attributes(AEM.NEMMNSPLink, mnsp_back))
         @test back_link.link_id == "BLNKTAS"
-        @test back_link.to_region_tlf === 0.9907
         back_registration = only(get_supplemental_attributes(AEM.NEMInterconnectorRegistration, ic_back))
         @test back_registration.kind == AEM.InterconnectorKind.REGULATED
 

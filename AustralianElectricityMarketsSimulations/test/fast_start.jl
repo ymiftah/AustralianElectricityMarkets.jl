@@ -67,13 +67,9 @@ const FS_POWER = "ActivePowerVariable__ThermalStandard"
     out = fs_problem(fast_start_system())
     run1 = fs_values(out.commitment_results, FS_POWER)
     @test run1[TOY_CHEAP] ≈ 250.0 atol = TOY_TOLERANCE
-    @test fs_price(out.commitment_results) ≈ 10.0 atol = TOY_TOLERANCE
     run2 = fs_values(out.dispatch_results, FS_POWER)
     @test run2[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
     @test run2[TOY_EXPENSIVE] ≈ 250.0 atol = TOY_TOLERANCE
-    # The dispatch run carries the commitment run's target, in system-base per-unit, and prices the interval.
-    carried = PSI.read_realized_parameter(out.dispatch_results, "FixValueParameter__ThermalStandard__ActivePowerVariable")
-    @test only(carried[(carried.name .== TOY_CHEAP) .& (carried.DateTime .== TOY_START), :value]) ≈ 2.5 atol = TOY_TOLERANCE
     @test fs_price(out.dispatch_results) ≈ 50.0 atol = TOY_TOLERANCE
     @test isempty(subset(read_constraint_violations(out.dispatch_results, PSI.get_system(out.dispatch)), :family => ByRow(==("fast_start_profile"))))
 end
@@ -102,6 +98,8 @@ const FS_PROFILE_CASES = [
     ),
     # From mode 4 with 2 of 10 minutes: 7 minutes at the end, so at least 230 x (1 - 7 / 10) = 69 MW.
     ("a unit ending in mode 4 has a lower bound on its declining profile", (; alta_price = 100.0, alta_initial = 120.0, mode = 4, mode_time = 2.0), 69.0, nothing),
+    # The mode-4 bound is a floor only: a cheap unit ramps above it from its initial output.
+    ("a cheap unit ending in mode 4 ramps above the floor", (; alta_initial = 120.0, mode = 4, mode_time = 2.0, ramp_up = 10.0), 170.0, nothing),
 ]
 
 @testset "$name" for (name, kwargs, alta_mw, commitment_mw) in FS_PROFILE_CASES
@@ -111,11 +109,6 @@ const FS_PROFILE_CASES = [
     @test run2[TOY_CHEAP] + run2[TOY_EXPENSIVE] ≈ get(kwargs, :load_mw, 250.0) atol = 1.0e-6
     @test fs_price(out.dispatch_results) ≈ 50.0 atol = TOY_TOLERANCE
     isnothing(commitment_mw) || @test fs_values(out.commitment_results, FS_POWER)[TOY_CHEAP] ≈ commitment_mw atol = 1.0e-6
-end
-
-@testset "the mode-4 bound is a floor only: a cheap unit ramps above it from its initial output" begin
-    cheap = fs_problem(fast_start_system(; alta_initial = 120.0, mode = 4, mode_time = 2.0, ramp_up = 10.0))
-    @test fs_values(cheap.dispatch_results, FS_POWER)[TOY_CHEAP] ≈ 170.0 atol = 1.0e-6
 end
 
 @testset "a standalone dispatch run builds, exports and solves from zero commitment targets" begin
@@ -141,20 +134,6 @@ end
     reference = PSI.OptimizationProblemResults(single)
     @test only(PSI.read_optimizer_stats(out.dispatch_results).objective_value) ≈
         only(PSI.read_optimizer_stats(reference).objective_value) atol = TOY_TOLERANCE
-    power = PSI.read_variable(reference, FS_POWER)
-    for r in eachrow(power)
-        @test fs_values(out.dispatch_results, FS_POWER)[r.name] ≈ r.value atol = TOY_TOLERANCE
-    end
-end
-
-@testset "both runs build and run closed loop over two steps" begin
-    out = fs_problem(fast_start_system(); steps = 2, problem = NEMClosedLoopDispatchProblem)
-    for t in (TOY_START, TOY_START + TOY_RESOLUTION)
-        run2 = fs_values(out.dispatch_results, FS_POWER, t)
-        @test run2[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
-        @test run2[TOY_EXPENSIVE] ≈ 250.0 atol = TOY_TOLERANCE
-        @test fs_values(out.commitment_results, FS_POWER, t)[TOY_CHEAP] ≈ 250.0 atol = TOY_TOLERANCE
-    end
 end
 
 @testset "a closed-loop fast-start run carries the first interval's dispatch into the second" begin

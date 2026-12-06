@@ -34,15 +34,12 @@ function _rs_raw(device, value::_RS_IS.StaticTimeSeriesKey, stamps)
 end
 _rs_raw(device, value, stamps) = fill(Float64(value), length(stamps))
 
-@testset "observed_unit_states reads a key-backed observed state at each stamp" begin
+@testset "observed_unit_states reads a key-backed and a static observed state" begin
     mw = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
     _, gen = _rs_observed_unit("keyed"; mw, modes = [0.0, 1.0, 2.0, 3.0, 4.0, 0.0, 1.0])
     states = AustralianElectricityMarkets.observed_unit_states(gen, _RS_STAMPS)
     @test [s.initial_mw for s in states] == mw
     @test [s.dispatch_mode for s in states] == [0, 1, 2, 3, 4, 0, 1]
-end
-
-@testset "observed_unit_states reads a static observed state" begin
     sys = System(100.0)
     bus = test_bus()
     add_component!(sys, bus)

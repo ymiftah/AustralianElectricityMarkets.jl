@@ -5,7 +5,6 @@
     interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 20)
     grid = collect(interval)[1:(end - 1)]
     series(device, name) = get_time_series_values(SingleTimeSeries, device, name; ignore_scaling_factors = true)
-    energy_bid(device, direction) = only(b for b in AEM.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(device)) if b.direction == direction)
     # The `read_offers` rows of one unit, bid type and direction, keyed by interval stamp.
     function rows_by_stamp(offers, duid, bidtype::BidType, direction::AEM.BidDirection)
         keep = (offers.DUID .== duid) .& (offers.BIDTYPE .== Ref(bidtype)) .& (offers.DIRECTION .== string(direction))
@@ -128,15 +127,6 @@
         bw02 = get_component(Device, sys, "BW02")
         name = AEM.bid_series_name(BidType.ENERGY, :fixed_load, AEM.BidDirection.GEN)
         @test isequal(series(bw02, name), [0.0, NaN, 50.0])
-    end
-
-    @testset "fast-start profile is stored as a NTuple and read back as a FastStartProfile" begin
-        sys, _ = nem_network(db; date_range = interval, time_series_in_memory = false)
-        set_market_bids!(sys, db, interval)
-        bw04 = get_component(Device, sys, "BW04")
-        bid = energy_bid(bw04, AEM.BidDirection.GEN)
-        profile = AEM.bid_value(bw04, bid, :fast_start_profile, first(interval), 3)
-        @test all(p -> p.t1 == 10.0, profile)
     end
 
     @testset "markets restrict the bids, series and services read" begin

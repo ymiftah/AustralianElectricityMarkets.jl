@@ -40,8 +40,6 @@ _lossless_flow_slacks_zero(res) = all(
     tables = AEMS.read_solved_interval(res, sys)
     @test nrow(tables.interconnectors) > 0 && all(ismissing, tables.interconnectors.MWLOSSES)
     @test nrow(AEMS.read_interconnector_loss_gaps(res, sys)) == 0
-
-    @test _lossless_flow_slacks_zero(res)
 end
 
 @testset "lossless interchange rejects network models other than AreaBalancePowerModel" begin

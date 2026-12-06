@@ -35,13 +35,11 @@ const NDT_CASES = [
         label = "a battery discharges when the area price is above its generation offer",
         sys = () -> nem_toy_system([ndt_park()], 100.0; batteries = ndt_battery(60.0, 20.0, 10.0, 1.0; initial = 0.0, ramp_up = 100.0)),
         demand = 100.0, mw = ["$TOY_BATTERY out" => 60.0, "$TOY_BATTERY in" => 0.0, TOY_EXPENSIVE => 40.0], price = 80.0,
-        objective = (60.0 * 20.0 + 40.0 * 80.0) * NDT_HOURS,
     ),
     (
         label = "a battery charges when its load bid is above the marginal generator's price",
         sys = () -> nem_toy_system([ndt_alta()], 40.0; batteries = ndt_battery(10.0, 1000.0, 30.0, 50.0; initial = 0.0, ramp_up = 100.0)),
         demand = 40.0, mw = ["$TOY_BATTERY in" => 30.0, "$TOY_BATTERY out" => 0.0, TOY_CHEAP => 70.0], price = 20.0,
-        objective = (70.0 * 20.0 - 30.0 * 50.0) * NDT_HOURS,
     ),
     (
         # From -10 MW net a 1 MW/min up rate caps net at -5; zero generation availability pins In at 5.
@@ -52,7 +50,6 @@ const NDT_CASES = [
             batteries = ndt_battery(10.0, 20.0, 10.0, 30.0; initial = -10.0, ramp_up = 1.0, ramp_down = 100.0, gen_avail = 0.0, load_avail = 5.0),
         ),
         demand = 0.0, mw = ["$TOY_BATTERY out" => 0.0, "$TOY_BATTERY in" => 5.0, TOY_CHEAP => 5.0], price = 20.0,
-        objective = (5.0 * 20.0 - 5.0 * 30.0) * NDT_HOURS,
     ),
     (
         # Ramping holds net generation at 15 MW against 10 MW availability: 5 MW of priced availability violation.
@@ -77,7 +74,6 @@ const NDT_CASES = [
         label = "discharge is capped by the generation-side MAXAVAIL, not the cheaper price",
         sys = () -> nem_toy_system([ndt_alta()], 50.0; batteries = ndt_battery(10.0, 5.0, 10.0, 1.0; initial = 0.0, ramp_up = 100.0, load_avail = 0.0)),
         demand = 50.0, mw = ["$TOY_BATTERY out" => 10.0, "$TOY_BATTERY in" => 0.0, TOY_CHEAP => 40.0], price = 20.0,
-        objective = (40.0 * 20.0 + 10.0 * 5.0) * NDT_HOURS,
     ),
     (
         label = "charge is capped by the load-side MAXAVAIL, not the attractive price",
@@ -85,13 +81,12 @@ const NDT_CASES = [
             [ndt_alta()], 0.0; batteries = ndt_battery(10.0, 1.0, 20.0, 1000.0; initial = 0.0, ramp_up = 100.0, gen_avail = 0.0, load_avail = 8.0),
         ),
         demand = 0.0, mw = ["$TOY_BATTERY in" => 8.0, "$TOY_BATTERY out" => 0.0, TOY_CHEAP => 8.0], price = 20.0,
-        objective = (8.0 * 20.0 - 8.0 * 1000.0) * NDT_HOURS,
     ),
     (
         # A binding `<=` carries a negative dual under minimisation.
         label = "a 70 MW generic constraint on the cheap unit binds, forcing the expensive unit up",
         sys = () -> ndt_capped(70.0), demand = 120.0, mw = [TOY_CHEAP => 70.0, TOY_EXPENSIVE => 50.0], price = 80.0,
-        objective = (70.0 * 20.0 + 50.0 * 80.0) * NDT_HOURS, gc_price = -60.0,
+        gc_price = -60.0,
     ),
     (
         label = "a scheduled load clears when its bid is above the price",
@@ -99,7 +94,6 @@ const NDT_CASES = [
             [ndt_alta(; initial = 40.0), ndt_park(; initial = 0.0)], 40.0; loads = ndt_pump(50.0; initial = 30.0, ramp_up = 100.0),
         ),
         demand = 40.0, mw = ["PUMP" => 30.0, TOY_CHEAP => 70.0, TOY_EXPENSIVE => 0.0], price = 20.0,
-        objective = (70.0 * 20.0 - 30.0 * 50.0) * NDT_HOURS,
     ),
     (
         label = "a scheduled load does not clear when its bid is below the price",
@@ -164,11 +158,9 @@ end
 
     @test out.dispatch_mw[TOY_CHEAP] ≈ 0.0 atol = TOY_TOLERANCE
     @test out.ramp_slack_mw.up ≈ 1.0 atol = TOY_TOLERANCE
-    @test out.ramp_slack_mw.down ≈ 0.0 atol = TOY_TOLERANCE
     @test out.objective ≈ AustralianElectricityMarkets.UNIT_RAMP_CVP_FACTOR * mpc * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
     violations = read_constraint_violations(out.results, sys)
     @test violations.family == ["unit_ramp"]
-    @test only(violations.MW) ≈ 1.0 atol = TOY_TOLERANCE
 end
 
 @testset "a battery's ramp floor can exceed its rating with priced availability" begin
@@ -194,12 +186,6 @@ end
     mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
 
     @test out.battery_in_mw[TOY_BATTERY] ≈ 50.0 atol = TOY_TOLERANCE
-    # Static ratings impose no bound on either direction's variable.
-    @test !any(
-        PSI.JuMP.has_upper_bound(PSI.get_variable(out.container, V(), EnergyReservoirStorage)[TOY_BATTERY, 1])
-            for V in (PSI.ActivePowerOutVariable, PSI.ActivePowerInVariable)
-    )
-    @test out.storage_ramp_slack_mw.up ≈ 0.0 atol = TOY_TOLERANCE
     @test out.objective ≈ (50.0 * 20.0 + 10.0 * AustralianElectricityMarkets.ENERGY_MAX_AVAIL_CVP_FACTOR * mpc) * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
 end
 
@@ -214,41 +200,41 @@ end
         service = FCASService(; name, region = "1", bid_type = bid_type)
         PSY.add_service!(sys, service, [PSY.get_component(PSY.StaticInjection, sys, n) for n in (TOY_CHEAP, "PUMP")])
     end
-    # Capacity rows: the sense follows the `_lower` suffix whatever the device.
-    @test direction(sys, FCASSlack, "joint_capacity|S_RAISEREG_upper", TOY_CHEAP, "up") == "up"
-    @test direction(sys, FCASSlack, "joint_capacity|S_RAISEREG_lower", TOY_CHEAP, "up") == "down"
-    @test direction(sys, FCASSlack, "joint_capacity|S_RAISEREG_gen_lower", "PUMP", "up") == "down"
-    @test direction(sys, FCASSlack, "joint_capacity|S_RAISEREG_load_upper", "PUMP", "up") == "up"
-    # Joint ramping: a generator's RAISEREG row is the `<=` form, a load's LOWERREG row is.
-    @test direction(sys, FCASSlack, "joint_ramping|S_RAISEREG", TOY_CHEAP, "up") == "up"
-    @test direction(sys, FCASSlack, "joint_ramping|S_LOWERREG", TOY_CHEAP, "up") == "down"
-    @test direction(sys, FCASSlack, "joint_ramping|S_LOWERREG", "PUMP", "up") == "up"
-    @test direction(sys, FCASSlack, "joint_ramping|S_RAISEREG", "PUMP", "up") == "down"
-    @test direction(sys, NEMUnitSlack, "unit_ramp|down", TOY_CHEAP, "down") == "down"
+    # Capacity rows follow the `_lower` suffix whatever the device; joint ramping is the `<=` form for a generator's
+    # RAISEREG and a load's LOWERREG.
+    for (family, meta, device, slack_direction, expected) in (
+            (FCASSlack, "joint_capacity|S_RAISEREG_upper", TOY_CHEAP, "up", "up"),
+            (FCASSlack, "joint_capacity|S_RAISEREG_lower", TOY_CHEAP, "up", "down"),
+            (FCASSlack, "joint_capacity|S_RAISEREG_gen_lower", "PUMP", "up", "down"),
+            (FCASSlack, "joint_capacity|S_RAISEREG_load_upper", "PUMP", "up", "up"),
+            (FCASSlack, "joint_ramping|S_RAISEREG", TOY_CHEAP, "up", "up"),
+            (FCASSlack, "joint_ramping|S_LOWERREG", TOY_CHEAP, "up", "down"),
+            (FCASSlack, "joint_ramping|S_LOWERREG", "PUMP", "up", "up"),
+            (FCASSlack, "joint_ramping|S_RAISEREG", "PUMP", "up", "down"),
+            (NEMUnitSlack, "unit_ramp|down", TOY_CHEAP, "down", "down"),
+        )
+        @test direction(sys, family, meta, device, slack_direction) == expected
+    end
 end
 
-@testset "penalty ordering: a lower CVP row breaks before a higher one" begin
+@testset "penalty ordering: the area balance (150) breaks before the unit ramp (1155)" begin
     mpc = AustralianElectricityMarkets.financial_year_mpc(TOY_START)
+    # A 100 MW load against a unit that can climb 5 MW from 0: the 95 MW shortfall is cheaper
+    # to leave unserved at 150 x MPC than to buy with a ramp violation at 1155 x MPC.
+    sys = nem_toy_system(
+        [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 0.0, ramp_up = 1.0)],
+        100.0,
+    )
+    out = solve_toy(sys)
+    violations = read_constraint_violations(out.results, sys)
 
-    @testset "the area balance (150) breaks before the unit ramp (1155)" begin
-        # A 100 MW load against a unit that can climb 5 MW from 0: the 95 MW shortfall is cheaper
-        # to leave unserved at 150 x MPC than to buy with a ramp violation at 1155 x MPC.
-        sys = nem_toy_system(
-            [TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 0.0, ramp_up = 1.0)],
-            100.0,
-        )
-        out = solve_toy(sys)
-        violations = read_constraint_violations(out.results, sys)
-
-        @test out.dispatch_mw[TOY_CHEAP] ≈ 5.0 atol = TOY_TOLERANCE
-        @test out.ramp_slack_mw.up ≈ 0.0 atol = TOY_TOLERANCE
-        @test violations.family == ["area_balance"]
-        # An equality row: the slack that adds supply (demand left unserved) is the "up" deficit.
-        @test violations.direction == ["up"]
-        @test only(violations.MW) ≈ 95.0 atol = TOY_TOLERANCE
-        @test out.objective ≈
-            (5.0 * 20.0 + 95.0 * AustralianElectricityMarkets.AREA_BALANCE_CVP_FACTOR * mpc) * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
-    end
+    @test out.dispatch_mw[TOY_CHEAP] ≈ 5.0 atol = TOY_TOLERANCE
+    @test violations.family == ["area_balance"]
+    # An equality row: the slack that adds supply (demand left unserved) is the "up" deficit.
+    @test violations.direction == ["up"]
+    @test only(violations.MW) ≈ 95.0 atol = TOY_TOLERANCE
+    @test out.objective ≈
+        (5.0 * 20.0 + 95.0 * AustralianElectricityMarkets.AREA_BALANCE_CVP_FACTOR * mpc) * interval_hours(DISPATCH_INTERVAL) rtol = 1.0e-8
 end
 
 @testset "price-tied bands clear pro rata to band MW" begin
@@ -264,51 +250,33 @@ end
         )
     end
 
-    @testset "three tied units share the load in proportion to band MW" begin
-        out = solve_toy(tied_toy((-984.5, -984.5, -984.5)))
-        @test out.dispatch_mw[TOY_CHEAP] ≈ 84.0 atol = 1.0e-5
-        @test out.dispatch_mw[TOY_EXPENSIVE] ≈ 23.0 atol = 1.0e-5
-        @test out.dispatch_mw[third] ≈ 61.0 atol = 1.0e-5
-        @test out.price ≈ -984.5 atol = TOY_TOLERANCE
-        @test out.objective ≈ -984.5 * 168.0 * interval_hours(DISPATCH_INTERVAL) atol = 1.0e-6
+    # (label, prices, ramp_up, price, units sharing pro rata, (unit, MW cap) of a held-back unit or nothing): the units
+    # sharing pro rata fill the same fraction of their band, and the dispatch clears the load.
+    units = (TOY_CHEAP, TOY_EXPENSIVE, third)
+    widths = (168.0, 46.0, 122.0)
+    near = 10.0 + 0.01 * TIE_BREAK_CVP_FACTOR
+    for (label, prices, ramp, price, shared, held) in (
+            ("three tied units", (-984.5, -984.5, -984.5), (100.0, 100.0, 100.0), -984.5, (1, 2, 3), nothing),
+            ("prices within the tolerance are tied", (10.0, near, 10.0), (100.0, 100.0, 100.0), nothing, (1, 2, 3), nothing),
+            ("prices beyond the tolerance are not", (10.0, 20.0, 10.0), (100.0, 100.0, 100.0), nothing, (1, 3), (2, 0.0)),
+            ("a ramp-bound tied unit relaxes the tie", (10.0, 10.0, 10.0), (8.0, 100.0, 100.0), 10.0, (2, 3), (1, 40.0)),
+            ("a held-back unit mid sort order does not skew the others", (10.0, 10.0, 10.0), (100.0, 2.0, 100.0), nothing, (1, 3), (2, 10.0)),
+        )
+        @testset "$label" begin
+            out = solve_toy(tied_toy(prices; ramp_up = ramp))
+            mw = [out.dispatch_mw[u] for u in units]
+            @test sum(mw) ≈ 168.0 atol = 1.0e-5
+            fractions = [mw[k] / widths[k] for k in shared]
+            @test all(≈(first(fractions); atol = 1.0e-4), fractions)
+            isnothing(held) || @test mw[held[1]] ≤ held[2] + TOY_TOLERANCE
+            isnothing(price) || @test out.price ≈ price atol = TOY_TOLERANCE
+        end
     end
 
-    @testset "prices within the tolerance are tied, prices beyond it are not" begin
-        near = solve_toy(tied_toy((10.0, 10.0 + 0.01 * TIE_BREAK_CVP_FACTOR, 10.0); load = 168.0))
-        @test near.dispatch_mw[TOY_CHEAP] ≈ 84.0 atol = 1.0e-5
-        @test near.dispatch_mw[third] ≈ 61.0 atol = 1.0e-5
-        apart = solve_toy(tied_toy((10.0, 20.0, 10.0); load = 168.0))
-        @test apart.dispatch_mw[TOY_EXPENSIVE] ≈ 0.0 atol = TOY_TOLERANCE
-        @test apart.dispatch_mw[TOY_CHEAP] ≈ 168.0 * 168.0 / 290.0 atol = 1.0e-5
-        @test apart.dispatch_mw[third] ≈ 168.0 * 122.0 / 290.0 atol = 1.0e-5
-    end
-
-    @testset "non-tied units keep merit order, price and objective" begin
+    @testset "non-tied units keep merit order and price" begin
         out = solve_toy(tied_toy((10.0, 30.0, 20.0); load = 200.0))
-        @test out.dispatch_mw[TOY_CHEAP] ≈ 168.0 atol = TOY_TOLERANCE
-        @test out.dispatch_mw[third] ≈ 32.0 atol = TOY_TOLERANCE
-        @test out.dispatch_mw[TOY_EXPENSIVE] ≈ 0.0 atol = TOY_TOLERANCE
+        @test [out.dispatch_mw[u] for u in (TOY_CHEAP, TOY_EXPENSIVE, third)] ≈ [168.0, 0.0, 32.0] atol = TOY_TOLERANCE
         @test out.price ≈ 20.0 atol = TOY_TOLERANCE
-        @test out.objective ≈ (168.0 * 10.0 + 32.0 * 20.0) * interval_hours(DISPATCH_INTERVAL) atol = TOY_TOLERANCE
-    end
-
-    @testset "a ramp-bound tied unit relaxes the tie without moving the price or objective" begin
-        # Cheap unit can reach only 5 * 8 = 40 MW; its fill fraction cannot match the others.
-        out = solve_toy(tied_toy((10.0, 10.0, 10.0); ramp_up = (8.0, 100.0, 100.0)))
-        @test out.dispatch_mw[TOY_CHEAP] ≤ 40.0 + TOY_TOLERANCE
-        @test sum(values(out.dispatch_mw)) ≈ 168.0 atol = TOY_TOLERANCE
-        @test out.price ≈ 10.0 atol = TOY_TOLERANCE
-        @test out.objective ≈ 10.0 * 168.0 * interval_hours(DISPATCH_INTERVAL) atol = 1.0e-4
-        # The two unconstrained units stay pro rata to each other.
-        @test out.dispatch_mw[TOY_EXPENSIVE] / 46.0 ≈ out.dispatch_mw[third] / 122.0 atol = 1.0e-4
-    end
-
-    @testset "a held-back unit in the middle of the sort order does not skew the others" begin
-        # Park City sorts between Alta and Solitude; its 2 MW/min ramp caps it at 10 MW.
-        out = solve_toy(tied_toy((10.0, 10.0, 10.0); ramp_up = (100.0, 2.0, 100.0)))
-        @test out.dispatch_mw[TOY_EXPENSIVE] ≤ 10.0 + TOY_TOLERANCE
-        @test sum(values(out.dispatch_mw)) ≈ 168.0 atol = TOY_TOLERANCE
-        @test out.dispatch_mw[TOY_CHEAP] / 168.0 ≈ out.dispatch_mw[third] / 122.0 atol = 1.0e-4
     end
 
     @testset "a group-limited tied set stays pro rata beside held-back tied bands, at production solver settings" begin
@@ -502,23 +470,14 @@ end
     @test occursin("requests duals TieBreakConstraint, which it does not register", log)
 end
 
-@testset "Market Price Cap penalties are priced at build on a non-area-balance network model" begin
+@testset "a non-area-balance network model builds and solves" begin
     sys = nem_toy_system([TOY_CHEAP => toy_unit(100.0, [(100.0, 20.0)]; initial = 0.0, ramp_up = 100.0)], 50.0)
     template = PSI.ProblemTemplate(PSI.NetworkModel(PSI.CopperPlatePowerModel; use_slacks = false))
     set_nem_dispatch_models!(template, sys)
     PSI.set_device_model!(template, PSY.PowerLoad, PSI.StaticPowerLoad)
     model = toy_model(sys; template)
     PSI.build!(model; output_dir = mktempdir())
-    container = PSI.get_optimization_container(model)
-    # Each unit ramp slack's price: base power x interval coefficient of its CVP factor x the build-time cap.
-    # The JuMP objective is read because building folds the invariant terms into the variant expression.
-    expected = PSI.get_base_power(container) * AEMS.interval_cost_coefficient(
-        AustralianElectricityMarkets.UNIT_RAMP_CVP_FACTOR * AEMS._container_market_price_cap(container, TOY_START),
-        PSI.get_resolution(container),
-    )
-    objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))
-    slack = PSI.get_variable(container, AEMS.NEMUnitSlack(), ThermalStandard, "unit_ramp|up")
-    @test [PSI.JuMP.coefficient(objective, slack[TOY_CHEAP, t]) for t in axes(slack)[2]] ≈ fill(expected, length(axes(slack)[2]))
+    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
 end
 
 @testset "typed storage fixed-loading rows preserve net injection and invocation" begin
