@@ -1,8 +1,8 @@
-# Replicates nempy's 1000-interval benchmark (benchmarking/README.md) end to end in one script:
+# Replicates nempy's 1000-interval benchmark (benchmarks/README.md) end to end in one script:
 # populate the cache, solve each interval alone against AEMO's observed state, compare with the
 # published NEMDE outcomes, and write analysis-ready artifacts for runtime and NEMDE-difference studies.
 #
-#   julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl --help
+#   julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl --help
 using Chain
 using DataFrames
 using Dates
@@ -13,7 +13,7 @@ using TOML
 
 const ROOT = dirname(@__DIR__)
 const NEMPY = (mean = 0.13818, median = 0.0, p5 = -0.13336, p95 = 0.01353)
-const TEST_ENV = joinpath(ROOT, "AustralianElectricityMarketsSimulations", "test")
+const BENCH_ENV = @__DIR__
 
 function usage()
     println(
@@ -21,7 +21,7 @@ function usage()
         nempy-style benchmark on a year of NEM data: N intervals drawn along the system-demand load
         duration curve (equal-count strata, one random interval each), each solved independently, in parallel shards.
 
-        julia -O1 --project=AustralianElectricityMarketsSimulations/test scripts/nempy_benchmark.jl [options]
+        julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl [options]
 
           --output FOLDER       Run folder (default ~/aem_validation/ldc-benchmark-<timestamp>)
           --year Y              Calendar year to sample (2025)
@@ -64,8 +64,8 @@ function parse_args(args)
     return options
 end
 
-# Populates the NEMDE tables for `year` in a subprocess on the docs environment, which holds the Data package
-# the test environment lacks; DISPATCH_FCAS_REQ_CONSTRAINT only exists from 2025-06.
+# Populates the NEMDE tables for `year` in a subprocess on the benchmarks environment so `--help` and
+# `--skip-run` stay fast; DISPATCH_FCAS_REQ_CONSTRAINT only exists from 2025-06.
 function populate_cache(year, tables = nothing)
     list = tables === nothing ? "table_requirements(NEMDEConfiguration())" : repr(tables)
     code = """
@@ -78,7 +78,7 @@ function populate_cache(year, tables = nothing)
         AustralianElectricityMarketsData.populate(db, table, first_day, Date($year, 12, 31))
     end
     """
-    run(`julia --project=$(joinpath(ROOT, "docs")) -e $code`)
+    run(`julia --project=$BENCH_ENV -e $code`)
     return
 end
 
@@ -201,14 +201,14 @@ function run_batch(options, sample; first_shard = 1)
         k = first_shard + j - 1
         file = joinpath(output, "intervals_shard_$k.csv")
         write(file, join(vcat("interval", Dates.format.(ts, "yyyy-mm-ddTHH:MM:SS")), "\n") * "\n")
-        cmd = `julia -O1 --project=$TEST_ENV $(joinpath(ROOT, "scripts", "batch_run.jl"))
+        cmd = `julia -O1 --project=$BENCH_ENV $(joinpath(BENCH_ENV, "batch_run.jl"))
             --intervals-file $file --hours $(options["hours"]) --hive $(options["hive"])
             --solver-threads $(options["solver-threads"]) --output $(joinpath(output, "shard_$k"))`
         push!(procs, run(pipeline(cmd; stdout = joinpath(output, "shard_$k.log"), stderr = stdout); wait = false))
     end
     foreach(wait, procs)
     folders = [joinpath(output, d) for d in sort(readdir(output)) if startswith(d, "shard_") && isdir(joinpath(output, d))]
-    run(`julia --project=$TEST_ENV $(joinpath(ROOT, "scripts", "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
+    run(`julia --project=$BENCH_ENV $(joinpath(BENCH_ENV, "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
     return
 end
 

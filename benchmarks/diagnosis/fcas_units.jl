@@ -1,6 +1,6 @@
 # Per-unit FCAS diagnosis: re-solves benchmark intervals as the batch runner does and compares each unit's solved FCAS
 # enablement and effective MaxAvail against AEMO's published DISPATCHLOAD enablement and actual availability.
-# Usage: julia --project=AustralianElectricityMarketsSimulations/test benchmarking/diagnosis/fcas_units.jl <intervals.txt> <out.csv> [hive]
+# Usage: julia --project=benchmarks benchmarks/diagnosis/fcas_units.jl <intervals.txt> <out.csv> [hive]
 
 using AustralianElectricityMarkets
 using AustralianElectricityMarketsSimulations

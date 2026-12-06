@@ -1,0 +1,56 @@
+name: Test benchmarks
+on:
+  push:
+    branches:
+      - main
+    tags: ["*"]
+    paths:
+      - "benchmarks/**"
+      - "AustralianElectricityMarketsSimulations/src/**"
+      - "AustralianElectricityMarkets/src/**"
+      - "AustralianElectricityMarketsCache/src/**"
+      - "AustralianElectricityMarketsData/src/**"
+      - "AustralianElectricityMarkets/data/**"
+      - "AustralianElectricityMarkets/test/fixtures/**"
+      - "**/*.toml"
+      - ".github/workflows/Test*.yml"
+  pull_request:
+    paths:
+      - "benchmarks/**"
+      - "AustralianElectricityMarketsSimulations/src/**"
+      - "AustralianElectricityMarkets/src/**"
+      - "AustralianElectricityMarketsCache/src/**"
+      - "AustralianElectricityMarketsData/src/**"
+      - "AustralianElectricityMarkets/data/**"
+      - "AustralianElectricityMarkets/test/fixtures/**"
+      - "**/*.toml"
+      - ".github/workflows/Test*.yml"
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+jobs:
+  test:
+    name: benchmarks - Julia ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # needed to allow julia-actions/cache to proactively delete old caches that it has created
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          - "1.13"
+          - "pre"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: ${{ matrix.version }}
+          arch: x64
+      - name: Use Julia cache
+        uses: julia-actions/cache@v2
+      - name: Instantiate workspace
+        run: julia --color=yes --project=benchmarks -e 'using Pkg; Pkg.instantiate()'
+      - name: Run benchmark tests
+        run: julia --color=yes --project=benchmarks benchmarks/test/runtests.jl

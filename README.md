@@ -75,13 +75,15 @@ Both packages share connection and configuration types from
 `AustralianElectricityMarketsCache`, without depending on each other.
 `AustralianElectricityMarkets` creates and populates `PowerSystems.System`s from cached data.
 `AustralianElectricityMarketsSimulations` consumes those systems and supplies typed PSI
-formulations and simulation utilities without querying the cache. Top-level `scripts/`
-coordinate historical run and NEMDE comparisons.
+formulations and simulation utilities without querying the cache. The `benchmarks/`
+workspace subproject coordinates historical batch runs, NEMDE comparisons, and benchmark
+reports; `scripts/` holds repository maintenance utilities (`precompile_hive.jl`).
 
 Each of the four packages lives in its own top-level folder (`AustralianElectricityMarkets/`,
 `AustralianElectricityMarketsCache/`, `AustralianElectricityMarketsData/`,
 `AustralianElectricityMarketsSimulations/`), coordinated by the root workspace `Project.toml`
-and each package's nested `test/` workspace.
+alongside the `benchmarks/` and `docs/` workspace subprojects and each package's nested
+`test/` workspace.
 
 The `AustralianElectricityMarkets/src/` folders separate types and their methods (`types/`), external-data
 readers (`readers/`), system construction and modification (`system/`), and attached
@@ -91,13 +93,14 @@ these folders.
 ## Continuous integration
 
 Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml` and `TestSimulations.yml`.
-Matching pull requests and pushes to `main` run that package's suite on Julia
-1.13 and `pre`. Filters include source consumers: Cache changes run all four
-packages, AEM changes run AEM and Simulations, and Data changes run Data and AEM,
-whose package-boundary tests exercise Data. Changes confined to a package's tests
-run that package, except shared fixtures, which trigger the suites that use them. Repository
-run scripts and their integration tests also trigger the Simulations workflow.
+`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`, and
+`TestBenchmarks.yml` (`benchmarks/`).
+Matching pull requests and pushes to `main` run that suite on Julia
+1.13 and `pre`. Filters include source consumers: Cache changes run all
+suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
+(whose package-boundary tests exercise Data), and `benchmarks/`. Changes confined to a
+package's tests run that package, except shared fixtures, which trigger the suites that use
+them. Changes under `benchmarks/` trigger `TestBenchmarks.yml`.
 
 Workspace dependency files, coverage configuration and test CI changes select all packages. Documentation
 and other unrelated changes skip Julia tests. Tags test all packages.

@@ -18,6 +18,7 @@ function package_source_files(root)
             "AustralianElectricityMarketsCache",
             "AustralianElectricityMarketsData",
             "AustralianElectricityMarketsSimulations",
+            "benchmarks",
         )
         for name in ("Project.toml", "Manifest.toml", joinpath("test", "Project.toml"), joinpath("test", "Manifest.toml"))
             path = joinpath(root, package, name)
