@@ -9,8 +9,8 @@ function _interval_load_price_sql(hive, first_day::Date, last_day::Date)
     return "SELECT p.SETTLEMENTDATE AS interval, AVG(p.RRP) AS price, SUM(d.TOTALDEMAND) AS demand_mw " *
         "FROM $(_source(hive, "DISPATCHPRICE")) p JOIN $(_source(hive, "DISPATCHREGIONSUM")) d " *
         "ON p.SETTLEMENTDATE = d.SETTLEMENTDATE AND p.REGIONID = d.REGIONID AND p.INTERVENTION = d.INTERVENTION " *
-        "WHERE p.INTERVENTION = 0 AND p.SETTLEMENTDATE >= TIMESTAMP '$(first_day - Day(1)) 04:05:00' " *
-        "AND p.SETTLEMENTDATE <= TIMESTAMP '$last_day 04:00:00' " *
+        "WHERE p.INTERVENTION = 0 AND p.SETTLEMENTDATE >= TIMESTAMP '$first_day 04:05:00' " *
+        "AND p.SETTLEMENTDATE <= TIMESTAMP '$(last_day + Day(1)) 04:00:00' " *
         "GROUP BY p.SETTLEMENTDATE HAVING COUNT(DISTINCT p.REGIONID) = 5"
 end
 

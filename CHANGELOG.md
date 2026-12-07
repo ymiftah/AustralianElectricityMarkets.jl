@@ -97,6 +97,9 @@ against 0.1.3.
   API, `benchmarks/simulation_statistics.jl` summarises saved runs, `benchmarks/nempy_benchmark.jl`
   reproduces nempy's 1000-interval price benchmark, and `benchmarks/report/` renders the Quarto
   benchmark reports.
+- The batch runner's default `--sample` draws whole trading days across the demand and price load
+  duration curves (`--sample-days`, default 20), then intervals from those days across the same
+  curves. Each trading day is built as one `nem_system` and solved in one worker.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
