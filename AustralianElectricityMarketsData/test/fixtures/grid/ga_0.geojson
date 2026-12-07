@@ -1,0 +1,23 @@
+{
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          150.5,
+          -33.5
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "class": "Substation",
+        "ga_guid": "S-1",
+        "name": "GA Substation",
+        "operationalstatus": "Operational",
+        "state": "NSW",
+        "voltagekv": 330
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

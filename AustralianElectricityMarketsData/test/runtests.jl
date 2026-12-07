@@ -9,6 +9,23 @@ using DataFrames: nrow, DataFrame
     include("test-nemweb-load.jl")
 end
 
+@testset "ISP 2026 PLEXOS parsing tests" begin
+    include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "fixtures", "isp2026_fixture.jl"))
+    include("isp2026.jl")
+    include("isp2026_cache.jl")
+    include("isp2026_traces.jl")
+    include("isp2026_iasr.jl")
+end
+
+@testset "ISP 2026 release and archive acquisition tests" begin
+    include("isp2026_release.jl")
+end
+
+@testset "Open-data grid tests" begin
+    include("grid_ingest.jl")
+    include("grid_topology.jl")
+end
+
 @testset "Aqua" begin
     include("aqua.jl")
 end

@@ -203,6 +203,10 @@ function get_branch_dataframe(bus_df, interconnectors)
 end
 
 
+# The bus a unit sits on: its entry in `bus_of` (a DUID => bus name `AbstractDict`), else its region's generator bus.
+_unit_bus_name(bus_of, duid, region) = isnothing(bus_of) ? region * GEN_SUFFIX : get(bus_of, duid, region * GEN_SUFFIX)
+
+
 # `units` with a `DISPATCHSUBTYPE` column, all `missing` when the cache predates it.
 _with_dispatch_subtype(units) =
     hasproperty(units, :DISPATCHSUBTYPE) ? units : insertcols(units, :DISPATCHSUBTYPE => missing)
@@ -223,12 +227,13 @@ and `ThermalFuels.OTHER`).
 - `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
 - `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` and
   `FUELTYPE::ThermalFuels` mapped.
+- `bus_of`: optional DUID => bus name `AbstractDict`; a unit without an entry sits on its region's generator bus.
 
 # Returns
 A `DataFrame` of generator attributes including `kind` (`:renewable`, `:hydro`, `:thermal` or
 `:other`) and per-unitized `ramp_limits`.
 """
-function get_generators_dataframe(bus_df, units)
+function get_generators_dataframe(bus_df, units; bus_of = nothing)
     bus = select(bus_df, :bus_id, :name)
     return @chain _with_dispatch_subtype(units) begin
         # Scheduled loads (some have a GENUNITS row) are built by `get_scheduled_loads_dataframe`.
@@ -244,7 +249,7 @@ function get_generators_dataframe(bus_df, units)
             [:TECHNOLOGY, :DISPATCHTYPE] =>
                 ByRow((t, d) -> isequal(t, PrimeMovers.BA) && isequal(d, "GENERATOR")) => :legacy_battery,
             :TECHNOLOGY => ByRow(t -> get(_GENERATOR_KINDS, t, :other)) => :kind,
-            :REGIONID => ByRow(x -> x * GEN_SUFFIX) => :bus_name,
+            [:DUID, :REGIONID] => ByRow((d, r) -> _unit_bus_name(bus_of, d, r)) => :bus_name,
             :REGIONID => :region,
             :DUID => :name,
             :REGISTEREDCAPACITY => :base_power,
@@ -275,11 +280,12 @@ Builds a DataFrame of battery storage units with mapped technology and storage e
 # Arguments
 - `bus_df`: `DataFrame` of bus data from `get_bus_dataframe`.
 - `units`: `DataFrame` of unit data from [`read_units`](@ref) with `TECHNOLOGY::PrimeMovers` mapped.
+- `bus_of`: optional DUID => bus name `AbstractDict`; a unit without an entry sits on its region's generator bus.
 
 # Returns
 A `DataFrame` containing battery attributes.
 """
-function get_batteries_dataframe(bus_df, units)
+function get_batteries_dataframe(bus_df, units; bus_of = nothing)
     bus = select(bus_df, :bus_id, :name)
     # A battery without a technology or storage efficiency is left out.
     batteries = @chain units begin
@@ -288,7 +294,7 @@ function get_batteries_dataframe(bus_df, units)
         select(
             :DUID => :name,
             :STATUS => ByRow(==("COMMISSIONED")) => :available,
-            :REGIONID => ByRow(x -> x * GEN_SUFFIX) => :bus_name,
+            [:DUID, :REGIONID] => ByRow((d, r) -> _unit_bus_name(bus_of, d, r)) => :bus_name,
             :REGIONID => :region,
             :TECHNOLOGY => :prime_mover_type,
             :TECHNOLOGY => ByRow(x -> StorageTech.LIB) => :storage_technology_type,  # NEMWEB does not record battery chemistry: assumed lithium-ion.
@@ -329,12 +335,13 @@ on each region's generator bus. Non-scheduled loads have `available = false`.
 # Arguments
 - `bus_df`: a `DataFrame` of bus data, as returned by `get_bus_dataframe`.
 - `units`: a `DataFrame` of unit data, as returned by [`read_units`](@ref).
+- `bus_of`: optional DUID => bus name `AbstractDict`; a unit without an entry sits on its region's generator bus.
 
 # Returns
 A `DataFrame` with `name`, `bus_id`, `region`, `base_power`, `max_active_power` (per-unit of
 `base_power`), `available`, `scheduled`, and `commissioned`.
 """
-function get_scheduled_loads_dataframe(bus_df, units)
+function get_scheduled_loads_dataframe(bus_df, units; bus_of = nothing)
     bus = select(bus_df, :bus_id, :name)
     loads = @chain _with_dispatch_subtype(units) begin
         subset(
@@ -344,7 +351,7 @@ function get_scheduled_loads_dataframe(bus_df, units)
         )
         select(
             :DUID => :name,
-            :REGIONID => ByRow(x -> x * GEN_SUFFIX) => :bus_name,
+            [:DUID, :REGIONID] => ByRow((d, r) -> _unit_bus_name(bus_of, d, r)) => :bus_name,
             :REGIONID => :region,
             :REGISTEREDCAPACITY => (x -> Float64.(x)) => :base_power,
             [:MAXCAPACITY, :REGISTEREDCAPACITY] =>

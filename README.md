@@ -93,8 +93,8 @@ these folders.
 ## Continuous integration
 
 Each package has its own GitHub Actions workflow with native `paths` filters:
-`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`, and
-`TestBenchmarks.yml` (`benchmarks/`).
+`Test.yml` (AEM), `TestCache.yml`, `TestData.yml`, `TestSimulations.yml`,
+`TestBenchmarks.yml` (`benchmarks/`) and `TestPortfolio.yml`.
 Matching pull requests and pushes to `main` run that suite on Julia
 1.13 and `pre`. Filters include source consumers: Cache changes run all
 suites, AEM changes run AEM, Simulations and `benchmarks/`, and Data changes run Data, AEM
@@ -107,7 +107,7 @@ and other unrelated changes skip Julia tests. Tags test all packages.
 Manual runs test the package belonging to the dispatched workflow.
 Coverage is collected only on Julia 1.13, separately for each package.
 Codecov carries forward the last uploaded coverage for packages whose workflows
-were skipped. All four packages must upload coverage once to establish a baseline.
+were skipped. All five packages must upload coverage once to establish a baseline.
 
 Test workflow customizations must be preserved when updating the Bestie template.
 

@@ -1,0 +1,239 @@
+{
+  "elements": [
+    {
+      "bounds": {
+        "maxlat": -27.0,
+        "maxlon": 150.2,
+        "minlat": -27.2,
+        "minlon": 150.0
+      },
+      "geometry": [
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.1,
+          "lon": 150.1
+        },
+        {
+          "lat": -27.2,
+          "lon": 150.2
+        }
+      ],
+      "id": 1001,
+      "nodes": [
+        11,
+        12,
+        13
+      ],
+      "tags": {
+        "circuits": "2;1",
+        "frequency": "50",
+        "name": "Two Voltage Line",
+        "operator": "Powerlink",
+        "power": "line",
+        "voltage": "275000;132000"
+      },
+      "type": "way"
+    },
+    {
+      "geometry": [
+        {
+          "lat": -27.5,
+          "lon": 152.0
+        },
+        {
+          "lat": -27.6,
+          "lon": 152.1
+        }
+      ],
+      "id": 1002,
+      "nodes": [
+        21,
+        22
+      ],
+      "tags": {
+        "cables": "3",
+        "location": "underground",
+        "power": "cable",
+        "voltage": "110000"
+      },
+      "type": "way"
+    },
+    {
+      "geometry": [
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.0,
+          "lon": 150.002
+        },
+        {
+          "lat": -27.002,
+          "lon": 150.002
+        },
+        {
+          "lat": -27.002,
+          "lon": 150.0
+        },
+        {
+          "lat": -27.0,
+          "lon": 150.0
+        }
+      ],
+      "id": 1003,
+      "nodes": [
+        31,
+        32,
+        33,
+        34,
+        31
+      ],
+      "tags": {
+        "name": "Ring Substation",
+        "power": "substation",
+        "substation": "transmission",
+        "voltage": "275000;132000"
+      },
+      "type": "way"
+    },
+    {
+      "id": 1004,
+      "lat": -26.5,
+      "lon": 151.5,
+      "tags": {
+        "name": "Node Substation",
+        "power": "substation",
+        "ref": "NS1"
+      },
+      "type": "node"
+    },
+    {
+      "bounds": {
+        "maxlat": -28.0,
+        "maxlon": 151.002,
+        "minlat": -28.002,
+        "minlon": 151.0
+      },
+      "id": 1005,
+      "members": [
+        {
+          "geometry": [
+            {
+              "lat": -28.0,
+              "lon": 151.0
+            },
+            {
+              "lat": -28.0,
+              "lon": 151.002
+            },
+            {
+              "lat": -28.002,
+              "lon": 151.002
+            }
+          ],
+          "ref": 5001,
+          "role": "outer",
+          "type": "way"
+        },
+        {
+          "geometry": [
+            {
+              "lat": -28.002,
+              "lon": 151.002
+            },
+            {
+              "lat": -28.002,
+              "lon": 151.0
+            },
+            {
+              "lat": -28.0,
+              "lon": 151.0
+            }
+          ],
+          "ref": 5002,
+          "role": "outer",
+          "type": "way"
+        },
+        {
+          "geometry": [
+            {
+              "lat": -28.0005,
+              "lon": 151.0005
+            },
+            {
+              "lat": -28.0005,
+              "lon": 151.001
+            },
+            {
+              "lat": -28.001,
+              "lon": 151.001
+            },
+            {
+              "lat": -28.0005,
+              "lon": 151.0005
+            }
+          ],
+          "ref": 5003,
+          "role": "inner",
+          "type": "way"
+        }
+      ],
+      "tags": {
+        "name": "Relation Substation",
+        "power": "substation",
+        "substation": "converter",
+        "type": "multipolygon"
+      },
+      "type": "relation"
+    },
+    {
+      "geometry": [
+        {
+          "lat": -23.0,
+          "lon": 148.0
+        },
+        {
+          "lat": -23.0,
+          "lon": 148.01
+        },
+        {
+          "lat": -23.01,
+          "lon": 148.01
+        },
+        {
+          "lat": -23.01,
+          "lon": 148.0
+        },
+        {
+          "lat": -23.0,
+          "lon": 148.0
+        }
+      ],
+      "id": 1006,
+      "nodes": [
+        41,
+        42,
+        43,
+        44,
+        41
+      ],
+      "tags": {
+        "name": "Big Plant",
+        "plant:output:electricity": "1.2 GW",
+        "plant:source": "coal",
+        "power": "plant"
+      },
+      "type": "way"
+    }
+  ],
+  "generator": "Overpass API (fixture)",
+  "osm3s": {
+    "timestamp_areas_base": "2026-12-02T21:57:18Z",
+    "timestamp_osm_base": "2026-12-03T04:05:17Z"
+  },
+  "version": 0.6
+}

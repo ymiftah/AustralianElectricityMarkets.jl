@@ -75,6 +75,7 @@ include("checks/fcas.jl")
 include("checks/nemde_inputs.jl")
 include("checks/template.jl")
 include("templates/template_nemde.jl")
+include("templates/template_nodal.jl")
 include("problems/optimizer.jl")
 include("problems/nem_dispatch.jl")
 include("problems/solve.jl")
@@ -92,6 +93,7 @@ include("results/interconnector_losses.jl")
 export interval_hours, interval_cost_coefficient, trading_day_steps, dispatch_chunks
 export template_nemde, check_template_against_sys, template_skipped_constraints
 export template_energy_only, template_interconnected, template_losses, template_fcas, template_constraints
+export template_nodal_dispatch
 export AbstractNEMDispatchProblem, NEMDispatchProblem, NEMClosedLoopDispatchProblem, nemde_optimizer, NEMDE_HIGHS_OPTIONS
 export nem_dispatch_sequence, FAST_START_COMMITMENT_NAME, FastStartModeTimeSeriesParameter,
     FastStartCommitmentTargetParameter

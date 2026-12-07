@@ -99,3 +99,16 @@ Energy price error against the published `ROP` over these 1000 intervals, from n
 | 0.13818 | 0.0 | -0.13336 | 0.01353 |
 
 AEMSim's solved price is compared with the unadjusted `ROP`, as nempy's is.
+
+## Open-data network validation
+
+`report/grid_validation.qmd` validates the open-data nodal network (`NodalNetworkConfiguration`)
+against AEMO's equipment list, metered interconnector flows and NEMDE thermal constraint factors. It
+reads the analysis files that the layer scripts write to `~/.nemdb_cache/GRID/validation/analysis/`:
+
+```sh
+for layer in layer1_static layer1b_units layer2_flows layer3_constraints; do
+    julia --project=AustralianElectricityMarketsSimulations/test scripts/grid_validation/$layer.jl
+done
+quarto render benchmarks/report/grid_validation.qmd
+```

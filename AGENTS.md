@@ -2,14 +2,16 @@
 
 Julia monorepo that turns AEMO **NEMWEB (MMSDM)** market data into **PowerSystems.jl** `System`s and
 solves NEM dispatch replicas of them with **PowerSimulations.jl**. It is a Julia 1.13 workspace of
-four packages, plus the `benchmarks` and `docs` subprojects, sharing the root `Manifest.toml`:
+four packages, plus the `benchmarks` and `docs` subprojects, sharing the root `Manifest.toml`, and
+one standalone package with its own manifest:
 
 | Package (and folder) | Responsible for | Depends on |
 | --- | --- | --- |
 | `AustralianElectricityMarketsCache` | Configuration, DuckDB connections, cache metadata, table specs | none of the others |
-| `AustralianElectricityMarketsData` | NEMWEB download and Hive-partitioned parquet population | Cache |
+| `AustralianElectricityMarketsData` | NEMWEB download and Hive-partitioned parquet population; the ISP PLEXOS, IASR and open-data grid caches | Cache |
 | `AustralianElectricityMarkets` (AEM) | Domain types, readers, PowerSystems system construction, per-interval NEM inputs | Cache |
 | `AustralianElectricityMarketsSimulations` (AEMSim) | NEMDE problems in PowerSimulations: formulations, templates, problems, results, pre-flight checks | AEM |
+| `AustralianElectricityMarketsPortfolio` | 2026 ISP PLEXOS source records and property resolution; standalone, with its own `Manifest.toml` because PSIP requires HTTP 1.x | Cache |
 
 Keep these dependency directions: Data and AEM never depend on each other, and nothing depends on
 AEMSim.
@@ -21,6 +23,7 @@ julia --project=AustralianElectricityMarketsCache -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsData -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarkets -e 'using Pkg; Pkg.test()'
 julia --project=AustralianElectricityMarketsSimulations -e 'using Pkg; Pkg.test()'
+julia --project=AustralianElectricityMarketsPortfolio -e 'using Pkg; Pkg.test()'
 julia --project=benchmarks benchmarks/test/runtests.jl   # benchmarks and batch-runner suite
 julia --project=docs docs/make.jl                        # documentation
 pre-commit run -a                                        # Runic, markdownlint, YAML checks (CI "Lint" job)
@@ -48,12 +51,17 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | `AustralianElectricityMarkets/src/readers/` | Readers submodule, one file per external-data category |
 | `AustralianElectricityMarkets/src/system/` | System construction; `nemde_inputs/` writes the per-interval NEMDE inputs |
 | `AustralianElectricityMarkets/src/derivations/` | Scalar run-input kernels, with no System access |
-| `AustralianElectricityMarkets/src/network_configurations.jl` | `RegionalNetworkConfiguration` and `NEMDEConfiguration` |
+| `AustralianElectricityMarkets/src/network_configurations.jl` | `RegionalNetworkConfiguration`, `NEMDEConfiguration`, `NodalNetworkConfiguration` and `ISPSubregionalConfiguration` |
 | `…Simulations/src/types/`, `formulations/` | PowerSimulations types and the NEM device, FCAS, constraint and loss formulations |
 | `…Simulations/src/templates/`, `problems/`, `results/`, `checks/` | Template builder, problem types, result readers, pre-flight checks |
 | `…Simulations/src/psi_compat.jl` | Overrides of, and calls into, private PowerSimulations internals |
 | `benchmarks/` | Workspace subproject for NEMDE validation and benchmarking: batch runner, statistics, benchmark and diagnosis scripts, reports and their regression tests |
 | `AustralianElectricityMarkets/test/fixtures/mock_data.jl` | Generated test data shared by the AEM, Simulations and benchmarks suites |
+| `…Data/src/grid/` | Open-data grid build (OpenStreetMap, Geoscience Australia, OpenElectricity) into `grid.duckdb` |
+| `…Data/src/isp2026/` | ISP PLEXOS cache build and the IASR workbook readers |
+| `AustralianElectricityMarkets/data/grid/` | Committed unit-bus, ISP node and ISP cut-set overrides for the grid networks |
+| `scripts/grid_validation/` | Validation layers of the nodal and ISP sub-regional networks against NEM data |
+| `…Portfolio/src/isp_properties.jl` | PLEXOS property resolution over ISP source records |
 
 ## Standards
 

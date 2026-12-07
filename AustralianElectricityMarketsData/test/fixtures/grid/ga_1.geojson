@@ -1,0 +1,24 @@
+{
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          148.0,
+          -23.0
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "ga_guid": "P-1",
+        "generationmw": "1400.5",
+        "generationtype": "Thermal",
+        "name": "GA Power Station",
+        "operationalstatus": "Operational",
+        "primaryfueltype": "Coal",
+        "state": "QLD"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}
