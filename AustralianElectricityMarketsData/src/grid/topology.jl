@@ -1289,7 +1289,7 @@ function _write_grid_table!(con::DuckDB.DB, table::AbstractString, frame::DataFr
 end
 
 """
-    build_network!(con::DuckDB.DB; min_voltage_kv = 66.0) -> Nothing
+    build_network!(con::DuckDB.DB; min_voltage_kv = 66.0, resistance_scale = RESISTANCE_SCALE) -> Nothing
 
 Build the nodal network from the raw grid tables in `con`: read `OSM_LINE`, `OSM_SUBSTATION`,
 `GA_LINE` and `GA_SUBSTATION` (the GA tables may be absent or empty) and write `NETWORK_SUBSTATION`,
@@ -1304,11 +1304,14 @@ parameters and DC link ratings are textbook placeholders (see `_line_parameters`
 # Arguments
 - `con`: open DuckDB database holding the raw tables.
 - `min_voltage_kv`: lines below this voltage are dropped.
+- `resistance_scale`: factor per resistance class applied to the placeholder resistances, see [`RESISTANCE_SCALE`](@ref).
 
 # Returns
 - `nothing`.
 """
-function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
+function build_network!(
+        con::DuckDB.DB; min_voltage_kv::Real = 66.0, resistance_scale::AbstractDict = RESISTANCE_SCALE,
+    )
     min_kv = Float64(min_voltage_kv)
     osm_lines = _read_raw_table(con, "OSM_LINE")
     ga_lines = _read_raw_table(con, "GA_LINE")
@@ -1359,7 +1362,7 @@ function build_network!(con::DuckDB.DB; min_voltage_kv::Real = 66.0)
     metric!("dc_ends_attached", _attach_dc_ends!(segs, nodes), "DC link end moved to an AC substation within 2 km")
     _fill_junction_states!(nodes, segs)
 
-    _write_network!(con, nodes, filter(s -> s.alive, segs), report, metric!)
+    _write_network!(con, nodes, filter(s -> s.alive, segs), report, metric!; resistance_scale)
     return nothing
 end
 
@@ -1387,7 +1390,7 @@ function _fill_junction_states!(nodes::Vector{_Node}, segs::Vector{_Seg})
 end
 
 """
-    _write_network!(con, nodes, segs, report, metric!)
+    _write_network!(con, nodes, segs, report, metric!; resistance_scale)
 
 Create the buses, branches and DC links of the live segments, keep the largest connected
 component, number the buses densely and write the network tables and the build report.
@@ -1398,11 +1401,14 @@ component, number the buses densely and write the network tables and the build r
 - `segs`: live segments.
 - `report`: report rows collected so far.
 - `metric!`: function appending a report row.
+- `resistance_scale`: factor per resistance class, see [`RESISTANCE_SCALE`](@ref).
 
 # Returns
 - `nothing`.
 """
-function _write_network!(con::DuckDB.DB, nodes, segs, report, metric!)
+function _write_network!(
+        con::DuckDB.DB, nodes, segs, report, metric!; resistance_scale::AbstractDict = RESISTANCE_SCALE,
+    )
     bus_keys, bus_index, ac = _bus_keys(nodes, segs)
     ac_segs = sort!(
         [s for s in segs if !s.is_dc];
@@ -1414,7 +1420,7 @@ function _write_network!(con::DuckDB.DB, nodes, segs, report, metric!)
     dc_segs = [s for s in segs if s.is_dc]
     rating_at = Dict{Int, Float64}()
     line_params = map(ac_segs) do s
-        p = _line_parameters(s.voltage_kv, s.length_km, s.circuits, s.is_cable)
+        p = _line_parameters(s.voltage_kv, s.length_km, s.circuits, s.is_cable; resistance_scale)
         for n in (s.a, s.b)
             b = bus_index[(n, s.voltage_kv)]
             rating_at[b] = max(get(rating_at, b, 0.0), p.rating_mva)
@@ -1430,7 +1436,7 @@ function _write_network!(con::DuckDB.DB, nodes, segs, report, metric!)
             transformers,
             (
                 from = hi, to = lo, primary = ac[n][i], secondary = ac[n][i + 1],
-                p = _transformer_parameters(get(rating_at, lo, 0.0)),
+                p = _transformer_parameters(get(rating_at, lo, 0.0); resistance_scale),
             ),
         )
     end

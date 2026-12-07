@@ -428,7 +428,7 @@ end
 
 """
     conflate_aemo_equipment!(con, raw_dir; holdout = false, overrides = AEMO_LINE_OVERRIDES_CSV,
-        month = AEMO_NETWORK_MONTH) -> Nothing
+        month = AEMO_NETWORK_MONTH, resistance_scale = RESISTANCE_SCALE) -> Nothing
 
 Replace the OSM and GA circuit counts and the textbook ratings of the grid lines that lie on an
 AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circuit count and
@@ -447,6 +447,7 @@ and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. T
 - `overrides`: CSV of override lines.
 - `aliases`: CSV of substation aliases for [`match_aemo_substations`](@ref).
 - `month`: archive month of the NETWORK files.
+- `resistance_scale`: factor per resistance class of the retuned transformers and added lines, see [`RESISTANCE_SCALE`](@ref).
 
 # Returns
 - `nothing`.
@@ -455,6 +456,7 @@ function conflate_aemo_equipment!(
         con::DuckDB.DB, raw_dir::AbstractString; holdout::Bool = false,
         overrides::AbstractString = AEMO_LINE_OVERRIDES_CSV,
         aliases::AbstractString = AEMO_SUBSTATION_ALIASES_CSV, month::Date = AEMO_NETWORK_MONTH,
+        resistance_scale::AbstractDict = RESISTANCE_SCALE,
     )
     network = read_aemo_network(raw_dir; month)
     if isnothing(network)
@@ -504,7 +506,7 @@ function conflate_aemo_equipment!(
     end
     held_out = holdout ? count(c -> c.found && c.holdout, eachrow(corridors)) : 0
 
-    added, skipped = _add_override_lines!(lines, corridors, network, substations, buses, overrides)
+    added, skipped = _add_override_lines!(lines, corridors, network, substations, buses, overrides; resistance_scale)
 
     transformers = query("SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
     rating_at = Dict{Int, Float64}()
@@ -514,7 +516,7 @@ function conflate_aemo_equipment!(
     retuned = 0
     for t in eachrow(transformers)
         t.source == "INFERRED" || continue
-        p = _transformer_parameters(get(rating_at, t.to_bus, 0.0))
+        p = _transformer_parameters(get(rating_at, t.to_bus, 0.0); resistance_scale)
         (p.rating_mva == t.rating_mva && p.x_pu == t.x_pu) && continue
         t.r_pu, t.x_pu, t.rating_mva = p.r_pu, p.x_pu, p.rating_mva
         retuned += 1
@@ -540,7 +542,7 @@ function conflate_aemo_equipment!(
 end
 
 # Append the override lines that apply to `lines`; returns the counts added and skipped.
-function _add_override_lines!(lines, corridors, network, substations, buses, path)
+function _add_override_lines!(lines, corridors, network, substations, buses, path; resistance_scale = RESISTANCE_SCALE)
     overrides = _read_line_overrides(path)
     isempty(overrides) && return (0, 0)
     ids = Set(substations.substation_id)
@@ -560,7 +562,7 @@ function _add_override_lines!(lines, corridors, network, substations, buses, pat
         end
         p1, p2 = position[(o.grid_from, o.voltage_kv)], position[(o.grid_to, o.voltage_kv)]
         length_km = coalesce(o.length_km, _AEMO_OVERRIDE_DETOUR * _haversine_km(p1..., p2...))
-        p = _line_parameters(o.voltage_kv, length_km, o.circuits, false)
+        p = _line_parameters(o.voltage_kv, length_km, o.circuits, false; resistance_scale)
         push!(
             lines, (
                 "L$(nrow(lines) + 1)", "$(get(names, a, a)) to $(get(names, b, b))",

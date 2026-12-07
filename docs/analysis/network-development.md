@@ -331,7 +331,7 @@ flowchart TD
 | 1 | AEMO corridors present at 220 kV and above | 73% (QLD) to 94% (TAS) recall |
 | 2 | flows across region boundaries | exact (RMSE 0) with EnergyConnect inside V-SA and VIC1-NSW1: connectivity and region accounting hold |
 | 3 | sensitivities against 34 resolved NEMDE thermal constraints | median R² 0.98, mean 0.92, 94% above 0.8 |
-| 4 | modelled loss factors against AEMO's | correlation 0.82 to 0.91 by region |
+| 4 | modelled loss factors against AEMO's | correlation 0.77 to 0.91 by region, slopes 0.87 to 1.04 after the resistance scale (Step 9) |
 
 Layer 2's exact match is an identity once every region balances on its metered net export: it tests that
 the network is one island and that every injection is counted in the right region, not the impedances.
@@ -387,12 +387,185 @@ high. Restoring the pre-conflation transformer ratings leaves the slopes unchang
 | Transgrid bulk supply point peaks | NSW 0.82 to 0.81 (non-coincident peaks) |
 | Splitting Bango substation | constraint R² 0.21 to 0.04 or 0.13 |
 | Resistance from AEMO's line ratings | gains of 0.01 to 0.02, Queensland unchanged |
-| Uniform or per-voltage resistance scaling | fixes one region's slope, breaks another's |
+| Uniform resistance scaling | one factor for every class gives slopes 0.81 (QLD) to 1.33 (NSW) on the holdout; per-class factors adopted in Step 9 |
 | Denser layer 4 sampling | no region moves by more than 0.01 |
 | Opening the Darling Downs 110 kV loop | Queensland 0.85 to 0.83 |
 | Tasmanian west coast mine loads | 0.004 per unit, no sourced figure |
 | Black Range series compensation (50%) | layer 3 mean 0.9229 to 0.9231 |
 | Energex and Ergon zone substation demand | spreadsheets answer 403 to scripts |
+
+## Step 9: resistance scale
+
+After the conflation, layer 4's slopes (AEMO's 1 - MLF over the model's) were 1.05 (NSW), 0.64 (QLD),
+0.63 (SA), 0.69 (TAS) and 0.83 (VIC): outside NSW the modelled losses were 1.2 to 1.6 times AEMO's.
+
+### Diagnosis
+
+The model's loss sensitivity is linear in the branch resistances and the DC flows do not depend on them, so
+layer 4 splits each unit's loss deficit by resistance class (`loss_deficits`). Share of each region's summed
+sensitivity (distribution branches are lossless, so 66 kV carries nothing):
+
+| Region | 330 kV | 275 kV | 220 kV | 132 kV | 110 kV | transformers | other |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NSW | 59% | 1% | 5% | 34% | 0 | 1% | 0 |
+| QLD | 1% | 87% | 0 | 6% | 6% | 0 | 0 |
+| SA | 1% | 57% | 1% | 43% | 0 | -1% | 0 |
+| VIC | 4% (330) | 2% (275) | 58% | 1% | 0 | 30% | 5% (500) |
+| TAS | 0 | 0 | 63% | 0 | 37% | 0 | 0 |
+
+- Temperature. The table is a textbook 75 C rating. Aluminium (alpha 0.00403 per K) at 45 C has
+  (1 + 0.00403 x 25) / (1 + 0.00403 x 55) = 0.90 of the 75 C resistance (0.88 at 40 C, 0.92 at 50 C). That
+  closes about a quarter of Queensland's and South Australia's gap (0.64 needs 0.64) and none of NSW's,
+  so it is a part of the answer but not the answer. It was not made a separate change: the fitted factors
+  include it.
+- Conductors. The 275 kV row (r = 0.04 ohm/km per circuit) is a twin 795 kcmil ACSR "Drake" class
+  conductor at 75 C (0.072 ohm/km at 20 C per conductor). Public sources name Powerlink's 275 kV
+  conductors (single and twin "Sulphur"; AAAC 1120 and ACSR in Powerlink's conductor strategy) but give no
+  resistance, and a catalogue figure for them could not be retrieved, so no conductor value was changed.
+  The per-corridor mix of single and twin conductors is unknown to the build and is part of what the
+  factors absorb.
+- Which voltages carry the marginal losses: 275 kV in Queensland (87%), 275 and 132 kV in South Australia,
+  220 kV and 110 kV in Tasmania, 220 kV and transformers in Victoria, 330 kV and 132 kV in New South Wales.
+  The 132 and 110 kV sub-transmission carries 12% (QLD), 43% (SA) and 37% (TAS) of the sensitivity, so it
+  cannot be ignored; transformers matter only in Victoria (30%).
+
+### Calibration
+
+One factor per resistance class (`RESISTANCE_SCALE_MLF_FIT`, the default `RESISTANCE_SCALE`, in `AustralianElectricityMarketsData`, a keyword of the
+build, stored in `GRID_METADATA`), shared by every region, no per-region factor. The fit is a box-constrained
+least squares of AEMO's 1 - MLF on the class deficits over all units pooled, within [0.5, 1.2]. Data: the 281
+intervals of layer 4 (four a month, every fourth day, of the nine cached months of 2025-07 to 2026-06); the
+odd calendar months (07, 09, 11, 03: 128 intervals) train, the even months (08, 10, 12, 02, 06: 156
+intervals) are the holdout. The units are the same in both sets (AEMO's factors are annual forecasts), so
+the holdout tests the dispatch sampling, not new units. Classes carrying under 2% of the sensitivity (500 kV,
+66 kV, cables) cannot be identified (the unconstrained solution is wild) and stay at 1.
+
+| Class | share of sensitivity | fitted factor | note |
+| --- | --- | --- | --- |
+| 500 kV | 1.9% | 1 | fixed |
+| 330 kV | 17.2% | 1.20 | at the upper bound (unconstrained 1.4; NSW only) |
+| 275 kV | 38.7% | 0.63 | |
+| 220 kV | 15.4% | 0.91 | |
+| 132 kV | 16.6% | 0.82 | |
+| 110 kV | 3.0% | 0.50 | at the lower bound |
+| 66 kV, cable | 0.1% | 1 | fixed |
+| transformers | 7.0% | 0.50 | at the lower bound |
+
+Layer 4 fit by region (slope, correlation, RMSE of the loss factor), textbook resistances against the
+fitted factors:
+
+| Region | train textbook | train fitted | holdout textbook | holdout fitted |
+| --- | --- | --- | --- | --- |
+| NSW | 1.05, 0.806, 0.0304 | 1.04, 0.817, 0.0289 | 1.05, 0.796, 0.0308 | 1.03, 0.799, 0.0300 |
+| QLD | 0.65, 0.908, 0.0386 | 1.01, 0.914, 0.0165 | 0.64, 0.805, 0.0406 | 1.00, 0.826, 0.0211 |
+| SA | 0.63, 0.894, 0.0241 | 0.87, 0.899, 0.0132 | 0.65, 0.902, 0.0222 | 0.90, 0.909, 0.0123 |
+| TAS | 0.69, 0.835, 0.0210 | 0.86, 0.745, 0.0183 | 0.68, 0.860, 0.0206 | 0.88, 0.788, 0.0165 |
+| VIC | 0.86, 0.879, 0.0199 | 1.06, 0.880, 0.0172 | 0.84, 0.884, 0.0212 | 1.05, 0.894, 0.0174 |
+
+Slopes and RMSE improve in every region on the holdout, as on the training months; Tasmania's correlation
+falls (0.86 to 0.79) because the 110 kV and 220 kV factors move together with Victoria's, the one region
+the shared factors fit worse. Over all 281 intervals on the rebuilt cache the slopes are 1.04, 1.00, 0.89,
+0.87 and 1.02 and the correlations 0.82, 0.86, 0.91, 0.77 and 0.88.
+
+Caveats. Three factors sit at a bound, so the data prefer more extreme values than physics allows; the 330 kV
+factor above 1 (higher resistance than a 75 C textbook conductor) and the 0.5 transformer and 110 kV factors
+point to causes the scale cannot separate (circuit counts and lengths of single lines, the transformer
+model, distribution demand placement), not to physical resistances. The factors are a calibration of the
+model's loss scale to AEMO's published factors, not measured conductor data.
+
+### Leave-one-region-out check and decision
+
+The month split shares units and targets between train and holdout, so the fit is also scored across regions:
+each region is predicted with factors fitted on the other four regions' units (all 281 intervals, same bounds
+and classes), beside the textbook resistances, the factors fitted on all units and a purely physical
+alternative, a uniform 0.90 (45 C) on every overhead and cable class with transformers at 1. Slope,
+correlation, RMSE of the loss factor:
+
+| Region | textbook | fitted without region | pooled fit | uniform 0.90 |
+| --- | --- | --- | --- | --- |
+| NSW | 1.05, 0.809, 0.0300 | 1.08, 0.814, 0.0295 | 1.04, 0.817, 0.0288 | 1.17, 0.809, 0.0321 |
+| QLD | 0.64, 0.841, 0.0395 | 1.09, 0.817, 0.0221 | 0.99, 0.860, 0.0192 | 0.71, 0.841, 0.0318 |
+| SA | 0.64, 0.902, 0.0227 | 0.83, 0.908, 0.0136 | 0.88, 0.909, 0.0126 | 0.71, 0.900, 0.0186 |
+| TAS | 0.68, 0.853, 0.0205 | 0.85, 0.769, 0.0176 | 0.89, 0.778, 0.0168 | 0.76, 0.853, 0.0172 |
+| VIC | 0.83, 0.877, 0.0215 | 1.25, 0.868, 0.0212 | 1.04, 0.883, 0.0175 | 0.89, 0.874, 0.0200 |
+
+Factors fitted without each region (330, 275, 220, 132, 110, transformer):
+
+| Left out | 330 | 275 | 220 | 132 | 110 | transformer |
+| --- | --- | --- | --- | --- | --- | --- |
+| NSW | 1.2 | 0.65 | 0.92 | 0.70 | 0.5 | 0.5 |
+| QLD | 1.2 | 0.55 | 0.89 | 0.84 | 0.7 | 0.5 |
+| SA | 1.2 | 0.64 | 0.88 | 0.90 | 0.5 | 0.5 |
+| TAS | 1.2 | 0.64 | 0.93 | 0.82 | 0.5 | 0.5 |
+| VIC | 1.2 | 0.64 | 0.67 | 0.83 | 0.5 | 0.5 |
+
+Findings. The 275 kV factor is stable (0.55 to 0.65) and is what Queensland and South Australia need: predicting
+them without their own units cuts RMSE from 0.0395 to 0.0221 (QLD) and from 0.0227 to 0.0136 (SA), against 0.0318
+and 0.0186 for the uniform 0.90, which leaves their slopes at 0.71. The 330 kV and transformer factors sit on a
+bound in every fit; 132 kV (0.70 to 0.90), 110 kV (0.5 to 0.7) and 220 kV (0.67 without Victoria, else 0.88 to
+0.93) are the unstable ones. Without a region the fit is never worse than the textbook resistances in RMSE
+(NSW and Victoria are ties, within 0.0005 and 0.0003) and beats the uniform 0.90 in NSW, QLD and SA; the
+uniform 0.90 is slightly better in Tasmania (0.0172 against 0.0176) and Victoria (0.0200 against 0.0212,
+whose 220 kV factor is the one the others cannot predict), and it over-scales NSW (slope 1.17). Tasmania's
+correlation falls with any fitted set (0.853 to 0.77).
+
+Decision. The default `RESISTANCE_SCALE` stays the pooled fit (the cache was built with it, so no rebuild),
+kept also as the public `RESISTANCE_SCALE_MLF_FIT`; the textbook values are `Dict{String, Float64}()`. Reasons:
+the cross-region check supports it where the error is largest (the 275 kV regions), the uniform temperature
+basis explains only about a quarter of that gap and the textbook values are the worst fit in Queensland and
+South Australia. It is a loss-scale calibration, not measured resistance: the 330 kV factor above 1 and the
+0.5 factors are not physical, 132, 110 and 220 kV are not well determined, and the IASR check above does not
+support the 275 kV reduction, so users who need conductor-based resistances should pass their own scale.
+
+Narrower defaults were also tested, to keep only factors that are interior and stable across regions:
+(d) 275 kV at 0.63 with every other class at 1, and (e) 275 kV 0.63, 220 kV 0.91 and 132 kV 0.82. In the
+leave-one-region-out form (free classes refitted without the region), RMSE by region:
+
+| Region | textbook | (d) 275 kV only | (e) 275, 220, 132 kV | (a) pooled fit |
+| --- | --- | --- | --- | --- |
+| NSW | 0.0300 | 0.0301 | 0.0325 | 0.0295 |
+| QLD | 0.0395 | 0.0259 | 0.0260 | 0.0221 |
+| SA | 0.0227 | 0.0159 | 0.0176 | 0.0136 |
+| TAS | 0.0205 | 0.0205 | 0.0171 | 0.0176 |
+| VIC | 0.0215 | 0.0216 | 0.0209 | 0.0212 |
+
+The rule set before the test was to adopt (d) unless another option cut RMSE by more than 10% in at least
+three regions. The pooled fit does so in Queensland, South Australia and Tasmania (14 to 15%), so it stays
+the default. (d) also lowers Queensland's correlation from 0.84 to 0.78: the 110 kV and transformer factors
+carry part of Queensland's loss pattern, not only its scale.
+
+### Independent check: ISP reduced resistance
+
+`r_over_iasr_r` (the cut-set's reduced r over the resistance implied by the IASR loss equation's quadratic
+term) is well below 1 everywhere, as expected since the IASR losses include intra-node losses. It moves
+with the scale:
+
+| ISP line | before | after |
+| --- | --- | --- |
+| CNSW-NNSW | 0.217 | 0.252 |
+| CNSW-SNW | 0.165 | 0.187 |
+| SNSW-CNSW | 0.144 | 0.169 |
+| EnergyConnect | 0.454 | 0.545 |
+| NSW1-QLD1 | 0.462 | 0.552 |
+| CQ-NQ | 0.254 | 0.165 |
+| CQ-GG | 0.140 | 0.089 |
+| SQ-CQ | 0.198 | 0.135 |
+| CSA-NSA | 0.585 | 0.369 |
+| SESA-CSA | 0.225 | 0.147 |
+| V-SA | 0.613 | 0.387 |
+| SEV-MEL | 0.767 | 0.759 |
+| MEL-WNV | 0.182 | 0.177 |
+| VIC1-NSW1 | 0.0026 | 0.0023 |
+
+The 330 kV and 220 kV lines rise towards 1; the Queensland and South Australian 275 kV paths fall further
+from it. The IASR reference cannot separate intra-node losses from line losses, so this does not contradict
+the fit, but it does not support it for the 275 kV class either. Layers 2 and 3 are unchanged (DC flows
+and sensitivities do not depend on r): the reports regenerate identically.
+
+To rebuild: `build_grid_cache(config, raw; snapshot, force_new = true)` from the existing raw files (default
+`resistance_scale = RESISTANCE_SCALE`); pass `resistance_scale = Dict{String, Float64}()` for the textbook
+values. Rerun `scripts/grid_validation/layer4_loss_factors.jl` to refit: it divides the cache's deficits by the
+scale stored in `GRID_METADATA`, so the fit does not depend on the scale the cache was built with.
 
 ## Current state and open gaps
 
@@ -401,11 +574,11 @@ flowchart LR
     subgraph done["Built and validated"]
         A["nodal grid: 3,218 buses, 3,797 lines,<br/>405 transformers, 3 HVDC links"]
         B["99.8% of registered MW placed<br/>off the fallback bus"]
-        C["layer 3 mean R² 0.92;<br/>layer 4 correlation 0.82 to 0.91"]
+        C["layer 3 mean R² 0.92;<br/>layer 4 correlation 0.77 to 0.91,<br/>slopes 0.87 to 1.04"]
         D["ISP sub-regional system:<br/>15 nodes, 18 lines"]
     end
     subgraph open["Open"]
-        E["Queensland loss scale (slope 0.65):<br/>needs Energex/Ergon zone substation demand<br/>or Powerlink line data"]
+        E["Loss scale: per-class resistance factors fitted;<br/>Powerlink/ElectraNet conductor data would replace them"]
         F["Heywood vs EnergyConnect split:<br/>AEMO publishes only their sum"]
         G["Tasmania north-west mine loads:<br/>confidential"]
         H["NodalACNetworkConfiguration:<br/>not started"]

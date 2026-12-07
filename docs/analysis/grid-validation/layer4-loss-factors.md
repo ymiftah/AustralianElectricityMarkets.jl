@@ -8,58 +8,148 @@ Slope: AEMO's loss sensitivity (1 - MLF) over the model's, through the origin; 1
 
 | variant | region | units | slope | correlation | rmse | aemo_sd | model_sd |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| as built | NSW1 | 91 | 1.05 | 0.81 | 0.03 | 0.05 | 0.04 |
-| as built | QLD1 | 100 | 0.64 | 0.84 | 0.04 | 0.04 | 0.05 |
-| as built | SA1 | 63 | 0.64 | 0.9 | 0.02 | 0.03 | 0.04 |
-| as built | TAS1 | 26 | 0.68 | 0.85 | 0.02 | 0.03 | 0.04 |
-| as built | VIC1 | 80 | 0.83 | 0.88 | 0.02 | 0.04 | 0.03 |
-| resistances x0.5 | NSW1 | 91 | 2.11 | 0.81 | 0.05 | 0.05 | 0.02 |
-| resistances x0.5 | QLD1 | 100 | 1.28 | 0.84 | 0.02 | 0.04 | 0.02 |
-| resistances x0.5 | SA1 | 63 | 1.28 | 0.9 | 0.01 | 0.03 | 0.02 |
-| resistances x0.5 | TAS1 | 26 | 1.36 | 0.85 | 0.02 | 0.03 | 0.02 |
-| resistances x0.5 | VIC1 | 80 | 1.66 | 0.88 | 0.03 | 0.04 | 0.01 |
-| resistances x2 | NSW1 | 91 | 0.53 | 0.81 | 0.08 | 0.05 | 0.09 |
-| resistances x2 | QLD1 | 100 | 0.32 | 0.84 | 0.13 | 0.04 | 0.09 |
-| resistances x2 | SA1 | 63 | 0.32 | 0.9 | 0.07 | 0.03 | 0.08 |
-| resistances x2 | TAS1 | 26 | 0.34 | 0.85 | 0.07 | 0.03 | 0.07 |
-| resistances x2 | VIC1 | 80 | 0.41 | 0.88 | 0.08 | 0.04 | 0.06 |
-| distribution losses included | NSW1 | 91 | 0.91 | 0.76 | 0.03 | 0.05 | 0.05 |
-| distribution losses included | QLD1 | 100 | 0.6 | 0.78 | 0.05 | 0.04 | 0.05 |
-| distribution losses included | SA1 | 63 | 0.65 | 0.89 | 0.02 | 0.03 | 0.04 |
-| distribution losses included | TAS1 | 26 | 0.68 | 0.85 | 0.02 | 0.03 | 0.04 |
-| distribution losses included | VIC1 | 80 | 0.71 | 0.83 | 0.03 | 0.04 | 0.03 |
-| at the unit's own bus | NSW1 | 91 | 0.9 | 0.74 | 0.04 | 0.05 | 0.05 |
-| at the unit's own bus | QLD1 | 100 | 0.61 | 0.83 | 0.04 | 0.04 | 0.05 |
-| at the unit's own bus | SA1 | 63 | 0.64 | 0.9 | 0.02 | 0.03 | 0.04 |
-| at the unit's own bus | TAS1 | 26 | 0.44 | 0.75 | 0.04 | 0.03 | 0.06 |
-| at the unit's own bus | VIC1 | 80 | 0.83 | 0.88 | 0.02 | 0.04 | 0.03 |
+| as built | NSW1 | 91 | 1.04 | 0.82 | 0.03 | 0.05 | 0.04 |
+| as built | QLD1 | 100 | 1.0 | 0.86 | 0.02 | 0.04 | 0.03 |
+| as built | SA1 | 63 | 0.89 | 0.91 | 0.01 | 0.03 | 0.03 |
+| as built | TAS1 | 26 | 0.87 | 0.77 | 0.02 | 0.03 | 0.03 |
+| as built | VIC1 | 80 | 1.02 | 0.88 | 0.02 | 0.04 | 0.03 |
+| resistances x0.5 | NSW1 | 91 | 2.07 | 0.82 | 0.05 | 0.05 | 0.02 |
+| resistances x0.5 | QLD1 | 100 | 2.01 | 0.86 | 0.04 | 0.04 | 0.02 |
+| resistances x0.5 | SA1 | 63 | 1.77 | 0.91 | 0.02 | 0.03 | 0.01 |
+| resistances x0.5 | TAS1 | 26 | 1.74 | 0.77 | 0.02 | 0.03 | 0.01 |
+| resistances x0.5 | VIC1 | 80 | 2.05 | 0.88 | 0.03 | 0.04 | 0.01 |
+| resistances x2 | NSW1 | 91 | 0.52 | 0.82 | 0.08 | 0.05 | 0.08 |
+| resistances x2 | QLD1 | 100 | 0.5 | 0.86 | 0.06 | 0.04 | 0.06 |
+| resistances x2 | SA1 | 63 | 0.44 | 0.91 | 0.05 | 0.03 | 0.06 |
+| resistances x2 | TAS1 | 26 | 0.44 | 0.77 | 0.04 | 0.03 | 0.05 |
+| resistances x2 | VIC1 | 80 | 0.51 | 0.88 | 0.05 | 0.04 | 0.05 |
+| distribution losses included | NSW1 | 91 | 0.91 | 0.77 | 0.03 | 0.05 | 0.04 |
+| distribution losses included | QLD1 | 100 | 0.89 | 0.73 | 0.03 | 0.04 | 0.04 |
+| distribution losses included | SA1 | 63 | 0.89 | 0.89 | 0.01 | 0.03 | 0.03 |
+| distribution losses included | TAS1 | 26 | 0.87 | 0.77 | 0.02 | 0.03 | 0.03 |
+| distribution losses included | VIC1 | 80 | 0.85 | 0.83 | 0.02 | 0.04 | 0.03 |
+| at the unit's own bus | NSW1 | 91 | 0.92 | 0.76 | 0.03 | 0.05 | 0.05 |
+| at the unit's own bus | QLD1 | 100 | 0.94 | 0.83 | 0.02 | 0.04 | 0.03 |
+| at the unit's own bus | SA1 | 63 | 0.89 | 0.91 | 0.01 | 0.03 | 0.03 |
+| at the unit's own bus | TAS1 | 26 | 0.72 | 0.78 | 0.02 | 0.03 | 0.03 |
+| at the unit's own bus | VIC1 | 80 | 1.02 | 0.88 | 0.02 | 0.04 | 0.03 |
+
+## Marginal losses by resistance class
+
+Share of each region's summed loss sensitivity (over its units) carried by the branches of each class, on the cache as built.
+
+| region | 500 | 330 | 275 | 220 | 132 | 110 | 66 | cable | transformer |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| NSW1 | 0.002 | 0.68 | 0.004 | 0.045 | 0.264 | 0.0 | 0.0 | 0.002 | 0.004 |
+| QLD1 | -0.0 | 0.027 | 0.854 | -0.0 | 0.074 | 0.047 | 0.0 | -0.001 | 0.0 |
+| SA1 | 0.0 | 0.012 | 0.498 | 0.011 | 0.487 | -0.0 | 0.0 | -0.0 | -0.009 |
+| TAS1 | 0.0 | 0.0 | 0.0 | 0.754 | 0.0 | 0.246 | 0.0 | 0.001 | -0.001 |
+| VIC1 | 0.06 | 0.058 | 0.016 | 0.666 | 0.013 | -0.0 | 0.0 | -0.001 | 0.187 |
+
+## Resistance scale: calibration and holdout
+
+The grid build multiplies the textbook resistance of each class by a factor (`RESISTANCE_SCALE` of `AustralianElectricityMarketsData`, stored in `GRID_METADATA`; this cache: 500=1.0, 330=1.2, 275=0.63, 220=0.91, 132=0.82, 110=0.5, 66=1.0, cable=1.0, transformer=0.5). The model's loss sensitivity is linear in the resistances, so the deficits of each class are computed once at unit factors (this cache's divided by its build factors) and one factor per class is fitted by least squares to AEMO's loss sensitivities `1 - MLF` of all units pooled over the regions (no per-region factor), within [0.5, 1.2]. Training uses the 128 intervals of the odd calendar months (344 units) and the holdout the 156 intervals of the even months (358 units); AEMO's factors are a forecast for the whole year, so the units are the same in both sets and the split is over dispatch, not over units. Classes under 2 percent of the loss sensitivity cannot be identified and stay at 1.
+
+| class | loss_share | fitted | build | status |
+| --- | --- | --- | --- | --- |
+| 500 | 0.019 | 1.0 | 1.0 | not identifiable, fixed at 1 |
+| 330 | 0.172 | 1.2 | 1.2 | at upper bound |
+| 275 | 0.387 | 0.627 | 0.63 | interior |
+| 220 | 0.154 | 0.907 | 0.91 | interior |
+| 132 | 0.166 | 0.816 | 0.82 | interior |
+| 110 | 0.03 | 0.5 | 0.5 | at lower bound |
+| 66 | 0.0 | 1.0 | 1.0 | not identifiable, fixed at 1 |
+| cable | 0.001 | 1.0 | 1.0 | not identifiable, fixed at 1 |
+| transformer | 0.07 | 0.5 | 0.5 | at lower bound |
+
+Fit by region on the training and holdout months, with the textbook resistances and with the fitted factors:
+
+| set | resistances | intervals | region | units | slope | correlation | rmse | aemo_sd | model_sd |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| train | textbook (all 1) | 128 | NSW1 | 89 | 1.05 | 0.806 | 0.03 | 0.05 | 0.044 |
+| train | textbook (all 1) | 128 | QLD1 | 94 | 0.65 | 0.908 | 0.039 | 0.038 | 0.046 |
+| train | textbook (all 1) | 128 | SA1 | 61 | 0.63 | 0.894 | 0.024 | 0.028 | 0.04 |
+| train | textbook (all 1) | 128 | TAS1 | 25 | 0.69 | 0.835 | 0.021 | 0.026 | 0.035 |
+| train | textbook (all 1) | 128 | VIC1 | 75 | 0.86 | 0.879 | 0.02 | 0.035 | 0.03 |
+| train | fitted | 128 | NSW1 | 89 | 1.04 | 0.817 | 0.029 | 0.05 | 0.042 |
+| train | fitted | 128 | QLD1 | 94 | 1.01 | 0.914 | 0.016 | 0.038 | 0.03 |
+| train | fitted | 128 | SA1 | 61 | 0.87 | 0.899 | 0.013 | 0.028 | 0.029 |
+| train | fitted | 128 | TAS1 | 25 | 0.86 | 0.745 | 0.018 | 0.026 | 0.027 |
+| train | fitted | 128 | VIC1 | 75 | 1.06 | 0.88 | 0.017 | 0.035 | 0.027 |
+| test | textbook (all 1) | 156 | NSW1 | 91 | 1.05 | 0.796 | 0.031 | 0.05 | 0.042 |
+| test | textbook (all 1) | 156 | QLD1 | 100 | 0.64 | 0.805 | 0.041 | 0.038 | 0.049 |
+| test | textbook (all 1) | 156 | SA1 | 63 | 0.65 | 0.902 | 0.022 | 0.028 | 0.04 |
+| test | textbook (all 1) | 156 | TAS1 | 26 | 0.68 | 0.86 | 0.021 | 0.026 | 0.036 |
+| test | textbook (all 1) | 156 | VIC1 | 78 | 0.84 | 0.884 | 0.021 | 0.035 | 0.027 |
+| test | fitted | 156 | NSW1 | 91 | 1.03 | 0.799 | 0.03 | 0.05 | 0.04 |
+| test | fitted | 156 | QLD1 | 100 | 1.0 | 0.826 | 0.021 | 0.038 | 0.031 |
+| test | fitted | 156 | SA1 | 63 | 0.9 | 0.909 | 0.012 | 0.028 | 0.029 |
+| test | fitted | 156 | TAS1 | 26 | 0.88 | 0.788 | 0.016 | 0.026 | 0.026 |
+| test | fitted | 156 | VIC1 | 78 | 1.05 | 0.894 | 0.017 | 0.035 | 0.024 |
+
+## Leave-one-region-out
+
+The month split shares its units and AEMO targets between training and holdout, so the fit is also checked across regions: each region is scored with factors fitted on the other four regions' units (all intervals, same bounds and classes), beside the textbook resistances, the factors fitted on every unit (330=1.2, 275=0.64, 220=0.89, 132=0.82, 110=0.5, transformer=0.5), and a uniform 0.90 (45 C conductor) on every overhead and cable class with transformers at 1.
+
+| region | resistances | units | slope | correlation | rmse |
+| --- | --- | --- | --- | --- | --- |
+| NSW1 | textbook | 91 | 1.05 | 0.809 | 0.03 |
+| NSW1 | pooled fit | 91 | 1.04 | 0.817 | 0.029 |
+| NSW1 | fit without region | 91 | 1.08 | 0.814 | 0.03 |
+| NSW1 | 45 C | 91 | 1.17 | 0.809 | 0.032 |
+| QLD1 | textbook | 100 | 0.64 | 0.841 | 0.04 |
+| QLD1 | pooled fit | 100 | 0.99 | 0.86 | 0.019 |
+| QLD1 | fit without region | 100 | 1.09 | 0.817 | 0.022 |
+| QLD1 | 45 C | 100 | 0.71 | 0.841 | 0.032 |
+| SA1 | textbook | 63 | 0.64 | 0.902 | 0.023 |
+| SA1 | pooled fit | 63 | 0.88 | 0.909 | 0.013 |
+| SA1 | fit without region | 63 | 0.83 | 0.908 | 0.014 |
+| SA1 | 45 C | 63 | 0.71 | 0.9 | 0.019 |
+| TAS1 | textbook | 26 | 0.68 | 0.853 | 0.02 |
+| TAS1 | pooled fit | 26 | 0.89 | 0.778 | 0.017 |
+| TAS1 | fit without region | 26 | 0.85 | 0.769 | 0.018 |
+| TAS1 | 45 C | 26 | 0.76 | 0.853 | 0.017 |
+| VIC1 | textbook | 80 | 0.83 | 0.877 | 0.022 |
+| VIC1 | pooled fit | 80 | 1.04 | 0.883 | 0.018 |
+| VIC1 | fit without region | 80 | 1.25 | 0.868 | 0.021 |
+| VIC1 | 45 C | 80 | 0.89 | 0.874 | 0.02 |
+
+Factors fitted without each region:
+
+| left_out | 330 | 275 | 220 | 132 | 110 | transformer |
+| --- | --- | --- | --- | --- | --- | --- |
+| NSW1 | 1.2 | 0.65 | 0.92 | 0.7 | 0.5 | 0.5 |
+| QLD1 | 1.2 | 0.55 | 0.89 | 0.84 | 0.7 | 0.5 |
+| SA1 | 1.2 | 0.64 | 0.88 | 0.9 | 0.5 | 0.5 |
+| TAS1 | 1.2 | 0.64 | 0.93 | 0.82 | 0.5 | 0.5 |
+| VIC1 | 1.2 | 0.64 | 0.67 | 0.83 | 0.5 | 0.5 |
 
 ## Largest differences (as built)
 
 | DUID | region | bus_name | aemo_mlf | model_mlf | error |
 | --- | --- | --- | --- | --- | --- |
-| OAKEY1 | QLD1 | w171575467_110kV | 0.9768 | 0.8513 | -0.1255 |
-| OAKEY2 | QLD1 | w171575467_110kV | 0.9768 | 0.8676 | -0.1092 |
-| BRDDSF01 | QLD1 | w121646942_275kV | 0.9247 | 0.8209 | -0.1038 |
-| KEPSF1 | QLD1 | w949583033_132kV | 0.9574 | 0.8603 | -0.0971 |
-| SMCSF1 | QLD1 | w172246489_132kV | 1.0179 | 0.9298 | -0.0881 |
-| CATHROCK | SA1 | w598531273_132kV | 0.9417 | 0.8578 | -0.0839 |
-| URANQ11 | NSW1 | w172230182_132kV | 0.9228 | 0.8394 | -0.0834 |
-| URANQ12 | NSW1 | w172230182_132kV | 0.9228 | 0.8455 | -0.0773 |
-| STWF1 | NSW1 | w831284075_220kV | 0.896 | 0.819 | -0.077 |
-| WRSF1 | NSW1 | w724561845_132kV | 0.8265 | 0.8991 | 0.0726 |
-| GNNDHSF1 | NSW1 | w366327501_132kV | 0.8463 | 0.9132 | 0.0669 |
-| MTMILLAR | SA1 | w598550629_132kV | 0.9387 | 0.8729 | -0.0658 |
-| URANQ14 | NSW1 | w172230182_132kV | 0.9228 | 0.86 | -0.0628 |
-| SUNRSF1 | NSW1 | w1302627307_220kV | 0.8218 | 0.8838 | 0.062 |
-| SAPHWF1 | NSW1 | w704099978_330kV | 0.8661 | 0.9277 | 0.0616 |
-| MIDDLSF1 | QLD1 | w706241029_66kV | 0.8854 | 0.8248 | -0.0606 |
-| CLERMSF1 | QLD1 | w469420118_132kV | 0.8878 | 0.8306 | -0.0572 |
-| MSTUART3 | QLD1 | J13827308065_132kV | 0.9545 | 1.0114 | 0.0569 |
-| MUSSELR1 | TAS1 | w391535009_110kV | 0.9188 | 0.8631 | -0.0557 |
-| LIMOSF11 | NSW1 | w1302627307_220kV | 0.8206 | 0.875 | 0.0544 |
-| MOUSF1 | QLD1 | w119275831_132kV | 0.885 | 0.8315 | -0.0535 |
-| LIMOSF21 | NSW1 | w1302627307_220kV | 0.8268 | 0.8802 | 0.0534 |
-| URANQ13 | NSW1 | w172230182_132kV | 0.9228 | 0.8698 | -0.053 |
-| EMERASF1 | QLD1 | w1049622408_66kV | 0.8854 | 0.834 | -0.0514 |
-| BRAEMAR2 | QLD1 | w1483240226_275kV | 0.9709 | 0.9197 | -0.0512 |
+| URANQ11 | NSW1 | w172230182_132kV | 0.9228 | 0.8426 | -0.0802 |
+| STWF1 | NSW1 | w831284075_220kV | 0.896 | 0.8198 | -0.0762 |
+| URANQ12 | NSW1 | w172230182_132kV | 0.9228 | 0.8493 | -0.0735 |
+| WRSF1 | NSW1 | w724561845_132kV | 0.8265 | 0.8986 | 0.0721 |
+| GNNDHSF1 | NSW1 | w366327501_132kV | 0.8463 | 0.9082 | 0.0619 |
+| URANQ14 | NSW1 | w172230182_132kV | 0.9228 | 0.8624 | -0.0604 |
+| SMCSF1 | QLD1 | w172246489_132kV | 1.0179 | 0.9576 | -0.0603 |
+| SUNRSF1 | NSW1 | w1302627307_220kV | 0.8218 | 0.88 | 0.0582 |
+| WRWF1 | NSW1 | w724561845_132kV | 0.8265 | 0.8828 | 0.0563 |
+| MSTUART3 | QLD1 | J13827308065_132kV | 0.9545 | 1.0091 | 0.0546 |
+| OAKEY1 | QLD1 | w171575467_110kV | 0.9768 | 0.9236 | -0.0532 |
+| TUNGATIN | TAS1 | w435794582_110kV | 0.9334 | 0.985 | 0.0516 |
+| SAPHWF1 | NSW1 | w704099978_330kV | 0.8661 | 0.9175 | 0.0514 |
+| URANQ13 | NSW1 | w172230182_132kV | 0.9228 | 0.8714 | -0.0514 |
+| CATHROCK | SA1 | w598531273_132kV | 0.9417 | 0.8904 | -0.0513 |
+| LIMOSF11 | NSW1 | w1302627307_220kV | 0.8206 | 0.8712 | 0.0506 |
+| LIMOSF21 | NSW1 | w1302627307_220kV | 0.8268 | 0.8761 | 0.0493 |
+| KEPSF1 | QLD1 | w949583033_132kV | 0.9574 | 0.9101 | -0.0473 |
+| OAKEY2 | QLD1 | w171575467_110kV | 0.9768 | 0.9313 | -0.0455 |
+| MSTUART2 | QLD1 | J13827308065_132kV | 0.9545 | 0.9974 | 0.0429 |
+| TUMUT3 | NSW1 | w208364780_330kV | 0.9516 | 0.9099 | -0.0417 |
+| WLWLSF1 | NSW1 | w1455396577_330kV | 0.8908 | 0.9315 | 0.0407 |
+| WLWLSF2 | NSW1 | w1455396577_330kV | 0.8894 | 0.9299 | 0.0405 |
+| METZSF1 | NSW1 | w160201298_132kV | 0.8657 | 0.9062 | 0.0405 |
+| BRDDSF01 | QLD1 | w121646942_275kV | 0.9247 | 0.8844 | -0.0403 |

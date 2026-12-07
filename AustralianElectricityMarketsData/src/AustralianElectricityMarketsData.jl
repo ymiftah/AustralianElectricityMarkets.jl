@@ -26,7 +26,7 @@ export read_iasr_transfer_capability, read_iasr_loss_equations, read_iasr_flow_p
 export grid_cache_path, grid_snapshots, populate_grid, build_grid_cache, grid_cache
 public conflate_aemo_equipment!, read_aemo_network, download_aemo_network, aemo_network_path, match_aemo_substations,
     aemo_corridors, aemo_holdout, AEMO_NETWORK_MONTH, AEMO_LINE_OVERRIDES_CSV, AEMO_SUBSTATION_ALIASES_CSV
-public build_network!, build_load_participation!, MAJOR_INDUSTRIAL_LOADS, REGION_MEAN_DEMAND_MW, RIN_DNSPS
+public RESISTANCE_SCALE, RESISTANCE_SCALE_MLF_FIT, build_network!, build_load_participation!, MAJOR_INDUSTRIAL_LOADS, REGION_MEAN_DEMAND_MW, RIN_DNSPS
 
 const NEMWEB_URL = "http://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/{year}/MMSDM_{year}_{month:02d}/MMSDM_Historical_Data_SQLLoader/DATA/PUBLIC_DVD_{table}_{year}{month:02d}010000.zip"
 const NEMWEB_URL_ALT = "http://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/{year}/MMSDM_{year}_{month:02d}/MMSDM_Historical_Data_SQLLoader/DATA/PUBLIC_ARCHIVE%23{table}%23FILE{part:02d}%23{year}{month:02d}010000.zip"

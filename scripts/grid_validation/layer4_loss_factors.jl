@@ -82,6 +82,22 @@ function reference_buses(inputs)
     )
 end
 
+# Resistance classes of the grid build: overhead lines by the nominal voltage of their parameter-table row, cables, transformers.
+const LINE_CLASS_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
+const RESISTANCE_CLASSES = vcat(string.(Int.(LINE_CLASS_KV)), ["cable", "transformer"])
+
+"Resistance class of a line: its parameter-table voltage (the higher on a tie), or `cable`."
+resistance_class(kv, is_cable) = is_cable ? "cable" : string(Int(LINE_CLASS_KV[argmin(abs.(LINE_CLASS_KV .- kv))]))
+
+"Resistance class of every line and transformer label."
+function branch_classes(inputs)
+    c = Dict(String(l.line_id) => resistance_class(l.voltage_kv, l.is_cable) for l in eachrow(inputs.lines))
+    for t in eachrow(inputs.transformers)
+        c[String(t.transformer_id)] = "transformer"
+    end
+    return c
+end
+
 "Branch resistances (per unit) by label, scaled by `r_scale`; distribution branches are lossless when `transmission_only`."
 function resistances(inputs, r_scale; transmission_only = true)
     r = Dict(zip(inputs.lines.line_id, inputs.lines.r_pu .* r_scale))
@@ -111,20 +127,24 @@ function load_tni_units(path = AEM.DEFAULT_CONNECTION_POINTS)
     return Set{String}(rows.duid)
 end
 
-"Each unit's output-weighted marginal loss factor over the sampled intervals, relative to its region's reference node;
-units in `load_tni` are weighted equally over every interval, as their TNI's load factor is."
-function loss_factors(inputs, v::Variant; r_scale = 1.0, transmission_only = true, stamps = LOSS_FACTOR_SAMPLE, at_connection = true, load_tni = load_tni_units())
+"""Each unit's output-weighted marginal loss deficit relative to its region's reference node, by resistance class: column
+`d_<class>` is the loss sensitivity the class's branches contribute at unit resistance factors, so a model with class
+factors `k` has loss factor `1 - Σ k_c d_c`. Units in `load_tni` are weighted equally over every interval, as their TNI's load factor is."""
+function loss_deficits(inputs, v::Variant; r_scale = 1.0, transmission_only = true, stamps = LOSS_FACTOR_SAMPLE, at_connection = true, load_tni = load_tni_units())
     n = nrow(inputs.buses)
     br = branches(inputs, v)
     solvers, _ = factorise(n, br)
     r = resistances(inputs, r_scale; transmission_only)
+    class_of = branch_classes(inputs)
+    column = Dict(c => k for (k, c) in enumerate(RESISTANCE_CLASSES))
+    nc = length(RESISTANCE_CLASSES)
     reference = reference_buses(inputs)
     idx = Dict(b => i for (i, b) in enumerate(inputs.buses.bus_id))
     sink = zeros(n)
     for row in eachrow(inputs.participation)
         sink[idx[row.bus_id]] += row.weight
     end
-    weighted = Dict{String, Float64}()
+    weighted = Dict{String, Vector{Float64}}()
     weight = Dict{String, Float64}()
     output = Dict{String, Float64}()
     by_stamp = groupby(inputs.dispatch, :SETTLEMENTDATE)
@@ -133,18 +153,20 @@ function loss_factors(inputs, v::Variant; r_scale = 1.0, transmission_only = tru
         p, metered, _ = injections(inputs, stamp)
         isempty(metered) && continue
         θ = angles(n, solvers, p, sink)
-        # dL/dθ: each branch adds 2 r f / x to its ends, with f the per-unit flow.
-        g = zeros(n)
+        # dL/dθ by class: each branch adds 2 r f / x to its ends, with f the per-unit flow.
+        g = zeros(n, nc)
         for b in br
             f = (θ[b.f] - θ[b.t]) / b.x / BASE_MVA
             c = 2 * get(r, b.label, 0.0) * f / b.x
-            g[b.f] += c
-            g[b.t] -= c
+            k = column[class_of[b.label]]
+            g[b.f, k] += c
+            g[b.t, k] -= c
         end
-        s = zeros(n)
+        s = zeros(n, nc)
         for (members, F) in solvers
-            s[members[2:end]] = F \ g[members[2:end]]
+            s[members[2:end], :] = F \ g[members[2:end], :]
         end
+        deficit(i, region) = s[i, :] .- s[reference[region], :]
         for row in eachrow(by_stamp[(stamp,)])
             (haskey(inputs.bus_of, row.DUID) && row.mw > 1.0) || continue
             get(inputs.kind_of, row.DUID, "GENERATOR") == "GENERATOR" || continue
@@ -152,20 +174,36 @@ function loss_factors(inputs, v::Variant; r_scale = 1.0, transmission_only = tru
             region = get(inputs.region_of_unit, row.DUID, inputs.buses.region[i])
             output[row.DUID] = get(output, row.DUID, 0.0) + row.mw
             row.DUID in load_tni && continue
-            mlf = 1 - (s[i] - s[reference[region]])
-            weighted[row.DUID] = get(weighted, row.DUID, 0.0) + row.mw * mlf
+            w = get!(weighted, row.DUID, zeros(nc))
+            w .+= row.mw .* deficit(i, region)
             weight[row.DUID] = get(weight, row.DUID, 0.0) + row.mw
         end
         for duid in load_tni
             haskey(inputs.bus_of, duid) || continue
             i = idx[(at_connection ? inputs.connection_of : inputs.bus_of)[duid]]
             region = get(inputs.region_of_unit, duid, inputs.buses.region[i])
-            weighted[duid] = get(weighted, duid, 0.0) + 1 - (s[i] - s[reference[region]])
+            w = get!(weighted, duid, zeros(nc))
+            w .+= deficit(i, region)
             weight[duid] = get(weight, duid, 0.0) + 1.0
         end
     end
-    keep = [d for d in keys(weighted) if get(output, d, 0.0) > 0]
-    return DataFrame(DUID = keep, model_mlf = [weighted[d] / weight[d] for d in keep], mwh = [output[d] for d in keep])
+    keep = sort!([d for d in keys(weighted) if get(output, d, 0.0) > 0])
+    df = DataFrame(DUID = keep, mwh = [output[d] for d in keep])
+    for (k, c) in enumerate(RESISTANCE_CLASSES)
+        df[!, "d_" * c] = [weighted[d][k] / weight[d] for d in keep]
+    end
+    return df
+end
+
+"Model loss factor `1 - Σ k_c d_c` of a `loss_deficits` frame under class factors `scale` (default 1)."
+function model_loss_factor(df, scale = Dict{String, Float64}())
+    return 1 .- sum(get(scale, c, 1.0) .* df[!, "d_" * c] for c in RESISTANCE_CLASSES)
+end
+
+"Each unit's output-weighted marginal loss factor over the sampled intervals, relative to its region's reference node (see `loss_deficits`)."
+function loss_factors(inputs, v::Variant; kwargs...)
+    df = loss_deficits(inputs, v; kwargs...)
+    return DataFrame(DUID = df.DUID, model_mlf = model_loss_factor(df), mwh = df.mwh)
 end
 
 "AEMO's transmission loss factor and region of each unit in the sampled month."
@@ -197,6 +235,140 @@ function fit(df)
     return DataFrame(rows)
 end
 
+# ── Calibration of the resistance scale ──────────────────────────────────────────────────────
+# The grid build multiplies each class's textbook resistance by a factor (`RESISTANCE_SCALE`). The fit below
+# recovers the factors from the model's loss deficits at unit factors and AEMO's loss sensitivities.
+const SCALE_BOUNDS = (0.5, 1.2)
+# Classes fitted; the others carry too little of the marginal losses to identify and stay at 1.
+const CALIBRATED_CLASSES = ["330", "275", "220", "132", "110", "transformer"]
+# Months whose intervals train the fit (odd calendar months); the rest are the holdout.
+TRAIN_MONTH(m) = isodd(m)
+
+"Resistance scale the cache was built with (`GRID_METADATA.resistance_scale`); empty (all 1) when absent."
+function cache_resistance_scale()
+    meta = grid_query("SELECT key, value FROM GRID_METADATA WHERE key = 'resistance_scale'")
+    scale = Dict{String, Float64}()
+    isempty(meta) && return scale
+    for kv in split(only(meta.value), ",")
+        k, v = split(kv, "=")
+        scale[String(k)] = parse(Float64, v)
+    end
+    return scale
+end
+
+"The `loss_deficits` frame `df` at unit factors: each class's column divided by the factor the cache was built with."
+function unscaled_deficits(df, built)
+    out = copy(df)
+    for c in RESISTANCE_CLASSES
+        out[!, "d_" * c] = df[!, "d_" * c] ./ get(built, c, 1.0)
+    end
+    return out
+end
+
+"""
+    fit_resistance_scale(df; classes = CALIBRATED_CLASSES, bounds = SCALE_BOUNDS) -> Dict{String, Float64}
+
+Factors of `classes` minimising the squared difference between AEMO's loss sensitivity `1 - aemo_mlf` and the model's
+`Σ k_c d_c` over the units of `df` (a joined, unscaled `loss_deficits` frame), within `bounds`; the other classes are 1.
+Cyclic coordinate descent on the box-constrained least squares.
+"""
+function fit_resistance_scale(df; classes = CALIBRATED_CLASSES, bounds = SCALE_BOUNDS)
+    scale = Dict(c => 1.0 for c in RESISTANCE_CLASSES)
+    y = 1 .- df.aemo_mlf
+    for c in RESISTANCE_CLASSES
+        c in classes || (y = y .- df[!, "d_" * c])
+    end
+    X = Matrix(df[:, "d_" .* classes])
+    H = X' * X
+    b = X' * y
+    k = ones(length(classes))
+    for _ in 1:100_000
+        previous = copy(k)
+        for j in eachindex(k)
+            k[j] = clamp((b[j] - H[j, :]' * k + H[j, j] * k[j]) / H[j, j], bounds...)
+        end
+        maximum(abs.(k .- previous)) < 1.0e-12 && break
+    end
+    for (c, v) in zip(classes, k)
+        scale[c] = v
+    end
+    return scale
+end
+
+"Per-region fit of AEMO's loss factors against the model's with class factors `scale` applied to the unscaled frame `df`."
+function scored(df, scale)
+    out = copy(df)
+    out.model_mlf = model_loss_factor(df, scale)
+    return fit(out)
+end
+
+"Calibration on the training months, scored on the holdout months: factors table, and fit per region before and after."
+function calibrate(inputs, v::Variant, published, built)
+    train = filter(t -> TRAIN_MONTH(month(t)), LOSS_FACTOR_SAMPLE)
+    test = filter(t -> !TRAIN_MONTH(month(t)), LOSS_FACTOR_SAMPLE)
+    frame(stamps) = innerjoin(unscaled_deficits(loss_deficits(inputs, v; stamps), built), published; on = :DUID)
+    d_train, d_test = frame(train), frame(test)
+    fitted = fit_resistance_scale(d_train)
+    rows = DataFrame()
+    for (set, df, stamps) in (("train", d_train, train), ("test", d_test, test))
+        for (name, scale) in (("textbook (all 1)", Dict{String, Float64}()), ("fitted", fitted))
+            s = scored(df, scale)
+            s.set .= set
+            s.resistances .= name
+            s.intervals .= length(stamps)
+            append!(rows, s)
+        end
+    end
+    select!(rows, :set, :resistances, :intervals, Not([:set, :resistances, :intervals]))
+    total = sum(sum(abs, d_train[!, "d_" * c]) for c in RESISTANCE_CLASSES)
+    factors = DataFrame(
+        class = RESISTANCE_CLASSES,
+        loss_share = [round(sum(abs, d_train[!, "d_" * c]) / total; digits = 3) for c in RESISTANCE_CLASSES],
+        fitted = [round(fitted[c]; digits = 3) for c in RESISTANCE_CLASSES],
+        build = [get(built, c, 1.0) for c in RESISTANCE_CLASSES],
+        status = [
+            !(c in CALIBRATED_CLASSES) ? "not identifiable, fixed at 1" :
+                fitted[c] <= SCALE_BOUNDS[1] + 1.0e-6 ? "at lower bound" : fitted[c] >= SCALE_BOUNDS[2] - 1.0e-6 ? "at upper bound" : "interior"
+                for c in RESISTANCE_CLASSES
+        ],
+    )
+    return factors, rows, (; train = length(train), test = length(test), units_train = nrow(d_train), units_test = nrow(d_test))
+end
+
+"Share of each region's marginal loss deficit carried by each resistance class, from the units' mean deficits."
+function class_shares(df)
+    rows = NamedTuple[]
+    for g in groupby(df, :region; sort = true)
+        total = sum(sum(g[!, "d_" * c]) for c in RESISTANCE_CLASSES)
+        push!(rows, (; region = g.region[1], (Symbol(c) => round(sum(g[!, "d_" * c]) / total; digits = 3) for c in RESISTANCE_CLASSES)...))
+    end
+    return DataFrame(rows)
+end
+
+"Physical alternative: 45 C conductor temperature, 0.90 of the 75 C resistance, on every overhead and cable class; transformers 1."
+const TEMPERATURE_SCALE = Dict(c => (c == "transformer" ? 1.0 : 0.9) for c in RESISTANCE_CLASSES)
+
+"""Leave-one-region-out check of the pooled fit on the unscaled frame `df` of all intervals: per region, its fit with
+textbook resistances, with the factors fitted on every unit, with factors fitted on the other regions' units only,
+and with `TEMPERATURE_SCALE`; and the factors of each leave-one-out fit."""
+function leave_one_region_out(df)
+    pooled = fit_resistance_scale(df)
+    rows = DataFrame()
+    factors = DataFrame(:left_out => String[], (Symbol(c) => Float64[] for c in CALIBRATED_CLASSES)...)
+    for region in sort(unique(df.region))
+        held = df[df.region .== region, :]
+        f = fit_resistance_scale(df[df.region .!= region, :])
+        push!(factors, (region, (round(f[c]; digits = 2) for c in CALIBRATED_CLASSES)...))
+        for (name, scale) in (("textbook", Dict{String, Float64}()), ("pooled fit", pooled), ("fit without region", f), ("45 C", TEMPERATURE_SCALE))
+            s = scored(held, scale)
+            s.resistances .= name
+            append!(rows, s)
+        end
+    end
+    select!(rows, :region, :resistances, :units, :slope, :correlation, :rmse)
+    return rows, factors, pooled
+end
+
 function main_loss_factors()
     inputs = load_inputs()
     dispatch, flows = year_dispatch()
@@ -220,6 +392,19 @@ function main_loss_factors()
     select!(scores, :variant, Not(:variant))
     show(stdout, scores; allrows = true)
     println()
+    built = cache_resistance_scale()
+    shares = class_shares(innerjoin(loss_deficits(inputs, as_built), published; on = :DUID))
+    factors, calibration, split = calibrate(inputs, as_built, published, built)
+    show(stdout, factors; allrows = true)
+    println()
+    show(stdout, calibration; allrows = true)
+    println()
+    d_all = innerjoin(unscaled_deficits(loss_deficits(inputs, as_built), built), published; on = :DUID)
+    loro, loro_factors, pooled_all = leave_one_region_out(d_all)
+    show(stdout, loro; allrows = true)
+    println()
+    show(stdout, loro_factors; allrows = true)
+    println()
     base = filter(:variant => ==("as built"), results)
     base.error = base.model_mlf .- base.aemo_mlf
     worst = first(sort(base, :error; by = abs, rev = true), 25)
@@ -239,14 +424,53 @@ function main_loss_factors()
         "",
         md_table(scores)...,
         "",
+        "## Marginal losses by resistance class",
+        "",
+        "Share of each region's summed loss sensitivity (over its units) carried by the branches of each class, on the cache as built.",
+        "",
+        md_table(shares; digits = 3)...,
+        "",
+        "## Resistance scale: calibration and holdout",
+        "",
+        "The grid build multiplies the textbook resistance of each class by a factor (`RESISTANCE_SCALE` of `AustralianElectricityMarketsData`, " *
+            "stored in `GRID_METADATA`; this cache: " * join(["$c=$(get(built, c, 1.0))" for c in RESISTANCE_CLASSES], ", ") * "). " *
+            "The model's loss sensitivity is linear in the resistances, so the deficits of each class are computed once at unit factors " *
+            "(this cache's divided by its build factors) and one factor per class is fitted by least squares to AEMO's loss sensitivities " *
+            "`1 - MLF` of all units pooled over the regions (no per-region factor), within [$(SCALE_BOUNDS[1]), $(SCALE_BOUNDS[2])]. " *
+            "Training uses the $(split.train) intervals of the odd calendar months ($(split.units_train) units) and the holdout the $(split.test) intervals " *
+            "of the even months ($(split.units_test) units); AEMO's factors are a forecast for the whole year, so the units are the same in both sets " *
+            "and the split is over dispatch, not over units. Classes under 2 percent of the loss sensitivity cannot be identified and stay at 1.",
+        "",
+        md_table(factors; digits = 3)...,
+        "",
+        "Fit by region on the training and holdout months, with the textbook resistances and with the fitted factors:",
+        "",
+        md_table(calibration; digits = 3)...,
+        "",
+        "## Leave-one-region-out",
+        "",
+        "The month split shares its units and AEMO targets between training and holdout, so the fit is also checked across regions: " *
+            "each region is scored with factors fitted on the other four regions' units (all intervals, same bounds and classes), " *
+            "beside the textbook resistances, the factors fitted on every unit (" * join(["$c=$(round(pooled_all[c]; digits = 2))" for c in CALIBRATED_CLASSES], ", ") *
+            "), and a uniform 0.90 (45 C conductor) on every overhead and cable class with transformers at 1.",
+        "",
+        md_table(loro; digits = 3)...,
+        "",
+        "Factors fitted without each region:",
+        "",
+        md_table(loro_factors; digits = 2)...,
+        "",
         "## Largest differences (as built)",
         "",
         md_table(select(worst, :DUID, :region, :bus_name, :aemo_mlf, :model_mlf, :error); digits = 4)...,
     ]
     save_analysis("layer4_units", results)
     save_analysis("layer4_scores", scores)
+    save_analysis("layer4_calibration", calibration)
+    save_analysis("layer4_scale", factors)
+    save_analysis("layer4_loro", loro)
     write_report("layer4-loss-factors.md", lines)
     return
 end
 
-main_loss_factors()
+(abspath(PROGRAM_FILE) == @__FILE__) && main_loss_factors()

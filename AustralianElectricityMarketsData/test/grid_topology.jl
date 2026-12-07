@@ -162,7 +162,8 @@ _gt_metric(report, name) = only(report[report.metric .== name, :value])
 end
 
 @testset "grid parameters" begin
-    p = _G._line_parameters(330.0, 10.0, 2, false)
+    unscaled = Dict{String, Float64}()
+    p = _G._line_parameters(330.0, 10.0, 2, false; resistance_scale = unscaled)
     zbase = 330.0^2 / 100
     @test p.x_pu ≈ 0.32 * 10 / 2 / zbase
     @test p.r_pu ≈ 0.03 * 10 / 2 / zbase
@@ -174,9 +175,21 @@ end
     c = _G._line_parameters(132.0, 5.0, 1, true)
     @test c.x_pu ≈ 0.12 * 5 / (132.0^2 / 100)
     @test c.rating_mva ≈ sqrt(3) * 132 * 0.8
-    t = _G._transformer_parameters(50.0)
+    t = _G._transformer_parameters(50.0; resistance_scale = unscaled)
     @test t.rating_mva == 100.0 && t.x_pu ≈ 0.12 && t.r_pu ≈ 0.12 / 40
     @test _G._transformer_parameters(200.0).x_pu ≈ 0.06
+    # resistance scale: one factor per class multiplies r only; an absent class keeps the table value
+    scale = Dict("330" => 0.5, "cable" => 2.0, "transformer" => 0.25)
+    ps = _G._line_parameters(330.0, 10.0, 2, false; resistance_scale = scale)
+    @test ps.r_pu ≈ 0.5 * p.r_pu && ps.x_pu == p.x_pu && ps.rating_mva == p.rating_mva
+    @test _G._line_parameters(345.0, 10.0, 2, false; resistance_scale = scale).r_pu ≈ 0.5 * 0.03 * 10 / 2 / (345.0^2 / 100)
+    @test _G._line_parameters(132.0, 5.0, 1, true; resistance_scale = scale).r_pu ≈ 2 * 0.03 * 5 / (132.0^2 / 100)
+    @test _G._line_parameters(132.0, 5.0, 1, false; resistance_scale = scale).r_pu ≈ 0.1 * 5 / (132.0^2 / 100)
+    @test _G._transformer_parameters(50.0; resistance_scale = scale).r_pu ≈ 0.25 * t.r_pu
+    # the default scale is the documented RESISTANCE_SCALE
+    @test _G._line_parameters(275.0, 10.0, 1, false).r_pu ≈ _G.RESISTANCE_SCALE["275"] * 0.04 * 10 / (275.0^2 / 100)
+    @test all(0.5 <= f <= 1.2 for f in values(_G.RESISTANCE_SCALE_MLF_FIT))
+    @test _G.RESISTANCE_SCALE == _G.RESISTANCE_SCALE_MLF_FIT
 end
 
 @testset "grid attribute parsing" begin
@@ -273,7 +286,7 @@ end
         @test ab.length_km ≈ len
         @test ab.circuits == 2
         @test ab.x_pu ≈ 0.32 * len / 2 / zbase
-        @test ab.r_pu ≈ 0.03 * len / 2 / zbase
+        @test ab.r_pu ≈ _G.RESISTANCE_SCALE["330"] * 0.03 * len / 2 / zbase
         @test ab.rating_mva ≈ 2 * sqrt(3) * 330 * 2.3
         @test Set([busname[ab.from_bus], busname[ab.to_bus]]) == Set(["w1_330kV", "w2_330kV"])
         @test ab.source == "OSM" && ab.voltage_source == "OSM"
@@ -323,7 +336,7 @@ end
         @test all(==("INFERRED"), transformer.source)
         @test all(transformer.primary_kv .== 330.0) && all(transformer.secondary_kv .== 132.0)
         @test all(≈(0.12 * 100 / rating), transformer.x_pu)
-        @test all(transformer.r_pu .≈ transformer.x_pu ./ 40)
+        @test all(transformer.r_pu .≈ _G.RESISTANCE_SCALE["transformer"] .* transformer.x_pu ./ 40)
     end
 
     @testset "DC link" begin
