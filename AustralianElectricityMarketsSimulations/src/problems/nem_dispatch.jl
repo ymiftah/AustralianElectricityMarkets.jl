@@ -60,7 +60,7 @@ function PSI.DecisionModel{M}(
         area_balance_slacks::Bool = true, kwargs...,
     ) where {M <: AbstractNEMDispatchProblem}
     haskey(kwargs, :ext) &&
-        throw(ArgumentError("DecisionModel{$M}: pass the Market Price Cap with `market_price_cap`, not `ext`"))
+        throw(ArgumentError("DecisionModel{$M}: `ext` is reserved for NEM dispatch settings; pass the Market Price Cap with `market_price_cap`"))
     for kw in _FIXED_TIME_SETTINGS
         haskey(kwargs, kw) && throw(
             ArgumentError("DecisionModel{$M}: `$kw` is fixed at one dispatch interval and cannot be given"),
@@ -116,9 +116,10 @@ function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchPro
     cap = _resolved_market_price_cap(t, get(ext, "market_price_cap_override", nothing))
     ext["market_price_cap"] = cap
     lookup = _ConstraintComponentLookup(sys)
+    _build_scratch(PSI.get_optimization_container(model)).component_lookup = lookup
     _check_excluded_constraints(sys, template)
     check_template_against_sys(template, sys)
-    check_fcas_services(template, sys)
+    check_fcas_services(template, sys; lookup)
     facts = _template_fact_rows(sys, template; lookup)
     _check_blocked_constraints(_blocked_constraints(sys, template; facts))
     _prune_generic_constraint_models!(template, Set(r.constraint for r in facts))

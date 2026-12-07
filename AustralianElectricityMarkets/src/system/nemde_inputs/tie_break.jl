@@ -90,8 +90,28 @@ The `(decremental, unit name, segment)` of each segment of a unit's offer curves
 A `Set`.
 """
 function tie_break_active_bands(sys::PSY.System)
-    active = unique(_tie_break_band_table(sys, _nemde_grid(sys)), [:side, :name, :band])
-    return Set((row.side == OfferSide.LOAD, row.name, row.band) for row in eachrow(active))
+    active = Set{Tuple{Bool, String, Int}}()
+    for device in PSY.get_available_components(PSY.StaticInjection, sys), side in (OfferSide.GEN, OfferSide.LOAD)
+        cost = nem_offer_cost(device)
+        (isnothing(cost) || isnothing(energy_bid(cost, side))) && continue
+        series = energy_offer_series_name(side)
+        PSY.has_time_series(device, PSY.SingleTimeSeries, series) || continue
+        curves::Vector{IS.PiecewiseStepData} = PSY.get_time_series_values(PSY.SingleTimeSeries, device, series)
+        isempty(curves) && continue
+        n_segments = length(PSY.get_x_coords(first(curves))) - 1
+        decremental = side == OfferSide.LOAD
+        dname = PSY.get_name(device)
+        for k in 1:n_segments
+            for curve in curves
+                x = PSY.get_x_coords(curve)
+                if k + 1 <= length(x) && x[k + 1] > x[k]
+                    push!(active, (decremental, dname, k))
+                    break
+                end
+            end
+        end
+    end
+    return active
 end
 
 

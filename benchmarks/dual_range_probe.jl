@@ -105,7 +105,7 @@ function price_rows(container, sys, market, region)
     if market == "ENERGY"
         return [PSI.get_constraint(container, PSI.CopperPlateBalanceConstraint(), PSY.Area)[region, 1]]
     end
-    con = PSI.get_constraint(container, NEMConstraintLimit(), GenericConstraint)
+    con = PSI.get_constraint(container, AustralianElectricityMarketsSimulations.NEMConstraintLimit(), GenericConstraint)
     built = Set(axes(con)[1])
     rows = JuMP.ConstraintRef[]
     for gc in PSY.get_components(GenericConstraint, sys)

@@ -23,7 +23,6 @@ makedocs(;
         AustralianElectricityMarketsData,
         AustralianElectricityMarketsCache,
         AustralianElectricityMarketsSimulations,
-        AustralianElectricityMarkets.RegionModel,
         AustralianElectricityMarkets.BidTypeModule,
     ],
     authors = "Youssef Miftah <miftahyo@outlook.fr> and contributors",

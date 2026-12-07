@@ -98,16 +98,16 @@ The state-independent inputs of one device's state-dependent NEMDE inputs over t
 prepared per family on first use. Build with [`closed_loop_inputs`](@ref) and evaluate with
 [`closed_loop_input`](@ref).
 """
-mutable struct ClosedLoopInputs
-    device::PSY.Device
+mutable struct ClosedLoopInputs{D <: PSY.Device, P <: Dates.Period}
+    device::D
     base::Float64
     stamps::Vector{DateTime}
-    resolution::Dates.Period
+    resolution::P
     index::Dict{DateTime, Int}
     observed::Union{Nothing, Vector{NEMUnitState}}
     ramp::Union{Nothing, _ClosedLoopRamp}
     fixed_load::Union{Nothing, _ClosedLoopFixedLoad}
-    fcas_window::Union{Nothing, _FCASWindow}
+    fcas_window::Union{Nothing, _FCASWindow{P}}
     fcas::Dict{BidType, Union{Nothing, _FCASMarket}}
 end
 
@@ -124,16 +124,17 @@ The [`ClosedLoopInputs`](@ref) of `device` over the range of its observed starti
 # Returns
 A [`ClosedLoopInputs`](@ref), its families prepared on first use.
 """
-function closed_loop_inputs(device, base::Real)
+function closed_loop_inputs(device::D, base::Real) where {D <: PSY.Device}
     key = get_observed_state(device).initial_mw
     key isa IS.StaticTimeSeriesKey || throw(
         ArgumentError("\"$(PSY.get_name(device))\" has no observed starting output series; build the System with nem_system."),
     )
     ts = IS.get_time_series(device, key)
-    stamps = collect(PSY.TimeSeries.timestamp(PSY.get_time_series_array(device, ts)))
+    resolution = IS.get_resolution(ts)
+    stamps = PSY.get_time_series_timestamps(PSY.SingleTimeSeries, device, IS.get_name(key))
     index = Dict(t => i for (i, t) in enumerate(stamps))
-    return ClosedLoopInputs(
-        device, Float64(base), stamps, IS.get_resolution(ts), index, nothing, nothing, nothing, nothing,
+    return ClosedLoopInputs{D, typeof(resolution)}(
+        device, Float64(base), stamps, resolution, index, nothing, nothing, nothing, nothing,
         Dict{BidType, Union{Nothing, _FCASMarket}}(),
     )
 end

@@ -34,7 +34,7 @@ function _fcas_failures(
     name = fcas_service_name(device, bid_type)
     svc = bid_type == BidType.ENERGY ? nothing : _constraint_component(FCASService, sys, name)
     (isnothing(svc) || !PSY.get_available(svc) || name in fcas_modeled) && return _TermFailures()
-    devices = filter(PSY.get_available, PSY.get_contributing_devices(_constraint_system(sys), svc))
+    devices = filter(PSY.get_available, _fcas_contributing_devices(sys, svc))
     isempty(devices) && return _TermFailures()
     if !any(d -> _type_modeled(d, modeled_types), devices)
         return _TermFailures([(:unmodeled_device_type, typeof(d)) for d in devices])

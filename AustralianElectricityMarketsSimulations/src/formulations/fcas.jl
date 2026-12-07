@@ -117,7 +117,6 @@ end
 const _FCAS_LIMIT_FIELDS = ["max_avail", "enablement_min", "enablement_max"]
 const _FCAS_RAMPING_FIELDS = ["joint_ramping", "bdu_ramping"]
 const _FCAS_BAND_LABELS = string.(1:FCAS_BAND_COUNT)
-const _FCAS_OFFER_PARAMETERS = (FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter, FCASLowerSlopeParameter)
 
 function _fcas_parameter_axes(::FCASOfferLimitParameter)
     return (_FCAS_LIMIT_FIELDS,)
@@ -127,9 +126,6 @@ function _fcas_parameter_axes(::FCASBandWidthParameter)
 end
 function _fcas_parameter_axes(::FCASRampingLimitParameter)
     return (_FCAS_RAMPING_FIELDS,)
-end
-function _fcas_parameter_axes(::Union{FCASUpperSlopeParameter, FCASLowerSlopeParameter})
-    return ()
 end
 
 "`devices_template`'s `PSI.DeviceModel` for component type `D`."
@@ -168,7 +164,7 @@ end
 # Every FCAS parameter is read at unit multiplier.
 function PSI.calc_additional_axes(
         ::PSI.OptimizationContainer,
-        param::Union{FCASOfferLimitParameter, FCASBandWidthParameter, FCASRampingLimitParameter, FCASUpperSlopeParameter, FCASLowerSlopeParameter},
+        param::Union{FCASOfferLimitParameter, FCASBandWidthParameter, FCASRampingLimitParameter},
         ::Union{Vector{D}, IS.FlattenIteratorWrapper{D}}, ::PSI.DeviceModel{D, W},
     ) where {D <: PSY.Device, W <: PSI.AbstractDeviceFormulation}
     return _fcas_parameter_axes(param)
@@ -229,17 +225,26 @@ function _add_fcas_offer_parameters!(
         container::PSI.OptimizationContainer, sys::PSY.System, devices_template, devices, bid_type::BidType, directions,
     )
     regulation = bid_type in FCAS_REGULATION_MARKETS
+    seen_sides = Set{Tuple{DataType, Bool}}()
+    seen_reg = Set{DataType}()
     for device in devices
-        model = _fcas_device_model(devices_template, typeof(device))
+        D = typeof(device)
+        model = _fcas_device_model(devices_template, D)
         for decremental in fcas_offer_sides(directions[PSY.get_name(device)])
+            (D, decremental) in seen_sides && continue
+            push!(seen_sides, (D, decremental))
             name, meta = fcas_effective_series_name(bid_type, decremental), _fcas_offer_meta(bid_type, decremental)
-            for P in _FCAS_OFFER_PARAMETERS
-                _add_fcas_parameter!(container, P(), model, sys, name, meta)
-            end
+            _add_fcas_parameter!(container, FCASOfferLimitParameter(), model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASBandWidthParameter(), model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASUpperSlopeParameter(), model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASLowerSlopeParameter(), model, sys, name, meta)
         end
-        regulation && _add_fcas_parameter!(
-            container, FCASRampingLimitParameter(), model, sys, fcas_ramping_series_name(bid_type), string(bid_type),
-        )
+        if regulation && !(D in seen_reg)
+            push!(seen_reg, D)
+            _add_fcas_parameter!(
+                container, FCASRampingLimitParameter(), model, sys, fcas_ramping_series_name(bid_type), string(bid_type),
+            )
+        end
     end
     return
 end
@@ -261,8 +266,11 @@ The largest effective `MaxAvail` of `device`'s `bid_type` offer on one side, per
 # Returns
 `Float64`.
 """
-function _fcas_capacity_bound(device::PSY.Device, bid_type::BidType, decremental::Bool)
+function _fcas_capacity_bound(device::PSY.Device, bid_type::BidType, decremental::Bool; use_slacks::Bool = false)
     series = PSY.get_time_series_values(PSY.SingleTimeSeries, device, fcas_effective_series_name(bid_type, decremental))
+    if use_slacks
+        return any(x -> !iszero(first(x)), series) ? 1.0 : 0.0
+    end
     return maximum(first, series)
 end
 
@@ -527,7 +535,7 @@ function _device_regulation_target(container::PSI.OptimizationContainer, device:
         name = PSY.get_name(svc)
         PSI.has_container_key(container, FCASUnitRegulationTarget, FCASService, name) || continue
         expr = PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, name)
-        dname in axes(expr, 1) || continue
+        haskey(expr.lookup[1].data, dname) || continue
         found = expr
         count += 1
     end
@@ -588,7 +596,7 @@ function PSI.construct_service!(
         label = "$(nameof(typeof(group.variable)))_FCASService_$(group.meta)"
         for (device, decremental) in group.offers
             dname = PSY.get_name(device)
-            bound = _fcas_capacity_bound(device, bid_type, decremental)
+            bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
             for t in time_steps
                 var[dname, t] = JuMP.@variable(jm, base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
                 _set_fcas_capacity_bound!(model, var[dname, t], bound)
@@ -704,10 +712,10 @@ end
 """
     _add_fcas_band_constraints!(container, group, bid_type)
 
-For an [`_fcas_offer_groups`](@ref) `group`, bounds each [`FCASOfferBandVariable`](@ref) by its
-[`FCASBandWidthParameter`](@ref) width and ties the bands' sum to the group's capacity variable
-([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`); the width bounds are
-[`OfferBandWidthConstraint`](@ref) rows with meta `group.meta`. Widths are per-unit of the system base.
+For an [`_fcas_offer_groups`](@ref) `group`, sets each [`FCASOfferBandVariable`](@ref)'s upper bound
+from [`FCASBandWidthParameter`](@ref) and ties the bands' sum to the group's capacity variable
+([`FCASUnitConstraint`](@ref) offer band rows, meta `"offer_band|<group.meta>"`). Widths are
+per-unit of the system base.
 
 # Returns
 `nothing`.
@@ -722,15 +730,12 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
     con = PSI.add_constraints_container!(
         container, FCASUnitConstraint(), FCASService, names, time_steps; meta = _fcas_unit_meta("offer_band", group.meta),
     )
-    width_con = PSI.add_constraints_container!(
-        container, OfferBandWidthConstraint(), FCASService, names, labels, time_steps; meta = group.meta,
-    )
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
-        widths, multiplier = _fcas_parameter_refs(container, FCASBandWidthParameter, device, _fcas_offer_meta(bid_type, decremental))
+        widths_key = PSI.ParameterKey(FCASBandWidthParameter, typeof(device), _fcas_offer_meta(bid_type, decremental))
         for t in time_steps
             for label in labels
-                width_con[dname, label, t] = JuMP.@constraint(jm, bands[dname, label, t] <= multiplier[dname, label, t] * widths[label, t])
+                _add_upper_bound_target!(container, widths_key, dname, label, t, bands[dname, label, t], 1.0)
             end
             con[dname, t] = JuMP.@constraint(jm, sum(bands[dname, label, t] for label in labels) == capacity[dname, t])
         end

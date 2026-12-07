@@ -3,9 +3,7 @@
 # Every rule is AEM's kernel (`fast_start_end_state`, `fast_start_envelope`); this file only sets the rows.
 
 #! format: off
-PSI.get_multiplier_value(::FastStartModeTimeSeriesParameter, ::PSY.StaticInjection, ::AbstractNEMDispatch) = 1.0
-
-PSI.get_parameter_multiplier(::PSI.FixValueParameter, ::PSY.StaticInjection, ::AbstractNEMDispatch) = 1.0
+PSI.get_parameter_multiplier(::FastStartCommitmentTargetParameter, ::PSY.StaticInjection, ::AbstractNEMDispatch) = 1.0
 #! format: on
 
 
@@ -44,17 +42,13 @@ function _fast_start_rows(container::PSI.OptimizationContainer, ::Type{T}) where
     return get(_build_scratch(container).fast_start_rows, T, nothing)
 end
 
-# The meta PowerSimulations gives the `FixValueParameter` carrying a variable, computed as PowerSimulations does.
-_fix_value_meta(::Type{V}) where {V <: PSI.VariableType} = "$V"
-
 
 """
     _add_fast_start_rows!(container, devices, model::PSI.DeviceModel{T})
 
-Adds [`FastStartModeTimeSeriesParameter`](@ref), dispatch-run fast-start [`NEMUnitConstraint`](@ref)
-rows and [`NEMUnitSlack`](@ref) variables, and initializes row bounds for the initial interval for
-non-storage devices in `devices` with a fast-start profile. A no-op outside fast-start runs or for
-`PSY.Storage`.
+Adds dispatch-run fast-start [`NEMUnitConstraint`](@ref) rows and [`NEMUnitSlack`](@ref) variables,
+and initializes row bounds for the initial interval for non-storage devices in `devices` with a
+fast-start profile. A no-op outside fast-start runs or for `PSY.Storage`.
 
 # Returns
 `nothing`.
@@ -64,9 +58,6 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
     (isnothing(run) || T <: PSY.Storage) && return
     fast = T[d for d in devices if has_fast_start_profile(d)]
     isempty(fast) && return
-    _add_time_series_parameters!(
-        container, FastStartModeTimeSeriesParameter, fast, model; time_series_name = NEM_FAST_START_SERIES.start_mode,
-    )
     names = PSY.get_name.(fast)
     time_steps = PSI.get_time_steps(container)
     standard(meta) = begin
@@ -101,21 +92,20 @@ function _add_fast_start_profile_rows!(container::PSI.OptimizationContainer, ::T
     return
 end
 
-# The commitment run's energy target of each unit, per-unit, from the dispatch run's `FixValueParameter`. A standalone
+# The commitment run's energy target of each unit, per-unit, from `FastStartCommitmentTargetParameter`. A standalone
 # dispatch run has none and reads 0; a sequence's dispatch run must have the feedforward that adds it.
 function _commitment_targets(container::PSI.OptimizationContainer, ::Type{T}) where {T}
-    meta = _fix_value_meta(PSI.ActivePowerVariable)
-    if !PSI.has_container_key(container, PSI.FixValueParameter, T, meta)
+    if !PSI.has_container_key(container, FastStartCommitmentTargetParameter, T)
         sequenced = get(PSI.get_ext(PSI.get_settings(container)), "fast_start_feedforward", false)::Bool
         sequenced && throw(
             ArgumentError(
                 "fast-start dispatch run of nem_dispatch_sequence: no commitment target for $T " *
-                    "(FixValueParameter with meta \"$meta\"); the feedforward is missing",
+                    "(FastStartCommitmentTargetParameter); the feedforward is missing",
             ),
         )
         return (name, t) -> 0.0
     end
-    values = PSI.get_parameter_array(container, PSI.FixValueParameter(), T, meta)
+    values = PSI.get_parameter_array(container, FastStartCommitmentTargetParameter(), T)
     return (name, t) -> Float64(values[name, t])
 end
 
@@ -197,109 +187,39 @@ end
 
 
 """
-    PSI.add_feedforward_constraints!(container, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, devices, ff::PSI.FixValueFeedforward)
+    PSI.add_feedforward_constraints!(container, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, devices, ff::FastStartCommitmentFeedforward)
 
-Adds nothing for the feedforward of [`nem_dispatch_sequence`](@ref), whose affected value is
-[`FastStartCommitmentTargetParameter`](@ref), and PowerSimulations' fixing rows for any other `FixValueFeedforward`.
+No-op: [`FastStartCommitmentFeedforward`](@ref) only feeds the commitment run's energy targets into
+[`FastStartCommitmentTargetParameter`](@ref), which [`_set_fast_start_rows!`](@ref) reads.
 
 # Returns
 `nothing`.
 """
 function PSI.add_feedforward_constraints!(
-        container::PSI.OptimizationContainer, model::PSI.DeviceModel{T, <:AbstractNEMDispatch},
-        devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}}, ff::PSI.FixValueFeedforward,
+        ::PSI.OptimizationContainer, ::PSI.DeviceModel{T, <:AbstractNEMDispatch},
+        ::Union{Vector{T}, IS.FlattenIteratorWrapper{T}}, ::FastStartCommitmentFeedforward,
     ) where {T <: PSY.StaticInjection}
-    _is_commitment_target(ff) && return
-    @invoke PSI.add_feedforward_constraints!(
-        container::PSI.OptimizationContainer, model::PSI.DeviceModel, devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
-        ff::PSI.FixValueFeedforward,
-    )
     return
 end
 
-_is_commitment_target(ff::PSI.FixValueFeedforward) =
-    all(k -> IS.Optimization.get_entry_type(k) === FastStartCommitmentTargetParameter, PSI.get_affected_values(ff))
-
-# Whether `key` is the commitment-target parameter `nem_dispatch_sequence` adds to its dispatch run.
-function _is_commitment_target(model::PSI.DecisionModel, key::PSI.ParameterKey{PSI.FixValueParameter})
-    sequenced = get(PSI.get_ext(PSI.get_settings(model)), "fast_start_feedforward", false)::Bool
-    return sequenced && key.meta == _fix_value_meta(PSI.ActivePowerVariable)
-end
-
-
-# --- Per-step updates -------------------------------------------------------------------------------
-
-# Reads the commitment run's targets of the simulation state into the dispatch run's `FixValueParameter`.
-function _read_commitment_targets!(model::PSI.DecisionModel, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state::PSI.SimulationState) where {T}
-    param_container = PSI.get_parameter(PSI.get_optimization_container(model), key)
-    PSI._update_parameter_values!(
-        PSI.get_parameter_array(param_container), PSI.FixValueParameter(), PSI.get_attributes(param_container), T, model,
-        PSI.get_decision_states(state),
-    )
-    return param_container
-end
 
 """
-    PSI.update_parameter_values!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state)
+    PSI.update_parameters!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, state::PSI.SimulationState)
 
-Updates the `PowerSimulations.FixValueParameter` for component type `T` from the commitment run's
-energy targets in `state` without fixing decision variables. Any other `FixValueParameter` gets PowerSimulations'
-own update.
+Updates all parameters of `model` via stock `PowerSimulations.update_parameters!` and, for fast-start
+commitment or dispatch runs, refreshes the fast-start constraint bounds once all parameters (including
+[`FastStartCommitmentTargetParameter`](@ref)) are updated.
 
 # Returns
 `nothing`.
 """
-function PSI.update_parameter_values!(
-        model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{PSI.FixValueParameter, T},
-        state::PSI.SimulationState,
-    ) where {T <: PSY.StaticInjection}
-    if !_is_commitment_target(model, key)
-        @invoke PSI.update_parameter_values!(
-            model::PSI.OperationModel, key::PSI.ParameterKey{PSI.FixValueParameter, T}, state::PSI.SimulationState,
-        )
-        return
-    end
-    param_container = _read_commitment_targets!(model, key, state)
-    PSI.IS.@record :execution PSI.ParameterUpdateEvent(
-        PSI.FixValueParameter, T, PSI.get_attributes(param_container), PSI.get_current_timestamp(model), PSI.get_name(model),
-    )
-    return
-end
-
-"""
-    PSI.update_parameter_values!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{FastStartModeTimeSeriesParameter, T}, state)
-
-Updates [`FastStartModeTimeSeriesParameter`](@ref) for component type `T` from `state` and refreshes
-the fast-start constraint bounds for the current interval, reading commitment targets first when
-present.
-
-# Returns
-`nothing`.
-"""
-function PSI.update_parameter_values!(
-        model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, key::PSI.ParameterKey{FastStartModeTimeSeriesParameter, T},
-        state::PSI.SimulationState,
-    ) where {T <: PSY.StaticInjection}
-    _update_fast_start_rows!(model, key, state)
-    return
-end
-
-# The closed-loop method, which the closed-loop time-series update would otherwise make ambiguous.
-function PSI.update_parameter_values!(
-        model::PSI.DecisionModel{NEMClosedLoopDispatchProblem}, key::PSI.ParameterKey{FastStartModeTimeSeriesParameter, T},
-        state::PSI.SimulationState,
-    ) where {T <: PSY.StaticInjection}
-    _update_fast_start_rows!(model, key, state)
-    return
-end
-
-function _update_fast_start_rows!(model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState) where {P, T}
-    @invoke PSI.update_parameter_values!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState)
+function PSI.update_parameters!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, state::PSI.SimulationState)
+    @invoke PSI.update_parameters!(model::PSI.DecisionModel, state::PSI.SimulationState)
     container = PSI.get_optimization_container(model)
-    meta = _fix_value_meta(PSI.ActivePowerVariable)
-    # The targets are read here too, so the rows never depend on the order PowerSimulations updates parameters in.
-    PSI.has_container_key(container, PSI.FixValueParameter, T, meta) &&
-        _read_commitment_targets!(model, PSI.ParameterKey(PSI.FixValueParameter, T, meta), state)
-    _set_fast_start_rows!(container, T, PSI.get_current_time(model))
+    isnothing(_fast_start_run(container)) && return
+    t = PSI.get_current_time(model)
+    for T in keys(_build_scratch(container).fast_start_rows)
+        _set_fast_start_rows!(container, T, t)
+    end
     return
 end

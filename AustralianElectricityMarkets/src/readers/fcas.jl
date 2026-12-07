@@ -19,6 +19,7 @@ Summing `MARGINALVALUE` per `(REGIONID, BIDTYPE)` gives the regional FCAS price
 ([`read_fcas_prices`](@ref)).
 """
 function read_fcas_requirements(db, date_range; intervention::Integer = 0)
+    run_filter = _intervention_filter(intervention)
     start_date, end_date = first(date_range), last(date_range)
     requirements = _fcas_requirement_rows(db, start_date, end_date, intervention)
     constraints = read_hive(db, :DISPATCHCONSTRAINT, (start_date, end_date))
@@ -35,10 +36,10 @@ function read_fcas_requirements(db, date_range; intervention::Integer = 0)
                 ) = 1
             ),
             run AS (
-                SELECT * FROM $constraints
+                SELECT SETTLEMENTDATE, CONSTRAINTID, RHS, LHS, archive_month
+                FROM $constraints
                 WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-                QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+                $run_filter
             ),
             constraint_rhs AS (
                 SELECT SETTLEMENTDATE, CONSTRAINTID, RHS, LHS
@@ -48,6 +49,8 @@ function read_fcas_requirements(db, date_range; intervention::Integer = 0)
             gencon AS (
                 SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, DESCRIPTION, CONSTRAINTTYPE
                 FROM $gencon
+                WHERE EFFECTIVEDATE <= ?
+                  AND GENCONID IN (SELECT DISTINCT GENCONID FROM req)
                 QUALIFY row_number() OVER (
                     PARTITION BY GENCONID, EFFECTIVEDATE, VERSIONNO ORDER BY archive_month DESC
                 ) = 1
@@ -75,7 +78,7 @@ function read_fcas_requirements(db, date_range; intervention::Integer = 0)
             ) = 1
             ORDER BY req.SETTLEMENTDATE, req.REGIONID, req.BIDTYPE, req.GENCONID
             """,
-            [start_date, end_date, intervention],
+            [start_date, end_date, end_date],
         )
     end
     return transform!(df, :BIDTYPE => ByRow(BidType) => :BIDTYPE)
@@ -85,19 +88,21 @@ end
 # The FCAS rows of `DISPATCH_FCAS_REQ` (to 2025-05) and `DISPATCH_FCAS_REQ_CONSTRAINT` (from 2025-06)
 # with `start_date <= SETTLEMENTDATE < end_date`, under the old table's column names.
 function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     window = (start_date, end_date)
     fcas_bid_types = _bid_type_list(FCAS_BID_TYPES)
     tables = DataFrame[]
-    if _cached_in_range(db, :DISPATCH_FCAS_REQ, window)
+    req_files, _, _ = _hive_range_files(db, :DISPATCH_FCAS_REQ, window)
+    if !isempty(req_files)
         rows = _query(
             db,
             """
             WITH run AS (
-                SELECT * FROM $(read_hive(db, :DISPATCH_FCAS_REQ, window))
+                SELECT SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE, MARGINALVALUE,
+                       GENCONEFFECTIVEDATE, GENCONVERSIONNO, archive_month
+                FROM $(_read_parquet_list(req_files))
                 WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ? AND BIDTYPE IN ($fcas_bid_types)
-                QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                    ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+                $run_filter
             )
             SELECT SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE,
                    TRY_CAST(MARGINALVALUE AS DOUBLE) AS MARGINALVALUE,
@@ -109,11 +114,12 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
             ) = 1
             ORDER BY SETTLEMENTDATE, GENCONID, REGIONID, BIDTYPE
             """,
-            [start_date, end_date, intervention],
+            [start_date, end_date],
         )
         push!(tables, rows)
     end
-    if _cached_in_range(db, :DISPATCH_FCAS_REQ_CONSTRAINT, window)
+    con_files, _, _ = _hive_range_files(db, :DISPATCH_FCAS_REQ_CONSTRAINT, window)
+    if !isempty(con_files)
         rows = _query(
             db,
             """
@@ -121,7 +127,7 @@ function _fcas_requirement_rows(db, start_date, end_date, intervention::Integer)
                    TRY_CAST(MARGINALVALUE AS DOUBLE) AS MARGINALVALUE,
                    CAST(NULL AS TIMESTAMP) AS GENCONEFFECTIVEDATE,
                    CAST(NULL AS INTEGER) AS GENCONVERSIONNO
-            FROM $(read_hive(db, :DISPATCH_FCAS_REQ_CONSTRAINT, window))
+            FROM $(_read_parquet_list(con_files))
             WHERE INTERVAL_DATETIME >= ? AND INTERVAL_DATETIME < ? AND BIDTYPE IN ($fcas_bid_types)
             QUALIFY row_number() OVER (
                 PARTITION BY INTERVAL_DATETIME, CONSTRAINTID, REGIONID, BIDTYPE ORDER BY archive_month DESC
@@ -204,7 +210,7 @@ A `DataFrame` sorted by `SETTLEMENTDATE`, `DUID`, and `BIDTYPE` (`BidType`) with
 `TOTALCLEARED`, `AVAILABILITY`, `AGCSTATUS`, `TARGET`, and `ACTUALAVAILABILITY`.
 """
 function read_fcas_dispatch(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHLOAD, date_range)
     dispatch = _query(
         db,
@@ -212,8 +218,7 @@ function read_fcas_dispatch(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM (SELECT * FROM $source UNION ALL BY NAME SELECT * FROM $_FCAS_DISPATCH_COLUMNS)
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         ),
         wide AS (
             SELECT * FROM run
@@ -244,7 +249,7 @@ function read_fcas_dispatch(db, date_range; intervention::Integer = 0)
         )
         ORDER BY SETTLEMENTDATE, DUID, BIDTYPE
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
     return transform!(dispatch, :BIDTYPE => ByRow(BidType) => :BIDTYPE)
 end

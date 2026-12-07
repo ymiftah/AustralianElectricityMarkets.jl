@@ -135,17 +135,25 @@ function read_constraint_violations(
     frames = _read_variable_frames(results, slack_keys)
     invoked = Dict{String, Set{DateTime}}()
     for key in slack_keys
-        type = PSI.IS.Optimization.get_entry_type(key)
+        type = IS.Optimization.get_entry_type(key)
         kind = _violation_kind(kinds, type, key.meta)
-        for r in eachrow(frames[key])
-            r.value > _VIOLATION_TOLERANCE_MW || continue
-            kind[1] == "generic_constraint" && !(r.DateTime in get!(() -> _invoked_stamps(sys, r.name), invoked, r.name)) &&
-                continue
-            direction = _violation_direction(sys, type, key.meta, r.name, kind[2])
-            variable = PSI.IS.Optimization.encode_key_as_string(key)
+        family, default_dir = kind
+        is_gc = family == "generic_constraint"
+        base_variable = IS.Optimization.encode_key_as_string(key)
+        df = frames[key]
+        vals = df.value::AbstractVector{Float64}
+        names = df.name
+        stamps = df.DateTime
+        @inbounds for i in eachindex(vals)
+            val = vals[i]
+            val > _VIOLATION_TOLERANCE_MW || continue
+            name = String(names[i])
+            dt = stamps[i]
+            is_gc && !(dt in get!(() -> _invoked_stamps(sys, name), invoked, name)) && continue
+            direction = _violation_direction(sys, type, key.meta, name, default_dir)
             # One container holds every generic constraint; its rows name the constraint as the key's meta would.
-            kind[1] == "generic_constraint" && (variable = "$(variable)__$(r.name)")
-            push!(rows, (; family = kind[1], name = r.name, DateTime = r.DateTime, MW = r.value, direction, variable))
+            variable = is_gc ? "$(base_variable)__$(name)" : base_variable
+            push!(rows, (; family, name, DateTime = dt, MW = val, direction, variable))
         end
     end
     out = DataFrame(rows)

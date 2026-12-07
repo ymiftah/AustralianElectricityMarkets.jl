@@ -146,10 +146,31 @@ Reindexes `rows` onto `grid`, carrying the last known value forward across gaps.
 `(series, invoked_mask)`: both `Vector{Float64}` of `length(grid)`; `invoked_mask` is `1.0`
 where a value was present, `0.0` where carried forward.
 """
-function _pad_to_grid(rows, grid::Vector{DateTime}, initial_fill::Float64)
-    padded = leftjoin(DataFrame(SETTLEMENTDATE = grid), select(rows, :SETTLEMENTDATE, :RHS); on = :SETTLEMENTDATE, order = :left)
-    series = accumulate((last_value, rhs) -> coalesce(rhs, last_value), padded.RHS; init = initial_fill)
-    return Float64.(series), Float64.(.!ismissing.(padded.RHS))
+function _pad_to_grid(rows, grid::Vector{DateTime}, initial_fill::Float64, stamp_idx::Dict{DateTime, Int} = Dict(t => i for (i, t) in enumerate(grid)))
+    n = length(grid)
+    invoked = zeros(Float64, n)
+    series = Vector{Float64}(undef, n)
+    has_val = falses(n)
+    stamps = rows.SETTLEMENTDATE
+    rhs_col = rows.RHS
+    for j in eachindex(stamps)
+        idx = get(stamp_idx, stamps[j], 0)
+        idx == 0 && continue
+        v = rhs_col[j]
+        ismissing(v) && continue
+        series[idx] = Float64(v)
+        has_val[idx] = true
+        invoked[idx] = 1.0
+    end
+    last_val = initial_fill
+    @inbounds for i in 1:n
+        if has_val[i]
+            last_val = series[i]
+        else
+            series[i] = last_val
+        end
+    end
+    return series, invoked
 end
 
 
@@ -364,9 +385,10 @@ function _stage_constraint!(build::_ConstraintBuild, lookup::_TermLookup, inputs
         [FCASRequirement(r.REGIONID, r.BIDTYPE) for r in eachrow(inputs.requirements[(gencon_id,)])] :
         FCASRequirement[]
 
-    constraint_rows = sort(inputs.invoked[version_key], :SETTLEMENTDATE)
+    raw_rows = inputs.invoked[version_key]
+    constraint_rows = issorted(raw_rows.SETTLEMENTDATE) ? raw_rows : sort(raw_rows, :SETTLEMENTDATE)
     default_rhs_mw = coalesce(def.CONSTRAINTVALUE, first(constraint_rows.RHS))
-    rhs_series_mw, invoked_series = _pad_to_grid(constraint_rows, inputs.grid, default_rhs_mw)
+    rhs_series_mw, invoked_series = _pad_to_grid(constraint_rows, inputs.grid, default_rhs_mw, inputs.stamp_idx)
     ismissing(def.GENERICCONSTRAINTWEIGHT) && push!(build.missing_weight, versioned_name)
     gc = GenericConstraint(;
         name = versioned_name,
@@ -522,12 +544,16 @@ call on the same system throws when a constraint is already attached.
 `:unknown_duid`, `:vacuous_unknown_duid`, `:unknown_region`, or `:unknown_interconnector`.
 """
 function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
+    return _add_nem_constraints!(sys, db, date_range; intervention)
+end
+
+function _add_nem_constraints!(sys, db, date_range; intervention::Integer = 0, fixed_loads::Union{Nothing, DataFrame} = nothing)
     _require_cached(db, :DISPATCHCONSTRAINT)
-    _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
+    isnothing(fixed_loads) && _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
     # `date_range`'s N+1 timestamps label N interval starts, matching `read_fcas_bids`/`set_demand!`'s half-open convention.
     grid = _dispatch_grid(date_range)
     invoked_all = read_invoked_constraints(db, date_range; intervention)
-    modelled = _fixed_load_constraint_rows(sys, read_fixed_loads(db, date_range))
+    modelled = _fixed_load_constraint_rows(sys, something(fixed_loads, read_fixed_loads(db, date_range)))
     missing_intervals = setdiff(grid, invoked_all.SETTLEMENTDATE)
     if isempty(invoked_all) && isempty(modelled)
         set_build_report!(sys, NEMBuildReport(; missing_constraint_intervals = missing_intervals))
@@ -553,6 +579,7 @@ function add_nem_constraints!(sys, db, date_range; intervention::Integer = 0)
         # requirement attaches to every version of its GENCONID.
         requirements = groupby(read_constraint_fcas_requirements(db, date_range; intervention), :GENCONID),
         grid,
+        stamp_idx = Dict(t => i for (i, t) in enumerate(grid)),
     )
 
     lookup = _TermLookup(sys)

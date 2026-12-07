@@ -62,9 +62,9 @@ The inputs every FCAS market of one device reads over its intervals, per-unit of
 - `energy_gen::Vector{Float64}`, `energy_load::Vector{Float64}`: the energy limits of each interval, from
   [`_fcas_energy_limits`](@ref).
 """
-struct _FCASWindow
+struct _FCASWindow{P <: Dates.Period}
     stamps::Vector{DateTime}
-    resolution::Dates.Period
+    resolution::P
     base::Float64
     fast_start::Vector{Bool}
     uigf::Vector{Float64}
@@ -261,7 +261,15 @@ function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decrem
         key isa IS.StaticTimeSeriesKey || throw(
             ArgumentError("\"$(PSY.get_name(device))\" has a static `offer_curves` field for $(string(bid_type)); FCAS offers need a series-backed bid."),
         )
-        _read_fcas_series("curve", device, IS.get_name(key), bid_type, decremental, first(stamps), length(stamps))
+        name = IS.get_name(key)
+        has_time_series(device, SingleTimeSeries, name) || throw(
+            ArgumentError(
+                "No FCAS curve series \"$name\" attached to component \"$(get_name(device))\" " *
+                    "for service $(string(bid_type))" * (decremental ? " (decremental)" : "") *
+                    "; call set_market_bids! first.",
+            ),
+        )
+        get_time_series_values(SingleTimeSeries, device, name; start_time = first(stamps), len = length(stamps))
     else
         PiecewiseStepData[]
     end
@@ -429,18 +437,21 @@ end
 
 
 # Adds `device`'s effective offers and ramping limits in each of its FCAS markets, on `stamps`.
-function _set_device_fcas_effective_offers!(sys::PSY.System, device::PSY.Device, stamps::Vector{DateTime}, resolution::Dates.Period, base::Float64)
+function _set_device_fcas_effective_offers!(
+        sys::PSY.System, device::PSY.Device, stamps::Vector{DateTime}, resolution::Dates.Period, base::Float64;
+        observed_cache = nothing,
+    )
     window = nothing
     states = NEMUnitState[]
     n = length(stamps)
-    start = first(stamps)
     for bid_type in unique(get_bid_type(s) for s in PSY.get_services(device) if s isa FCASService)
         direction = fcas_bid_direction(device, bid_type)
         direction == FCASBidDirection.NONE && continue
         # The window and observed states are read once per device.
         if isnothing(window)
             window = _fcas_window(device, stamps, resolution, base)
-            states = [NEMUnitState(s.initial_mw / base, s.dispatch_mode, s.time_in_mode) for s in observed_unit_states(device, stamps)]
+            raw_states = _cached_observed_states(device, stamps, observed_cache)
+            states = [NEMUnitState(s.initial_mw / base, s.dispatch_mode, s.time_in_mode) for s in raw_states]
         end
         market = _fcas_market(window, device, bid_type, direction)
         gen = isnothing(market.gen) ? nothing : Vector{NTuple{15, Float64}}(undef, n)
@@ -454,9 +465,9 @@ function _set_device_fcas_effective_offers!(sys::PSY.System, device::PSY.Device,
         end
         for (decremental, values) in ((false, gen), (true, load))
             isnothing(values) && continue
-            PSY.add_time_series!(sys, device, single_series(fcas_effective_series_name(bid_type, decremental), start, values, resolution))
+            PSY.add_time_series!(sys, device, single_series(fcas_effective_series_name(bid_type, decremental), stamps, values, resolution))
         end
-        isnothing(ramping) || PSY.add_time_series!(sys, device, single_series(fcas_ramping_series_name(bid_type), start, ramping, resolution))
+        isnothing(ramping) || PSY.add_time_series!(sys, device, single_series(fcas_ramping_series_name(bid_type), stamps, ramping, resolution))
     end
     return
 end
@@ -497,7 +508,10 @@ bids of one service map to the same side of a unit.
 # Returns
 `nothing`.
 """
-function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys); index = _contributing_device_index(sys))
+function _set_fcas_effective_offers!(
+        sys::PSY.System, grid = _nemde_grid(sys);
+        index = _contributing_device_index(sys), observed_cache = nothing,
+    )
     base = PSY.get_base_power(sys)
     stamps = collect(grid)
     seen = Set{Base.UUID}()
@@ -506,7 +520,7 @@ function _set_fcas_effective_offers!(sys::PSY.System, grid = _nemde_grid(sys); i
         uuid in seen && continue
         push!(seen, uuid)
         PSY.get_available(device) || continue
-        _set_device_fcas_effective_offers!(sys, device, stamps, step(grid), base)
+        _set_device_fcas_effective_offers!(sys, device, stamps, step(grid), base; observed_cache)
     end
     return
 end

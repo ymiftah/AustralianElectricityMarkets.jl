@@ -2,7 +2,7 @@
     db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
 
     @testset "generator unit of a battery registered as separate generator and load units" begin
-        RM = AustralianElectricityMarkets.RegionModel
+        RM = AustralianElectricityMarkets
         bus_df = RM.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
         units = read_units(db, MOCK_DATE_RANGE)
         # BW02 as the generator half of a split battery: a battery energy source, no storage data.
@@ -35,8 +35,8 @@
     end
 
     @testset "get_scheduled_loads_dataframe" begin
-        bus_df = AustralianElectricityMarkets.RegionModel.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        df = AustralianElectricityMarkets.RegionModel.get_scheduled_loads_dataframe(bus_df, read_units(db, MOCK_DATE_RANGE))
+        bus_df = AustralianElectricityMarkets.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
+        df = AustralianElectricityMarkets.get_scheduled_loads_dataframe(bus_df, read_units(db, MOCK_DATE_RANGE))
         # Non-scheduled loads are built unavailable: they carry no energy bid and are only
         # switched on by an FCAS offer.
         @test Dict(df.name .=> df.scheduled) == Dict(
@@ -46,7 +46,7 @@
     end
 
     @testset "get_interfaces_dataframe" begin
-        df = AustralianElectricityMarkets.RegionModel.get_interfaces_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
+        df = AustralianElectricityMarkets.get_interfaces_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
         # Check Snowy availability logic
         snowy_rows = df[(df.from_area .== "SNOWY1") .| (df.to_area .== "SNOWY1"), :]
         @test all(snowy_rows.available .== false)
@@ -125,7 +125,7 @@
     end
 
     @testset "OPEX fill keeps present values and fills only missing ones" begin
-        fill_opex = AustralianElectricityMarkets.RegionModel._fill_opex
+        fill_opex = AustralianElectricityMarkets._fill_opex
         generators = DataFrame(
             name = ["A", "B", "C", "D", "E"],
             kind = fill(:thermal, 5),
@@ -153,7 +153,7 @@
     @testset "ISP technology coverage in PM_MAPPING" begin
         # The ISP readers return
         # raw isp_technology strings (that package does not depend on PowerSystems); the
-        # PM_MAPPING lookup, used by RegionModel._map_primemover!, must have an entry for
+        # PM_MAPPING lookup, used by _map_primemover!, must have an entry for
         # every isp_technology value present in the bundled ISP2025 data.
         technologies = unique(vcat(read_isp_variable_opex().isp_technology, read_isp_fixed_opex().isp_technology))
         @test isempty(filter(!in(keys(AustralianElectricityMarkets.PM_MAPPING)), technologies))

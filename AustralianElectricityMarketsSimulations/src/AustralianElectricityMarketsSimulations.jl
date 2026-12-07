@@ -23,7 +23,7 @@ using AustralianElectricityMarkets: mnsp_bid, MNSP_DIRECTIONS, BidType, Constrai
     get_region, get_sense, get_terms,
     get_unavailable_constraints, dispatch_intervals, loss_curve_vertex_values, is_non_scheduled, loss_segments,
     nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, nem_offer_cost, energy_bid, has_fixed_load_bid,
-    energy_offer_sides, FCAS_CAPACITY_CVP_FACTOR, FCAS_RAMPING_CVP_FACTOR, FCAS_MAXAVAIL_CVP_FACTOR,
+    FCAS_CAPACITY_CVP_FACTOR, FCAS_RAMPING_CVP_FACTOR, FCAS_MAXAVAIL_CVP_FACTOR,
     FCAS_BDU_RAMPING_CVP_FACTOR, financial_year_mpc, get_fcas_requirements, get_service,
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_effective_series_name, fcas_ramping_series_name,
     fcas_upper_regulation_service, fcas_offer_sides, other_regulation, FAST_START_CVP_FACTOR, NEM_FAST_START_SERIES,
@@ -89,42 +89,35 @@ include("results/comparison.jl")
 include("results/interconnector_losses.jl")
 
 
+# User workflow exports.
 export interval_hours, interval_cost_coefficient, trading_day_steps, dispatch_chunks
-export template_nemde, check_template_against_sys, template_skipped_constraints
-export template_energy_only, template_interconnected, template_losses, template_fcas, template_constraints
+export template_nemde, template_energy_only, template_interconnected, template_losses, template_fcas,
+    template_constraints, template_skipped_constraints
+export check_template_against_sys, check_fcas_services, check_fcas_requirement_factors, check_dispatch_envelope
 export AbstractNEMDispatchProblem, NEMDispatchProblem, NEMClosedLoopDispatchProblem, nemde_optimizer, NEMDE_HIGHS_OPTIONS
-export nem_dispatch_sequence, FAST_START_COMMITMENT_NAME, FastStartModeTimeSeriesParameter,
-    FastStartCommitmentTargetParameter
-export EnergyOfferBandVariable, EnergyBandWidthParameter
-export EnergyLimitTimeSeriesParameter
-export FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter
-export NEMUnitSlack, NEMUnitConstraint, OfferBandWidthConstraint, AreaBalanceSlack
-export NEMConstraintLHS, NEMConstraintLimit,
-    NEMConstraintRHSParameter, LinearFactorLimit, FCASMarket
-export GenericConstraintSlackUp, GenericConstraintSlackDown,
-    GenericConstraintInvocationParameter
-export FCASCapacityVariable, FCASSideCapacityVariable, FCASUnitRegulationTarget,
-    FCASJointCapacityLHS, FCASJointCapacityConstraint, FCASUnitConstraint, FCASSlack,
-    FCASOfferBandVariable, FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter,
-    FCASLowerSlopeParameter, FCASRampingLimitParameter,
-    InterconnectorFlowSlack
-export check_fcas_services, check_fcas_requirement_factors, check_dispatch_envelope
+export nem_dispatch_sequence, FAST_START_COMMITMENT_NAME
+export AbstractNEMDispatch, NEMDispatch, nem_dispatch_participants, set_nem_dispatch_models!
+export LinearFactorLimit, FCASMarket, TieBreakMarket, NEMInterconnectorLoss, NEMInterconnectorLossless
 export read_solved_interval, read_solved_prices, read_solved_fcas_prices, read_constraint_violations
 export compare_intervals, comparison_summary, read_interconnector_loss_gaps
-export AbstractNEMDispatch, NEMDispatch,
-    RampRateTimeSeriesParameter,
-    InitialPowerTimeSeriesParameter, NEMInitialPower, NEMInitialFlow
-export nem_dispatch_participants, set_nem_dispatch_models!
-export TieBreakScaleParameter, TieBreakMarket, TieBreakSlackUp,
-    TieBreakSlackDown, TieBreakConstraint
-export NEMInterconnectorLoss, NEMInterconnectorLossless, InterconnectorLossVariable, InterconnectorLossSegmentVariable,
-    InterconnectorLossConstraint, InterconnectorLossSegmentFullVariable,
-    LossDemandCoefficientParameter
-export MNSPLinkFlowVariable, MNSPLinkConstraint, MNSPLinkDirectionVariable,
-    MNSPLinkLossVariable, MNSPLinkBandVariable, MNSPBandWidthParameter,
-    MNSPMaxAvailParameter
 
-export MNSPOperatingParameter, MNSPSlack
+# PSI container, variable, parameter, constraint, slack, initial-condition, and feedforward types.
+public FastStartCommitmentFeedforward, FastStartCommitmentTargetParameter
+public EnergyOfferBandVariable, EnergyBandWidthParameter, EnergyLimitTimeSeriesParameter
+public FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter
+public NEMUnitSlack, NEMUnitConstraint, AreaBalanceSlack
+public NEMConstraintLHS, NEMConstraintLimit, NEMConstraintRHSParameter
+public GenericConstraintSlackUp, GenericConstraintSlackDown, GenericConstraintInvocationParameter
+public FCASCapacityVariable, FCASSideCapacityVariable, FCASUnitRegulationTarget,
+    FCASJointCapacityLHS, FCASJointCapacityConstraint, FCASUnitConstraint, FCASSlack,
+    FCASOfferBandVariable, FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter,
+    FCASLowerSlopeParameter, FCASRampingLimitParameter, InterconnectorFlowSlack
+public RampRateTimeSeriesParameter, InitialPowerTimeSeriesParameter, NEMInitialPower, NEMInitialFlow
+public TieBreakScaleParameter, TieBreakSlackUp, TieBreakSlackDown, TieBreakConstraint
+public InterconnectorLossVariable, InterconnectorLossSegmentVariable, InterconnectorLossConstraint,
+    InterconnectorLossSegmentFullVariable, LossDemandCoefficientParameter
+public MNSPLinkFlowVariable, MNSPLinkConstraint, MNSPLinkDirectionVariable, MNSPLinkLossVariable,
+    MNSPLinkBandVariable, MNSPBandWidthParameter, MNSPMaxAvailParameter, MNSPOperatingParameter, MNSPSlack
 
 
 include("precompile.jl")

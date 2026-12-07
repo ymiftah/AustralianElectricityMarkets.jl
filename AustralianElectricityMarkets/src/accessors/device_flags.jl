@@ -11,7 +11,8 @@ Whether `device` is a non-scheduled unit. Reads `schedule_type` from the device'
 `Bool`.
 """
 function is_non_scheduled(device)
-    has_registration(device) && return get_registration(device).schedule_type == ScheduleType.NON_SCHEDULED
+    unit = nem_unit_data(device)
+    !isnothing(unit) && !isnothing(unit.registration) && return unit.registration.schedule_type == ScheduleType.NON_SCHEDULED
     return get(get_ext(device), "non_scheduled", nothing) === true
 end
 
@@ -53,7 +54,8 @@ Whether `device` is commissioned. Reads `commissioned` from the device's
 `Bool`.
 """
 function is_commissioned(device)
-    has_registration(device) && return get_registration(device).commissioned
+    unit = nem_unit_data(device)
+    !isnothing(unit) && !isnothing(unit.registration) && return unit.registration.commissioned
     return get(get_ext(device), "commissioned", true) === true
 end
 
@@ -114,9 +116,7 @@ A `Vector{Device}`.
 """
 function nem_dispatch_devices(sys)
     devices = Device[]
-    for T in NEM_DISPATCH_DEVICE_TYPES
-        append!(devices, filter(has_nem_unit_data, collect(get_components(get_available, T, sys))))
-    end
+    _foreach_nem_dispatch_device(d -> push!(devices, d), sys)
     return devices
 end
 

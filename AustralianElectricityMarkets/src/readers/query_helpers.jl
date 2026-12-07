@@ -16,15 +16,26 @@ function _check_intervention(intervention::Integer)
     return
 end
 
+# SQL filter for the pricing run (`0`, pushed directly into the Parquet scan without a window sort)
+# or the physical run where present else the pricing run (`1`).
+function _intervention_filter(intervention::Integer)
+    _check_intervention(intervention)
+    return intervention == 0 ?
+        "AND COALESCE(INTERVENTION, 0) = 0" :
+        "QUALIFY COALESCE(INTERVENTION, 0) = max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE)"
+end
 
-"""
-    _table_is_cached(db, table_name) -> Bool
-
-Whether `table_name` has at least one parquet file in the cache. A glob matching no file is
-`false`; a failure to check (credentials, network, corrupt parquet) raises DuckDB's exception.
-"""
+# Faster local existence check for `_table_is_cached`; remote caches still use DuckDB `glob()`.
 function _table_is_cached(db, table_name::Symbol)
     hive_root = parse_hive_root(db.config)
+    if islocal(db.config)
+        table_dir = joinpath(hive_root, String(table_name))
+        isdir(table_dir) || return false
+        for (_, _, files) in walkdir(table_dir)
+            any(endswith(".parquet"), files) && return true
+        end
+        return false
+    end
     df = _query(db, "SELECT COUNT(*) AS n FROM glob('$hive_root/$table_name/**/*.parquet')")
     return df.n[1] > 0
 end

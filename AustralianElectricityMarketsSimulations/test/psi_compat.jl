@@ -6,18 +6,19 @@ function _guard_template(sys)
     return template
 end
 
-@testset "per-step update methods only for the closed-loop model and the fast-start runs" begin
-    # An open-loop run keeps PowerSimulations' own per-step updates; only a closed-loop model recomputes state inputs,
-    # and only the fast-start parameters reset the fast-start rows.
-    # The shared generic constraint containers and the coefficient/bound parameters have their own container update.
+@testset "per-step update methods only for the closed-loop model and the shared/float containers" begin
+    # An open-loop run keeps PowerSimulations' own per-step updates; only a closed-loop model recomputes state inputs.
+    # The shared generic constraint containers and the coefficient/bound/upper-bound parameters have their own container update.
     @test all(methods(PSI.update_container_parameter_values!)) do m
         s = string(m.sig)
         parentmodule(m) !== AEMS || occursin("GenericConstraint", s) || occursin("NEMFloatTimeSeriesParameter", s)
     end
     @test !any(m -> parentmodule(m) === AEMS, methods(PSI._update_parameter_values!))
     ours = [m for m in methods(PSI.update_parameter_values!) if parentmodule(m) === AEMS]
-    fast_start(m) = occursin("FastStartModeTimeSeriesParameter", string(m.sig)) || occursin("FixValueParameter", string(m.sig))
-    @test !isempty(ours) && all(m -> occursin("NEMClosedLoopDispatchProblem", string(m.sig)) || fast_start(m), ours)
+    @test !isempty(ours) && all(m -> occursin("NEMClosedLoopDispatchProblem", string(m.sig)), ours)
+    # Closed-loop initial conditions match PSI's rebuild_model=true Float64 container type.
+    @test Vector{Union{PSI.InitialCondition{NEMInitialPower, Float64}, PSI.InitialCondition{NEMInitialPower, Nothing}}} <: AEMS._NEMInitialPowerICs
+    @test Vector{Union{PSI.InitialCondition{NEMInitialFlow, Float64}, PSI.InitialCondition{NEMInitialFlow, Nothing}}} <: AEMS._NEMInitialFlowICs
 end
 
 @testset "PowerSimulations resolves the area-balance dual to an Area-keyed container" begin
@@ -143,7 +144,8 @@ end
         Vector{String}, Vector{String}, Tuple{}, UnitRange{Int},
     }
     @test parentmodule(which(PSI._add_param_container!, sig(TieBreakScaleParameter))) === AEMS
-    @test parentmodule(which(PSI._add_param_container!, sig(EnergyBandWidthParameter))) === PSI
+    @test parentmodule(which(PSI._add_param_container!, sig(EnergyBandWidthParameter))) === AEMS
+    @test parentmodule(which(PSI._add_param_container!, sig(InitialPowerTimeSeriesParameter))) === PSI
     # Two tied first bands, so the tie-break scale parameter has rows for both units.
     sys = nem_toy_system(
         [
@@ -159,8 +161,19 @@ end
     PSI.get_optimization_container(model).built_for_recurrent_solves = true
     PSI.build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
-    widths = PSI.get_parameter(container, PSI.ParameterKey(EnergyBandWidthParameter, ThermalStandard, "gen"))
-    @test eltype(PSI.get_parameter_array(widths)) == PSI.JuMP.VariableRef
+    initial_power = PSI.get_parameter(container, PSI.ParameterKey(InitialPowerTimeSeriesParameter, ThermalStandard))
+    @test eltype(PSI.get_parameter_array(initial_power)) == PSI.JuMP.VariableRef
+    widths_key = PSI.ParameterKey(EnergyBandWidthParameter, ThermalStandard, "gen")
+    widths = PSI.get_parameter(container, widths_key)
+    @test eltype(PSI.get_parameter_array(widths)) == Float64
+    ub_tg = first(AEMS._targets(EnergyBandWidthParameter, container, widths_key))
+    w_param = PSI.get_parameter_array_data(widths)
+    w_mult = PSI.get_multiplier_array_data(widths)
+    w_param[ub_tg.param_row, ub_tg.additional_index, ub_tg.time_step] *= 0.5
+    AEMS._apply_targets!(container, widths_key)
+    @test PSI.JuMP.upper_bound(ub_tg.variable) ≈
+        ub_tg.scale * w_param[ub_tg.param_row, ub_tg.additional_index, ub_tg.time_step] *
+        w_mult[ub_tg.multiplier_row, ub_tg.additional_index, ub_tg.time_step]
     key = PSI.ParameterKey(TieBreakScaleParameter, ThermalStandard, AEMS._tie_break_meta(1, false))
     param_container = PSI.get_parameter(container, key)
     @test eltype(PSI.get_parameter_array(param_container)) == Float64

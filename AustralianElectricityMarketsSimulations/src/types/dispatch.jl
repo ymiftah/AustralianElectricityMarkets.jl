@@ -59,18 +59,6 @@ struct NEMUnitConstraint <: PSI.ConstraintType end
 
 
 """
-    OfferBandWidthConstraint
-
-Constraint type of an offer band's cleared MW at most its live band width, `band <= multiplier * width`, one
-container per family. Indexed `(name, label, t)` for the energy offers of a device type (key meta `"gen"` or
-`"load"`, the offer's side) and for the offers of an [`FCASService`](@ref) (key meta the offer group's container meta), and
-`(name, direction, label, t)` for the link offers of an MNSP `PSY.AreaInterchange` (key meta `"mnsp"`). The widths are the
-[`EnergyBandWidthParameter`](@ref), [`FCASBandWidthParameter`](@ref) and [`MNSPBandWidthParameter`](@ref) parameters.
-"""
-struct OfferBandWidthConstraint <: PSI.ConstraintType end
-
-
-"""
     EnergyLimitTimeSeriesParameter
 
 Time-series parameter of an energy limit in system-base per-unit: the raw bid MAXAVAIL, with key meta
@@ -106,15 +94,18 @@ consumption-side offer; a band beyond an interval's offer has zero width.
 """
 struct EnergyOfferBandVariable <: PSI.VariableType end
 
+PSI.should_write_resulting_value(::Type{EnergyOfferBandVariable}) = false
+
 
 """
     EnergyBandWidthParameter
 
 Time-series parameter of an energy offer's band widths in MW, read from the device's
 `energy_offer` series (`energy_offer_decremental` for meta `"load"`), with bands beyond an interval's
-offer at width `0.0`. Meta `"gen"` or `"load"`.
+offer at width `0.0`. Meta `"gen"` or `"load"`. Sets the upper bounds of
+[`EnergyOfferBandVariable`](@ref) in place.
 """
-struct EnergyBandWidthParameter <: PSI.TimeSeriesParameter end
+struct EnergyBandWidthParameter <: NEMVariableUpperBoundParameter end
 
 
 # The telemetry of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
@@ -149,24 +140,38 @@ struct NEMInitialFlow <: PSI.InitialConditionType end
 
 
 """
-    FastStartModeTimeSeriesParameter
-
-Time-series parameter of the starting fast-start dispatch mode of each unit with a fast-start profile
-(`has_fast_start_profile`), read from the `"fast_start_start_mode"` series of `NEM_FAST_START_SERIES`. A
-model of a fast-start run ([`nem_dispatch_sequence`](@ref)) adds it, and its per-step update sets the unit's
-fast-start rows for the interval.
-"""
-struct FastStartModeTimeSeriesParameter <: PSI.TimeSeriesParameter end
-
-
-"""
     FastStartCommitmentTargetParameter
 
-The affected value of the dispatch run's `PSI.FixValueFeedforward` in [`nem_dispatch_sequence`](@ref): the
-`FixValueParameter` the feedforward adds carries the commitment run's energy targets, which set the fast-start
-rows, and fixes no variable.
+Variable-value parameter carrying the commitment run's energy targets into the dispatch run of
+[`nem_dispatch_sequence`](@ref), stored as `Float64` so no JuMP parameter variables are allocated.
 """
-struct FastStartCommitmentTargetParameter <: PSI.ParameterType end
+struct FastStartCommitmentTargetParameter <: PSI.VariableValueParameter end
+
+
+"""
+    FastStartCommitmentFeedforward <: PSI.AbstractAffectFeedforward
+
+Feedforward passing the commitment run's active-power targets into the dispatch run of
+[`nem_dispatch_sequence`](@ref) through [`FastStartCommitmentTargetParameter`](@ref), without
+fixing downstream decision variables.
+"""
+struct FastStartCommitmentFeedforward <: PSI.AbstractAffectFeedforward
+    optimization_container_key::PSI.OptimizationContainerKey
+    affected_values::Vector
+    function FastStartCommitmentFeedforward(;
+            component_type::Type{<:PSY.Component},
+            source::Type{T} = PSI.ActivePowerVariable,
+            meta = IS.Optimization.CONTAINER_KEY_EMPTY_META,
+        ) where {T}
+        return new(
+            PSI.get_optimization_container_key(T(), component_type, meta),
+            [PSI.get_optimization_container_key(FastStartCommitmentTargetParameter(), component_type, meta)],
+        )
+    end
+end
+
+PSI.get_default_parameter_type(::FastStartCommitmentFeedforward, _) = FastStartCommitmentTargetParameter
+PSI.get_optimization_container_key(ff::FastStartCommitmentFeedforward) = ff.optimization_container_key
 
 
 """

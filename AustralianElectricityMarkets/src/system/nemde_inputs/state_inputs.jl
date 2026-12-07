@@ -122,8 +122,7 @@ device, the load side's effective fixed loading is subtracted from the generatio
 # Returns
 A `Vector` of `(; target, invoked)` named tuples of the same length as `stamps`.
 """
-function _fixed_load_step_series(device, stamps::AbstractVector{DateTime})
-    states = observed_unit_states(device, stamps)
+function _fixed_load_step_series(device, stamps::AbstractVector{DateTime}; states = observed_unit_states(device, stamps))
     gens = _energy_bid_values(device, OfferSide.GEN, :fixed_load, stamps)
     loads = _energy_bid_values(device, OfferSide.LOAD, :fixed_load, stamps)
     storage = device isa PSY.Storage
@@ -156,19 +155,29 @@ of `sys` with a time-series observed starting output: `initial_mw` (MW), plus pe
 # Returns
 `nothing`.
 """
-function _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys))
+function _cached_observed_states(device, grid, observed_cache::Union{Nothing, Dict{Base.UUID, Vector{NEMUnitState}}})
+    isnothing(observed_cache) && return observed_unit_states(device, grid)
+    return get!(observed_cache, IS.get_uuid(device)) do
+        return observed_unit_states(device, grid)
+    end
+end
+
+function _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys); observed_cache = nothing)
     base = PSY.get_base_power(sys)
+    stamps = collect(grid)
+    res = step(grid)
     _foreach_nem_dispatch_device(sys) do device
         observed = get_observed_state(device)
         observed.initial_mw isa IS.StaticTimeSeriesKey || return
         initial = _initial_mw_series(device, grid)
-        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.initial_mw, first(grid), initial, step(grid)))
+        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.initial_mw, stamps, initial, res))
         has_fixed_load_bid(device) || return
-        steps = _fixed_load_step_series(device, grid)
-        fixed = [step.target / base for step in steps]
-        invoked = [step.invoked ? 1.0 : 0.0 for step in steps]
-        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.fixed_load, first(grid), fixed, step(grid)))
-        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.fixed_load_invoked, first(grid), invoked, step(grid)))
+        states = _cached_observed_states(device, grid, observed_cache)
+        steps = _fixed_load_step_series(device, grid; states)
+        fixed = [s.target / base for s in steps]
+        invoked = [s.invoked ? 1.0 : 0.0 for s in steps]
+        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.fixed_load, stamps, fixed, res))
+        PSY.add_time_series!(sys, device, single_series(NEM_STATE_INPUT_SERIES.fixed_load_invoked, stamps, invoked, res))
         return
     end
     return

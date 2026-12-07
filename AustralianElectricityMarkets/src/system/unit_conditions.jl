@@ -123,36 +123,35 @@ function _check_unit_conditions(devices, rows, conditions, grid)
 end
 
 
-# The series of one device's `unit` rows by name: the observed state and telemetry, with the semi-scheduled UIGF.
-function _unit_condition_series(unit, pinned::Bool, semi::Bool)
-    # Missing values are NaN, except that a unit with no row has zero initial output and UIGF.
-    nan(column) = Float64.(coalesce.(column, NaN))
-    enablement(lo, hi) = ismissing(lo) || ismissing(hi) ? (NaN, NaN) : (Float64(lo), Float64(hi))
-    series = Pair{String, Vector}[
-        NEM_OBSERVED_SERIES.initial_mw => pinned ? zeros(nrow(unit)) : Float64.(coalesce.(unit.INITIALMW, 0.0)),
-        NEM_OBSERVED_SERIES.dispatch_mode => nan(unit.PREV_MODE),
-        NEM_OBSERVED_SERIES.dispatch_mode_time => nan(unit.PREV_MODE_TIME),
-        NEM_OBSERVED_SERIES.previous_target => nan(unit.PREV_TOTALCLEARED),
-        NEM_TELEMETRY_SERIES.agc_status => nan(unit.AGCSTATUS),
-        NEM_TELEMETRY_SERIES.ramp_up_limit => nan(unit.RAMPUPRATE),
-        NEM_TELEMETRY_SERIES.ramp_down_limit => nan(unit.RAMPDOWNRATE),
-        NEM_TELEMETRY_SERIES.raise_reg_enablement => enablement.(unit.RAISEREGENABLEMENTMIN, unit.RAISEREGENABLEMENTMAX),
-        NEM_TELEMETRY_SERIES.lower_reg_enablement => enablement.(unit.LOWERREGENABLEMENTMIN, unit.LOWERREGENABLEMENTMAX),
-        NEM_TELEMETRY_SERIES.raise_reg_max_avail => nan(unit.RAISEREGAVAILABILITY),
-        NEM_TELEMETRY_SERIES.lower_reg_max_avail => nan(unit.LOWERREGAVAILABILITY),
-    ]
-    semi && push!(series, NEM_TELEMETRY_SERIES.uigf => Float64.(coalesce.(unit.UIGF, 0.0)))
-    return series
-end
-
-
 # Writes the condition series of every device of `rows` and records their keys in its telemetry and observed state.
 function _write_unit_conditions!(sys, rows, grid)
+    nan(column) = Float64.(coalesce.(column, NaN))
+    enablement(lo, hi) = ismissing(lo) || ismissing(hi) ? (NaN, NaN) : (Float64(lo), Float64(hi))
+    start = first(grid)
     for unit in groupby(rows, :DUID)
         (; device, pinned, semi) = first(unit)
         series_keys = Dict{String, IS.StaticTimeSeriesKey}()
-        for (name, values) in _unit_condition_series(unit, pinned, semi)
-            series_keys[name] = replace_single_series!(sys, device, single_series(name, first(grid), values, DISPATCH_INTERVAL))
+        scalars = Pair{String, Vector{Float64}}[
+            NEM_OBSERVED_SERIES.initial_mw => pinned ? zeros(nrow(unit)) : Float64.(coalesce.(unit.INITIALMW, 0.0)),
+            NEM_OBSERVED_SERIES.dispatch_mode => nan(unit.PREV_MODE),
+            NEM_OBSERVED_SERIES.dispatch_mode_time => nan(unit.PREV_MODE_TIME),
+            NEM_OBSERVED_SERIES.previous_target => nan(unit.PREV_TOTALCLEARED),
+            NEM_TELEMETRY_SERIES.agc_status => nan(unit.AGCSTATUS),
+            NEM_TELEMETRY_SERIES.ramp_up_limit => nan(unit.RAMPUPRATE),
+            NEM_TELEMETRY_SERIES.ramp_down_limit => nan(unit.RAMPDOWNRATE),
+            NEM_TELEMETRY_SERIES.raise_reg_max_avail => nan(unit.RAISEREGAVAILABILITY),
+            NEM_TELEMETRY_SERIES.lower_reg_max_avail => nan(unit.LOWERREGAVAILABILITY),
+        ]
+        semi && push!(scalars, NEM_TELEMETRY_SERIES.uigf => Float64.(coalesce.(unit.UIGF, 0.0)))
+        for (name, values) in scalars
+            series_keys[name] = replace_single_series!(sys, device, single_series(name, start, values, DISPATCH_INTERVAL))
+        end
+        pairs = (
+            NEM_TELEMETRY_SERIES.raise_reg_enablement => enablement.(unit.RAISEREGENABLEMENTMIN, unit.RAISEREGENABLEMENTMAX),
+            NEM_TELEMETRY_SERIES.lower_reg_enablement => enablement.(unit.LOWERREGENABLEMENTMIN, unit.LOWERREGENABLEMENTMAX),
+        )
+        for (name, values) in pairs
+            series_keys[name] = replace_single_series!(sys, device, single_series(name, start, values, DISPATCH_INTERVAL))
         end
         _set_unit_data!(sys, device, semi, series_keys)
     end

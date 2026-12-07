@@ -1,12 +1,3 @@
-function PSI.convert_result_to_natural_units(::Type{InterconnectorLossVariable})
-    return true
-end
-
-function PSI.convert_result_to_natural_units(::Type{InterconnectorLossSegmentVariable})
-    return true
-end
-
-
 # PSI's flow-limit series names for `AreaInterchange`, shared by both interchange formulations. The loss-factor
 # demand coefficient is added for `NEMInterconnectorLoss` only; the MNSP parameters are added with their series names.
 function PSI.get_default_time_series_names(::Type{PSY.AreaInterchange}, ::Type{F}) where {F <: _NEMInterchangeFormulation}

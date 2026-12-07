@@ -147,6 +147,14 @@ end
         # The template asked for PSI's own slacks, so its network model has them on exactly when the setting is off.
         @test PSI.get_use_slacks(PSI.get_network_model(PSI.get_template(model))) == !after
     end
+    # A template whose NetworkModel explicitly disables slacks stays slack-free even with default `area_balance_slacks = true`.
+    no_slack_template = problem_template(sys)
+    PSI.set_network_model!(no_slack_template, PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = false))
+    no_slack_model = PSI.DecisionModel(
+        AEMS.NEMDispatchProblem, no_slack_template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START,
+    )
+    @test PSI.build!(no_slack_model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test slack_kinds(no_slack_model) == (own = false, psi = false)
 end
 
 @testset "an override build prices the balance slack and the unit ramp slack at one Market Price Cap" begin

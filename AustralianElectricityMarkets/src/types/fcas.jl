@@ -199,6 +199,8 @@ function fcas_service_name(device::Device, bid_type::BidType)
 end
 
 
+IS.get_internal(value::FCASService) = value.internal
+
 # The FCASServices for `bid_type` attached to `device`: empty when `device` does not bid that market.
 function _fcas_services(device::PSY.Device, bid_type::BidType)
     return FCASService[svc for svc in PSY.get_services(device) if svc isa FCASService && get_bid_type(svc) == bid_type]

@@ -1,4 +1,5 @@
 const _PARTITION_FILE_PATTERN = Regex("$(ARCHIVE_MONTH_PARTITION)=(\\d{4}-\\d{2}-\\d{2})/[^/]*\\.parquet\$")
+const _ARCHIVE_MONTH_DIR_PATTERN = Regex("^$(ARCHIVE_MONTH_PARTITION)=(\\d{4}-\\d{2}-\\d{2})\$")
 
 
 """
@@ -47,13 +48,12 @@ function cached_months(source::DataSource; conn = nothing)::Vector{Date}
         return _months_from_paths(files)
     end
     months = Set{Date}()
-    pattern = Regex("^$(ARCHIVE_MONTH_PARTITION)=(\\d{4}-\\d{2}-\\d{2})\$")
     isdir(source.path) || return Date[]
     for entry in readdir(source.path)
-        m = match(pattern, entry)
+        m = match(_ARCHIVE_MONTH_DIR_PATTERN, entry)
         m === nothing && continue
         partition_dir = joinpath(source.path, entry)
-        _partition_has_data(source, partition_dir) && push!(months, Date(m.captures[1]))
+        _partition_has_data(partition_dir) && push!(months, Date(m.captures[1]))
     end
     return sort!(collect(months))
 end
@@ -98,10 +98,10 @@ end
 
 
 """
-    _partition_has_data(source::DataSource, partition_dir::String) -> Bool
+    _partition_has_data(partition_dir::String) -> Bool
 
 True if local `partition_dir` exists and contains at least one `.parquet` file.
 """
-function _partition_has_data(::DataSource, partition_dir::String)::Bool
+function _partition_has_data(partition_dir::String)::Bool
     return isdir(partition_dir) && any(endswith(f, ".parquet") for f in readdir(partition_dir))
 end

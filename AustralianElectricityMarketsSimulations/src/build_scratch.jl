@@ -7,23 +7,32 @@ mutable struct _BuildScratch
     constraints_built::Bool
     absent_fcas_warned::Bool
     loss_models::Union{Nothing, Dict{String, InterconnectorLossModel}}
-    # MNSP links: the modelled interconnectors and their shared band axis.
+    # Energy offers and MNSP links: shared band axes and modelled MNSP names.
+    energy_band_count::Int
     mnsp_names::Set{String}
     mnsp_band_labels::Union{Nothing, Vector{String}}
     fcas_offer_groups::Dict{String, Vector{_FCASOfferGroup}}
     fast_start_rows::Dict{DataType, _FastStartRows}
+    # Parameter targets updated in place between simulation steps.
+    coefficient_targets::Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}
+    bound_targets::Dict{PSI.ParameterKey, Vector{_BoundTarget}}
+    upper_bound_targets::Dict{PSI.ParameterKey, Vector{_UpperBoundTarget}}
     # Closed-loop runs: the step cache, each device's inputs and each state-dependent parameter's entries.
     closed_loop_cache::Union{Nothing, _ClosedLoopStepCache}
     closed_loop_inputs::Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}
-    closed_loop_entries::Dict{PSI.ParameterKey, Vector{_StateEntry}}
+    closed_loop_entries::Dict{PSI.ParameterKey, Tuple{Bool, Vector{_StateEntry}}}
 end
 
 function _BuildScratch()
     return _BuildScratch(
-        nothing, _ConstraintParameterRow[], false, false, nothing, Set{String}(), nothing,
-        Dict{String, Vector{_FCASOfferGroup}}(), Dict{DataType, _FastStartRows}(), nothing,
+        nothing, _ConstraintParameterRow[], false, false, nothing, 0, Set{String}(), nothing,
+        Dict{String, Vector{_FCASOfferGroup}}(), Dict{DataType, _FastStartRows}(),
+        Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}(),
+        Dict{PSI.ParameterKey, Vector{_BoundTarget}}(),
+        Dict{PSI.ParameterKey, Vector{_UpperBoundTarget}}(),
+        nothing,
         Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}(),
-        Dict{PSI.ParameterKey, Vector{_StateEntry}}(),
+        Dict{PSI.ParameterKey, Tuple{Bool, Vector{_StateEntry}}}(),
     )
 end
 

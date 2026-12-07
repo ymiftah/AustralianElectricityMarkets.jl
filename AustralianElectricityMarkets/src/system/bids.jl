@@ -161,16 +161,32 @@ function _fcas_trapezium_points(row)
 end
 
 
+function _build_trapeziums(present, duids, directions, stamps, emins, lbps, hbps, emaxs, maxavails)
+    n = length(present)
+    out = Vector{NTuple{4, Float64}}(undef, n)
+    for i in 1:n
+        if !present[i]
+            out[i] = (0.0, 0.0, 0.0, 0.0)
+        else
+            row = (
+                DUID = duids[i], DIRECTION = directions[i], INTERVAL_DATETIME = stamps[i],
+                ENABLEMENTMIN = emins[i], LOWBREAKPOINT = lbps[i], HIGHBREAKPOINT = hbps[i],
+                ENABLEMENTMAX = emaxs[i], MAXAVAIL = maxavails[i],
+            )
+            out[i] = Tuple(_fcas_trapezium_points(row))
+        end
+    end
+    return out
+end
+
 # The validated trapezium points of each row of `on_grid`, zero where there is no row. The first row with a
 # missing or out-of-order trapezium throws the error of [`_fcas_trapezium_points`](@ref).
 function _trapezium_on_grid(on_grid::AbstractDataFrame)
-    fields = (:DUID, :DIRECTION, :INTERVAL_DATETIME, :ENABLEMENTMIN, :LOWBREAKPOINT, :HIGHBREAKPOINT, :ENABLEMENTMAX, :MAXAVAIL)
-    columns = NamedTuple{fields}(Tuple(on_grid[!, c] for c in fields))
-    present = on_grid.HAS_ROW
-    return map(eachindex(present)) do i
-        present[i] || return (0.0, 0.0, 0.0, 0.0)
-        return Tuple(_fcas_trapezium_points(map(column -> column[i], columns)))
-    end
+    return _build_trapeziums(
+        on_grid.HAS_ROW, on_grid.DUID, on_grid.DIRECTION, on_grid.INTERVAL_DATETIME,
+        on_grid.ENABLEMENTMIN, on_grid.LOWBREAKPOINT, on_grid.HIGHBREAKPOINT,
+        on_grid.ENABLEMENTMAX, on_grid.MAXAVAIL,
+    )
 end
 
 

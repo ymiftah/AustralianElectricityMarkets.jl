@@ -71,19 +71,24 @@ function read_solved_fcas_prices(
             "read_solved_fcas_prices: `results` do not record a resolution (a single-interval model), so pass `resolution` explicitly.",
         ),
     )
-    dual_keys = [k for k in PSI.list_dual_keys(results) if PSI.IS.Optimization.get_entry_type(k) === NEMConstraintLimit]
-    scale = PSY.get_base_power(sys) * interval_hours(resolution)
-    prices = Dict{Tuple{String, BidType}, DataFrame}()
+    dual_keys = [k for k in PSI.list_dual_keys(results) if IS.Optimization.get_entry_type(k) === NEMConstraintLimit]
+    inv_scale = 1.0 / (PSY.get_base_power(sys) * interval_hours(resolution))
+    prices = Dict{Tuple{String, BidType}, Tuple{Vector{DateTime}, Vector{Float64}}}()
     constrained = [gc for gc in PSY.get_components(GenericConstraint, sys) if !isempty(get_fcas_requirements(gc))]
     duals = isempty(dual_keys) ? Dict{String, DataFrame}() : _constraint_dual_frames(results, only(dual_keys))
     unrecorded = [PSY.get_name(gc) for gc in constrained if !haskey(duals, PSY.get_name(gc))]
     recorded = [gc for gc in constrained if haskey(duals, PSY.get_name(gc))]
     for gc in recorded
         dual = duals[PSY.get_name(gc)]
+        stamps = dual.DateTime::AbstractVector{DateTime}
+        vals = dual.value::AbstractVector{Float64}
         for req in get_fcas_requirements(gc)
             id = (get_region(req), get_service(req))
-            term = DataFrame(; SETTLEMENTDATE = dual.DateTime, ROP = dual.value ./ scale)
-            haskey(prices, id) ? (prices[id].ROP .+= term.ROP) : (prices[id] = term)
+            if haskey(prices, id)
+                prices[id][2] .+= vals .* inv_scale
+            else
+                prices[id] = (Vector{DateTime}(stamps), vals .* inv_scale)
+            end
         end
     end
     isempty(unrecorded) || isempty(dual_keys) || @warn(
@@ -91,11 +96,17 @@ function read_solved_fcas_prices(
             "have no NEMConstraintLimit dual and are left out: $(join(first(sort!(unrecorded), 5), ", "))" *
             (length(unrecorded) > 5 ? ", ..." : ".")
     )
-    out = DataFrame(; SETTLEMENTDATE = DateTime[], REGIONID = String[], BIDTYPE = BidType[], ROP = Float64[])
-    for ((region, service), df) in sort!(collect(prices); by = p -> (p[1][1], string(p[1][2])))
-        append!(out, DataFrame(; SETTLEMENTDATE = df.SETTLEMENTDATE, REGIONID = region, BIDTYPE = service, ROP = df.ROP))
+    out_stamps = DateTime[]
+    out_regions = String[]
+    out_services = BidType[]
+    out_rops = Float64[]
+    for ((region, service), (stamps, rops)) in sort!(collect(prices); by = p -> (p[1][1], string(p[1][2])))
+        append!(out_stamps, stamps)
+        append!(out_regions, fill(region, length(stamps)))
+        append!(out_services, fill(service, length(stamps)))
+        append!(out_rops, rops)
     end
-    return out
+    return DataFrame(; SETTLEMENTDATE = out_stamps, REGIONID = out_regions, BIDTYPE = out_services, ROP = out_rops)
 end
 
 

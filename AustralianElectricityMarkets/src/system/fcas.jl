@@ -37,13 +37,17 @@ An [`FCASBidDirection`](@ref).
 function fcas_bid_direction(device, bid_type::BidType)
     cost = nem_offer_cost(device)
     isnothing(cost) && return FCASBidDirection.NONE
-    sides = Set{OfferSide}()
+    has_inc = false
+    has_dec = false
     for bid in get_fcas_bids(cost)
         bid.service == bid_type || continue
         side = _fcas_bid_side(device, bid)
-        isnothing(side) || push!(sides, side)
+        if side == OfferSide.GEN
+            has_inc = true
+        elseif side == OfferSide.LOAD
+            has_dec = true
+        end
     end
-    has_inc, has_dec = OfferSide.GEN in sides, OfferSide.LOAD in sides
     has_inc && has_dec && return FCASBidDirection.BOTH
     has_inc && return FCASBidDirection.INCREMENTAL
     has_dec && return FCASBidDirection.DECREMENTAL
