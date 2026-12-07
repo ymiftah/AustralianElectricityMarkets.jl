@@ -116,7 +116,8 @@ function resistances(inputs, r_scale; transmission_only = true)
 end
 
 "DUIDs whose connection point's TNI is also listed as a load connection point."
-function load_tni_units(path = AEM.DEFAULT_CONNECTION_POINTS)
+function load_tni_units()
+    path = AEM.DEFAULT_CONNECTION_POINTS
     rows = DataFrame(
         DuckDB.execute(
             DuckDB.DB(), """SELECT DISTINCT g.duid FROM read_csv(?, all_varchar = true) g
@@ -130,7 +131,8 @@ end
 """Each unit's output-weighted marginal loss deficit relative to its region's reference node, by resistance class: column
 `d_<class>` is the loss sensitivity the class's branches contribute at unit resistance factors, so a model with class
 factors `k` has loss factor `1 - Σ k_c d_c`. Units in `load_tni` are weighted equally over every interval, as their TNI's load factor is."""
-function loss_deficits(inputs, v::Variant; r_scale = 1.0, transmission_only = true, stamps = LOSS_FACTOR_SAMPLE, at_connection = true, load_tni = load_tni_units())
+function loss_deficits(inputs, v::Variant; r_scale = 1.0, transmission_only = true, stamps = LOSS_FACTOR_SAMPLE, at_connection = true)
+    load_tni = load_tni_units()
     n = nrow(inputs.buses)
     br = branches(inputs, v)
     solvers, _ = factorise(n, br)

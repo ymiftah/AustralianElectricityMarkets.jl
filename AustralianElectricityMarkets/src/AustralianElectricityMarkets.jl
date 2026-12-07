@@ -54,8 +54,8 @@ export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled, is_non
 # NEMDE pipeline stages that `nem_system` runs; public for a custom assembly, not part of the user workflow.
 public attach_mnsp_offers!, set_unit_conditions!, add_nem_constraints!, attach_interconnector_flow_limits!,
     attach_interconnector_losses!, set_build_report!, check_nemde_availability
-# Places each unit on a bus of the nodal grid; public for a custom assembly of a nodal system.
-public unit_bus_map, isp_node_bus_map, isp_line_equivalents
+# Places each unit on a bus of the nodal grid; public for a custom assembly of a nodal system and the validation scripts.
+public unit_bus_map
 # The shipped mock cache that the precompile workloads of this package and its siblings run on.
 public PRECOMPILE_HIVE
 # Market-rule constants: constraint violation penalty factors, the market price cap and the dispatch interval.

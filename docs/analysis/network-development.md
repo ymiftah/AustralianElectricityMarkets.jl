@@ -67,7 +67,7 @@ flowchart LR
     B --> C[("isp.duckdb<br/>one schema per scenario")]
     A --> D["trace CSVs<br/>(Data File references)"] --> C
     C --> E["Portfolio: read_isp_source<br/>resolve_property(ies)"]
-    C --> F["AEM: read_isp_nodes,<br/>read_isp_unit_nodes"]
+    C --> F["AEM: _read_isp_nodes,<br/>read_isp_unit_nodes"]
     E --> G["PSIP Portfolio<br/>(flow limits, losses,<br/>augmentation options)"]
     F --> H["ISPSubregionalConfiguration"]
 ```
@@ -119,22 +119,22 @@ flowchart TD
     end
     O --> OSMT["osm.jl<br/>OSM_LINE, OSM_SUBSTATION, OSM_PLANT"]
     GA --> GAT["ga.jl<br/>GA_LINE, GA_SUBSTATION, GA_POWERSTATION"]
-    OSMT --> BN["build_network!<br/>(topology.jl, parameters.jl)"]
+    OSMT --> BN["_build_network!<br/>(topology.jl, parameters.jl)"]
     GAT --> BN
     BN --> NT["NETWORK_SUBSTATION, NETWORK_BUS, NETWORK_LINE,<br/>NETWORK_TRANSFORMER, NETWORK_DCLINK, NETWORK_BUILD_REPORT"]
-    ABS --> PB["build_postcode_buses!<br/>(areas.jl)"]
+    ABS --> PB["_build_postcode_buses!<br/>(areas.jl)"]
     PL --> PB
-    RIN --> DS["build_dnsp_substations!<br/>(rin.jl)"]
+    RIN --> DS["_build_dnsp_substations!<br/>(rin.jl)"]
     NT --> PB --> LP
-    NT --> DS --> LP["build_load_participation!<br/>(participation.jl)<br/>LOAD_PARTICIPATION"]
-    OE --> FB["build_facility_buses!<br/>OE_FACILITY, FACILITY_BUS"]
+    NT --> DS --> LP["_build_load_participation!<br/>(participation.jl)<br/>LOAD_PARTICIPATION"]
+    OE --> FB["_build_facility_buses!<br/>OE_FACILITY, FACILITY_BUS"]
     NT --> FB
     LP --> V{"_validate_grid_tables"}
     FB --> V
     V --> DB[("grid.duckdb")]
 ```
 
-### Topology (`build_network!`)
+### Topology (`_build_network!`)
 
 ```mermaid
 flowchart TD
@@ -193,7 +193,7 @@ Key revisions made after validation:
 ### Conflation with AEMO's equipment list
 
 AEMO's `NETWORK_EQUIPMENTDETAIL` and `NETWORK_STATICRATING` list every 66 kV+ line circuit with its normal
-ratings. `conflate_aemo_equipment!` (`AustralianElectricityMarketsData`, `src/grid/aemo_equipment.jl`) matches
+ratings. `_conflate_aemo_equipment!` (`AustralianElectricityMarketsData`, `src/grid/aemo_equipment.jl`) matches
 AEMO's substations to grid substations by name within a region (token Jaccard of at least 0.5, after the
 reviewed `data/grid/substation_aliases.csv` of AEMO ids and grid substation ids), groups AEMO's circuits
 into corridors (a substation pair at one voltage) and finds each corridor in the grid: directly, through
@@ -204,7 +204,7 @@ read `AEMO`); `r` and `x` scale by old over new circuits and `b` by the inverse.
 circuit keeps the inferred per-circuit rating. Lines on corridors with different AEMO values are left alone.
 Transformer ratings are recomputed from the new line ratings, and the reviewed `data/grid/line_overrides.csv`
 adds AEMO circuits that OSM and GA lack when both substations are in the grid. `build_grid_cache(...;
-conflate_aemo = true, holdout = false)` runs it after `build_network!`; the `holdout` option leaves a
+conflate_aemo = true, holdout = false)` runs it after `_build_network!`; the `holdout` option leaves a
 deterministic 20% of corridors (SHA-1 of the corridor key) unconflated so that layer 1 can measure the
 OSM and GA values against AEMO's on corridors the build never saw.
 
@@ -271,7 +271,7 @@ gave loss-factor correlations near zero. The current method:
 
 ```mermaid
 flowchart TD
-    D["regional demand"] --> I["MAJOR_INDUSTRIAL_LOADS take their share first<br/>(Tomago, Cadia, Boyne Island, Sun Metals,<br/>Powerlink CSG, mining and rail groups, Portland,<br/>Bell Bay, Risdon, Boyer, Olympic Dam, Snuggery)"]
+    D["regional demand"] --> I["_MAJOR_INDUSTRIAL_LOADS take their share first<br/>(Tomago, Cadia, Boyne Island, Sun Metals,<br/>Powerlink CSG, mining and rail groups, Portland,<br/>Bell Bay, Risdon, Boyer, Olympic Dam, Snuggery)"]
     I --> R{"zone substation located<br/>in the AER RIN response?"}
     R -- "yes (NSW, VIC, SA, ACT)" --> RZ["zone substation maximum demand<br/>at the nearest substation that serves load"]
     R -- "no (and all of QLD, TAS)" --> PC["2021 census persons per postcode,<br/>placed at the centre of the OSM places inside it,<br/>at the nearest substation that serves load"]
@@ -294,9 +294,9 @@ flowchart LR
     UBM["unit_bus_map"] --> NS
     NS --> S1["System: Area per region, ACBus per bus,<br/>Line, Transformer2W, TwoTerminalGenericHVDCLine,<br/>PowerLoad per load bus, units on their bus"]
     S1 --> T1["Simulations: nodal economic dispatch template<br/>(PTDF or DCP power model, line limits)"]
-    RD --> NM["isp_node_bus_map<br/>seed buses by ISP unit memberships,<br/>propagate by reactance distance"]
+    RD --> NM["_isp_node_bus_map<br/>seed buses by ISP unit memberships,<br/>propagate by reactance distance"]
     ISPDB[("isp.duckdb")] --> NM
-    NM --> LE["isp_line_equivalents<br/>parallel x and r of crossing branches,<br/>summed ratings"]
+    NM --> LE["_isp_line_equivalents<br/>parallel x and r of crossing branches,<br/>summed ratings"]
     ISPDB -. "IASR limits and losses" .-> NS2
     LE --> NS2["nem_system(db, ISPSubregionalConfiguration(); date_range)"]
     NS2 --> S2["System: 15 ACBus, 18 Line,<br/>units on their ISP node"]
@@ -431,7 +431,7 @@ sensitivity (distribution branches are lossless, so 66 kV carries nothing):
 
 ### Calibration
 
-One factor per resistance class (`RESISTANCE_SCALE_MLF_FIT`, the default `RESISTANCE_SCALE`, in `AustralianElectricityMarketsData`, a keyword of the
+One factor per resistance class (`RESISTANCE_SCALE`, the default, in `AustralianElectricityMarketsData`, a keyword of the
 build, stored in `GRID_METADATA`), shared by every region, no per-region factor. The fit is a box-constrained
 least squares of AEMO's 1 - MLF on the class deficits over all units pooled, within [0.5, 1.2]. Data: the 281
 intervals of layer 4 (four a month, every fourth day, of the nine cached months of 2025-07 to 2026-06); the
@@ -510,7 +510,7 @@ whose 220 kV factor is the one the others cannot predict), and it over-scales NS
 correlation falls with any fitted set (0.853 to 0.77).
 
 Decision. The default `RESISTANCE_SCALE` stays the pooled fit (the cache was built with it, so no rebuild),
-kept also as the public `RESISTANCE_SCALE_MLF_FIT`; the textbook values are `Dict{String, Float64}()`. Reasons:
+the textbook values are `Dict{String, Float64}()`. Reasons:
 the cross-region check supports it where the error is largest (the 275 kV regions), the uniform temperature
 basis explains only about a quarter of that gap and the textbook values are the worst fit in Queensland and
 South Australia. It is a loss-scale calibration, not measured resistance: the 330 kV factor above 1 and the
@@ -809,7 +809,7 @@ build is unchanged: the corridors, ratios and the held-out share are the same, w
 
 The grid is a December 2026 snapshot that a replay of any date used whole. `data/grid/line_in_service.csv` (`grid_from`,
 `grid_to`, `voltage_kv`, `in_service_from`, `note` with the source) dates the lines that entered service recently; the
-build writes it to `NETWORK_LINE.in_service_from` (`apply_line_in_service!`, NULL for a line always in service, build
+build writes it to `NETWORK_LINE.in_service_from` (`_apply_line_in_service!`, NULL for a line always in service, build
 metrics `lines_with_in_service_date` and `in_service_rows_skipped`). The three rows are EnergyConnect stage 2: Buronga to
 Balranald (330 kV), Balranald to Dinawan (330 kV) and Dinawan to Wagga 330 STS (500 kV, as OpenStreetMap tags it),
 all dated 2026-07-01. The date is a placeholder, not a fact: Transgrid (10 June 2026) says stage 2 "is
@@ -904,7 +904,7 @@ By voltage: 500 kV 8, 330 kV 15, 275 kV 23 (3 of them sibling), 220 kV 24, 132 k
 A corridor's circuits count on every line it runs along, and an OSM way often draws two circuits on one line where AEMO lists one
 circuit per substation pair: Heywood to Moorabool 500 kV is a double circuit of which Mortlake and Tarrone each cut into one
 circuit. Setting each segment to the count of its own corridor would drop the circuit that bypasses the substation. Two rules, both path based
-and using the corridor search (`aemo_corridors`, `conflate_aemo_equipment!`):
+and using the corridor search (`aemo_corridors`, `_conflate_aemo_equipment!`):
 
 1. The corridor walk has a third tier, `through = true`: after the tee and relaxed passes find nothing, the path may also pass through
    matched substations (at most three, within 1.5 times the straight distance plus 5 km). `via = "through"` marks such a corridor.
@@ -1000,7 +1000,7 @@ Regressions:
 The 132 kV fit (odd months) is 0.915 on the adopted cache, 0.075 above the build factor 0.84, so Step 9 and 10's rule was applied. Fitted on the units
 of four regions and scored on the fifth, the free factors give no region worse than the textbook resistances (RMSE of the loss factor, textbook to fit without
 the region: NSW 0.031 to 0.030, QLD 0.038 to 0.024, SA 0.016 to 0.015, TAS 0.022 to 0.020, VIC 0.018 to 0.018), and the factors fitted without a region lie between
-0.78 and 1.03 at 132 kV, around 0.915. `RESISTANCE_SCALE_MLF_FIT` therefore takes 0.92 for 132 kV and the cache was rebuilt once more. On the rebuilt cache the 132 kV fit is
+0.78 and 1.03 at 132 kV, around 0.915. `RESISTANCE_SCALE` therefore takes 0.92 for 132 kV and the cache was rebuilt once more. On the rebuilt cache the 132 kV fit is
 0.915 again (0.005 from the build factor); 275 kV stays at 0.641 against 0.63. Layer 3, layer 2 and the ISP sums do not depend on the factors and are unchanged.
 
 ## Current state and open gaps

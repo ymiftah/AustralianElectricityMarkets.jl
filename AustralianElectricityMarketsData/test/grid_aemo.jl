@@ -196,7 +196,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         con = DuckDB.DB()
         _ag_grid(con)
         before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
-        _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
+        _G._conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
         after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
         metric(name) = only(report[report.metric .== name, :value])
@@ -227,7 +227,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         @test metric("aemo_transformers_matched") == 2 && metric("aemo_transformers_rated") == 1
         @test metric("aemo_transformers_ambiguous") == 0
         # A second pass leaves the lines as they are.
-        _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
+        _G._conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
         again = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         @test again[1:6, [:circuits, :rating_mva, :r_pu]] == after[1:6, [:circuits, :rating_mva, :r_pu]]
         DBInterface.close!(con)
@@ -248,7 +248,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         con = DuckDB.DB()
         _ag_grid(con)
         before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
-        _G.conflate_aemo_equipment!(con, dir; overrides = sets, aliases = joinpath(dir, "none.csv"))
+        _G._conflate_aemo_equipment!(con, dir; overrides = sets, aliases = joinpath(dir, "none.csv"))
         after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
         @test after.circuits[5] == 2 && after.circuits_source[5] == "AEMO" && after.rating_source[5] == "INFERRED"
@@ -367,7 +367,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         # circuit tagged and AEMO lists one on Alpha-Charlie, so it stays at 1; Charlie-Delta takes its two AEMO circuits.
         none = joinpath(extra, "overrides.csv")
         write(none, "aemo_from,aemo_to,grid_from,grid_to,voltage_kv,circuits,rating_mva,length_km,note,action\n")
-        _G.conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
+        _G._conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
         after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         @test after.circuits[2:4] == [1, 1, 2]
         report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
@@ -380,7 +380,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
             con = DuckDB.DB()
             _ag_grid(con)
             DuckDB.execute(con, "UPDATE NETWORK_LINE SET circuits = $(tag) WHERE line_id = (SELECT line_id FROM NETWORK_LINE ORDER BY line_id OFFSET 3 LIMIT 1)")
-            _G.conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
+            _G._conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
             summed = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
             @test summed.circuits[4] == expected && summed.circuits_source[4] == "AEMO"
             report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
@@ -399,34 +399,34 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         )
         con = DuckDB.DB()
         _ag_grid(con)
-        @test _G.apply_line_in_service!(con, dates) == 1
+        @test _G._apply_line_in_service!(con, dates) == 1
         lines = _ag_query(con, "SELECT line_id, in_service_from FROM NETWORK_LINE ORDER BY line_id")
         @test lines.in_service_from[5] == Date(2026, 7, 1) && count(!ismissing, lines.in_service_from) == 1
         report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
         @test only(report[report.metric .== "lines_with_in_service_date", :value]) == 1
         @test only(report[report.metric .== "in_service_rows_skipped", :value]) == 2
         # A repeat call with an absent file clears the dates and leaves one row per metric.
-        @test _G.apply_line_in_service!(con, joinpath(dir, "none.csv")) == 0
+        @test _G._apply_line_in_service!(con, joinpath(dir, "none.csv")) == 0
         @test all(ismissing, _ag_query(con, "SELECT in_service_from FROM NETWORK_LINE").in_service_from)
         @test count(==("lines_with_in_service_date"), _ag_query(con, "SELECT metric FROM NETWORK_BUILD_REPORT").metric) == 1
         DBInterface.close!(con)
         # The committed file is well formed: dated rows with a note.
-        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G.LINE_IN_SERVICE_CSV)', header = true, all_varchar = true)"))
+        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G._LINE_IN_SERVICE_CSV)', header = true, all_varchar = true)"))
         @test names(committed) == ["grid_from", "grid_to", "voltage_kv", "in_service_from", "note"]
-        @test all(d -> d isa Date, Date.(committed.in_service_from)) && all(!isempty, committed.note)
+        @test all(!isempty, committed.note) && all(d -> Date(d) >= Date(2000), committed.in_service_from)
     end
 
     @testset "holdout" begin
         con = DuckDB.DB()
         _ag_grid(con)
         before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
-        _G.conflate_aemo_equipment!(con, dir; holdout = true, overrides, aliases = joinpath(dir, "none.csv"))
+        _G._conflate_aemo_equipment!(con, dir; holdout = true, overrides, aliases = joinpath(dir, "none.csv"))
         after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
         # Alpha-Bravo is in the holdout sample: its line keeps the OSM and textbook values.
         @test after.rating_mva[1] == before.rating_mva[1] && after.rating_source[1] == "INFERRED" && after.circuits_source[1] == "OSM"
         @test after.rating_mva[4] == 1100.0
-        @test only(report[report.metric .== "aemo_corridors_held_out", :value]) >= 1
+        @test only(report[report.metric .== "aemo_corridors_held_out", :value]) == 1
         # Each transformer group is held out by its hash key; those that are keep the typical-value inference.
         tx = _ag_query(con, "SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
         held = [_G.aemo_holdout("$(s)|330|132") for s in ("ALPHA", "BRAVO")]
@@ -438,7 +438,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         con = DuckDB.DB()
         _ag_grid(con)
         before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
-        @test_logs (:warn, r"not conflated") _G.conflate_aemo_equipment!(con, mktempdir())
+        @test_logs (:warn, r"not conflated") _G._conflate_aemo_equipment!(con, mktempdir())
         @test isequal(_ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id"), before)
         DBInterface.close!(con)
     end

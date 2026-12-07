@@ -5,10 +5,10 @@
 # build writes the date to `NETWORK_LINE.in_service_from`, NULL for a line always in service.
 
 "Reviewed in-service dates of grid lines: `grid_from`, `grid_to`, `voltage_kv`, `in_service_from` and a cited `note`."
-const LINE_IN_SERVICE_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_in_service.csv")
+const _LINE_IN_SERVICE_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_in_service.csv")
 
 """
-    apply_line_in_service!(con, path = LINE_IN_SERVICE_CSV) -> Int
+    _apply_line_in_service!(con, path = _LINE_IN_SERVICE_CSV) -> Int
 
 Set `NETWORK_LINE.in_service_from` from the reviewed CSV `path`: every grid line between the two substations
 `grid_from` and `grid_to` (either direction) at `voltage_kv` takes the row's date, and every other line gets NULL.
@@ -22,7 +22,7 @@ A repeat call recomputes the column and replaces the metrics.
 # Returns
 - `Int`: the number of lines dated.
 """
-function apply_line_in_service!(con::DuckDB.DB, path::AbstractString = LINE_IN_SERVICE_CSV)::Int
+function _apply_line_in_service!(con::DuckDB.DB, path::AbstractString = _LINE_IN_SERVICE_CSV)::Int
     DuckDB.execute(con, "UPDATE NETWORK_LINE SET in_service_from = NULL")
     count_dated() = only(DataFrame(DuckDB.execute(con, "SELECT count(*) AS n FROM NETWORK_LINE WHERE in_service_from IS NOT NULL")).n)
     skipped = 0

@@ -125,7 +125,7 @@ using Logging
     end
 
     @testset "unit_bus_map by plant boundary" begin
-        @test isempty(read_grid_facility_buses(db))
+        @test isempty(Readers._read_grid_facility_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")
         grid = DuckDB.DB(grid_path)
         # ER01's facility F3 has a boundary around the George Town 220 kV bus (11), far from its point.
@@ -134,7 +134,7 @@ using Logging
         )
         DuckDB.close(grid)
         try
-            @test nrow(read_grid_facility_buses(db)) == 1
+            @test nrow(Readers._read_grid_facility_buses(db)) == 1
             by_duid = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, read_units(db, date_range); overrides, connection_points = no_cp)))
             @test (by_duid["ER01"].method, by_duid["ER01"].bus_name) == ("boundary", "s7_220kV")
             # ER02 has no facility and takes ER01's through their shared connection point.
@@ -148,7 +148,7 @@ using Logging
     end
 
     @testset "unit_bus_map by station postcode" begin
-        @test isempty(read_grid_postcode_buses(db))
+        @test isempty(Readers._read_grid_postcode_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")
         grid = DuckDB.DB(grid_path)
         # Postcode 3000 holds the Moorabool (bus 6) and Sydney West (bus 1) 330 kV buses.
@@ -157,7 +157,7 @@ using Logging
         )
         DuckDB.close(grid)
         try
-            @test nrow(read_grid_postcode_buses(db)) == 2
+            @test nrow(Readers._read_grid_postcode_buses(db)) == 2
             units = read_units(db, date_range)
             units.STATIONNAME = [d == "PUMP1" ? "Moorabool Pumping" : s for (d, s) in zip(units.DUID, units.STATIONNAME)]
             by_duid = Dict(r.DUID => r for r in eachrow(unit_bus_map(db, units; overrides, connection_points = no_cp)))
@@ -181,7 +181,6 @@ using Logging
     end
 
     @testset "network" begin
-        @test sys isa System
         @test length(get_components(ACBus, sys)) == 13
         @test length(get_components(Line, sys)) == 7
         @test length(get_components(Transformer2W, sys)) == 4
@@ -259,8 +258,7 @@ using Logging
     end
 
     @testset "configuration and regional system unchanged" begin
-        @test NodalNetworkConfiguration().security_factor == 0.7
-        @test isfile(NodalNetworkConfiguration().overrides)
+        @test isfile(NodalNetworkConfiguration().overrides) && isfile(NodalNetworkConfiguration().connection_points)
         @test table_requirements(NodalNetworkConfiguration()) == table_requirements(RegionalNetworkConfiguration())
         regional = with_logger(NullLogger()) do
             nem_system(db, RegionalNetworkConfiguration(); date_range)

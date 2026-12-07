@@ -1,7 +1,7 @@
 # ── Zone substation demand from the AER Category Analysis RIN responses (template 5.4) ─────────
 
 """
-    RIN_DNSPS
+    _RIN_DNSPS
 
 Distribution networks whose AER Category Analysis RIN response names their zone substations: key,
 market region, states their substations lie in, AER document page, OpenStreetMap `operator` words
@@ -9,7 +9,7 @@ and whether the response names substations by code (OpenStreetMap `ref`) rather 
 Energex and Ergon Energy withhold substation names in their public responses, and TasNetworks
 lists only the few substations it supplies below transmission, so they are left out.
 """
-const RIN_DNSPS = [
+const _RIN_DNSPS = [
     (key = "ausgrid", region = "NSW1", states = ("NSW",), page = "ausgrid-2023-24-category-analysis-rin-templates", operators = ("ausgrid",), coded = false),
     (key = "endeavour", region = "NSW1", states = ("NSW",), page = "endeavour-energy-2023-24-category-analysis-rin-templates", operators = ("endeavour",), coded = false),
     (key = "essential", region = "NSW1", states = ("NSW",), page = "essential-energy-2023-24-category-analysis-rin-templates", operators = ("essential",), coded = false),
@@ -36,7 +36,7 @@ const _RIN_STOPWORDS = Set(
 """
     _download_rin(dir; http_get = HTTP.get)
 
-Download the Category Analysis RIN response workbook of every network of [`RIN_DNSPS`](@ref) from
+Download the Category Analysis RIN response workbook of every network of [`_RIN_DNSPS`](@ref) from
 its AER document page into `dir/rin_<key>.xlsx`. A network whose page or workbook fails is
 logged and skipped.
 
@@ -58,7 +58,7 @@ function _download_rin(dir::AbstractString; http_get = HTTP.get)::Vector{String}
         response.body
     end
     written = String[]
-    for dnsp in RIN_DNSPS
+    for dnsp in _RIN_DNSPS
         try
             page = String(copy(get_body(_AER_DOCUMENTS_URL * dnsp.page)))
             links = [m.captures[1] for m in eachmatch(r"href=\"(/system/files/[^\"]+\.xlsx)\"", page)]
@@ -185,10 +185,10 @@ function _rin_tokens(name::AbstractString)::Set{String}
 end
 
 """
-    build_dnsp_substations!(db::DuckDB.DB, raw_dir::AbstractString)
+    _build_dnsp_substations!(db::DuckDB.DB, raw_dir::AbstractString)
 
 Write `DNSP_SUBSTATION`: the zone substations of every `raw_dir/rin_<key>.xlsx` response of
-[`RIN_DNSPS`](@ref), with their coincident maximum demand and the OpenStreetMap substation that
+[`_RIN_DNSPS`](@ref), with their coincident maximum demand and the OpenStreetMap substation that
 locates them. A network that names substations by code matches the `ref` of a substation in its
 states (its own `operator` first); otherwise, or without a code match, the substation of its
 states whose name holds every word of the RIN name and the fewest others wins, its own operator
@@ -200,12 +200,12 @@ Replaces an existing table.
 - `db`: grid cache database holding `OSM_SUBSTATION`.
 - `raw_dir`: directory of the raw downloads.
 """
-function build_dnsp_substations!(db::DuckDB.DB, raw_dir::AbstractString)
+function _build_dnsp_substations!(db::DuckDB.DB, raw_dir::AbstractString)
     frame = DataFrame(
         dnsp = String[], region = String[], name = String[], mw = Float64[], osm_feature_id = String[],
         lon = Float64[], lat = Float64[],
     )
-    responses = [(d, joinpath(raw_dir, "rin_$(d.key).xlsx")) for d in RIN_DNSPS]
+    responses = [(d, joinpath(raw_dir, "rin_$(d.key).xlsx")) for d in _RIN_DNSPS]
     filter!(x -> isfile(last(x)), responses)
     if !isempty(responses) && _has_table(db, "OSM_SUBSTATION")
         osm = DataFrame(

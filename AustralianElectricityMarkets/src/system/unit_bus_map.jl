@@ -226,11 +226,11 @@ function unit_bus_map(
     _borrow_sibling_coordinates!(facility_at, units)
     _borrow_sibling_coordinates!(facility_of, units)
     near_facility = Dict{String, Vector{Tuple{Int, Float64}}}()
-    for r in eachrow(read_grid_facility_buses(db; snapshot))
+    for r in eachrow(Readers._read_grid_facility_buses(db; snapshot))
         push!(get!(near_facility, String(r.facility_code), Tuple{Int, Float64}[]), (Int(r.bus_id), Float64(r.distance_km)))
     end
     near_postcode = Dict{String, Vector{Tuple{Int, Float64}}}()
-    for r in eachrow(read_grid_postcode_buses(db; snapshot))
+    for r in eachrow(Readers._read_grid_postcode_buses(db; snapshot))
         push!(get!(near_postcode, String(r.postcode), Tuple{Int, Float64}[]), (Int(r.bus_id), Float64(r.distance_km)))
     end
     bus_row = Dict(b => i for (i, b) in enumerate(buses.bus_id))

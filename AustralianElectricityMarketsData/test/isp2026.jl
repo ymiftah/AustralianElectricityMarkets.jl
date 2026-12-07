@@ -1,7 +1,7 @@
-@testset "read_plexos_xml" begin
+@testset "_read_plexos_xml" begin
     path = joinpath(mktempdir(), "fixture.xml")
     write_isp_fixture(path)
-    frames = read_plexos_xml(path)
+    frames = _read_plexos_xml(path)
 
     @test frames isa Dict{String, DataFrame}
     @test nrow(frames["t_object"]) == 16

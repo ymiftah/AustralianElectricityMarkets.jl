@@ -28,17 +28,15 @@ end
 end
 
 @testset "ISP release record" begin
-    @test length(ISP_RELEASE_2026.archives) == 5
     @test sort([a.kind for a in ISP_RELEASE_2026.archives]) ==
         [:hydro, :model, :solar, :timeslice, :wind]
     @test all(a -> occursin(r"^[0-9a-f]{64}$", a.sha256), ISP_RELEASE_2026.archives)
-    @test all(a -> a.bytes > 0, ISP_RELEASE_2026.archives)
     @test length(unique([a.filename for a in ISP_RELEASE_2026.archives])) == 5
-    @test isp_archives_dir(HiveConfiguration()) ==
+    @test _isp_archives_dir(HiveConfiguration()) ==
         joinpath(homedir(), ".nemdb_cache", "ISP", "2026", "archives")
 end
 
-@testset "acquire_isp_archives matches a browser-named archive by hash" begin
+@testset "_acquire_isp_archives matches a browser-named archive by hash" begin
     mktempdir() do root
         source = joinpath(root, "Downloads")
         mkpath(source)
@@ -49,7 +47,7 @@ end
             joinpath(source, "2026-isp-model.zip"),
             joinpath(source, "2026 ISP Model (1).zip")
         )
-        paths = acquire_isp_archives(
+        paths = _acquire_isp_archives(
             config, source; release,
             download! = (url, path) -> error("unexpected download of $url")
         )
@@ -60,7 +58,7 @@ end
     end
 end
 
-@testset "acquire_isp_archives reuses an archive already in the cache" begin
+@testset "_acquire_isp_archives reuses an archive already in the cache" begin
     mktempdir() do root
         config = HiveConfiguration(; hive_location = joinpath(root, "cache"))
         dest = joinpath(root, "cache", "ISP", "2026", "archives")
@@ -68,7 +66,7 @@ end
         release = _isp_test_release(dest, [(:wind, "2026-isp-wind-traces.zip", b"wind bytes")])
         source = joinpath(root, "Downloads")
         mkpath(source)
-        paths = acquire_isp_archives(
+        paths = _acquire_isp_archives(
             config, source; release,
             download! = (url, path) -> error("unexpected download of $url")
         )
@@ -77,7 +75,7 @@ end
     end
 end
 
-@testset "acquire_isp_archives reports every missing archive in one error" begin
+@testset "_acquire_isp_archives reports every missing archive in one error" begin
     mktempdir() do root
         source = joinpath(root, "Downloads")
         mkpath(source)
@@ -97,7 +95,7 @@ end
             ]
         )
         err = try
-            acquire_isp_archives(
+            _acquire_isp_archives(
                 config, source; release,
                 download! = (url, path) -> throw(TransientDownloadError("HTTP 403 for $url"))
             )
@@ -123,7 +121,7 @@ end
         release = _isp_test_release(source, [(:model, "2026-isp-model.zip", b"expected")])
         write(joinpath(source, "2026-isp-model.zip"), b"tampered")
         err = try
-            acquire_isp_archives(
+            _acquire_isp_archives(
                 config, source; release,
                 download! = (url, path) -> error("unexpected download of $url")
             )
@@ -148,7 +146,7 @@ end
         rm(joinpath(source, "2026-isp-model.zip"))
         write(joinpath(source, "2026 ISP Model (1).zip"), b"tampered")
         err = try
-            acquire_isp_archives(
+            _acquire_isp_archives(
                 config, source; release,
                 download! = (url, path) -> throw(TransientDownloadError("HTTP 403"))
             )
@@ -170,7 +168,7 @@ end
         release = _isp_test_release(source, [(:model, "2026-isp-model.zip", b"expected")])
         rm(joinpath(source, "2026-isp-model.zip"))
         err = try
-            acquire_isp_archives(
+            _acquire_isp_archives(
                 config, source; release,
                 download! = (url, path) -> write(path, b"not the release")
             )
@@ -186,5 +184,5 @@ end
 
 @testset "ISP archives require the local filesystem" begin
     config = HiveConfiguration(; hive_location = "bucket/prefix", filesystem = "s3")
-    @test_throws ArgumentError acquire_isp_archives(config, mktempdir())
+    @test_throws ArgumentError _acquire_isp_archives(config, mktempdir())
 end

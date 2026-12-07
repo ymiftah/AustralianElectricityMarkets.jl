@@ -73,7 +73,7 @@ end
     feature(i) = """{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"ga_guid":"G$i"}}"""
     fake_get = function (url; kwargs...)
         push!(urls, url)
-        count = length(urls) == 1 ? AEMData.GA_PAGE_SIZE : 3
+        count = length(urls) == 1 ? AEMData._GA_PAGE_SIZE : 3
         body = """{"type":"FeatureCollection","features":[""" * join((feature(i) for i in 1:count), ",") * "]}"
         return (status = 200, body = Vector{UInt8}(body))
     end
@@ -82,7 +82,7 @@ end
         AEMData._download_ga_layer(2, dest; http_get = fake_get)
         merged = AEMData.JSON3.read(read(dest))
         @test merged.type == "FeatureCollection"
-        @test length(merged.features) == AEMData.GA_PAGE_SIZE + 3
+        @test length(merged.features) == AEMData._GA_PAGE_SIZE + 3
     end
     @test length(urls) == 2
     @test startswith(
@@ -227,44 +227,40 @@ end
 end
 
 @testset "build_grid_cache and populate_grid" begin
-    if isdefined(AEMData, :build_network!) && isdefined(AEMData, :build_load_participation!)
-        mktempdir() do dir
-            config = HiveConfiguration(; hive_location = dir)
-            raw = joinpath(dir, "raw_in")
-            mkpath(raw)
-            for (state, path) in ingest_osm_paths
-                cp(path, joinpath(raw, "osm_$(state).json"))
-            end
-            for (layer, path) in ingest_ga_paths
-                cp(path, joinpath(raw, "ga_$(layer).geojson"))
-            end
-            snapshot = Date(2026, 12, 3)
-            path = build_grid_cache(config, raw; snapshot)
-            @test path == grid_cache_path(config; snapshot)
-            @test grid_snapshots(config) == [snapshot]
-            @test isempty(filter(contains(".building-"), readdir(dirname(path))))
-            db = grid_cache(config; snapshot)
-            tables = DataFrame(DuckDB.execute(db.db, "SELECT upper(table_name) AS t FROM information_schema.tables"))
-            @test all(t -> t in tables.t, AustralianElectricityMarketsData.AustralianElectricityMarketsCache.GRID_TABLES)
-            metadata = Dict(DataFrame(DuckDB.execute(db.db, "SELECT * FROM GRID_METADATA")) |> d -> zip(d.key, d.value))
-            @test metadata["osm_snapshot"] == "2026-12-03T03:00:00Z"
-            @test metadata["ga_fetched"] == "true" && metadata["min_voltage_kv"] == "66.0"
-            @test occursin("330=1.2", metadata["resistance_scale"]) && occursin("transformer=1.0", metadata["resistance_scale"])
-            DBInterface.close!(db.db)
-
-            fetch = (
-                overpass = (state, dest) -> cp(ingest_osm_paths[state], dest),
-                ga = (layer, dest) -> cp(ingest_ga_paths[layer], dest),
-                facilities = dest -> error("offline"),
-            )
-            populated = @test_logs (:warn, r"OpenElectricity") match_mode = :any populate_grid(
-                config; states = ("QLD", "NSW"), fetch, force_new = true
-            )
-            @test populated == path
-            @test isfile(joinpath(dirname(path), "raw", "osm_QLD.json"))
+    mktempdir() do dir
+        config = HiveConfiguration(; hive_location = dir)
+        raw = joinpath(dir, "raw_in")
+        mkpath(raw)
+        for (state, path) in ingest_osm_paths
+            cp(path, joinpath(raw, "osm_$(state).json"))
         end
-    else
-        @test_skip isdefined(AEMData, :build_network!)
+        for (layer, path) in ingest_ga_paths
+            cp(path, joinpath(raw, "ga_$(layer).geojson"))
+        end
+        snapshot = Date(2026, 12, 3)
+        path = build_grid_cache(config, raw; snapshot)
+        @test path == grid_cache_path(config; snapshot)
+        @test grid_snapshots(config) == [snapshot]
+        @test isempty(filter(contains(".building-"), readdir(dirname(path))))
+        db = grid_cache(config; snapshot)
+        tables = DataFrame(DuckDB.execute(db.db, "SELECT upper(table_name) AS t FROM information_schema.tables"))
+        @test all(t -> t in tables.t, AustralianElectricityMarketsData.AustralianElectricityMarketsCache.GRID_TABLES)
+        metadata = Dict(DataFrame(DuckDB.execute(db.db, "SELECT * FROM GRID_METADATA")) |> d -> zip(d.key, d.value))
+        @test metadata["osm_snapshot"] == "2026-12-03T03:00:00Z"
+        @test metadata["ga_fetched"] == "true" && metadata["min_voltage_kv"] == "66.0"
+        @test occursin("330=1.2", metadata["resistance_scale"]) && occursin("transformer=1.0", metadata["resistance_scale"])
+        DBInterface.close!(db.db)
+
+        fetch = (
+            overpass = (state, dest) -> cp(ingest_osm_paths[state], dest),
+            ga = (layer, dest) -> cp(ingest_ga_paths[layer], dest),
+            facilities = dest -> error("offline"),
+        )
+        populated = @test_logs (:warn, r"OpenElectricity") match_mode = :any populate_grid(
+            config; states = ("QLD", "NSW"), fetch, force_new = true
+        )
+        @test populated == path
+        @test isfile(joinpath(dirname(path), "raw", "osm_QLD.json"))
     end
 end
 
@@ -273,13 +269,13 @@ end
     feature(i) = """{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"properties":{"poa_code_2021":"$(2000 + i)"}}"""
     fake_get = function (url; kwargs...)
         push!(urls, url)
-        count = length(urls) == 1 ? AEMData.POSTCODE_PAGE_SIZE : 2
+        count = length(urls) == 1 ? AEMData._POSTCODE_PAGE_SIZE : 2
         body = """{"type":"FeatureCollection","features":[""" * join((feature(i) for i in 1:count), ",") * "]}"
         return (status = 200, body = Vector{UInt8}(body))
     end
     mktempdir() do dir
         dest = AEMData._download_postcodes(joinpath(dir, "postcodes.geojson"); http_get = fake_get)
-        @test length(AEMData.JSON3.read(read(dest)).features) == AEMData.POSTCODE_PAGE_SIZE + 2
+        @test length(AEMData.JSON3.read(read(dest)).features) == AEMData._POSTCODE_PAGE_SIZE + 2
     end
     @test length(urls) == 2
     @test startswith(urls[1], "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/POA/MapServer/0/query?where=")
@@ -296,7 +292,7 @@ end
     mktempdir() do dir
         dest = AEMData._download_population(joinpath(dir, "population.csv"); http_get = census_get)
         @test read(dest, String) == census
-        @test only(asked) == AEMData.POPULATION_URL
+        @test only(asked) == AEMData._POPULATION_URL
         @test AEMData._postcode_population(dest) == Dict("2000" => 1500.0)
         @test isempty(AEMData._postcode_population(joinpath(dir, "absent.csv")))
         @test_throws AEMData.MissingDataError AEMData._download_population(joinpath(dir, "x"); http_get = refused)
@@ -321,7 +317,7 @@ end
             db, "CREATE TABLE NETWORK_BUS AS SELECT * FROM (VALUES (1, 150.5, -33.5), (2, 151.05, -33.5), " *
                 "(3, 152.5, -33.5), (4, 144.5, -37.5), (5, 144.2, -37.2)) t(bus_id, lon, lat)",
         )
-        AEMData.build_postcode_buses!(db, dir)
+        AEMData._build_postcode_buses!(db, dir)
         areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
         @test areas.postcode == ["2000", "3000"]
         @test all(isnan, areas.population)
@@ -330,7 +326,7 @@ end
             "DATAFLOW,SEXP,PCHAR,REGION,REGION_TYPE,STATE,TIME_PERIOD,OBS_VALUE\n" *
                 "ABS:C21_G01_POA(1.0.0),3,P_1,2000,POA,1,2021,1500\nABS:C21_G01_POA(1.0.0),3,P_1,800,POA,7,2021,9\n",
         )
-        AEMData.build_postcode_buses!(db, dir)
+        AEMData._build_postcode_buses!(db, dir)
         areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
         @test areas.population == [1500.0, 0.0]
         @test isapprox(areas.area_km2[1], 111.2 * 111.2 * cosd(33.5); rtol = 0.02)
@@ -352,14 +348,14 @@ end
             {"type":"node","lat":-33.9,"lon":150.1,"tags":{"name":"no place"}}]}""",
         )
         @test length(AEMData._read_places(joinpath(dir, "osm_places.json"))) == 3
-        AEMData.build_postcode_buses!(db, dir)
+        AEMData._build_postcode_buses!(db, dir)
         areas = DataFrame(DuckDB.execute(db, "SELECT * FROM POSTCODE_AREA ORDER BY postcode"))
         @test isapprox(areas.lon[1], (3 * 150.2 + 150.8) / 4; atol = 1.0e-9) && isapprox(areas.lat[1], (3 * -33.2 - 33.8) / 4; atol = 1.0e-9)
         @test isapprox(areas.lon[2], 144.5; atol = 0.2)
         rm(joinpath(dir, "osm_places.json"))
 
         empty_dir = mktempdir()
-        AEMData.build_postcode_buses!(db, empty_dir)
+        AEMData._build_postcode_buses!(db, empty_dir)
         @test only(DataFrame(DuckDB.execute(db, "SELECT count(*) AS n FROM POSTCODE_BUS")).n) == 0
         described = DataFrame(DuckDB.execute(db, "DESCRIBE POSTCODE_AREA"))
         @test String.(described.column_name) == ["postcode", "lon", "lat", "area_km2", "population"]
@@ -408,7 +404,7 @@ end
                 "(3, 151.5, -33.5), (4, 144.1, -37.9)) t(bus_id, lon, lat)",
         )
         DuckDB.disconnect(conn)
-        AEMData.build_facility_buses!(db)
+        AEMData._build_facility_buses!(db)
         links = DataFrame(DuckDB.execute(db, "SELECT * FROM FACILITY_BUS ORDER BY facility_code, bus_id"))
         @test collect(zip(links.facility_code, links.bus_id)) == [("F1", 1), ("F1", 2), ("F2", 4)]
         @test links.distance_km[1] == 0.0 && links.distance_km[3] == 0.0
@@ -469,7 +465,7 @@ end
         ('7000', 147.31, -42.9, 1.0, 200.0), ('7250', 147.0, -41.2, 1.0, 50.0))
         t(postcode, lon, lat, area_km2, population)""",
     )
-    AEMData.build_load_participation!(db)
+    AEMData._build_load_participation!(db)
     part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
     weight = Dict(zip(part.bus_id, part.weight))
     method = Dict(zip(part.bus_id, part.method))
@@ -477,7 +473,7 @@ end
     @test sort(collect(keys(weight))) == [2, 3, 6, 7, 8, 9]
     @test weight[2] ≈ 0.75 && weight[3] ≈ 0.25 && method[2] == "population"
     # TAS: Bell Bay's share is at George Town's highest bus; the persons nearest it at its lowest.
-    share = 300.0 / AEMData.REGION_MEAN_DEMAND_MW["TAS1"]
+    share = 300.0 / AEMData._REGION_MEAN_DEMAND_MW["TAS1"]
     @test method[6] == "industrial" && weight[6] ≈ share
     @test method[7] == "population" && weight[7] ≈ (1 - share) * 50 / 250
     @test weight[8] ≈ (1 - share) * 200 / 250
@@ -510,7 +506,7 @@ end
         db, """CREATE TABLE POSTCODE_AREA AS SELECT * FROM (VALUES
         ('2880', 141.49, -32.0, 1.0, 300.0), ('2715', 143.0, -34.0, 1.0, 100.0)) t(postcode, lon, lat, area_km2, population)""",
     )
-    AEMData.build_load_participation!(db)
+    AEMData._build_load_participation!(db)
     part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
     # Karri's 22 kV side serves the persons beside Larch, whose 33 kV side is a collector, not distribution.
     @test part.bus_id == [1, 3]
@@ -574,7 +570,7 @@ end
         end
         out = mktempdir()
         written = @test_logs (:warn, r"evoenergy") match_mode = :any AEMData._download_rin(out; http_get = fake)
-        @test length(written) == length(AEMData.RIN_DNSPS) - 1
+        @test length(written) == length(AEMData._RIN_DNSPS) - 1
         @test read(joinpath(out, "rin_ausgrid.xlsx")) == read(path)
         @test "https://www.aer.gov.au/system/files/x/Ausgrid%20Category%20Analysis.xlsx" in pages
 
@@ -589,14 +585,14 @@ end
             ('f5', 'Ap Somewhere', 'AP', 'AusNet', 'VIC', 146.0, -37.0))
             t(feature_id, name, ref, operator, state, lon, lat)""",
         )
-        AEMData.build_dnsp_substations!(db, dir)
+        AEMData._build_dnsp_substations!(db, dir)
         zones = DataFrame(DuckDB.execute(db, "SELECT * FROM DNSP_SUBSTATION ORDER BY dnsp, name"))
         located = Dict(zip(zones.name, zones.osm_feature_id))
         # Alpha: the substation holding all its words with the fewest others; Bravo: the only one; AP: own operator.
         @test located["Alpha 132_11kV"] == "f1" && located["Bravo"] == "f3" && located["AP"] == "f4"
         @test located["ZZ"] == "" && isnan(only(zones.lon[zones.name .== "ZZ"]))
         @test Set(zones.region) == Set(["NSW1", "VIC1"])
-        AEMData.build_dnsp_substations!(db, mktempdir())
+        AEMData._build_dnsp_substations!(db, mktempdir())
         @test isempty(DataFrame(DuckDB.execute(db, "SELECT * FROM DNSP_SUBSTATION")))
         DBInterface.close!(db)
     end
@@ -624,7 +620,7 @@ end
         db, "CREATE TABLE DNSP_SUBSTATION AS SELECT * FROM (VALUES ('ausgrid', 'NSW1', 'Alpha', 80.0, 'f1', 151.01, -33.8), " *
             "('ausgrid', 'NSW1', 'Lost', 20.0, '', 'NaN'::DOUBLE, 'NaN'::DOUBLE)) t(dnsp, region, name, mw, osm_feature_id, lon, lat)",
     )
-    AEMData.build_load_participation!(db)
+    AEMData._build_load_participation!(db)
     part = DataFrame(DuckDB.execute(db, "SELECT * FROM LOAD_PARTICIPATION ORDER BY bus_id"))
     @test part.method == ["dnsp", "population"]
     @test part.weight[1] ≈ 0.8 + 0.2 * 100 / 400

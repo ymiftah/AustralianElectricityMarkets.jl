@@ -1,7 +1,7 @@
 # Readers for the 2026 ISP Inputs and Assumptions (IASR) workbook. Tables are located by their title and header
 # cells, never by row number, so a re-issued workbook with shifted rows still reads.
 
-const IASR_CONDITIONS = ("peak_demand", "summer_typical", "winter_reference")
+const _IASR_CONDITIONS = ("peak_demand", "summer_typical", "winter_reference")
 
 # The matrix of cells of sheet `sheet` of the workbook at `path`, opened read-only and without the cell cache.
 function _iasr_sheet(path::AbstractString, sheet::AbstractString)::Matrix{Any}
@@ -66,7 +66,7 @@ function read_iasr_transfer_capability(path::AbstractString)::DataFrame
     cells(i) = vcat(data[i, fwd:(fwd + 2)], data[i, rev:(rev + 2)])
     rows = rows[1:(something(findfirst(i -> all(ismissing, cells(i)), rows), length(rows) + 1) - 1)]
     out = DataFrame(flow_path = String[], direction = String[], condition = String[], limit_mw = Union{Float64, Missing}[], note = Union{String, Missing}[])
-    for i in rows, (direction, first_col) in (("forward", fwd), ("reverse", rev)), (k, condition) in enumerate(IASR_CONDITIONS)
+    for i in rows, (direction, first_col) in (("forward", fwd), ("reverse", rev)), (k, condition) in enumerate(_IASR_CONDITIONS)
         cell = data[i, first_col + k - 1]
         plain = cell isa Real || !isnothing(match(r"^[+-]?\d+(\.\d+)?$", replace(_iasr_text(cell), "," => "")))
         push!(out, (_iasr_flow_path(data[i, tcol]), direction, condition, _iasr_number(cell), ismissing(cell) || plain ? missing : _iasr_text(cell)))

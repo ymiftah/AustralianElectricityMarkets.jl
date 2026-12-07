@@ -37,7 +37,7 @@ const _ISP_READER_ARGUMENTS = """
 """
 
 """
-    read_isp_nodes(db::AEMDB; scenario = :step_change)::DataFrame
+    _read_isp_nodes(db::AEMDB; scenario = :step_change)::DataFrame
 
 Reads the `Node` objects of an ISP scenario with their `Region` (collection `Node.Region`) and whether
 they are the `Reference Node` of that region.
@@ -46,7 +46,7 @@ $_ISP_READER_ARGUMENTS
 # Returns
 A `DataFrame` with `node`, `region` (`missing` when the node has none) and `is_reference`, ordered by node.
 """
-function read_isp_nodes(db::AEMDB; scenario::Symbol = :step_change)::DataFrame
+function _read_isp_nodes(db::AEMDB; scenario::Symbol = :step_change)::DataFrame
     nodes = _isp_query(db, scenario, "SELECT o.name AS node FROM {schema}.t_object o JOIN {schema}.t_class c ON c.class_id = o.class_id WHERE c.name = 'Node' ORDER BY o.name")
     region = Dict{String, String}(String(r.parent) => String(r.child) for r in eachrow(_isp_edges(db, scenario, "Node", "Region", "Region")))
     reference = Set{String}(String.(_isp_edges(db, scenario, "Region", "Reference Node", "Node").child))
@@ -112,7 +112,7 @@ function _iasr_query(db::AEMDB, sql::AbstractString)::Union{DataFrame, Missing}
 end
 
 """
-    read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
+    _read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
 
 Reads the IASR flow path transfer capability of each PLEXOS line of the ISP model from the `iasr` schema of the ISP
 cache, joined through `iasr.line_flow_paths`. A line that maps to several flow paths (CNSW-SNW) takes the sum of
@@ -128,7 +128,7 @@ row. The schema is loaded by `populate_iasr` of AustralianElectricityMarketsData
 path, `missing` when the workbook gives none) and `flow_paths` (the IASR paths, joined by `" + "`), ordered by
 line and condition.
 """
-function read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
+function _read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
     raw = _iasr_query(
         db, """
         SELECT m.plexos_line AS line, t.flow_path, t.condition, t.direction, t.limit_mw
@@ -152,7 +152,7 @@ function read_iasr_line_limits(db::AEMDB)::Union{DataFrame, Missing}
 end
 
 """
-    read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
+    _read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
 
 Reads the IASR loss equation `loss = a F + b F^2 + c` (MW, `F` the flow in MW) of each PLEXOS line of the ISP model
 from the `iasr` schema of the ISP cache, joined through `iasr.line_flow_paths`. A line with one flow path takes the
@@ -168,7 +168,7 @@ prose (Basslink, Murraylink, Terranora).
 applies, `missing` if none), `linear_coefficient`, `quadratic_coefficient` and `constant`, one row per line that
 maps to a flow path, ordered by line.
 """
-function read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
+function _read_iasr_line_losses(db::AEMDB)::Union{DataFrame, Missing}
     out = _iasr_query(
         db, """
         WITH mapped AS (

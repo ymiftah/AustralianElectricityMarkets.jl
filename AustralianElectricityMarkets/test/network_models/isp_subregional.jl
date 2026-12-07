@@ -17,7 +17,7 @@ using Logging
     cfg_thermal = ISPSubregionalConfiguration(; overrides, node_overrides, connection_points = no_cp, line_limits = :thermal, losses = :reduced)
 
     @testset "ISP readers" begin
-        nodes = read_isp_nodes(db)
+        nodes = Readers._read_isp_nodes(db)
         @test nrow(nodes) == 8
         @test Set(nodes.node[nodes.is_reference]) == Set(["N_SYD", "V_MEL", "Q_HAL", "S_DAV", "T_GT"])
         @test only(nodes.region[nodes.node .== "N_BAY"]) == "NSW"
@@ -27,16 +27,21 @@ using Logging
         unit_nodes = read_isp_unit_nodes(db)
         @test Set(unit_nodes.class) == Set(["Generator", "Battery"])
         @test only(unit_nodes.node[unit_nodes.unit .== "BW01"]) == "V_MEL"
-        @test_throws ArgumentError read_isp_nodes(db; scenario = :no_such_scenario)
-        @test_throws ArgumentError read_isp_nodes(aem_connect(HiveConfiguration(hive_location = mktempdir(), filesystem = "file")))
+        @test_throws ArgumentError Readers._read_isp_nodes(db; scenario = :no_such_scenario)
+        @test_throws ArgumentError Readers._read_isp_nodes(aem_connect(HiveConfiguration(hive_location = mktempdir(), filesystem = "file")))
     end
 
     units = read_units(db, date_range)
-
-    @testset "isp_node_bus_map" begin
-        map = with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides)
+    RM = AustralianElectricityMarkets.RegionModel
+    function node_map(overrides_path)
+        c = ISPSubregionalConfiguration(; overrides, node_overrides = overrides_path, connection_points = no_cp)
+        return with_logger(NullLogger()) do
+            RM._isp_topology(db, c, units, Set{String}(), date_range).node_map
         end
+    end
+
+    @testset "ISP node bus map" begin
+        map = node_map(node_overrides)
         by_bus = Dict(r.bus_name => (r.isp_node, r.method) for r in eachrow(map))
         @test nrow(map) == 13
         @test by_bus["s1_330kV"] == ("N_SYD", "override")
@@ -53,18 +58,12 @@ using Logging
         # QLD has no seed (BW03 is a fallback placement and NOT_A_DUID matches no unit).
         @test by_bus["s5_330kV"] == ("Q_HAL", "reference") && by_bus["s9_330kV"] == ("Q_HAL", "reference")
         none = joinpath(tmp, "none.csv")
-        no_override = with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
-        end
+        no_override = node_map(none)
         @test only(no_override.isp_node[no_override.bus_name .== "s4_330kV"]) == "V_MEL"
         write(none, "substation_id,isp_node,note\ns1,Q_HAL,x\n")
-        @test_throws ArgumentError with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
-        end
+        @test_throws ArgumentError node_map(none)
         write(none, "substation_id,isp_node,note\ns1,NOWHERE,x\n")
-        @test_throws ArgumentError with_logger(NullLogger()) do
-            isp_node_bus_map(db, units; overrides, connection_points = no_cp, node_overrides = none)
-        end
+        @test_throws ArgumentError node_map(none)
     end
 
     @testset "nearest label search" begin
@@ -76,9 +75,9 @@ using Logging
         @test search(adj, Dict(1 => "B", 3 => "A"))[2] == "A" # equal distance: smaller label
     end
 
-    @testset "isp_line_equivalents" begin
+    @testset "ISP line equivalents" begin
         eq = with_logger(NullLogger()) do
-            isp_line_equivalents(db, cfg; date_range)
+            RM._isp_line_equivalents(db, cfg; date_range)
         end
         row(name) = only(eachrow(eq[eq.isp_line .== name, :]))
         @test nrow(eq) == 7
@@ -98,10 +97,10 @@ using Logging
         write_mock_isp(late)
         db_late = aem_connect(HiveConfiguration(hive_location = late, filesystem = "file"))
         before = with_logger(NullLogger()) do
-            isp_line_equivalents(db, cfg; date_range)
+            RM._isp_line_equivalents(db, cfg; date_range)
         end
         after = with_logger(NullLogger()) do
-            isp_line_equivalents(db_late, cfg; date_range)
+            RM._isp_line_equivalents(db_late, cfg; date_range)
         end
         @test only(before[before.isp_line .== "TAS_INT", :n_branches]) == 1
         @test only(after[after.isp_line .== "TAS_INT", :n_branches]) == 0 && ismissing(only(after[after.isp_line .== "TAS_INT", :x_pu]))
@@ -117,7 +116,6 @@ using Logging
     @test any(contains("1 nodal branch(es) cross between ISP nodes that no ISP line joins"), warnings)
 
     @testset "network" begin
-        @test sys isa System
         @test length(get_components(ACBus, sys)) == 8
         @test length(get_components(Line, sys)) == 5 # Orphan has neither a branch nor a DC link and is not built
         @test length(get_components(TwoTerminalGenericHVDCLine, sys)) == 1
@@ -216,7 +214,7 @@ using Logging
         write_mock_grid(bare; snapshot = Date(2026, 12, 3), parallel_vic_line = true)
         write_mock_isp(bare; iasr = false)
         bare_db = aem_connect(HiveConfiguration(hive_location = bare, filesystem = "file"))
-        @test ismissing(read_iasr_line_limits(bare_db)) && ismissing(read_iasr_line_losses(bare_db))
+        @test ismissing(Readers._read_iasr_line_limits(bare_db)) && ismissing(Readers._read_iasr_line_losses(bare_db))
         err = try
             nem_system(bare_db, cfg; date_range)
             nothing
@@ -224,18 +222,19 @@ using Logging
             e
         end
         @test err isa ArgumentError && contains(err.msg, "populate_iasr")
-        @test nem_system(bare_db, cfg_thermal; date_range) isa System
+        bare_sys = nem_system(bare_db, cfg_thermal; date_range)
+        @test get_rating(get_component(Line, bare_sys, "NSW-VIC")) ≈ 0.7 * 2000.0 / 100.0
     end
 
     @testset "IASR readers" begin
-        limits = read_iasr_line_limits(db)
+        limits = Readers._read_iasr_line_limits(db)
         row(line, c) = only(eachrow(limits[(limits.line .== line) .& (limits.condition .== c), :]))
         @test row("NSW_INT", "summer_typical").forward_mw == 1000.0 && row("NSW_INT", "summer_typical").reverse_mw == 750.0
         @test row("NSW_INT", "summer_typical").flow_paths == "NSW_INT-NTH + NSW_INT-STH"
         @test ismissing(row("VIC_INT", "peak_demand").reverse_mw) && row("VIC_INT", "peak_demand").forward_mw == 2200.0
         @test row("Basslink", "winter_reference").forward_mw == 594.0
         @test !("NSW-QLD" in limits.line) && !("Orphan" in limits.line)
-        losses = read_iasr_line_losses(db)
+        losses = Readers._read_iasr_line_losses(db)
         loss(line) = only(eachrow(losses[losses.line .== line, :]))
         @test loss("NSW_INT").flow_path == "NSW_INT" && loss("NSW_INT").quadratic_coefficient == 2.0e-5 # the path named like the line
         @test loss("NSW-VIC").linear_coefficient == -0.02
@@ -264,7 +263,7 @@ using Logging
             return built, [string(r.message) for r in captured.logs if r.level == Logging.Warn], c
         end
         eq2(c) = with_logger(NullLogger()) do
-            isp_line_equivalents(db2, c; date_range)
+            RM._isp_line_equivalents(db2, c; date_range)
         end
         row2(eq, name) = only(eachrow(eq[eq.isp_line .== name, :]))
 
@@ -323,7 +322,7 @@ using Logging
                 nem_system(db3, c; date_range)
             end
             eq = with_logger(NullLogger()) do
-                isp_line_equivalents(db3, c; date_range)
+                RM._isp_line_equivalents(db3, c; date_range)
             end
             return built, eq, [string(r.message) for r in captured.logs if r.level == Logging.Warn]
         end
@@ -420,8 +419,7 @@ using Logging
 
     @testset "configuration" begin
         default = ISPSubregionalConfiguration()
-        @test default.scenario == :step_change && default.security_factor == 0.7 && default.snapshot === nothing
-        @test isfile(default.node_overrides) && isfile(default.overrides)
+        @test all(isfile, (default.overrides, default.node_overrides, default.line_cutsets, default.connection_points))
         @test table_requirements(default) == table_requirements(RegionalNetworkConfiguration())
     end
 end

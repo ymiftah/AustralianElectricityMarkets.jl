@@ -188,8 +188,8 @@ TAS`.
 - `NamedTuple`: `(OSM_LINE, OSM_SUBSTATION, OSM_PLANT)` as `DataFrame`s.
 """
 function _osm_tables(json_paths::Dict{String, String})
-    states = String[s for s in NEM_STATES if haskey(json_paths, s)]
-    append!(states, sort!(String[s for s in keys(json_paths) if !(s in NEM_STATES)]))
+    states = String[s for s in _NEM_STATES if haskey(json_paths, s)]
+    append!(states, sort!(String[s for s in keys(json_paths) if !(s in _NEM_STATES)]))
     lines = _empty_osm_line()
     feature_columns = (
         :feature_id => String, :name => Union{Missing, String}, :ref => Union{Missing, String},

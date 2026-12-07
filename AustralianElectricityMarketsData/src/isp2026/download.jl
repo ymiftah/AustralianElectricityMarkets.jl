@@ -1,11 +1,11 @@
 # ── ISP archive acquisition ──────────────────────────────────────────────────
 
 """
-    isp_archives_dir(config::HiveConfiguration, release::ISPRelease = ISP_RELEASE_2026) -> String
+    _isp_archives_dir(config::HiveConfiguration, release::ISPRelease = ISP_RELEASE_2026) -> String
 
 Directory holding the archives of `release`, `<hive_location>/ISP/<year>/archives`.
 """
-function isp_archives_dir(
+function _isp_archives_dir(
         config::HiveConfiguration, release::ISPRelease = ISP_RELEASE_2026
     )::String
     islocal(config) || throw(
@@ -125,11 +125,11 @@ function _isp_missing_message(release::ISPRelease, missing, dest_dir::String)::S
 end
 
 """
-    acquire_isp_archives(config::HiveConfiguration, source_dir::AbstractString;
+    _acquire_isp_archives(config::HiveConfiguration, source_dir::AbstractString;
         release = ISP_RELEASE_2026, download! = _download_isp_archive) -> Dict{Symbol, String}
 
 Obtain every archive of `release`, returning the path of each under
-[`isp_archives_dir`](@ref).
+[`_isp_archives_dir`](@ref).
 
 Archives already in the cache directory, or in `source_dir` (typically a browser's Downloads
 folder), are matched by SHA-256 rather than filename and copied to their canonical names. Only
@@ -146,13 +146,13 @@ fail the release hash, is collected across every archive and raised once as an
 # Returns
 - `Dict{Symbol, String}` mapping each archive `kind` to its path in the cache directory.
 """
-function acquire_isp_archives(
+function _acquire_isp_archives(
         config::HiveConfiguration,
         source_dir::AbstractString;
         release::ISPRelease = ISP_RELEASE_2026,
         download! = _download_isp_archive,
     )::Dict{Symbol, String}
-    dest_dir = isp_archives_dir(config, release)
+    dest_dir = _isp_archives_dir(config, release)
     mkpath(dest_dir)
 
     paths = Dict{Symbol, String}()

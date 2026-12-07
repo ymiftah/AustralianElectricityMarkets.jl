@@ -1,5 +1,3 @@
-export read_plexos_xml, isp_record_counts, ISP_XML_TABLES
-
 """
 The 27 `t_*` tables a PLEXOS `MasterDataSet` export carries, and the full set stored in the
 ISP cache database.
@@ -13,7 +11,7 @@ const ISP_XML_TABLES = (
 )
 
 """
-    read_plexos_xml(path::AbstractString; tables = ISP_XML_TABLES)
+    _read_plexos_xml(path::AbstractString; tables = ISP_XML_TABLES)
 
 Read a PLEXOS `MasterDataSet` XML export into one `DataFrame` per `t_*` table.
 
@@ -29,7 +27,7 @@ was absent. Every value stays a `String`.
 # Returns
 - `Dict{String, DataFrame}` keyed by table name. Tables absent from the file are absent here.
 """
-function read_plexos_xml(path::AbstractString; tables = ISP_XML_TABLES)
+function _read_plexos_xml(path::AbstractString; tables = ISP_XML_TABLES)
     root = _master_dataset_root(path)
     wanted = Set(tables)
     rows = Dict{String, Vector{Dict{String, Union{String, Missing}}}}()
@@ -74,10 +72,10 @@ function _local_xml_tag(tag::AbstractString)::String
 end
 
 """
-    isp_record_counts(path::AbstractString; tables = ISP_XML_TABLES) -> Dict{String, Int}
+    _isp_record_counts(path::AbstractString; tables = ISP_XML_TABLES) -> Dict{String, Int}
 
 Count each table's records in the XML document, independently of
-[`read_plexos_xml`](@ref).
+[`_read_plexos_xml`](@ref).
 
 # Arguments
 - `path`: path to the XML file.
@@ -86,7 +84,7 @@ Count each table's records in the XML document, independently of
 # Returns
 - `Dict{String, Int}` keyed by table name. Tables absent from the file are absent here.
 """
-function isp_record_counts(path::AbstractString; tables = ISP_XML_TABLES)::Dict{String, Int}
+function _isp_record_counts(path::AbstractString; tables = ISP_XML_TABLES)::Dict{String, Int}
     root = _master_dataset_root(path)
     wanted = Set(tables)
     counts = Dict{String, Int}()

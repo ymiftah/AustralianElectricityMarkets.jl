@@ -1,4 +1,6 @@
 using AustralianElectricityMarketsData
+using AustralianElectricityMarketsData: ISPArchive, ISPRelease, ISPReleaseError, ISP_RELEASE_2026,
+    _read_plexos_xml, _acquire_isp_archives, _isp_archives_dir
 using Test
 
 using Dates

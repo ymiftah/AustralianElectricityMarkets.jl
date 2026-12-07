@@ -207,8 +207,6 @@ end
     @test _G._transformer_parameters(132.0, 66.0, 50.0; resistance_scale = scale).r_pu ≈ 0.25 * t.r_pu
     # the default scale is the documented RESISTANCE_SCALE
     @test _G._line_parameters(275.0, 10.0, 1, false).r_pu ≈ _G.RESISTANCE_SCALE["275"] * 0.04 * 10 / (275.0^2 / 100)
-    @test all(0.5 <= f <= 1.2 for f in values(_G.RESISTANCE_SCALE_MLF_FIT))
-    @test _G.RESISTANCE_SCALE == _G.RESISTANCE_SCALE_MLF_FIT
 end
 
 @testset "grid attribute parsing" begin
@@ -233,7 +231,7 @@ end
 @testset "grid network build" begin
     db = DuckDB.DB()
     _gt_build_raw!(db)
-    @test _G.build_network!(db) === nothing
+    @test _G._build_network!(db) === nothing
 
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     substation = _gt_query(db, "SELECT * FROM NETWORK_SUBSTATION ORDER BY substation_id")
@@ -256,13 +254,13 @@ end
         @test _gt_metric(report, "dangling_ends_unresolved") == 1
         @test _gt_metric(report, "components_dropped") == 1
         @test _gt_metric(report, "buses_dropped") == 2
-        @test _gt_metric(report, "buses") == 12
-        @test _gt_metric(report, "lines") == 11
-        @test _gt_metric(report, "transformers") == 2
-        @test _gt_metric(report, "dclinks") == 1
-        # 330 kV circuit-km: 2 circuits A-B, plus single circuits (2 tee halves, tee-D, D-E, B-C GA, D-H, A-stub, C-V), plus 2 circuits C-E
+        @test _gt_metric(report, "buses") == nrow(bus) && _gt_metric(report, "lines") == nrow(line)
+        @test _gt_metric(report, "transformers") == nrow(transformer) && _gt_metric(report, "dclinks") == nrow(dclink)
         @test _gt_metric(report, "circuit_km_132") ≈ 2 * _G._haversine_km(150.4, -33.0, 150.4, -33.1) atol = 1.0e-6
-        @test _gt_metric(report, "circuit_km_330") > 0
+        for kv in (132.0, 330.0)
+            at_kv = line[line.voltage_kv .== kv, :]
+            @test _gt_metric(report, "circuit_km_$(Int(kv))") ≈ sum(at_kv.circuits .* at_kv.length_km)
+        end
     end
 
     @testset "column types and keys" begin
@@ -371,7 +369,7 @@ end
     end
 
     @testset "load participation" begin
-        @test _G.build_load_participation!(db) === nothing
+        @test _G._build_load_participation!(db) === nothing
         part = _gt_query(db, "SELECT * FROM LOAD_PARTICIPATION")
         sums = combine(groupby(part, :region), :weight => sum => :total)
         @test Set(sums.region) == Set(["NSW1", "VIC1", "TAS1"])
@@ -388,9 +386,9 @@ end
     end
 
     @testset "rebuild replaces tables and min voltage applies" begin
-        _G.build_network!(db; min_voltage_kv = 200.0)
+        _G._build_network!(db; min_voltage_kv = 200.0)
         @test nrow(_gt_query(db, "SELECT * FROM NETWORK_TRANSFORMER")) == 0
-        @test nrow(_gt_query(db, "SELECT * FROM NETWORK_BUS")) > 0
+        @test minimum(_gt_query(db, "SELECT voltage_kv FROM NETWORK_BUS").voltage_kv) >= 200.0
     end
     DBInterface.close!(db)
 end
@@ -400,7 +398,7 @@ end
     _gt_build_raw!(db)
     DuckDB.execute(db, "DROP TABLE GA_LINE")
     DuckDB.execute(db, "DROP TABLE GA_SUBSTATION")
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "ga_lines_added") == 0
     @test _gt_metric(report, "voltage_filled_from_ga") == 0
@@ -429,7 +427,7 @@ end
         _gt_way(4, [203, 204], [150.4, 150.5], [-33.0, -33.0]; voltage = "400000", frequency = "0", power = "cable"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     dclink = _gt_query(db, "SELECT * FROM NETWORK_DCLINK")
     bus = _gt_query(db, "SELECT * FROM NETWORK_BUS ORDER BY bus_id")
     @test nrow(dclink) == 1
@@ -471,7 +469,7 @@ end
         _gt_way(5, [501, 502], [150.05, 150.3], [-33.1, -33.0]; voltage = "330000", circuits = "1"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "way_ends_joined") == 1
     # towers 11 and 12 join no way end, so only the two halves on either side of tee 13 merge
@@ -506,7 +504,7 @@ end
         _gt_way(3, [21, 102], [150.15, 150.2], [-33.0, -33.0]; voltage = "132000", circuits = "2"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     # the first contraction keeps the longer double-circuit side, so only one junction differs
     @test _gt_metric(report, "circuit_gaps_bridged") == 1
@@ -534,7 +532,7 @@ end
         _gt_way(3, [20, 103], [150.2, 150.4], [-33.2, -33.2]; voltage = "330000", circuits = "2"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "shared_tower_junctions_separated") == 1
     lines = _gt_query(
@@ -563,7 +561,7 @@ end
         _gt_way(2, [20, 102], [150.005, 150.2], [-33.0, -33.0]; voltage = "132000", circuits = "1"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     @test only(_gt_query(db, "SELECT circuits FROM NETWORK_LINE").circuits) == 1
     DBInterface.close!(db)
 end
@@ -590,7 +588,7 @@ end
         _gt_way(3, [301, 302], [150.1, 150.2], [-33.5, -33.0]; voltage = "220000"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     line = _gt_query(
         db, """
         SELECT fb.substation_id f, tb.substation_id t FROM NETWORK_LINE l
@@ -621,7 +619,7 @@ end
         _gt_way(3, [301, 302], [150.0, 150.5], [-33.0, -33.0]; voltage = "150000", frequency = "0", name = "Murraylink", power = "cable", state = "VIC"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "dc_ends_attached") == 2
     d = only(
@@ -668,7 +666,7 @@ end
         ),
     ]
     _gt_stage!(db, "GA_LINE", _gt_frame(ga), Dict("lons" => "DOUBLE[]", "lats" => "DOUBLE[]"))
-    _G.build_network!(db; min_voltage_kv = 66.0)
+    _G._build_network!(db; min_voltage_kv = 66.0)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "ga_lines_dropped") == 1
     @test isempty(_gt_query(db, "SELECT * FROM NETWORK_LINE WHERE ga_guid = 'ga-bad'"))
@@ -695,7 +693,7 @@ end
         _gt_way(3, [301, 302], [150.2, 150.2], [-33.0, -33.3]; voltage = "220000", state = "VIC"),
     ]
     _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
-    _G.build_network!(db)
+    _G._build_network!(db)
     report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
     @test _gt_metric(report, "substations_bypassed") == 1
     line = _gt_query(

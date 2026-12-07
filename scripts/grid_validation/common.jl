@@ -12,11 +12,20 @@ const Cache = AustralianElectricityMarkets.AustralianElectricityMarketsCache
 const grid_cache_path = Cache.grid_cache_path
 const grid_snapshots = Cache.grid_snapshots
 
-export HIVE, CONFIG, grid_snapshots, grid_query, write_report, save_analysis, md_table, pct, haversine_km
+export HIVE, CONFIG, MONTH, IC_REGIONS, grid_snapshots, grid_query, write_report, save_analysis, md_table, pct, haversine_km
 
 "Local NEMWEB and grid cache used by every validation script."
 const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
 const CONFIG = HiveConfiguration(; hive_location = HIVE)
+
+"Month of the NEMWEB sample of layers 2 to 4."
+const MONTH = Date(2026, 6, 1)
+
+"Metered direction of each interconnector, the direction of a positive flow and of its factor: from region, to region."
+const IC_REGIONS = Dict(
+    "V-SA" => ("VIC1", "SA1"), "VIC1-NSW1" => ("VIC1", "NSW1"), "NSW1-QLD1" => ("NSW1", "QLD1"),
+    "T-V-MNSP1" => ("TAS1", "VIC1"), "V-S-MNSP1" => ("VIC1", "SA1"), "N-Q-MNSP1" => ("NSW1", "QLD1"),
+)
 
 """
     grid_db(; snapshot = nothing) -> DuckDB.DB

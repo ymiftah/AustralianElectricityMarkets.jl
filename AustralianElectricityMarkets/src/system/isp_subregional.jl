@@ -29,7 +29,7 @@ function _isp_mnsp_ids(db, date_range)::Set{String}
     return ids
 end
 
-# Everything `nem_system` and `isp_line_equivalents` share: the grid tables, the node of each bus, and the
+# Everything `nem_system` and `_isp_line_equivalents` share: the grid tables, the node of each bus, and the
 # equivalent of the nodal branches that cross each ISP line.
 function _isp_topology(db, cfg::ISPSubregionalConfiguration, units, mnsp, date_range)
     AEM = AustralianElectricityMarkets
@@ -38,7 +38,7 @@ function _isp_topology(db, cfg::ISPSubregionalConfiguration, units, mnsp, date_r
     lines = _lines_in_service(read_grid_lines(db; snapshot), date_range)
     transformers = read_grid_transformers(db; snapshot)
     dclinks = read_grid_dclinks(db; snapshot)
-    nodes = read_isp_nodes(db; cfg.scenario)
+    nodes = Readers._read_isp_nodes(db; cfg.scenario)
     isp_lines = read_isp_lines(db; cfg.scenario)
     placement = AEM.unit_bus_map(db, units; snapshot, cfg.overrides, cfg.connection_points)
     node_map = AEM._isp_node_bus_map(
@@ -118,14 +118,14 @@ function _isp_topology(db, cfg::ISPSubregionalConfiguration, units, mnsp, date_r
         )
     end
     equivalents = DataFrame(rows)
-    return (; buses, nodes, placement, node_of, node_of_id, equivalents, dc_of, unmatched, dc_internal, dc_unattached)
+    return (; buses, nodes, placement, node_map, node_of, node_of_id, equivalents, dc_of, unmatched, dc_internal, dc_unattached)
 end
 
 """
-    isp_line_equivalents(db, cfg::ISPSubregionalConfiguration; date_range)::DataFrame
+    _isp_line_equivalents(db, cfg::ISPSubregionalConfiguration; date_range)::DataFrame
 
 Reduces the nodal branches of the grid cache to the ISP lines. The nodal lines and transformers whose end
-buses map to the two nodes of an ISP line (in either direction, see [`isp_node_bus_map`](@ref)) are taken in
+buses map to the two nodes of an ISP line (in either direction, see `_isp_node_bus_map`) are taken in
 parallel: `x = 1 / Σ(1/x_i)`, `r` likewise (zero when any branch has zero resistance) and the rating is the
 sum. Where several ISP lines join the same two nodes, each crossing branch goes to the line whose cut-set
 (the `line_cutsets` CSV of the configuration) holds one of its end substations, else to the only line without a cut-set
@@ -146,7 +146,7 @@ on the system base, `missing` when no nodal branch crosses the line), `rating_mv
 `n_branches`, `n_dc_links` (DC links joining the same two nodes), `mnsp` (whether the line is an MNSP) and
 `n_absorbed` (branches absorbed by an MNSP line).
 """
-function AustralianElectricityMarkets.isp_line_equivalents(db, cfg::ISPSubregionalConfiguration; date_range)::DataFrame
+function _isp_line_equivalents(db, cfg::ISPSubregionalConfiguration; date_range)::DataFrame
     return _isp_topology(db, cfg, read_units(db, date_range), _isp_mnsp_ids(db, date_range), date_range).equivalents
 end
 
@@ -171,8 +171,8 @@ function _isp_iasr_values(db, cfg::ISPSubregionalConfiguration, eq::DataFrame)
     col() = Vector{Union{Float64, Missing}}(missing, n)
     values = (forward = col(), reverse = col(), linear = col(), quadratic = col())
     (cfg.line_limits === :iasr || cfg.losses === :iasr) || return values
-    limits = read_iasr_line_limits(db)
-    losses = read_iasr_line_losses(db)
+    limits = Readers._read_iasr_line_limits(db)
+    losses = Readers._read_iasr_line_losses(db)
     if ismissing(limits) || ismissing(losses)
         throw(
             ArgumentError(
@@ -223,7 +223,7 @@ Builds an energy-only `PowerSystems.System` on the ISP sub-regional topology wit
 operating costs and no [`NEMUnitData`](@ref). There is one `Area` per region and one `ACBus` per ISP node
 with a nominal base voltage of 330 kV (the ISP has no voltages); one bus per synchronous area, the reference
 node of NSW1 on the mainland and of TAS1 in Tasmania, is the angle reference. Each ISP line is a `Line`
-with the parallel equivalent reactance of [`isp_line_equivalents`](@ref) and no susceptance. With
+with the parallel equivalent reactance of `_isp_line_equivalents` and no susceptance. With
 `line_limits = :iasr` (the default) its rating is the larger of the IASR forward and reverse transfer
 capability of its flow path(s) for `condition` in MW over the system base, and the two directional limits are
 kept in `ext` as `"flow_limit_from_to_mw"` and `"flow_limit_to_from_mw"`; a `Line` has one rating, so the

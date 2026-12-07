@@ -127,7 +127,7 @@ function read_grid_facilities(db::AEMDB; snapshot::Union{Nothing, Date} = nothin
 end
 
 """
-    read_grid_postcode_buses(db::AEMDB; snapshot = nothing)::DataFrame
+    _read_grid_postcode_buses(db::AEMDB; snapshot = nothing)::DataFrame
 
 Reads `POSTCODE_BUS` of the grid cache: the buses within 15 km of each ABS postcode area of the NEM
 states, with their distance to the area. A grid cache built before postcode areas were added reads
@@ -137,14 +137,14 @@ $_GRID_READER_ARGUMENTS
 # Returns
 A `DataFrame` with `postcode` (four-digit string), `bus_id` and `distance_km` (zero inside the area).
 """
-function read_grid_postcode_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
+function _read_grid_postcode_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
     _has_grid_table(db, "POSTCODE_BUS", snapshot) ||
         return DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
     return _grid_query(db, "SELECT * FROM POSTCODE_BUS ORDER BY postcode, distance_km, bus_id", snapshot)
 end
 
 """
-    read_grid_facility_buses(db::AEMDB; snapshot = nothing)::DataFrame
+    _read_grid_facility_buses(db::AEMDB; snapshot = nothing)::DataFrame
 
 Reads `FACILITY_BUS` of the grid cache: the buses within 15 km of each OpenElectricity facility's
 OpenStreetMap plant boundary, with their distance to it. Facilities without a boundary, and grid
@@ -154,7 +154,7 @@ $_GRID_READER_ARGUMENTS
 # Returns
 A `DataFrame` with `facility_code`, `bus_id` and `distance_km` (zero inside the boundary).
 """
-function read_grid_facility_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
+function _read_grid_facility_buses(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
     _has_grid_table(db, "FACILITY_BUS", snapshot) ||
         return DataFrame(facility_code = String[], bus_id = Int[], distance_km = Float64[])
     return _grid_query(db, "SELECT * FROM FACILITY_BUS ORDER BY facility_code, distance_km, bus_id", snapshot)

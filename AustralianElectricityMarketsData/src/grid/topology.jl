@@ -195,22 +195,20 @@ Whether a way is a DC line: zero frequency, or the name of a known DC link.
 """
 function _is_dc_way(frequency, name)::Bool
     ismissing(frequency) || strip(String(frequency)) != "0" || return true
-    ismissing(name) && return false
-    lowered = lowercase(String(name))
-    return any(occursin(first(link), lowered) for link in _KNOWN_DC_LINKS)
+    return !ismissing(_dc_interconnector(name))
 end
 
 # Circuit counts of OSM ways whose tags predate a rebuild, by way id. ElectraNet's Eyre Peninsula Link (2023)
 # replaced the single Cultana to Yadnarie to Port Lincoln line with double circuits (Eyre Peninsula Upgrade
 # PACR, 2025); OSM still tags the ways `cables=3`.
-const OSM_CIRCUIT_CORRECTIONS = Dict{Int64, Int}(
+const _OSM_CIRCUIT_CORRECTIONS = Dict{Int64, Int}(
     167924819 => 2, # Middleback to Cultana 132 kV
     598928360 => 2, # Yadnarie to Middleback 132 kV
     165169361 => 2, # Port Lincoln Terminal to Yadnarie 132 kV
 )
 
 """
-    _parse_osm_lines(frame::DataFrame; corrections = OSM_CIRCUIT_CORRECTIONS) -> Tuple{Vector{_Way}, Int}
+    _parse_osm_lines(frame::DataFrame; corrections = _OSM_CIRCUIT_CORRECTIONS) -> Tuple{Vector{_Way}, Int}
 
 Turn `OSM_LINE` rows into ways, one per voltage of a multi-voltage tag. A way without a usable
 voltage keeps `NaN` for later filling from GA. A way listed in `corrections` takes its circuit
@@ -223,7 +221,7 @@ count from there instead of its tags.
 # Returns
 - `Tuple` of the ways and the number of OSM rows without a voltage.
 """
-function _parse_osm_lines(frame::DataFrame; corrections = OSM_CIRCUIT_CORRECTIONS)::Tuple{Vector{_Way}, Int}
+function _parse_osm_lines(frame::DataFrame; corrections = _OSM_CIRCUIT_CORRECTIONS)::Tuple{Vector{_Way}, Int}
     ways = _Way[]
     without_voltage = 0
     nrow(frame) == 0 && return (ways, 0)
@@ -1291,7 +1289,7 @@ function _write_grid_table!(con::DuckDB.DB, table::AbstractString, frame::DataFr
 end
 
 """
-    build_network!(con::DuckDB.DB; min_voltage_kv = 66.0, resistance_scale = RESISTANCE_SCALE) -> Nothing
+    _build_network!(con::DuckDB.DB; min_voltage_kv = 66.0, resistance_scale = RESISTANCE_SCALE) -> Nothing
 
 Build the nodal network from the raw grid tables in `con`: read `OSM_LINE`, `OSM_SUBSTATION`,
 `GA_LINE` and `GA_SUBSTATION` (the GA tables may be absent or empty) and write `NETWORK_SUBSTATION`,
@@ -1311,7 +1309,7 @@ parameters and DC link ratings are textbook placeholders (see `_line_parameters`
 # Returns
 - `nothing`.
 """
-function build_network!(
+function _build_network!(
         con::DuckDB.DB; min_voltage_kv::Real = 66.0, resistance_scale::AbstractDict = RESISTANCE_SCALE,
     )
     min_kv = Float64(min_voltage_kv)

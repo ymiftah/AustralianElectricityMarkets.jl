@@ -20,15 +20,9 @@ using SparseArrays
 using Statistics
 import AustralianElectricityMarkets as AEM
 
-const MONTH = Date(2026, 6, 1)
 # Four intervals a day on every other day of the month.
 const SAMPLE = [DateTime(2026, 6, d, h, 0) for d in 1:2:29 for h in (3, 9, 13, 19)]
 
-# Metered direction of each interconnector: from region, to region.
-const IC_REGIONS = Dict(
-    "NSW1-QLD1" => ("NSW1", "QLD1"), "VIC1-NSW1" => ("VIC1", "NSW1"), "V-SA" => ("VIC1", "SA1"),
-    "T-V-MNSP1" => ("TAS1", "VIC1"), "V-S-MNSP1" => ("VIC1", "SA1"), "N-Q-MNSP1" => ("NSW1", "QLD1"),
-)
 const AC_INTERCONNECTORS = ["NSW1-QLD1", "VIC1-NSW1", "V-SA"]
 
 

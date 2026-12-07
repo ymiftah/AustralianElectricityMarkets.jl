@@ -26,16 +26,14 @@ const _AEMO_STOP_WORDS = Set(
 const _AEMO_MAX_RELAXED_HOPS = 3
 const _AEMO_PATH_RATIO = 1.5
 const _AEMO_PATH_SLACK_KM = 5.0
-# Share of AEMO corridors (by key hash) the holdout option leaves out of the conflation.
-const _AEMO_HOLDOUT_FRACTION = 0.2
 # Straight-line length of an override line without a known length is stretched by this factor.
 const _AEMO_OVERRIDE_DETOUR = 1.2
 
 "Reviewed AEMO substation to grid substation aliases for names the matcher cannot pair."
-const AEMO_SUBSTATION_ALIASES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "substation_aliases.csv")
+const _AEMO_SUBSTATION_ALIASES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "substation_aliases.csv")
 
 "Reviewed line overrides: AEMO circuits that OSM and GA miss, added to the grid by the build, and circuit counts it sets."
-const AEMO_LINE_OVERRIDES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_overrides.csv")
+const _AEMO_LINE_OVERRIDES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_overrides.csv")
 
 """
     aemo_network_path(raw_dir, table, month = AEMO_NETWORK_MONTH) -> String
@@ -115,29 +113,28 @@ end
     read_aemo_network(raw_dir; month = AEMO_NETWORK_MONTH)
         -> Union{Nothing, NamedTuple{(:substations, :circuits, :transformers)}}
 
-Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations
-(`SUBSTATIONID`, `DESCRIPTION`, `REGIONID`) and the line circuits of `66 kV` and above with two end
-substations (`EQUIPMENTID`, `from`, `to` as sorted substation ids, `kv`, `REGIONID` of the `from` end,
-`rating_mva`, `end_inferred`, `end_source`). `end_source` is `""` for a circuit AEMO lists at both ends. A parallel circuit AEMO lists at one end only (`TUNTAB_2` beside `TUNTAB_1`) takes the
-other end from its siblings of the same id stem and voltage when they all join one substation pair that
-includes the known end (`"sibling"`). Any other one-ended circuit takes the substation its description names (`Armidale-Dumarsq330 8C
-330kV LINE`) or, for an AusNet id `<CODE>_<CODE>_<kv>`, the code of its id (`"description"`), when the known end is named in the description too,
-the other end matches exactly one substation of the region, and the two are not ids of one site (see the matching rules in
-`docs/analysis/network-development.md`). A line AEMO lists once per end (`94J`, `94J/1`) is one circuit; a line to a tee point or through a third
-substation stays one-ended, and `end_inferred` marks the filled circuits. A circuit's rating is the median of its normal static ratings over the applications
-(season and temperature) AEMO lists, and is missing when it has none. The transformers are the `TRANS`
-units with a substation, one row per substation and nominal voltage pair of 66 kV and above
-(`SUBSTATIONID`, `hv`, `lv`, `units`, `rated`, `rating_mva`): a unit's `VOLTAGE` such as `132_66_11` gives
-the pair of its first two voltages, snapped to the nearest NEM nominal voltage within 6 percent; its rating
-is the median of the absolute normal static ratings and `rating_mva` is the rated units' sum scaled to all
-units (`NaN` when none is rated).
+Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations, the line
+circuits of 66 kV and above with two end substations, and the transformer unit groups.
+
+A circuit AEMO lists at one end only takes its other end from its siblings of the same id stem and
+voltage (`end_source = "sibling"`), or from the substation its description or AusNet id names
+(`"description"`; see the matching rules in `docs/analysis/network-development.md`). A line listed once
+per end, a line to a tee point and a line through a third substation are not filled. A circuit's rating
+is the median of its normal static ratings, `NaN` when it has none. A transformer group is one row per
+substation and nominal voltage pair of 66 kV and above, the pair being the first two voltages of the unit's
+`VOLTAGE` snapped to the nearest NEM nominal voltage within 6 percent.
 
 # Arguments
 - `raw_dir`: directory holding the NETWORK CSV files.
 - `month`: archive month of the files.
 
 # Returns
-- `nothing` when a file is absent, else the named tuple of `DataFrame`s.
+- `nothing` when a file is absent, else a named tuple of `DataFrame`s:
+  - `substations`: `SUBSTATIONID`, `DESCRIPTION`, `REGIONID`.
+  - `circuits`: `EQUIPMENTID`, `from` and `to` (sorted substation ids), `kv`, `REGIONID` of the `from`
+    end, `rating_mva`, `end_inferred` and `end_source` (`""` for a circuit listed at both ends).
+  - `transformers`: `SUBSTATIONID`, `hv`, `lv`, `units`, `rated` (units with a rating) and `rating_mva`
+    (the rated units' sum scaled to all units, `NaN` when none is rated).
 """
 function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_MONTH)
     paths = [aemo_network_path(raw_dir, t, month) for t in _AEMO_NETWORK_TABLES]
@@ -162,8 +159,10 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     circuits.end_inferred = circuits.end_source .!= ""
     circuits.from = first.(circuits.ends)
     circuits.to = last.(circuits.ends)
-    ratings = _aemo_active(_read_mms_csv(paths[3]), month)
-    ratings = ratings[(coalesce.(ratings.EQUIPMENTTYPE, "") .== "LINE") .& (coalesce.(ratings.RATINGLEVEL, "") .== "NORM"), :]
+    static_ratings = _aemo_active(_read_mms_csv(paths[3]), month)
+    ratings = static_ratings[
+        (coalesce.(static_ratings.EQUIPMENTTYPE, "") .== "LINE") .& (coalesce.(static_ratings.RATINGLEVEL, "") .== "NORM"), :,
+    ]
     ratings.value = something.(tryparse.(Float64, coalesce.(ratings.RATINGVALUE, "")), NaN)
     rated = combine(
         groupby(ratings, :EQUIPMENTID),
@@ -176,7 +175,7 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     )
     return (;
         substations = subs, circuits = select(circuits, Not(:ends, :description)),
-        transformers = _aemo_transformers(equipment, _aemo_active(_read_mms_csv(paths[3]), month)),
+        transformers = _aemo_transformers(equipment, static_ratings),
     )
 end
 
@@ -254,13 +253,13 @@ function _aemo_infer_description_ends!(ends::DataFrame, subs::DataFrame)::DataFr
     return ends
 end
 
-const _NOMINAL_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
+const _AEMO_NOMINAL_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
 
 # Nominal NEM voltage within 6 percent of the text `v`, or NaN.
 function _aemo_nominal_kv(v)::Float64
     x = tryparse(Float64, coalesce(v, ""))
     isnothing(x) && return NaN
-    best = _NOMINAL_KV[argmin(abs.(_NOMINAL_KV .- x))]
+    best = _AEMO_NOMINAL_KV[argmin(abs.(_AEMO_NOMINAL_KV .- x))]
     return abs(best - x) / best <= 0.06 ? best : NaN
 end
 
@@ -330,7 +329,11 @@ function _aemo_word_match(d::AbstractString, w::AbstractString)::Bool
     d == w && return true
     length(d) == 1 && return first(d) == first(w)
     length(d) >= 3 && startswith(w, d) && return true
-    (length(d) >= 3 && length(d) < length(w) && first(d) == first(w)) || return false
+    return length(d) >= 3 && length(d) < length(w) && first(d) == first(w) && _is_subsequence(d, w)
+end
+
+# Whether the characters of `d` occur in order in `w`.
+function _is_subsequence(d::AbstractString, w::AbstractString)::Bool
     position = firstindex(w)
     for c in d
         found = findnext(==(c), w, position)
@@ -342,14 +345,7 @@ end
 
 # Whether `d` is a subsequence of `w` that starts and ends with the same letters.
 function _aemo_squashed_match(d::AbstractString, w::AbstractString)::Bool
-    (first(d) == first(w) && last(d) == last(w)) || return false
-    position = firstindex(w)
-    for c in d
-        found = findnext(==(c), w, position)
-        isnothing(found) && return false
-        position = nextind(w, found)
-    end
-    return true
+    return first(d) == first(w) && last(d) == last(w) && _is_subsequence(d, w)
 end
 
 # Whether the words of a description side name the substation with name tokens `name`: every word matches a distinct
@@ -434,7 +430,7 @@ function _aemo_resolve_end(id::AbstractString, known::AbstractString, descriptio
 end
 
 """
-    match_aemo_substations(aemo_substations, grid_substations; aliases = AEMO_SUBSTATION_ALIASES_CSV) -> DataFrame
+    match_aemo_substations(aemo_substations, grid_substations; aliases = _AEMO_SUBSTATION_ALIASES_CSV) -> DataFrame
 
 Match every AEMO substation listed in the `aliases` CSV (`aemo_substation`, `grid_substation_id`, `note`)
 to its aliased grid substation, when that exists in the grid, and every other AEMO substation to the named, non-junction grid substations of its region whose name
@@ -452,7 +448,7 @@ substation share a name), so all are kept as candidates.
 """
 function match_aemo_substations(
         aemo_substations::DataFrame, grid_substations::DataFrame;
-        aliases::AbstractString = AEMO_SUBSTATION_ALIASES_CSV,
+        aliases::AbstractString = _AEMO_SUBSTATION_ALIASES_CSV,
     )::DataFrame
     alias_of = Dict{String, String}()
     if isfile(aliases)
@@ -570,7 +566,7 @@ function aemo_corridors(
     corridors.grid_to = [get(candidates_of, s, String[]) for s in corridors.to]
     rated = [isfinite(r) for r in corridors.rating_mva]
     corridors.rated = Int.(rated)
-    corridors.described = hasproperty(corridors, :end_source) ? Int.(corridors.end_source .== "description") : zeros(Int, nrow(corridors))
+    corridors.described = Int.(corridors.end_source .== "description")
     corridors.rating = [r ? v : 0.0 for (r, v) in zip(rated, corridors.rating_mva)]
     corridors = combine(
         groupby(corridors, [:from, :to, :kv, :REGIONID, :grid_from, :grid_to]),
@@ -586,7 +582,6 @@ function aemo_corridors(
     for r in eachrow(buses)
         push!(get!(bus_of, (r.substation_id, r.voltage_kv), Int[]), r.bus_id)
     end
-    sub_of = Dict(zip(buses.bus_id, buses.substation_id))
     position = Dict(zip(buses.bus_id, zip(buses.lon, buses.lat)))
     info = Dict(r.substation_id => (named = !ismissing(r.name), kind = r.kind) for r in eachrow(grid_substations))
     voltages_at = Dict(k.substation_id => length(unique(g.voltage_kv)) for (k, g) in pairs(groupby(buses, :substation_id)))
@@ -695,28 +690,30 @@ function _read_line_overrides(path::AbstractString)::DataFrame
 end
 
 """
-    conflate_aemo_equipment!(con, raw_dir; holdout = false, overrides = AEMO_LINE_OVERRIDES_CSV,
-        month = AEMO_NETWORK_MONTH, resistance_scale = RESISTANCE_SCALE) -> Nothing
+    _conflate_aemo_equipment!(con, raw_dir; holdout = false, overrides = _AEMO_LINE_OVERRIDES_CSV,
+        aliases = _AEMO_SUBSTATION_ALIASES_CSV, month = AEMO_NETWORK_MONTH, resistance_scale = RESISTANCE_SCALE)
 
-Replace the OSM and GA circuit counts and the textbook ratings of the grid lines that lie on an
-AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circuit count and
-`rating_mva` the sum of its circuits' normal ratings (a `LINE` named `REACTOR` is not a circuit); `r_pu` and `x_pu` scale by old over new circuits
-and `b_pu` by new over old; `circuits_source` and `rating_source` read `AEMO` (a corridor without any
-rated circuit keeps its inferred per-circuit rating times the new circuit count). A line whose OSM or GA tag counts more circuits than its corridor
-lists, and that other corridors run along (through circuits), takes the sum of the circuits of those corridors, capped at the tag. A line shared by corridors with different values, or one of several
-direct lines of a corridor, is left alone, and so is a line whose tag counts more circuits than a corridor with circuits recovered from descriptions lists. Then the transformers are recomputed: one whose substation and
-voltage pair [`read_aemo_network`](@ref) lists as `TRANS` units (matched with [`match_aemo_substations`](@ref),
-only when a single candidate grid substation holds the pair) takes AEMO's unit count and, when any unit is
-rated, its summed normal rating (`source = "AEMO"`, and `rating_source = "AEMO"` with a rating); the others
-take the typical-value table with the units counted from the new line ratings. The reviewed override lines whose two substations are in the grid
-and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. The counts go to
-`NETWORK_BUILD_REPORT`. Calling it again on the result changes nothing further.
+Replace the OSM and GA circuit counts and textbook ratings of the grid lines on an AEMO corridor (same voltage)
+with AEMO's, retune the transformers and add the reviewed override lines. Calling it again changes nothing further.
+
+A line on a corridor takes `circuits` and `rating_mva` (the sum of the circuits' normal ratings) from it,
+rescales `r_pu` and `x_pu` by old over new circuits and `b_pu` by new over old, and reads `AEMO` in
+`circuits_source` and `rating_source`; a corridor with no rated circuit keeps the line's per-circuit rating times
+the new circuit count. A line whose OSM or GA tag counts more circuits than its corridor, and that other
+corridors run along (through circuits), takes the sum of those corridors' circuits capped at the tag. A line
+shared by corridors with different values, one of several direct lines of a corridor, and a line whose tag counts
+more circuits than a corridor with description-derived circuits lists, are left alone.
+
+A transformer whose substation and voltage pair [`read_aemo_network`](@ref) lists (matched through
+[`match_aemo_substations`](@ref), and only when one candidate grid substation holds the pair) takes AEMO's unit
+count and, when any unit is rated, its summed normal rating; the others use the typical-value table with the
+units counted from the new line ratings. The counts go to `NETWORK_BUILD_REPORT`.
 
 # Arguments
-- `con`: open database holding the network tables of [`build_network!`](@ref).
+- `con`: open database holding the network tables of `_build_network!`.
 - `raw_dir`: directory holding AEMO's NETWORK CSV files; without them nothing changes.
-- `holdout`: leave the deterministic holdout sample of corridors and of transformer groups ([`aemo_holdout`](@ref)) unconflated.
-- `overrides`: CSV of reviewed override rows: `action = add` lines AEMO lists and the grid lacks, `action = set` the circuit count of the one grid line between two substations.
+- `holdout`: leave the deterministic holdout sample of corridors and transformer groups ([`aemo_holdout`](@ref)) unconflated.
+- `overrides`: CSV of reviewed override rows: `action = add` adds a line AEMO lists and the grid lacks, `action = set` sets the circuit count of the one grid line between two substations.
 - `aliases`: CSV of substation aliases for [`match_aemo_substations`](@ref).
 - `month`: archive month of the NETWORK files.
 - `resistance_scale`: factor per resistance class of the retuned transformers and added lines, see [`RESISTANCE_SCALE`](@ref).
@@ -724,10 +721,10 @@ and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. T
 # Returns
 - `nothing`.
 """
-function conflate_aemo_equipment!(
+function _conflate_aemo_equipment!(
         con::DuckDB.DB, raw_dir::AbstractString; holdout::Bool = false,
-        overrides::AbstractString = AEMO_LINE_OVERRIDES_CSV,
-        aliases::AbstractString = AEMO_SUBSTATION_ALIASES_CSV, month::Date = AEMO_NETWORK_MONTH,
+        overrides::AbstractString = _AEMO_LINE_OVERRIDES_CSV,
+        aliases::AbstractString = _AEMO_SUBSTATION_ALIASES_CSV, month::Date = AEMO_NETWORK_MONTH,
         resistance_scale::AbstractDict = RESISTANCE_SCALE,
     )
     network = read_aemo_network(raw_dir; month)

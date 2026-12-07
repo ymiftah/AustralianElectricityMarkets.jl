@@ -52,7 +52,7 @@ function populate_isp(
     )::String
     target = isp_cache_path(config)
     isfile(target) && !force_new && return _checked_isp_cache(target)
-    archives = acquire_isp_archives(config, source_dir; release, download!)
+    archives = _acquire_isp_archives(config, source_dir; release, download!)
     dir = mktempdir(dirname(target); prefix = "isp-model-")
     try
         for (kind, archive) in sort!(collect(archives))
@@ -397,8 +397,8 @@ function _write_isp_scenario!(
         xml_path::AbstractString,
     )
     schema = isp_scenario_schema(Symbol(scenario))
-    frames = read_plexos_xml(xml_path)
-    counts = isp_record_counts(xml_path)
+    frames = _read_plexos_xml(xml_path)
+    counts = _isp_record_counts(xml_path)
     absent = setdiff(collect(ISP_XML_TABLES), collect(keys(frames)))
     isempty(absent) || throw(
         ArgumentError(

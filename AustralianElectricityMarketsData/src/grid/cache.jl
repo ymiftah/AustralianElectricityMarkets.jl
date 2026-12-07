@@ -28,7 +28,7 @@ function grid_cache(
 end
 
 """
-    populate_grid(config::HiveConfiguration; states = NEM_STATES, force_new = false,
+    populate_grid(config::HiveConfiguration; states = _NEM_STATES, force_new = false,
         oe_api_key = nothing,
         fetch = (overpass = _download_overpass, ga = _download_ga_layer,
                  facilities = _download_facilities, postcodes = _download_postcodes,
@@ -60,7 +60,7 @@ features is optional: a failed download is logged and the build continues withou
 """
 function populate_grid(
         config::HiveConfiguration;
-        states = NEM_STATES,
+        states = _NEM_STATES,
         force_new::Bool = false,
         oe_api_key::Union{Nothing, AbstractString} = nothing,
         conflate_aemo::Bool = true, holdout::Bool = false,
@@ -173,7 +173,7 @@ end
 Build the grid cache database of `snapshot` from the raw downloads in `raw_dir`
 (`osm_<STATE>.json`, `ga_<layer>.geojson`, `oe_facilities.json` or `facilities_nem.parquet`,
 `postcodes.geojson`): write the raw tables, then the network, the conflation with AEMO's equipment list
-(see [`conflate_aemo_equipment!`](@ref); needs the `NETWORK_*` CSV files in `raw_dir`, which are skipped with a
+(see [`_conflate_aemo_equipment!`](@ref); needs the `NETWORK_*` CSV files in `raw_dir`, which are skipped with a
 warning when absent), load participation, postcode and facility boundary tables. The database is built beside its target and renamed into place.
 
 # Arguments
@@ -389,7 +389,7 @@ function _write_grid_cache(
         resistance_scale::AbstractDict = RESISTANCE_SCALE,
     )
     osm_paths = Dict{String, String}()
-    for state in NEM_STATES
+    for state in _NEM_STATES
         file = joinpath(raw_dir, "osm_$(state).json")
         isfile(file) && (osm_paths[state] = file)
     end
@@ -425,13 +425,13 @@ function _write_grid_cache(
                 _write_grid_frame!(conn, tables[name], String(name))
             end
             _write_oe_facility!(conn, raw_dir)
-            build_network!(db; min_voltage_kv, resistance_scale)
-            conflate_aemo && conflate_aemo_equipment!(db, raw_dir; holdout, resistance_scale)
-            apply_line_in_service!(db)
-            build_postcode_buses!(db, raw_dir)
-            build_dnsp_substations!(db, raw_dir)
-            build_load_participation!(db)
-            build_facility_buses!(db)
+            _build_network!(db; min_voltage_kv, resistance_scale)
+            conflate_aemo && _conflate_aemo_equipment!(db, raw_dir; holdout, resistance_scale)
+            _apply_line_in_service!(db)
+            _build_postcode_buses!(db, raw_dir)
+            _build_dnsp_substations!(db, raw_dir)
+            _build_load_participation!(db)
+            _build_facility_buses!(db)
             _validate_grid_tables(conn, path)
         finally
             DuckDB.disconnect(conn)

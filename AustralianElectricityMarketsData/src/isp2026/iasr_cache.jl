@@ -1,6 +1,6 @@
 # PLEXOS line of the ISP model => IASR flow path(s) of the transfer capability table. A line with several flow
 # paths is limited by their sum. Marinus is a future project with no existing IASR flow path.
-const IASR_LINE_FLOW_PATHS = [
+const _IASR_LINE_FLOW_PATHS = [
     "CQ-NQ" => ["CQ-NQ"],
     "CQ-GG" => ["CQ-GG"],
     "SQ-CQ" => ["SQ-CQ"],
@@ -32,7 +32,7 @@ The map from PLEXOS line names of the ISP model to IASR flow paths that [`popula
   path (Marinus) has no row.
 """
 function iasr_line_flow_paths()::DataFrame
-    pairs = [(line, path) for (line, paths) in IASR_LINE_FLOW_PATHS for path in paths]
+    pairs = [(line, path) for (line, paths) in _IASR_LINE_FLOW_PATHS for path in paths]
     return DataFrame(plexos_line = first.(pairs), flow_path = last.(pairs))
 end
 

@@ -51,9 +51,3 @@ end
 
 "Schema of the ISP cache database that holds the IASR workbook tables."
 const ISP_IASR_SCHEMA = "iasr"
-
-"""
-Tables of the `ISP_IASR_SCHEMA` schema: the IASR flow path transfer capability, loss equations, flow path
-definitions and reference nodes, and the map from PLEXOS line names to IASR flow paths.
-"""
-const ISP_IASR_TABLES = ("transfer_capability", "loss_equations", "flow_paths", "reference_nodes", "line_flow_paths")

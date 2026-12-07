@@ -80,8 +80,7 @@ const DEFAULT_ISP_LINE_CUTSETS = joinpath(dirname(@__DIR__), "data", "grid", "is
 
 Configures an energy-only system on the sub-regional topology of the ISP PLEXOS model: one `ACBus` per ISP
 node and one `Line` per ISP line, whose reactance is the parallel equivalent of the nodal branches of the
-grid cache that cross between its two nodes. Units are placed on nodes through [`unit_bus_map`](@ref) and
-[`isp_node_bus_map`](@ref). By default the flow limits of the lines are the IASR transfer capability of one
+grid cache that cross between its two nodes. Units are placed on the node of their [`unit_bus_map`](@ref) bus. By default the flow limits of the lines are the IASR transfer capability of one
 system condition and their resistance reproduces the IASR quadratic loss term, both read from the IASR tables
 of the ISP cache (see [`nem_system`](@ref AustralianElectricityMarkets.nem_system)). Pass `date_range` to [`nem_system`](@ref AustralianElectricityMarkets.nem_system).
 

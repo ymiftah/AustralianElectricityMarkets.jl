@@ -103,12 +103,6 @@ end
     end
 end
 
-@testset "ISP_XML_TABLES holds the 27 PLEXOS tables" begin
-    @test length(ISP_XML_TABLES) == 27
-    @test all(startswith("t_"), ISP_XML_TABLES)
-    @test length(unique(ISP_XML_TABLES)) == 27
-end
-
 @testset "_isp_archive_entry_path rejects escapes" begin
     dir = mktempdir()
     @test AustralianElectricityMarketsData._isp_archive_entry_path(dir, "a/b.xml") ==

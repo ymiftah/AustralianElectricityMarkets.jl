@@ -3,7 +3,7 @@
 const _PARTICIPATION_MAX_KV = 132.0
 
 """
-    MAJOR_INDUSTRIAL_LOADS
+    _MAJOR_INDUSTRIAL_LOADS
 
 Transmission-connected loads that population does not locate: region, grid substation name and
 typical demand in MW. Queensland's are Powerlink's 2025 Transmission Annual Planning Report
@@ -14,7 +14,7 @@ Report total for its major industrial customers (1,081 MW, Table A2.11) after To
 ElectraNet's 2011/12 forecast for its Snuggery Industrial connection point (revised 2012 connection point
 forecasts, Appendix G). The others are approximate public figures for each site.
 """
-const MAJOR_INDUSTRIAL_LOADS = [
+const _MAJOR_INDUSTRIAL_LOADS = [
     (region = "NSW1", substation = "Tomago", mw = 930.0),
     (region = "NSW1", substation = "Cadia Zone Substation", mw = 151.0),
     (region = "QLD1", substation = "Boyne Island", mw = 850.0),
@@ -38,12 +38,12 @@ const MAJOR_INDUSTRIAL_LOADS = [
 ]
 
 """
-    REGION_MEAN_DEMAND_MW
+    _REGION_MEAN_DEMAND_MW
 
 Mean operational demand of each region (MW, 2024-25), which turns an industrial load's MW into
 its share of regional demand.
 """
-const REGION_MEAN_DEMAND_MW = Dict("NSW1" => 7500.0, "QLD1" => 6300.0, "VIC1" => 4600.0, "SA1" => 1400.0, "TAS1" => 1150.0)
+const _REGION_MEAN_DEMAND_MW = Dict("NSW1" => 7500.0, "QLD1" => 6300.0, "VIC1" => 4600.0, "SA1" => 1400.0, "TAS1" => 1150.0)
 
 # OpenStreetMap substation tags of sites that serve no distributed load.
 const _NO_LOAD_TAGS = ("generation", "traction", "rail", "compensation", "converter", "switching", "transition", "switchyard")
@@ -52,11 +52,11 @@ const _NO_LOAD_TAGS = ("generation", "traction", "rail", "compensation", "conver
 const _DISTRIBUTION_VOLTAGES = ("19100", "22000", "66000")
 
 """
-    build_load_participation!(con::DuckDB.DB) -> Nothing
+    _build_load_participation!(con::DuckDB.DB) -> Nothing
 
 Write `LOAD_PARTICIPATION`, the share of each region's demand at each bus. The
-[`MAJOR_INDUSTRIAL_LOADS`](@ref) found in the grid take their share of
-[`REGION_MEAN_DEMAND_MW`](@ref) at their substation's highest-voltage bus (method `industrial`). The rest
+[`_MAJOR_INDUSTRIAL_LOADS`](@ref) found in the grid take their share of
+[`_REGION_MEAN_DEMAND_MW`](@ref) at their substation's highest-voltage bus (method `industrial`). The rest
 goes to load sites: substations that serve load (not tagged as a generation, traction,
 compensation or switching site in OpenStreetMap), at their lowest bus of at most 132 kV, or at their lowest
 bus when OpenStreetMap tags them with a distribution voltage (19.1, 22 or 66 kV) below the grid. The
@@ -75,7 +75,7 @@ region; buses without a region are skipped. Replaces an existing table.
 # Returns
 - `nothing`.
 """
-function build_load_participation!(con::DuckDB.DB)
+function _build_load_participation!(con::DuckDB.DB)
     buses = DataFrame(
         DuckDB.execute(con, "SELECT bus_id, region, voltage_kv FROM NETWORK_BUS ORDER BY bus_id")
     )
@@ -198,11 +198,11 @@ function _population_weights(con::DuckDB.DB)
     end
     regions = union(keys(region_persons), keys(located))
     industrial_share = Dict{String, Float64}()
-    for load in MAJOR_INDUSTRIAL_LOADS
-        load.region in regions && haskey(REGION_MEAN_DEMAND_MW, load.region) || continue
+    for load in _MAJOR_INDUSTRIAL_LOADS
+        load.region in regions && haskey(_REGION_MEAN_DEMAND_MW, load.region) || continue
         k = findfirst(i -> coalesce(sites.name[i], "") == load.substation && sites.region[i] == load.region, 1:nrow(sites))
         isnothing(k) && continue
-        share = load.mw / REGION_MEAN_DEMAND_MW[load.region]
+        share = load.mw / _REGION_MEAN_DEMAND_MW[load.region]
         tally!(industrial_share, load.region, share)
         push!(rows, (; bus_id = Int(sites.top_bus_id[k]), region = load.region, weight = share, method = "industrial"))
     end

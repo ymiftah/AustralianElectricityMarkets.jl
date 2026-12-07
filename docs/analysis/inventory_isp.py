@@ -22,7 +22,7 @@ args = parser.parse_args()
 SOURCE = args.source
 WORKTREE = args.repo
 OUT = args.output or WORKTREE / 'docs/analysis'
-READ_TABLES = set(re.findall(r'"(t_\w+)"', (WORKTREE / 'AustralianElectricityMarketsData/src/isp2026/xml.jl').read_text().split('function read_plexos_xml')[0]))
+READ_TABLES = set(re.findall(r'"(t_\w+)"', (WORKTREE / 'AustralianElectricityMarketsData/src/isp2026/xml.jl').read_text().split('function _read_plexos_xml')[0]))
 INSTRUCTIONS = 'https://www.aemo.com.au/-/media/files/major-publications/isp/2026/isp-model/2026-isp-plexos-model-instructions.pdf'
 DESCRIPTIONS = {
     't_action': 'Tag action operators, including assignment and arithmetic',
@@ -209,7 +209,7 @@ report += md_table(['Family', 'References', 'Present', 'Missing', 'Observed CSV 
 report += ['The JSON catalogue records each filename, its Data File object, property/data IDs, local presence, column names, data-row count, row widths and first/last key fields. Filenames are not sufficient to determine units: follow the tagged property and `t_unit`. The hydro family also contains `MaxEnergyYear_RefYear5000_Flat.csv`, with a `Year` key and 49 generator columns. Other files have date keys and a single column named `1`; a filename beginning `MonthlyNaturalInflow` does not by itself establish the physical row frequency.', '',
     'A trace reference joins from a consuming property record through `t_tag` to a Data File object, then through that object\'s `Filename` property and `t_text` to the CSV path. Preserve this link rather than joining files to generators by similar names.', '',
     '## Coverage of the existing implementation', '',
-    '- `read_plexos_xml` can extract any explicitly named flat XML table. Its default selects 13 of the observed 27 tables and retains values as strings.',
+    '- `_read_plexos_xml` can extract any explicitly named flat XML table. Its default selects 13 of the observed 27 tables and retains values as strings.',
     '- `load_isp_xml!` creates regular DuckDB tables in a scenario schema. It does not write Hive-partitioned Parquet.',
     '- `resolve_properties` resolves numeric scalar properties by class, date, band and supported month-timeslice tags. It excludes records tagged to Data File or Variable objects, so it cannot substitute for trace extraction or expression evaluation.',
     '- The default excludes attributes and attribute values, tag action definitions, memos, simulation/report metadata and several schema dictionaries. All are extractable from the same local XML.',

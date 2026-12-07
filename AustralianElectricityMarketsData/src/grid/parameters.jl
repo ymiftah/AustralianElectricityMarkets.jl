@@ -19,32 +19,18 @@ const _LINE_PARAMETER_TABLE = [
 const _CABLE_PARAMETERS = (r = 0.03, x = 0.12, c = 250.0, imax = 0.8)
 
 """
-    RESISTANCE_SCALE_MLF_FIT::Dict{String, Float64}
+    RESISTANCE_SCALE::Dict{String, Float64}
 
-Multiplier of the table resistance of each resistance class: the nominal voltage in kV of an overhead
-row (`"500"`, `"330"`, `"275"`, `"220"`, `"132"`, `"110"`, `"66"`), `"cable"` and `"transformer"`. A class
-absent from a scale has factor 1. The table's overhead values are textbook figures at a 75 C conductor
-rating temperature, which overstate the losses of the real network. These factors are one per class,
-shared by every region, fitted by least squares to AEMO's published marginal loss factors on the odd
-calendar months of 2025-07 to 2026-06 (`scripts/grid_validation/layer4_loss_factors.jl`) within [0.5, 1.2].
-330 kV sits at the upper bound and 110 kV at the lower one. The 500 kV, 66 kV, cable and transformer
-classes carry under 2 percent of the marginal losses, are not identifiable and stay at 1 (the transformers,
-whose impedances come from the typical-value table of `_transformer_parameters`, would otherwise fit to the
-upper bound). The 220 kV factor is fixed at 1, the textbook value, because Victoria and Tasmania disagree on
-it (without Victoria the fit gives 0.67, with it 1.0) and a fitted value made one of them worse than textbook. Fitted to loss factors, they are a calibration of the model's loss scale, not measured resistances.
+Multiplier of the table resistance of each resistance class, applied by the grid build by default: the
+nominal voltage in kV of an overhead row (`"500"`, `"330"`, `"275"`, `"220"`, `"132"`, `"110"`, `"66"`),
+`"cable"` and `"transformer"`. A class absent from a scale has factor 1, so pass `Dict{String, Float64}()`
+for the textbook values. The factors are a calibration of the model's loss scale to AEMO's marginal loss
+factors (`scripts/grid_validation/layer4_loss_factors.jl`), not measured resistances.
 """
-const RESISTANCE_SCALE_MLF_FIT = Dict{String, Float64}(
+const RESISTANCE_SCALE = Dict{String, Float64}(
     "500" => 1.0, "330" => 1.2, "275" => 0.63, "220" => 1.0, "132" => 0.92, "110" => 0.5, "66" => 1.0,
     "cable" => 1.0, "transformer" => 1.0,
 )
-
-"""
-    RESISTANCE_SCALE::Dict{String, Float64}
-
-Resistance scale the grid build applies by default (see [`RESISTANCE_SCALE_MLF_FIT`](@ref) for the
-classes): a copy of the loss-factor fit. Pass `Dict{String, Float64}()` to the build for the textbook values.
-"""
-const RESISTANCE_SCALE = copy(RESISTANCE_SCALE_MLF_FIT)
 
 """
     _resistance_factor(scale, class::AbstractString) -> Float64

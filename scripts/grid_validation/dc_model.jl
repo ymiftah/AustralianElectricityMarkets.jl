@@ -6,12 +6,12 @@ using SparseArrays
 
 """
     Variant(name; open_border_kv = 0.0, min_line_kv = 0.0, x_scale = Dict(), transformer_scale = 1.0,
-        open_lines = String[], in_service_at = nothing, controlled = "", controlled_mw = 0.0)
+        in_service_at = nothing, controlled = "", controlled_mw = 0.0)
 
 A set of network parameters: AC branches between regions below `open_border_kv` are opened, lines below
 `min_line_kv` are dropped, line reactances are multiplied by `x_scale[voltage_kv]` and transformer
-reactances by `transformer_scale`. The lines `open_lines` (ids) are out of service, as are those whose
-`in_service_from` is after the date `in_service_at` (the rule of `nem_system`, which this variant mirrors). The line `controlled`
+reactances by `transformer_scale`. Lines whose `in_service_from` is after the date `in_service_at` are out of
+service (the rule of `nem_system`, which this variant mirrors). The line `controlled`
 is a phase-shifter-controlled branch: it carries a fixed `controlled_mw` from its from end to its to end,
 whatever the angles, so the AC network sees it as a pair of fixed injections and not as a susceptance.
 """
@@ -21,7 +21,6 @@ Base.@kwdef struct Variant
     min_line_kv::Float64 = 0.0
     x_scale::Dict{Float64, Float64} = Dict{Float64, Float64}()
     transformer_scale::Float64 = 1.0
-    open_lines::Vector{String} = String[]
     in_service_at::Union{Nothing, Date} = nothing
     controlled::String = ""
     controlled_mw::Float64 = 0.0
@@ -40,7 +39,7 @@ function branches(inputs, v::Variant)
     out = NamedTuple{(:f, :t, :x, :kv, :label, :circuits), Tuple{Int, Int, Float64, Float64, String, Int}}[]
     for l in eachrow(inputs.lines)
         l.voltage_kv < v.min_line_kv && continue
-        (l.line_id in v.open_lines || l.line_id == v.controlled) && continue
+        l.line_id == v.controlled && continue
         not_yet_in_service(l, v.in_service_at) && continue
         f, t = idx[l.from_bus], idx[l.to_bus]
         region[f] != region[t] && l.voltage_kv < v.open_border_kv && continue

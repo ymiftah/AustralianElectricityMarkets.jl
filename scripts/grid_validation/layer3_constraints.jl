@@ -18,18 +18,12 @@ using Printf
 using Statistics
 import AustralianElectricityMarkets as AEM
 
-const MONTH = Date(2026, 6, 1)
 const AS_OF = DateTime(2026, 6, 15)
 const N_CONSTRAINTS = 150
 # Constraints of the interconnector-factor section: every system-normal thermal constraint dispatched in the month, up to this many.
 const N_WIDE = 800
 # A constraint whose fitted unit factors explain at least this share of the variance enters the interconnector scores.
 const R2_MIN = 0.8
-# Metered direction of each interconnector (from region, to region): the direction of a positive flow and of its factor.
-const IC_REGIONS = Dict(
-    "V-SA" => ("VIC1", "SA1"), "VIC1-NSW1" => ("VIC1", "NSW1"), "NSW1-QLD1" => ("NSW1", "QLD1"),
-    "T-V-MNSP1" => ("TAS1", "VIC1"), "V-S-MNSP1" => ("VIC1", "SA1"), "N-Q-MNSP1" => ("NSW1", "QLD1"),
-)
 const REGION_OF_PREFIX = Dict('N' => "NSW1", 'Q' => "QLD1", 'V' => "VIC1", 'S' => "SA1", 'T' => "TAS1")
 # Regional reference nodes: substation name and voltage.
 const RRN = Dict(

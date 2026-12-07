@@ -1,6 +1,6 @@
 # ── ISP trace CSV files ──────────────────────────────────────────────────────
 
-const ISP_TRACE_FAMILIES = (
+const _ISP_TRACE_FAMILIES = (
     "demand", "dnsp", "gas", "hydro", "load_subtractor", "rooftop pv", "solar",
     "timeslice", "wind",
 )
@@ -60,11 +60,11 @@ The first component of `path` relative to `root` that names a trace family, lowe
 function _isp_trace_family(path::AbstractString, root::AbstractString)::String
     for part in split(relpath(path, root), r"[\\/]")
         family = lowercase(part)
-        family in ISP_TRACE_FAMILIES && return family
+        family in _ISP_TRACE_FAMILIES && return family
     end
     throw(
         ArgumentError(
-            "unrecognised trace family in $(path); expected one of $(join(ISP_TRACE_FAMILIES, ", "))"
+            "unrecognised trace family in $(path); expected one of $(join(_ISP_TRACE_FAMILIES, ", "))"
         )
     )
 end

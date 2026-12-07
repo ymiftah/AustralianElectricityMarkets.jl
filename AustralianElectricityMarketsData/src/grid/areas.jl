@@ -1,7 +1,7 @@
 # ── Areas joined to the network: ABS postcode areas (ASGS 2021 POA, CC BY 4.0) and plant boundaries ──
 
-const POSTCODE_LAYER_URL = "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/POA/MapServer/0"
-const POSTCODE_PAGE_SIZE = 2000
+const _POSTCODE_LAYER_URL = "https://geo.abs.gov.au/arcgis/rest/services/ASGS2021/POA/MapServer/0"
+const _POSTCODE_PAGE_SIZE = 2000
 # Postcodes of the NEM states: ACT 02xx, NSW and ACT 2xxx, VIC 3xxx, QLD 4xxx, SA 5xxx, TAS 7xxx.
 const _NEM_POSTCODE_FILTER = "(POA_CODE_2021 >= '0200' AND POA_CODE_2021 < '0300') OR " *
     "(POA_CODE_2021 >= '2000' AND POA_CODE_2021 < '6000') OR " *
@@ -10,11 +10,11 @@ const _NEM_POSTCODE_FILTER = "(POA_CODE_2021 >= '0200' AND POA_CODE_2021 < '0300
 const _POSTCODE_SIMPLIFY_DEG = 0.002
 
 """
-    POSTCODE_BUS_RADIUS_KM
+    _POSTCODE_BUS_RADIUS_KM
 
 Buses within this distance of a postcode area are listed for it in `POSTCODE_BUS`.
 """
-const POSTCODE_BUS_RADIUS_KM = 15.0
+const _POSTCODE_BUS_RADIUS_KM = 15.0
 
 """
     _postcode_page_url(offset::Integer)::String
@@ -32,9 +32,9 @@ function _postcode_page_url(offset::Integer)::String
         "where" => _NEM_POSTCODE_FILTER, "outFields" => "POA_CODE_2021", "returnGeometry" => "true",
         "maxAllowableOffset" => string(_POSTCODE_SIMPLIFY_DEG), "outSR" => "4326",
         "orderByFields" => "POA_CODE_2021", "resultOffset" => string(offset),
-        "resultRecordCount" => string(POSTCODE_PAGE_SIZE), "f" => "geojson",
+        "resultRecordCount" => string(_POSTCODE_PAGE_SIZE), "f" => "geojson",
     ]
-    return "$(POSTCODE_LAYER_URL)/query?" * join(("$(k)=$(HTTP.URIs.escapeuri(v))" for (k, v) in query), "&")
+    return "$(_POSTCODE_LAYER_URL)/query?" * join(("$(k)=$(HTTP.URIs.escapeuri(v))" for (k, v) in query), "&")
 end
 
 """
@@ -51,17 +51,17 @@ Page through the NEM postcode areas of the ABS POA layer and write one GeoJSON F
 """
 function _download_postcodes(dest::AbstractString; http_get = HTTP.get)::String
     return _download_feature_pages(
-        _postcode_page_url, POSTCODE_PAGE_SIZE, dest, "ABS postcode layer"; http_get, readtimeout = 300,
+        _postcode_page_url, _POSTCODE_PAGE_SIZE, dest, "ABS postcode layer"; http_get, readtimeout = 300,
     )
 end
 
 """
-    POPULATION_URL
+    _POPULATION_URL
 
 ABS data API query of the 2021 Census total persons (`G01`, `SEXP=3`, `PCHAR=P_1`) of every
 postcode area, as SDMX CSV.
 """
-const POPULATION_URL = "https://data.api.abs.gov.au/rest/data/ABS,C21_G01_POA/3.P_1..POA."
+const _POPULATION_URL = "https://data.api.abs.gov.au/rest/data/ABS,C21_G01_POA/3.P_1..POA."
 
 """
     _download_population(dest; http_get = HTTP.get)
@@ -79,7 +79,7 @@ SDMX CSV answer (`REGION` is the postcode, `OBS_VALUE` the persons).
 """
 function _download_population(dest::AbstractString; http_get = HTTP.get)::String
     response = http_get(
-        POPULATION_URL;
+        _POPULATION_URL;
         headers = ["User-Agent" => _GRID_USER_AGENT, "Accept" => "application/vnd.sdmx.data+csv"],
         status_exception = false, retry = false, readtimeout = 300,
     )
@@ -203,18 +203,18 @@ function _polygon_area_centroid(parts)
 end
 
 """
-    PLACE_RANK_WEIGHTS
+    _PLACE_RANK_WEIGHTS
 
 Weight of an OpenStreetMap place node without a `population` tag, by its `place` value; a tagged
 node weighs its population in thousands.
 """
-const PLACE_RANK_WEIGHTS = Dict("city" => 50.0, "town" => 10.0, "suburb" => 5.0, "village" => 1.0, "hamlet" => 0.1)
+const _PLACE_RANK_WEIGHTS = Dict("city" => 50.0, "town" => 10.0, "suburb" => 5.0, "village" => 1.0, "hamlet" => 0.1)
 
 """
     _read_places(path::AbstractString) -> Vector{Tuple{Float64, Float64, Float64}}
 
 `(lon, lat, weight)` of the place nodes of an Overpass answer written by [`_download_places`](@ref),
-weighted by [`PLACE_RANK_WEIGHTS`](@ref); empty when the file is absent.
+weighted by [`_PLACE_RANK_WEIGHTS`](@ref); empty when the file is absent.
 
 # Arguments
 - `path`: Overpass JSON path.
@@ -229,7 +229,7 @@ function _read_places(path::AbstractString)::Vector{Tuple{Float64, Float64, Floa
         (haskey(e, :lat) && haskey(e, :lon)) || continue
         tags = get(e, :tags, Dict())
         population = tryparse(Float64, replace(string(get(tags, :population, "")), "," => ""))
-        weight = isnothing(population) ? get(PLACE_RANK_WEIGHTS, string(get(tags, :place, "")), 0.0) : population / 1000
+        weight = isnothing(population) ? get(_PLACE_RANK_WEIGHTS, string(get(tags, :place, "")), 0.0) : population / 1000
         weight > 0 && push!(out, (Float64(e.lon), Float64(e.lat), weight))
     end
     return out
@@ -286,13 +286,13 @@ function _replace_grid_table!(db::DuckDB.DB, table::AbstractString, frame::DataF
 end
 
 """
-    build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
+    _build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
 
 Write `POSTCODE_AREA` (postcode, location of its persons, area and 2021 Census persons) and
-`POSTCODE_BUS` (each bus of `NETWORK_BUS` within $(Int(POSTCODE_BUS_RADIUS_KM)) km of a postcode
+`POSTCODE_BUS` (each bus of `NETWORK_BUS` within $(Int(_POSTCODE_BUS_RADIUS_KM)) km of a postcode
 area, with its distance, zero inside) from `raw_dir/postcodes.geojson`,
 `raw_dir/postcode_population.csv` and `raw_dir/osm_places.json`. A postcode's persons are located at
-the weighted centre of the OpenStreetMap places inside it (see [`PLACE_RANK_WEIGHTS`](@ref)), else at
+the weighted centre of the OpenStreetMap places inside it (see [`_PLACE_RANK_WEIGHTS`](@ref)), else at
 its centroid. Both tables are created empty when the areas file is absent; persons are `NaN`
 without the population file. Replaces existing tables.
 
@@ -300,7 +300,7 @@ without the population file. Replaces existing tables.
 - `db`: grid cache database holding `NETWORK_BUS`.
 - `raw_dir`: directory of the raw downloads.
 """
-function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
+function _build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
     path = joinpath(raw_dir, "postcodes.geojson")
     areas = DataFrame(postcode = String[], lon = Float64[], lat = Float64[], area_km2 = Float64[], population = Float64[])
     links = DataFrame(postcode = String[], bus_id = Int[], distance_km = Float64[])
@@ -313,7 +313,7 @@ function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
             centre = _place_centre(parts, places)
             isnothing(centre) || ((clon, clat) = centre)
             push!(areas, (code, clon, clat, area, isempty(persons) ? NaN : get(persons, code, 0.0)))
-            for (bus_id, d) in _buses_near(buses, parts, POSTCODE_BUS_RADIUS_KM)
+            for (bus_id, d) in _buses_near(buses, parts, _POSTCODE_BUS_RADIUS_KM)
                 push!(links, (code, bus_id, d))
             end
         end
@@ -324,24 +324,24 @@ function build_postcode_buses!(db::DuckDB.DB, raw_dir::AbstractString)
 end
 
 """
-    FACILITY_BUS_RADIUS_KM
+    _FACILITY_BUS_RADIUS_KM
 
 Buses within this distance of a facility's OpenStreetMap plant boundary are listed for it in
 `FACILITY_BUS`.
 """
-const FACILITY_BUS_RADIUS_KM = 15.0
+const _FACILITY_BUS_RADIUS_KM = 15.0
 
 """
-    build_facility_buses!(db::DuckDB.DB)
+    _build_facility_buses!(db::DuckDB.DB)
 
-Write `FACILITY_BUS`: each bus of `NETWORK_BUS` within $(Int(FACILITY_BUS_RADIUS_KM)) km of the
+Write `FACILITY_BUS`: each bus of `NETWORK_BUS` within $(Int(_FACILITY_BUS_RADIUS_KM)) km of the
 boundary of a facility of `OE_FACILITY`, with its distance (zero inside the boundary). Facilities
 without a boundary have no rows. Replaces an existing table.
 
 # Arguments
 - `db`: grid cache database holding `NETWORK_BUS` and `OE_FACILITY`.
 """
-function build_facility_buses!(db::DuckDB.DB)
+function _build_facility_buses!(db::DuckDB.DB)
     links = DataFrame(facility_code = String[], bus_id = Int[], distance_km = Float64[])
     facilities = DataFrame(
         DuckDB.execute(
@@ -354,7 +354,7 @@ function build_facility_buses!(db::DuckDB.DB)
         for r in eachrow(facilities)
             parts = _geojson_parts(JSON3.read(r.boundary))
             isempty(parts) && continue
-            for (bus_id, d) in _buses_near(buses, parts, FACILITY_BUS_RADIUS_KM)
+            for (bus_id, d) in _buses_near(buses, parts, _FACILITY_BUS_RADIUS_KM)
                 push!(links, (String(r.facility_code), bus_id, d))
             end
         end

@@ -16,6 +16,28 @@ const Cache = AustralianElectricityMarketsCache
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
 end
 
+@testset "ISP and grid cache paths" begin
+    root = mktempdir()
+    config = HiveConfiguration(hive_location = root)
+    @test isp_cache_path(config) == joinpath(root, "ISP", "2026", "isp.duckdb")
+    @test_throws ArgumentError isp_cache_path(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3"))
+    @test isp_scenario_schema(:step_change) == "step_change"
+    @test_throws ArgumentError isp_scenario_schema(Symbol("1bad"))
+    @test_throws ArgumentError isp_scenario_schema(Symbol("a; DROP"))
+
+    # Only date-named folders holding a grid.duckdb are snapshots; the latest is the default.
+    @test isempty(grid_snapshots(config))
+    @test_throws ArgumentError grid_cache_path(config)
+    for (name, built) in (("2026-11-01", true), ("2026-12-03", true), ("2026-12-09", false), ("staging-x", true))
+        mkpath(joinpath(root, "GRID", name))
+        built && touch(joinpath(root, "GRID", name, "grid.duckdb"))
+    end
+    @test grid_snapshots(config) == [Date(2026, 11, 1), Date(2026, 12, 3)]
+    @test grid_cache_path(config) == joinpath(root, "GRID", "2026-12-03", "grid.duckdb")
+    @test grid_cache_path(config; snapshot = Date(2026, 11, 1)) == joinpath(root, "GRID", "2026-11-01", "grid.duckdb")
+    @test_throws ArgumentError grid_snapshots(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs"))
+end
+
 @testset "close releases the DuckDB connection" begin
     db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
     @test close(db) === nothing

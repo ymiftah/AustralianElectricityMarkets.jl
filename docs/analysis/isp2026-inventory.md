@@ -248,7 +248,7 @@ A trace reference joins from a consuming property record through `t_tag` to a Da
 
 ## Coverage of the existing implementation
 
-- `read_plexos_xml` can extract any explicitly named flat XML table. Its default selects 13 of the observed 27 tables and retains values as strings.
+- `_read_plexos_xml` can extract any explicitly named flat XML table. Its default selects 13 of the observed 27 tables and retains values as strings.
 - `load_isp_xml!` creates regular DuckDB tables in a scenario schema. It does not write Hive-partitioned Parquet.
 - `resolve_properties` resolves numeric scalar properties by class, date, band and supported month-timeslice tags. It excludes records tagged to Data File or Variable objects, so it cannot substitute for trace extraction or expression evaluation.
 - The default excludes attributes and attribute values, tag action definitions, memos, simulation/report metadata and several schema dictionaries. All are extractable from the same local XML.

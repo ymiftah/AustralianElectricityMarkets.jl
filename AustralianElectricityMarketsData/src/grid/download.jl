@@ -1,13 +1,13 @@
 # ── Open-data grid downloads ─────────────────────────────────────────────────
 
 "NEM states queried from OpenStreetMap, in the order that decides which state keeps a shared feature."
-const NEM_STATES = ("QLD", "NSW", "ACT", "VIC", "SA", "TAS")
+const _NEM_STATES = ("QLD", "NSW", "ACT", "VIC", "SA", "TAS")
 
-const OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
-const GA_LAYER_URL = "https://services.ga.gov.au/gis/rest/services/National_Electricity_Infrastructure/MapServer"
-const GA_PAGE_SIZE = 1000
-const FACILITIES_URL = "https://github.com/ymiftah/nemdb/releases/download/data-v2/facilities_nem.parquet"
-const OE_FACILITIES_URL = "https://api.openelectricity.org.au/v4/facilities/?network_id=NEM"
+const _OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
+const _GA_LAYER_URL = "https://services.ga.gov.au/gis/rest/services/National_Electricity_Infrastructure/MapServer"
+const _GA_PAGE_SIZE = 1000
+const _FACILITIES_URL = "https://github.com/ymiftah/nemdb/releases/download/data-v2/facilities_nem.parquet"
+const _OE_FACILITIES_URL = "https://api.openelectricity.org.au/v4/facilities/?network_id=NEM"
 const _GRID_USER_AGENT = "AustralianElectricityMarkets.jl"
 const _OVERPASS_RETRY_STATUSES = (429, 502, 503, 504)
 
@@ -37,7 +37,7 @@ function _overpass_query(state::AbstractString)::String
 end
 
 """
-    _overpass_places_query(states = NEM_STATES)::String
+    _overpass_places_query(states = _NEM_STATES)::String
 
 Overpass QL selecting the city, town, suburb, village and hamlet place nodes of the NEM states, with
 their coordinates and tags.
@@ -48,7 +48,7 @@ their coordinates and tags.
 # Returns
 - `String`: the query text.
 """
-function _overpass_places_query(states = NEM_STATES)::String
+function _overpass_places_query(states = _NEM_STATES)::String
     areas = join(("  area[\"ISO3166-2\"=\"AU-$(s)\"];" for s in states), "\n")
     return """
     [out:json][timeout:600];
@@ -61,7 +61,7 @@ function _overpass_places_query(states = NEM_STATES)::String
 end
 
 """
-    _download_overpass(state, dest; query = _overpass_query(state), endpoint = OVERPASS_ENDPOINT,
+    _download_overpass(state, dest; query = _overpass_query(state), endpoint = _OVERPASS_ENDPOINT,
         post = HTTP.post, max_attempts = 6, sleep_fn = sleep)
 
 POST `query` (by default [`_overpass_query`](@ref) for `state`) to an Overpass endpoint and write
@@ -82,7 +82,7 @@ the JSON answer to `dest`, retrying 429, 502, 503 and 504 answers with exponenti
 function _download_overpass(
         state::AbstractString, dest::AbstractString;
         query::AbstractString = _overpass_query(state),
-        endpoint::AbstractString = OVERPASS_ENDPOINT, post = HTTP.post,
+        endpoint::AbstractString = _OVERPASS_ENDPOINT, post = HTTP.post,
         max_attempts::Integer = 6, sleep_fn = sleep,
     )::String
     headers = [
@@ -138,8 +138,8 @@ Query URL of one page of a Geoscience Australia National Electricity Infrastruct
 - `String`: the URL.
 """
 function _ga_page_url(layer::Integer, offset::Integer)::String
-    return "$(GA_LAYER_URL)/$(layer)/query?where=1%3D1&outFields=*&outSR=4326&f=geojson" *
-        "&resultOffset=$(offset)&resultRecordCount=$(GA_PAGE_SIZE)"
+    return "$(_GA_LAYER_URL)/$(layer)/query?where=1%3D1&outFields=*&outSR=4326&f=geojson" *
+        "&resultOffset=$(offset)&resultRecordCount=$(_GA_PAGE_SIZE)"
 end
 
 """
@@ -201,7 +201,7 @@ Page through a Geoscience Australia layer and write one merged GeoJSON FeatureCo
 """
 function _download_ga_layer(layer::Integer, dest::AbstractString; http_get = HTTP.get)::String
     return _download_feature_pages(
-        offset -> _ga_page_url(layer, offset), GA_PAGE_SIZE, dest, "GA layer $(layer)"; http_get,
+        offset -> _ga_page_url(layer, offset), _GA_PAGE_SIZE, dest, "GA layer $(layer)"; http_get,
     )
 end
 
@@ -219,7 +219,7 @@ Download the OpenElectricity facility parquet to `dest`.
 """
 function _download_facilities(dest::AbstractString; http_get = HTTP.get)::String
     mkpath(dirname(dest))
-    _fetch_with_retry(FACILITIES_URL; dest = String(dest), http_get)
+    _fetch_with_retry(_FACILITIES_URL; dest = String(dest), http_get)
     return String(dest)
 end
 
@@ -241,7 +241,7 @@ function _download_oe_facilities(dest::AbstractString, api_key::AbstractString; 
     isempty(strip(api_key)) && throw(ArgumentError("the OpenElectricity API key is empty"))
     mkpath(dirname(dest))
     headers = ["Authorization" => "Bearer $(strip(api_key))", "Accept" => "application/json", "User-Agent" => _GRID_USER_AGENT]
-    response = _fetch_with_retry(OE_FACILITIES_URL; headers, http_get)
+    response = _fetch_with_retry(_OE_FACILITIES_URL; headers, http_get)
     document = JSON3.read(response.body)
     haskey(document, :data) || throw(MissingDataError("OpenElectricity facilities answer has no data field"))
     write(dest, response.body)
