@@ -165,8 +165,11 @@ julia -O1 --project=benchmarks \
 ### Selected intervals (benchmark mode)
 
 `--intervals-file PATH` runs the intervals of a CSV (header `interval`, one interval-ending ISO timestamp
-per row, on the five-minute grid) instead of whole days. `--sample N` draws `N` distinct intervals uniformly
-at random over `--first` 04:05 through `--last` plus one day 04:00, seeded by `--seed`. The options, and
+per row, on the five-minute grid) instead of whole days. `--sample N` draws `N` intervals from `--sample-days`
+(default 20) whole trading days of `--first` through `--last`. The days are drawn by max-min selection over the
+percentile ranks of their mean demand and mean price, so they spread across both load duration curves; the
+intervals are then drawn the same way over the intervals of those days. The draws are seeded by `--seed`, and the
+day and interval tables are written as `ldc_days.csv` and `ldc_intervals.csv` in the run folder. The options, and
 `--start`, are alternatives, and `--closed-loop true` is rejected because it needs consecutive intervals.
 `--hours` still applies between days; days run in a seeded random order, so a truncated run is itself a
 random subset.
@@ -177,13 +180,13 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl \
     --output "$HOME/aem_validation/sample-1000"
 ```
 
-The selected intervals are grouped by trading day, and the days run in the supervisor's persistent worker. Each selected interval is
-its own chunk, with a system built over that interval alone and a one-step open-loop simulation of
+The selected intervals are grouped by trading day, and the days run in the supervisor's persistent worker. Each trading day
+builds one system over its selected intervals, and each selected interval is a one-step open-loop simulation of
 `nem_dispatch_sequence`, built from AEMO's observed state: NEMDE's commitment and dispatch runs when the
 system has a fast-start unit, one model otherwise. This is the same independent solve as the nempy
 benchmark, and a gap in the published inputs between two selected intervals (for example the missing
-`BIDPEROFFER_D` rows at 13:30 to 13:45 on 2024-11-19) cannot fail them. A system covering the day's
-selected intervals builds in about the same total time but reads every interval in between.
+`BIDPEROFFER_D` rows at 13:30 to 13:45 on 2024-11-19) cannot fail them. The system covers the day's span, so
+it reads the inputs between the selected intervals too.
 The day folders hold the same CSVs as a whole-day run, restricted to the selected intervals (`chunks.csv`
 has one row per interval; `simulation_build_s` is the build of both models and `execute_s` their solves).
 Each interval's simulation folder is removed once read, so there are no native PSI simulation folders,

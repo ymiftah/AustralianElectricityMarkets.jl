@@ -4,9 +4,11 @@ using Dates
 using Random
 using TOML
 using SHA
+using DataFrames
+using DuckDB
 
 export scheduled_days, trading_steps, batch_steps, may_start_day, parse_options, write_status,
-    read_status, write_csv, supervise, run_schedule, sample_intervals, read_intervals_file,
+    read_status, write_csv, supervise, run_schedule, two_curve_sample, ldc_day_sample, ldc_interval_sample, read_intervals_file,
     intervals_by_day, selected_intervals
 
 # The package files whose sources are hashed and snapshotted: a commit alone does not identify a dirty checkout.
@@ -82,25 +84,7 @@ function batch_steps(options, day::Date)
     return start:Minute(5):(start + Minute(5) * (parse(Int, options["intervals"]) - 1))
 end
 
-"""
-    sample_intervals(first_day::Date, last_day::Date, n::Integer, seed::Integer) -> Vector{DateTime}
-
-Draws `n` distinct interval-ending timestamps uniformly from the five-minute grid of the trading days
-`first_day` through `last_day`, from 04:05 on `first_day` to 04:00 on the day after `last_day`.
-
-# Arguments
-- `first_day`, `last_day`: the first and last trading day, inclusive.
-- `n`: the number of intervals, at most the number of grid points.
-- `seed`: the seed of the draw; the same seed and period give the same intervals.
-
-# Returns
-The sorted `Vector{DateTime}` of the drawn interval-ending timestamps.
-"""
-function sample_intervals(first_day::Date, last_day::Date, n::Integer, seed::Integer)
-    grid = first(trading_steps(first_day)):Minute(5):last(trading_steps(last_day))
-    0 < n <= length(grid) || throw(ArgumentError("--sample must be between 1 and $(length(grid)) for this period, got $n"))
-    return sort!(grid[randperm(Xoshiro(seed), length(grid))[1:n]])
-end
+include("ldc_sample.jl")
 
 """
     read_intervals_file(path) -> Vector{DateTime}
@@ -149,9 +133,11 @@ function selected_intervals(options)
     if !isempty(options["intervals-file"])
         return read_intervals_file(options["intervals-file"])
     elseif !isempty(options["sample"])
-        return sample_intervals(
-            Date(options["first"]), Date(options["last"]), parse(Int, options["sample"]), parse(Int, options["seed"]),
-        )
+        return two_curve_sample(
+            abspath(expanduser(options["hive"])), Date(options["first"]), Date(options["last"]);
+            days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]),
+            seed = parse(Int, options["seed"]),
+        ).stamps
     end
     return nothing
 end
@@ -207,7 +193,7 @@ function parse_options(args)
     options = Dict(
         "first" => "2026-01-01", "last" => "2026-06-30", "hours" => "10",
         "seed" => "20261026", "hive" => joinpath(homedir(), ".nemdb_cache"),
-        "output" => "", "intervals-file" => "", "sample" => "",
+        "output" => "", "intervals-file" => "", "sample" => "", "sample-days" => "20",
         "solver-threads" => "1", "cache-size-mib" => "64",
         "time-series-in-memory" => "true", "closed-loop" => "false", "fast-start" => "true", "start" => "", "intervals" => "",
     )
@@ -237,8 +223,9 @@ function parse_options(args)
         parse(Bool, options["closed-loop"]) &&
             throw(ArgumentError("--closed-loop true needs consecutive intervals; it cannot be combined with --sample or --intervals-file"))
         isempty(options["sample"]) || (parse(Int, options["sample"]) > 0 || throw(ArgumentError("--sample must be positive")))
+        parse(Int, options["sample-days"]) > 0 || throw(ArgumentError("--sample-days must be positive"))
         options["intervals-file"] = isempty(options["intervals-file"]) ? "" : abspath(expanduser(options["intervals-file"]))
-        selected_intervals(options)
+        isempty(options["intervals-file"]) || selected_intervals(options)
     end
     options["output"] = abspath(expanduser(options["output"]))
     options["hive"] = abspath(expanduser(options["hive"]))
@@ -349,9 +336,17 @@ function supervise(options)
     open(joinpath(folder, "run.toml"), "w") do io
         TOML.print(io, config)
     end
-    selected = selected_intervals(options)
+    sample = isempty(options["sample"]) ? nothing : two_curve_sample(
+        abspath(expanduser(options["hive"])), Date(options["first"]), Date(options["last"]);
+        days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]), seed = parse(Int, options["seed"]),
+    )
+    selected = isnothing(sample) ? selected_intervals(options) : sample.stamps
     by_day = isnothing(selected) ? nothing : intervals_by_day(selected)
     days = if !isnothing(by_day)
+        if !isnothing(sample)
+            write_csv(joinpath(folder, "ldc_days.csv"), names(sample.days), eachrow(sample.days))
+            write_csv(joinpath(folder, "ldc_intervals.csv"), names(sample.intervals), eachrow(sample.intervals))
+        end
         write_csv(joinpath(folder, "selected_intervals.csv"), ("interval",), ((t,) for t in selected))
         shuffle!(Xoshiro(parse(Int, options["seed"])), sort!(collect(keys(by_day))))
     elseif isempty(options["start"])

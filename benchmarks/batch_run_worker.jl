@@ -174,11 +174,10 @@ end
 """
     _dispatch_intervals(db, intervals::Vector{DateTime}, folder; optimizer, time_series_in_memory, on_phase = _no_phase) -> NamedTuple
 
-Runs the selected `intervals` of one trading day, which need not be consecutive. Each selected interval
-is its own chunk: one `nem_system` over that interval and a one-step simulation of the
+Runs the selected `intervals` of one trading day, which need not be consecutive, as one chunk: a single
+`nem_system` over the day span shared by all of them. Each selected interval then gets a one-step simulation of the
 [`nem_dispatch_sequence`](@ref) (open loop, from AEMO's observed state, with both fast-start runs when the system
-has a fast-start unit), then compared with the dispatch run's published outcome. Inputs between selected intervals
-are never read.
+has a fast-start unit), compared with the dispatch run's published outcome.
 
 # Arguments
 - `db`: the `AEMDB` connection to the cache.
@@ -196,7 +195,7 @@ function _dispatch_intervals(
         db, intervals::Vector{DateTime}, folder::AbstractString;
         optimizer, time_series_in_memory::Bool, on_phase = _no_phase, fast_start::Bool = true,
     )
-    chunks = [[t] for t in intervals]
+    chunks = [collect(intervals)]
     folders = [joinpath(folder, "chunk_$k") for k in eachindex(chunks)]
     outs = map(eachindex(chunks)) do k
         _sampled_chunk(db, chunks[k], k, mkpath(folders[k]); optimizer, time_series_in_memory, on_phase, fast_start)
@@ -482,7 +481,7 @@ function main(folder, day::Date; worker = _worker_provenance(folder))
     sampled && isempty(day_intervals) && error("No selected intervals fall in trading day $day.")
     provenance = Dict(
         "interval_sampling" => Dict{String, Any}(
-            "mode" => isempty(config["sample"]) ? (isempty(config["intervals-file"]) ? "none" : "file") : "random",
+            "mode" => isempty(config["sample"]) ? (isempty(config["intervals-file"]) ? "none" : "file") : "two_curve",
             "sample" => config["sample"], "intervals_file" => config["intervals-file"],
             "seed" => config["seed"], "first" => config["first"], "last" => config["last"],
             "day_intervals" => length(day_intervals),

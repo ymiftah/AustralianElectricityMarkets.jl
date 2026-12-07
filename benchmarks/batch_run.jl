@@ -17,8 +17,10 @@ function main(args = ARGS)
               --last DATE           Last trading day, inclusive (2026-06-30)
               --start DATETIME      First interval-ending time of a single range (off: whole days)
               --intervals N         Number of 5-minute intervals in that range (with --start)
+              --sample-days N       Trading days that --sample draws its intervals from (20)
               --intervals-file PATH CSV of interval-ending times (header `interval`) to run instead of whole days
-              --sample N            Run N random distinct intervals of --first..--last (seed --seed), each solved alone
+              --sample N            Run N intervals drawn across the demand and price load duration curves of
+                                    --sample-days whole trading days of --first..--last (seed --seed)
               --hours NUMBER        Stop starting days after this wall time (10); finish the current day
               --seed INTEGER        Reproducible shuffle seed (20261026); no repeated days
               --output FOLDER       New run folder (required; must not exist)

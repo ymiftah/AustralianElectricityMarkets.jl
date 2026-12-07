@@ -1,4 +1,5 @@
 using Dates
+using DataFrames
 using Test
 
 isdefined(@__MODULE__, :BatchRunSupport) ||
@@ -34,16 +35,34 @@ using .BatchRunSupport
 end
 
 @testset "interval sampling options, reproducibility and trading-day grouping" begin
-    first_day, last_day = Date(2024, 7, 1), Date(2024, 12, 31)
-    drawn = sample_intervals(first_day, last_day, 1000, 1)
-    @test drawn == sample_intervals(first_day, last_day, 1000, 1)
-    @test drawn != sample_intervals(first_day, last_day, 1000, 2)
-    @test issorted(drawn) && allunique(drawn) && length(drawn) == 1000
-    @test all(t -> minute(t) % 5 == 0 && DateTime(2024, 7, 1, 4, 5) <= t <= DateTime(2025, 1, 1, 4), drawn)
-    # Drawing every grid point returns the whole period.
-    one_day = sample_intervals(Date(2026, 6, 4), Date(2026, 6, 4), 288, 3)
-    @test one_day == collect(trading_steps(Date(2026, 6, 4)))
-    @test_throws ArgumentError sample_intervals(Date(2026, 6, 4), Date(2026, 6, 4), 289, 3)
+    # Synthetic days and intervals: the samplers need the cache only for the reads, not for the draw itself.
+    daily = DataFrame(
+        trading_day = [Date(2025, 1, 1) + Day(i) for i in 0:49],
+        mean_mw = [15_000.0 + 300.0 * i^1.3 for i in 0:49],
+        mean_price = [50.0 * sin(i / 3) + (i == 7 ? 4000.0 : 0.0) for i in 0:49],
+    )
+    days = ldc_day_sample(daily, 20, 1)
+    @test nrow(days) == 20 && issorted(days.trading_day) && allunique(days.trading_day)
+    @test days == ldc_day_sample(daily, 20, 1)
+    @test ldc_day_sample(daily, 20, 1) != ldc_day_sample(daily, 20, 2)
+    @test sort(days.pick) == 1:20
+    @test ldc_day_sample(daily, 50, 3).trading_day == daily.trading_day
+    @test_throws ArgumentError ldc_day_sample(daily, 51, 3)
+
+    pool = DataFrame(
+        interval = [DateTime(2025, 1, 1, 4, 5) + Minute(5i) for i in 0:1499],
+        demand_mw = [10_000.0 + 20.0 * i for i in 0:1499],
+        price = [-100.0 + 0.2 * i^1.5 for i in 0:1499],
+    )
+    drawn = ldc_interval_sample(pool, 1000, 1)
+    @test nrow(drawn) == 1000 && issorted(drawn.interval) && allunique(drawn.interval)
+    @test drawn == ldc_interval_sample(pool, 1000, 1)
+    @test ldc_interval_sample(pool, 1000, 1) != ldc_interval_sample(pool, 1000, 2)
+    @test_throws ArgumentError ldc_interval_sample(pool, 1501, 3)
+
+    # The sample reaches both ends of each curve, which a uniform draw of 1000 of 1500 would not guarantee.
+    @test minimum(drawn.demand_rank) == 0.0 && maximum(drawn.demand_rank) == 1.0
+    @test minimum(drawn.price_rank) == 0.0 && maximum(drawn.price_rank) == 1.0
 
     grouped = intervals_by_day(
         [DateTime(2026, 7, 1, 0, 5), DateTime(2026, 6, 30, 4, 5), DateTime(2026, 7, 1, 4), DateTime(2026, 7, 1, 4, 5)],
@@ -52,12 +71,11 @@ end
         Date(2026, 6, 30) => [DateTime(2026, 6, 30, 4, 5), DateTime(2026, 7, 1, 0, 5), DateTime(2026, 7, 1, 4)],
         Date(2026, 7, 1) => [DateTime(2026, 7, 1, 4, 5)],
     )
-    @test sum(length, values(intervals_by_day(drawn))) == 1000
+    @test sum(length, values(intervals_by_day(drawn.interval))) == 1000
 
-    sampled = parse_options(
-        ["--output", "x", "--sample", "50", "--first", "2026-06-01", "--last", "2026-06-10", "--seed", "7"],
-    )
-    @test selected_intervals(sampled) == sample_intervals(Date(2026, 6, 1), Date(2026, 6, 10), 50, 7)
+    sampled = parse_options(["--output", "x", "--sample", "50", "--sample-days", "5"])
+    @test sampled["sample-days"] == "5" && sampled["sample"] == "50"
+    @test parse_options(["--output", "x", "--sample", "50"])["sample-days"] == "20"
     @test isnothing(selected_intervals(parse_options(["--output", "x"])))
 
     mktempdir() do dir
@@ -81,7 +99,7 @@ end
     for extra in (
             ["--sample", "0"], ["--sample", "x"], ["--sample", "10", "--closed-loop", "true"],
             ["--sample", "10", "--start", "2026-06-04T04:05:00", "--intervals", "2"],
-            ["--sample", "10", "--intervals-file", "a.csv"], ["--sample", "99999999"],
+            ["--sample", "10", "--intervals-file", "a.csv"], ["--sample", "10", "--sample-days", "0"],
         )
         @test_throws ArgumentError parse_options(["--output", "x", extra...])
     end
