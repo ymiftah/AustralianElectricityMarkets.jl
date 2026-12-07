@@ -118,9 +118,13 @@ end
 Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations
 (`SUBSTATIONID`, `DESCRIPTION`, `REGIONID`) and the line circuits of `66 kV` and above with two end
 substations (`EQUIPMENTID`, `from`, `to` as sorted substation ids, `kv`, `REGIONID` of the `from` end,
-`rating_mva`, `end_inferred`). A parallel circuit AEMO lists at one end only (`TUNTAB_2` beside `TUNTAB_1`) takes the
+`rating_mva`, `end_inferred`, `end_source`). `end_source` is `""` for a circuit AEMO lists at both ends. A parallel circuit AEMO lists at one end only (`TUNTAB_2` beside `TUNTAB_1`) takes the
 other end from its siblings of the same id stem and voltage when they all join one substation pair that
-includes the known end, and `end_inferred` marks it. A circuit's rating is the median of its normal static ratings over the applications
+includes the known end (`"sibling"`). Any other one-ended circuit takes the substation its description names (`Armidale-Dumarsq330 8C
+330kV LINE`) or, for an AusNet id `<CODE>_<CODE>_<kv>`, the code of its id (`"description"`), when the known end is named in the description too,
+the other end matches exactly one substation of the region, and the two are not ids of one site (see the matching rules in
+`docs/analysis/network-development.md`). A line AEMO lists once per end (`94J`, `94J/1`) is one circuit; a line to a tee point or through a third
+substation stays one-ended, and `end_inferred` marks the filled circuits. A circuit's rating is the median of its normal static ratings over the applications
 (season and temperature) AEMO lists, and is missing when it has none. The transformers are the `TRANS`
 units with a substation, one row per substation and nominal voltage pair of 66 kV and above
 (`SUBSTATIONID`, `hv`, `lv`, `units`, `rated`, `rating_mva`): a unit's `VOLTAGE` such as `132_66_11` gives
@@ -150,10 +154,12 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     ends = combine(
         groupby(unique(lines, [:EQUIPMENTID, :SUBSTATIONID]), :EQUIPMENTID),
         :SUBSTATIONID => (s -> [sort(collect(s))]) => :ends, :kv => maximum => :kv,
+        :DESCRIPTION => first => :description,
     )
-    ends.inferred = _aemo_infer_circuit_ends!(ends)
+    ends.end_source = _aemo_infer_circuit_ends!(ends)
+    _aemo_infer_description_ends!(ends, subs)
     circuits = ends[[length(e) == 2 && kv >= _AEMO_MIN_KV for (e, kv) in zip(ends.ends, ends.kv)], :]
-    circuits.end_inferred = circuits.inferred
+    circuits.end_inferred = circuits.end_source .!= ""
     circuits.from = first.(circuits.ends)
     circuits.to = last.(circuits.ends)
     ratings = _aemo_active(_read_mms_csv(paths[3]), month)
@@ -169,7 +175,7 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
         circuits, rename(subs[:, [:SUBSTATIONID, :REGIONID]], :SUBSTATIONID => :from); on = :from
     )
     return (;
-        substations = subs, circuits = select(circuits, Not(:ends, :inferred)),
+        substations = subs, circuits = select(circuits, Not(:ends, :description)),
         transformers = _aemo_transformers(equipment, _aemo_active(_read_mms_csv(paths[3]), month)),
     )
 end
@@ -177,8 +183,9 @@ end
 # AEMO registers a later parallel circuit (`<STEM>_2` next to `<STEM>_1`) with a row for one end substation only. Fill
 # the missing end of such a circuit from its siblings: equipment ids of the same stem and voltage that carry both ends,
 # when all of them join one substation pair that includes the known end. A stem that is only a voltage prefix
-# (Queensland's `110KV_<feeder>`) names unrelated corridors and is never a sibling group. Returns the filled flags.
-function _aemo_infer_circuit_ends!(ends::DataFrame)::Vector{Bool}
+# (Queensland's `110KV_<feeder>`) names unrelated corridors and is never a sibling group. Returns the source of each
+# row, `"sibling"` for a filled end and `""` for the others.
+function _aemo_infer_circuit_ends!(ends::DataFrame)::Vector{String}
     pattern = r"^(.+)_(\d+)$"
     stems = [(m = match(pattern, e); isnothing(m) ? nothing : String(m.captures[1])) for e in ends.EQUIPMENTID]
     pairs = Dict{Tuple{String, Float64}, Set{Vector{String}}}()
@@ -186,7 +193,7 @@ function _aemo_infer_circuit_ends!(ends::DataFrame)::Vector{Bool}
         (isnothing(stem) || length(ends.ends[i]) != 2 || occursin(r"^\d+kv$"i, stem)) && continue
         push!(get!(pairs, (stem, ends.kv[i]), Set{Vector{String}}()), ends.ends[i])
     end
-    inferred = falses(nrow(ends))
+    source = fill("", nrow(ends))
     for (i, stem) in enumerate(stems)
         (isnothing(stem) || length(ends.ends[i]) != 1 || !(ends.kv[i] >= _AEMO_MIN_KV)) && continue
         siblings = get(pairs, (stem, ends.kv[i]), nothing)
@@ -194,9 +201,57 @@ function _aemo_infer_circuit_ends!(ends::DataFrame)::Vector{Bool}
         pair = only(siblings)
         (only(ends.ends[i]) in pair && !("N/A" in pair)) || continue
         ends.ends[i] = copy(pair)
-        inferred[i] = true
+        source[i] = "sibling"
     end
-    return inferred
+    return source
+end
+
+# Name tokens, nominal voltage and region of each AEMO substation, and the substations of each region.
+function _aemo_substation_index(subs::DataFrame)
+    ids = String.(subs.SUBSTATIONID)
+    tokens = Dict(id => _aemo_name_tokens(n) for (id, n) in zip(ids, subs.DESCRIPTION))
+    kv = Dict(
+        id => (m = match(r"(\d+(?:\.\d+)?)\s*kv"i, coalesce(n, "")); isnothing(m) ? NaN : parse(Float64, m.captures[1]))
+            for (id, n) in zip(ids, subs.DESCRIPTION)
+    )
+    region = Dict(id => String(r) for (id, r) in zip(ids, subs.REGIONID) if !ismissing(r))
+    by_region = Dict{String, Vector{String}}()
+    for id in ids
+        (haskey(region, id) && !isempty(tokens[id])) && push!(get!(by_region, region[id], String[]), id)
+    end
+    return (; tokens, kv, region, by_region)
+end
+
+# Line number of an equipment id: the id without its `<kv>KV_` prefix and its `/<n>` suffix. AEMO lists a line that
+# passes a tee point as one id per end (`TU_MB_NN1/1`, `TU_MB_NN1/3`, `94J`, `94J/2`), each with one substation.
+_aemo_line_stem(id::AbstractString)::String = replace(String(id), r"^\d+kv_"i => "", r"/\w+$" => "")
+
+# Fill the missing end of a one-ended circuit of 66 kV and above, left by `_aemo_infer_circuit_ends!`, with the substation
+# `_aemo_resolve_end` finds in its description or id. The known end must be named in the description too, and the other end
+# must match one substation of the region. A line AEMO lists once per end (same line number, or same description, voltage and
+# substation pair) is one circuit: the first id in order fills, and none does when a two-ended circuit of that line number exists. Marks
+# the filled rows `"description"` in `ends.end_source` and returns `ends`.
+function _aemo_infer_description_ends!(ends::DataFrame, subs::DataFrame)::DataFrame
+    index = _aemo_substation_index(subs)
+    seen = Set(
+        (_aemo_line_stem(id), kv, e) for (id, kv, e) in zip(ends.EQUIPMENTID, ends.kv, ends.ends) if length(e) == 2
+    )
+    listed = Set{Tuple{String, Float64, Vector{String}}}()
+    for i in sortperm(ends.EQUIPMENTID)
+        (length(ends.ends[i]) == 1 && ends.kv[i] >= _AEMO_MIN_KV) || continue
+        known = only(ends.ends[i])
+        resolved = _aemo_resolve_end(ends.EQUIPMENTID[i], known, ends.description[i], ends.kv[i], index)
+        isempty(resolved.other) && continue
+        pair = sort([known, resolved.other])
+        key = (_aemo_line_stem(ends.EQUIPMENTID[i]), ends.kv[i], pair)
+        described = (lowercase(strip(coalesce(ends.description[i], ""))), ends.kv[i], pair)
+        (key in seen || described in listed) && continue
+        push!(seen, key)
+        push!(listed, described)
+        ends.ends[i] = pair
+        ends.end_source[i] = "description"
+    end
+    return ends
 end
 
 const _NOMINAL_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
@@ -242,13 +297,14 @@ function _finite_median(values)::Float64
     return (sorted[(end + 1) ÷ 2] + sorted[end ÷ 2 + 1]) / 2
 end
 
-# Lower-case alphabetic tokens of a substation name without generic words, abbreviations expanded.
-function _aemo_name_tokens(name)::Vector{String}
+# Lower-case alphabetic tokens of a substation name without generic words, abbreviations expanded. A one-letter word
+# is dropped unless `initials`, which a description side keeps (`Sydney N` for Sydney North).
+function _aemo_name_tokens(name; initials::Bool = false)::Vector{String}
     ismissing(name) && return String[]
     text = replace(String(name), r"[0-9]+\s*kv"i => " ", r"\bps\b"i => " ")
     words = split(lowercase(replace(text, r"[^A-Za-z ]" => " ")))
     expanded = [get(_AEMO_ABBREVIATIONS, String(w), String(w)) for w in words]
-    return [w for w in expanded if length(w) > 1 && !(w in _AEMO_STOP_WORDS)]
+    return [w for w in expanded if (initials || length(w) > 1) && !(w in _AEMO_STOP_WORDS)]
 end
 
 # Jaccard similarity of the token sets of two names, in [0, 1].
@@ -256,6 +312,125 @@ function _aemo_name_similarity(a, b)::Float64
     ta, tb = Set(_aemo_name_tokens(a)), Set(_aemo_name_tokens(b))
     (isempty(ta) || isempty(tb)) && return 0.0
     return length(intersect(ta, tb)) / length(union(ta, tb))
+end
+
+# Words of a line description that name its ends: voltage, the word LINE, circuit numbers and digits removed, split at
+# hyphens into segments of words (a name keeps its underscores as spaces).
+function _aemo_description_segments(description)::Vector{Vector{String}}
+    ismissing(description) && return Vector{String}[]
+    text = replace(String(description), r"\d+\s*kv"i => " ", r"\bno\.?\s*\d+"i => " ", r"\bline\b"i => " ", r"\b\d+[A-Za-z]{0,2}\b" => " ", r"\d+" => " ")
+    segments = [split(replace(s, r"[^A-Za-z-]" => " ")) for s in split(text, '-')]
+    segments = [String.(s) for s in segments if !isempty(s)]
+    return segments
+end
+
+# Whether the abbreviated description word `d` stands for the name word `w`: equal, its initial, a prefix of it (3 letters
+# or more) or a subsequence of it with the same first letter (3 letters or more), as in `Wlkmin` for `walkamin`.
+function _aemo_word_match(d::AbstractString, w::AbstractString)::Bool
+    d == w && return true
+    length(d) == 1 && return first(d) == first(w)
+    length(d) >= 3 && startswith(w, d) && return true
+    (length(d) >= 3 && length(d) < length(w) && first(d) == first(w)) || return false
+    position = firstindex(w)
+    for c in d
+        found = findnext(==(c), w, position)
+        isnothing(found) && return false
+        position = nextind(w, found)
+    end
+    return true
+end
+
+# Whether `d` is a subsequence of `w` that starts and ends with the same letters.
+function _aemo_squashed_match(d::AbstractString, w::AbstractString)::Bool
+    (first(d) == first(w) && last(d) == last(w)) || return false
+    position = firstindex(w)
+    for c in d
+        found = findnext(==(c), w, position)
+        isnothing(found) && return false
+        position = nextind(w, found)
+    end
+    return true
+end
+
+# Whether the words of a description side name the substation with name tokens `name`: every word matches a distinct
+# token and every token is matched, or a single run-together word (`WestrnDwns`) is a squashed form of two or more tokens.
+function _aemo_side_matches(side::AbstractString, name::Vector{String})::Bool
+    words = _aemo_name_tokens(side; initials = true)
+    isempty(words) && return false
+    if length(words) == 1
+        length(only(words)) == 1 && return false
+        length(name) >= 2 && length(only(words)) >= 6 && _aemo_squashed_match(only(words), join(name)) && return true
+    end
+    length(words) == length(name) || return false
+    remaining = copy(name)
+    for d in words
+        i = findfirst(w -> _aemo_word_match(d, w), remaining)
+        isnothing(i) && return false
+        deleteat!(remaining, i)
+    end
+    return true
+end
+
+# Splits of a description into (end, end): one for two hyphen-separated segments, every word boundary for a
+# single segment, none for three or more (a line through a tee or a third substation).
+function _aemo_description_splits(description)::Vector{Tuple{String, String}}
+    segments = _aemo_description_segments(description)
+    length(segments) == 2 && return [(join(segments[1], " "), join(segments[2], " "))]
+    length(segments) != 1 && return Tuple{String, String}[]
+    words = only(segments)
+    return [(join(words[1:p], " "), join(words[(p + 1):end], " ")) for p in 1:(length(words) - 1)]
+end
+
+# Whether an id or description marks a line to a tee point (`BRIRED_T`, `HWPS_TEE1_220`, `Cabooltr-T`), which joins no
+# second substation.
+function _aemo_is_tee(id::AbstractString, description)::Bool
+    occursin(r"(^|_)T(_|\d|$)|TEE"i, id) && return true
+    ismissing(description) && return false
+    return occursin(r"(-|\s)T(-|\s|$)|\btee\b"i, String(description))
+end
+
+# Other end of the one-ended circuit of equipment `id` with end `known`, from its description or, for AusNet's
+# `<CODE>_<CODE>[<n>]_<kv>` ids, from the codes of its id, as (end, status). `subs` has `name`, `region`, `kv` per id and
+# `tokens`; `status` says why no end is returned.
+function _aemo_resolve_end(id::AbstractString, known::AbstractString, description, kv::Real, subs)
+    haskey(subs.region, known) || return (; other = "", status = :known_unlisted)
+    region = subs.region[known]
+    code = match(r"^([A-Z]+)_([A-Z]+)\d?_\d+$", id)
+    if !isnothing(code)
+        a, b = String(code.captures[1]), String(code.captures[2])
+        other = known == a ? b : (known == b ? a : "")
+        if get(subs.region, other, "") == region
+            # Two ids of one site (`Morwell Ps 66kV` and `Morwell 220kV`) are joined by a transformer, not a line.
+            Set(subs.tokens[other]) == Set(subs.tokens[known]) && return (; other = "", status = :same_site)
+            return (; other, status = :resolved_code)
+        end
+    end
+    _aemo_is_tee(id, description) && return (; other = "", status = :tee)
+    splits = _aemo_description_splits(description)
+    isempty(splits) && return (; other = "", status = :tee)
+    known_tokens = subs.tokens[known]
+    found = Set{String}()
+    other_named = false
+    consistent = false
+    for (x, y) in splits, (side, rest) in ((x, y), (y, x))
+        _aemo_side_matches(side, known_tokens) || continue
+        consistent = true
+        isempty(_aemo_name_tokens(rest)) && continue
+        other_named = true
+        candidates = [s for s in subs.by_region[region] if s != known && _aemo_side_matches(rest, subs.tokens[s])]
+        if length(candidates) > 1
+            same_kv = [s for s in candidates if subs.kv[s] == kv]
+            length(same_kv) == 1 && (candidates = same_kv)
+        end
+        length(candidates) > 1 && return (; other = "", status = :ambiguous)
+        union!(found, candidates)
+    end
+    consistent || return (; other = "", status = :known_end_absent)
+    length(found) > 1 && return (; other = "", status = :ambiguous)
+    isempty(found) && return (; other = "", status = other_named ? :other_unmatched : :tee)
+    other = only(found)
+    Set(subs.tokens[other]) == Set(known_tokens) && return (; other = "", status = :same_site)
+    return (; other, status = :resolved_description)
 end
 
 """
@@ -363,7 +538,7 @@ function _corridor_walk(adjacency, starts, targets, free, relaxed, max_hops, max
 end
 
 """
-    aemo_corridors(circuits, matches, grid_substations, buses, lines; relaxed = true) -> DataFrame
+    aemo_corridors(circuits, matches, grid_substations, buses, lines; relaxed = true, through = true) -> DataFrame
 
 Group AEMO's circuits into corridors (one per substation pair and voltage) and look each up in the
 grid. A corridor is present when the grid joins any name candidates of its two substations at its
@@ -377,6 +552,7 @@ substation of that voltage, over a path of at most 1.5 times the straight distan
 - `matches`: [`match_aemo_substations`](@ref) result.
 - `grid_substations`, `buses`, `lines`: `NETWORK_SUBSTATION`, `NETWORK_BUS` and `NETWORK_LINE` rows.
 - `relaxed`: allow passing through unmatched named substations.
+- `through`: with `relaxed`, also allow passing through matched substations, for corridors found no other way.
 
 # Returns
 - `DataFrame` with `from`, `to`, `kv`, `REGIONID`, `aemo_circuits`, `aemo_rated` (circuits with a rating),
@@ -386,7 +562,7 @@ substation of that voltage, over a path of at most 1.5 times the straight distan
 """
 function aemo_corridors(
         circuits::DataFrame, matches::DataFrame, grid_substations::DataFrame, buses::DataFrame,
-        lines::DataFrame; relaxed::Bool = true,
+        lines::DataFrame; relaxed::Bool = true, through::Bool = true,
     )::DataFrame
     candidates_of = Dict(zip(matches.SUBSTATIONID, matches.candidates))
     corridors = copy(circuits)
@@ -394,10 +570,11 @@ function aemo_corridors(
     corridors.grid_to = [get(candidates_of, s, String[]) for s in corridors.to]
     rated = [isfinite(r) for r in corridors.rating_mva]
     corridors.rated = Int.(rated)
+    corridors.described = hasproperty(corridors, :end_source) ? Int.(corridors.end_source .== "description") : zeros(Int, nrow(corridors))
     corridors.rating = [r ? v : 0.0 for (r, v) in zip(rated, corridors.rating_mva)]
     corridors = combine(
         groupby(corridors, [:from, :to, :kv, :REGIONID, :grid_from, :grid_to]),
-        nrow => :aemo_circuits, :rated => sum => :aemo_rated, :rating => sum => :rating_sum,
+        nrow => :aemo_circuits, :rated => sum => :aemo_rated, :rating => sum => :rating_sum, :described => sum => :aemo_described,
     )
     corridors.aemo_rating = [r == 0 ? 0.0 : s / r * n for (r, s, n) in zip(corridors.aemo_rated, corridors.rating_sum, corridors.aemo_circuits)]
     select!(corridors, Not(:rating_sum))
@@ -424,6 +601,7 @@ function aemo_corridors(
     end
     # Buses of grid substations matching an AEMO substation with a circuit at that voltage.
     unmatched_at = Dict{Float64, Set{Int}}()
+    passing_at = Dict{Float64, Set{Int}}()
     matched_at = Dict{Float64, Set{String}}()
     for r in eachrow(corridors), s in vcat(r.grid_from, r.grid_to)
         push!(get!(matched_at, r.kv, Set{String}()), s)
@@ -466,6 +644,18 @@ function aemo_corridors(
                 _AEMO_PATH_RATIO * straight + _AEMO_PATH_SLACK_KM,
             )
             kind = "relaxed"
+            if isnothing(rows) && through
+                # A through circuit: AEMO lists the corridor between two substations while the grid line passes
+                # (and may end circuits at) matched substations in between.
+                passing = get!(passing_at, kv) do
+                    Set{Int}(r.bus_id for r in eachrow(buses) if r.voltage_kv == kv && r.bus_id ∉ free)
+                end
+                rows = _corridor_walk(
+                    adjacency, starts, targets, free, passing, _AEMO_MAX_RELAXED_HOPS,
+                    _AEMO_PATH_RATIO * straight + _AEMO_PATH_SLACK_KM,
+                )
+                kind = "through"
+            end
         end
         isnothing(rows) && continue
         found[i], via[i], line_rows[i] = true, kind, rows
@@ -512,8 +702,9 @@ Replace the OSM and GA circuit counts and the textbook ratings of the grid lines
 AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circuit count and
 `rating_mva` the sum of its circuits' normal ratings (a `LINE` named `REACTOR` is not a circuit); `r_pu` and `x_pu` scale by old over new circuits
 and `b_pu` by new over old; `circuits_source` and `rating_source` read `AEMO` (a corridor without any
-rated circuit keeps its inferred per-circuit rating times the new circuit count). A line shared by corridors with different values, or one of several
-direct lines of a corridor, is left alone. Then the transformers are recomputed: one whose substation and
+rated circuit keeps its inferred per-circuit rating times the new circuit count). A line whose OSM or GA tag counts more circuits than its corridor
+lists, and that other corridors run along (through circuits), takes the sum of the circuits of those corridors, capped at the tag. A line shared by corridors with different values, or one of several
+direct lines of a corridor, is left alone, and so is a line whose tag counts more circuits than a corridor with circuits recovered from descriptions lists. Then the transformers are recomputed: one whose substation and
 voltage pair [`read_aemo_network`](@ref) lists as `TRANS` units (matched with [`match_aemo_substations`](@ref),
 only when a single candidate grid substation holds the pair) takes AEMO's unit count and, when any unit is
 rated, its summed normal rating (`source = "AEMO"`, and `rating_source = "AEMO"` with a rating); the others
@@ -553,27 +744,50 @@ function conflate_aemo_equipment!(
 
     # A line takes the value of the one corridor claiming it; direct claims beat path claims.
     claims = Dict{Int, Vector{Int}}()
+    through_claims = Dict{Int, Vector{Int}}()
     for (i, c) in enumerate(eachrow(corridors))
         c.found || continue
         (holdout && c.holdout) && continue
         c.via == "direct" && length(c.line_rows) > 1 && continue
         for row in c.line_rows
-            push!(get!(claims, row, Int[]), i)
+            push!(get!(c.via == "through" ? through_claims : claims, row, Int[]), i)
         end
+    end
+    # A line only through corridors claim takes the corridor with the most circuits.
+    for (row, ids) in through_claims
+        haskey(claims, row) || (claims[row] = [ids[argmax(corridors.aemo_circuits[ids])]])
     end
     value(i) = (corridors.aemo_circuits[i], corridors.aemo_rated[i] > 0 ? corridors.aemo_rating[i] : NaN)
     conflated_lines = Set{Int}()
     conflated_corridors = Set{Int}()
     contested = 0
+    through_lines = 0
+    kept = 0
     for (row, ids) in claims
         direct = [i for i in ids if corridors.via[i] == "direct"]
         pool = isempty(direct) ? ids : direct
+        old = lines.circuits[row]
         if length(unique(value.(pool))) != 1
             contested += 1
             continue
         end
         circuits, rating = value(first(pool))
-        old = lines.circuits[row]
+        others = unique(get(through_claims, row, Int[]))
+        # A line the OSM or GA tag counts more circuits on than its corridors list also carries the through circuits of the
+        # corridors found only by passing matched substations: take the sum over all of them, capped at the tag.
+        if circuits < old && lines.circuits_source[row] in ("OSM", "GA") && !isempty(others)
+            members = vcat(unique(ids), others)
+            total = sum(corridors.aemo_circuits[members])
+            circuits = min(old, total)
+            rated = [corridors.aemo_rated[i] > 0 for i in members]
+            rating = all(rated) ? sum(corridors.aemo_rating[members]) * circuits / total : NaN
+            through_lines += 1
+        end
+        # Circuits recovered from descriptions may be a subset of a corridor's: when all corridors on the line have some, they do not lower an OSM or GA tag.
+        if circuits < old && lines.circuits_source[row] in ("OSM", "GA") && all(corridors.aemo_described[unique(ids)] .> 0)
+            kept += 1
+            continue
+        end
         scale = old / circuits
         lines.r_pu[row] *= scale
         lines.x_pu[row] *= scale
@@ -615,6 +829,8 @@ function conflate_aemo_equipment!(
             ("aemo_corridors_matched", count(c -> c.found, eachrow(corridors)), "AEMO corridors (substation pair and voltage) present in the grid"),
             ("aemo_corridors_conflated", length(conflated_corridors), "corridors whose lines took AEMO's circuits and ratings"),
             ("aemo_lines_conflated", length(conflated_lines), "grid lines on a conflated corridor"),
+            ("aemo_lines_through", through_lines, "lines whose circuit count would fall below the OSM or GA tag and takes the through circuits of other corridors on the line"),
+            ("aemo_lines_kept", kept, "lines whose OSM or GA circuit count stays because the corridor's circuits come partly from descriptions and are fewer"),
             ("aemo_lines_contested", contested, "lines on corridors with different AEMO values, left unconflated"),
             ("aemo_corridors_held_out", held_out, "corridors left unconflated by the holdout option"),
             ("aemo_override_lines_added", added, "lines of the reviewed overrides added"),

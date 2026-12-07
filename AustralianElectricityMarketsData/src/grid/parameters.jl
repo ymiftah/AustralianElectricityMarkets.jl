@@ -34,7 +34,7 @@ upper bound). The 220 kV factor is fixed at 1, the textbook value, because Victo
 it (without Victoria the fit gives 0.67, with it 1.0) and a fitted value made one of them worse than textbook. Fitted to loss factors, they are a calibration of the model's loss scale, not measured resistances.
 """
 const RESISTANCE_SCALE_MLF_FIT = Dict{String, Float64}(
-    "500" => 1.0, "330" => 1.2, "275" => 0.63, "220" => 1.0, "132" => 0.84, "110" => 0.5, "66" => 1.0,
+    "500" => 1.0, "330" => 1.2, "275" => 0.63, "220" => 1.0, "132" => 0.92, "110" => 0.5, "66" => 1.0,
     "cable" => 1.0, "transformer" => 1.0,
 )
 

@@ -845,6 +845,164 @@ no source read says when it entered service. The validation scripts' stage 2 lin
 No regression beyond the third decimal. The in-service variant reproduces the earlier hand-picked stage 1 variant, which
 is what it replaces.
 
+## Step 13: circuits whose other end only the description names
+
+### The one-ended lines
+
+After step 12, 561 `LINE` ids of 66 kV and above in `NETWORK_EQUIPMENTDETAIL` (2025-01) still have one end row (565 before the
+sibling rule, counting the ids active in the month). Classes, by the resolver of this step:
+
+| class | ids | note |
+| --- | --- | --- |
+| known end is not in `NETWORK_SUBSTATIONDETAIL` | 169 | `H14_MRDG`, `H13_ROSS` (Queensland element codes) and 49 `N/A`; neither end can be placed, so not attempted |
+| line to a tee or through a third substation | 82 | `Cabooltr-T`, `Sydney N-Lane Cove-MacqPark`, the `_T` and `TEE` ids; no second substation |
+| other end named, but no substation of the region matches | about 100 | wind-farm and mine connections, Queensland nodes AEMO does not list |
+| known end not found in the description | about 50 | run-together names (`DarlngDnPS`), three-name lists |
+| two ids of one site | 6 | `Morwell Ps 66kV` to `Morwell 220kV`: a transformer, not a line |
+| several substations match | about 5 | two `Yass`, `Western Downs`; rejected |
+| resolved | 135 | 29 by the codes of the id, the rest by the description (131 circuits remain after listings of one line per end are merged) |
+
+Description patterns: Queensland `<end>-<end> <feeder> <kV>kV LINE` with truncated names (`Bouldercmb-Pandoin 7115`, `WestrnDwns-Orana`);
+NSW `<end>-<end> <line number> <kV>kV LINE` or run together (`Sydney S Canterbury 911`); Victoria `<end> <end> <n> <kV>kV LINE`, whose
+id is `<SUBSTATIONID>_<SUBSTATIONID><n>_<kV>` (`HWTS_SMTS1_500`, Hazelwood to South Morang): AusNet's codes are the AEMO substation
+ids themselves, so no alias table is needed; South Australia `<end>-<end> <kV>kV LINE` with underscores (`Tailem_Bnd`); Tasmania `<end>-<end> <n>`.
+
+### Resolver
+
+`_aemo_resolve_end` (in `aemo_equipment.jl`) runs for each one-ended circuit of 66 kV and above left by the sibling rule:
+
+1. The known end must be a listed substation. An id `<CODE>_<CODE><n>_<kV>` whose codes are the known end and a substation of its
+   region gives the other end directly.
+2. Otherwise the description loses its voltage, the word LINE, circuit numbers and digits, and is split at hyphens (two segments) or at every
+   word boundary (one segment); three or more segments, a `-T` segment, `tee` or an id ending `_T` is a tee and resolves nothing.
+3. One side must match the known end's name (consistency check) and the other the name of exactly one substation of the same region. Names are compared with
+   the tokens of `match_aemo_substations` (`_aemo_name_tokens`: abbreviations expanded, stop words dropped); a description word stands for a name token
+   when it is equal, its initial (with another word on the side), a prefix of 3 letters or more, or a subsequence of 3 letters or more with the same first
+   letter (`Wlkmin`, `Tailem_Bnd`); a single run-together word of 6 letters or more may be a subsequence, with the same first and last letter, of two
+   or more tokens (`WestrnDwns`).
+4. Several matches are narrowed to those of the line's voltage; still several is ambiguous and nothing is filled.
+5. A pair whose tokens are equal (two ids of one site) is not a line.
+6. A line AEMO lists once per end (same line number after removing `<kV>KV_` and `/<n>`, or the same description, voltage and pair) is one
+   circuit: the first id fills, and none does when a declared circuit of that line number exists.
+
+`circuits.end_source` is `"sibling"`, `"description"` (description or id code) or `""`; `end_inferred` is `end_source != ""`. No alias table was needed.
+
+### Recovered circuits (2025-01 tables)
+
+| region | sibling | description |
+| --- | --- | --- |
+| VIC1 | 0 | 33 |
+| NSW1 | 0 | 34 |
+| QLD1 | 0 | 35 |
+| SA1 | 4 | 14 |
+| TAS1 | 0 | 15 |
+
+By voltage: 500 kV 8, 330 kV 15, 275 kV 23 (3 of them sibling), 220 kV 24, 132 kV 49 (1 sibling), 110 kV 14, 66 kV 2.
+
+### Through circuits
+
+A corridor's circuits count on every line it runs along, and an OSM way often draws two circuits on one line where AEMO lists one
+circuit per substation pair: Heywood to Moorabool 500 kV is a double circuit of which Mortlake and Tarrone each cut into one
+circuit. Setting each segment to the count of its own corridor would drop the circuit that bypasses the substation. Two rules, both path based
+and using the corridor search (`aemo_corridors`, `conflate_aemo_equipment!`):
+
+1. The corridor walk has a third tier, `through = true`: after the tee and relaxed passes find nothing, the path may also pass through
+   matched substations (at most three, within 1.5 times the straight distance plus 5 km). `via = "through"` marks such a corridor.
+2. A line takes the value of the corridors that find it by tees or relaxation, as before. A through corridor then adds to that: when the value would lower the
+   OSM or GA circuit count of the line, the line takes the sum of the circuits of all corridors that run along it (through corridors included),
+   capped at the tag (`aemo_lines_through`, 30 lines). A line only through corridors reach takes the corridor with the most circuits, as the
+   relaxed pass did before the matched substations closed it.
+3. Guard: circuits recovered from descriptions can be a subset of a corridor's (an unresolved parallel circuit leaves the count short), so a
+   line whose corridors all hold such circuits does not lower an OSM or GA tag (`aemo_lines_kept`, 13 lines).
+
+Choice for recall: the layer 1 table gives recall with and without through corridors (`recall_pct`, `recall_without_through_pct`): through corridors are
+corridors AEMO lists that the grid holds, but a path through a matched substation is also the one most likely to be a coincidence of geometry.
+
+### Sum rule against a maximum rule
+
+The sum can count a cut-in circuit twice: Elaine cuts into one circuit of Ballarat to Moorabool, and AEMO's Ballarat to Moorabool corridor may list both,
+so Elaine to Moorabool towers would carry 2 circuits, not 3. The alternative (B) takes the most circuits of any corridor on the line, never below an OSM or
+GA tag when a corridor on the line is a through or description-derived one, and never above the tag unless the line's own direct corridor says so.
+Both were built from the same raw files (A is the sum rule with the guard above) and scored; 49 lines differ.
+
+| score | A, sum rule + guard | B, maximum rule |
+| --- | --- | --- |
+| 3, mean, median r2, share above 0.8 | 0.92, 0.98, 0.94 | 0.92, 0.98, 0.94 |
+| 3, constraints whose r2 moves more than 0.05 against a25d91f9 | none | none |
+| 3, V>>NIL_ELML_BAML2 r2 | 0.977 | 0.977 |
+| 3, V-SA RMSE in service, false terms | 0.093, 21 | 0.097, 22 |
+| 3, VIC1-NSW1 RMSE in service, false terms | 0.072, 9 | 0.090, 9 |
+| 3, V-S-MNSP1 RMSE in service, false terms | 0.102, 23 | 0.099, 23 |
+| 4, loss-factor slope VIC (NSW, QLD, SA, TAS) | 1.23 (1.08, 1.01, 0.99, 0.79) | 1.24 (1.08, 1.01, 0.99, 0.79) |
+| 2, RMS of E, as built | 169.9 MW | 171.5 MW |
+| 1, holdout build: conflated corridors, circuits equal | 91.53 % | 86.21 % |
+| 1, holdout build: held out corridors, circuits equal | 81.25 % | 84.38 % |
+
+B does not fix the cases that prompted it: Elaine to Moorabool and Ballarat stay at 3, Gladstone to Calliope goes to 5, South Morang to Thomastown to 4, and Ararat
+(a line only through corridors reach) to 6 circuits. It brings back the Mortlake to Tarrone and Cressy to Mortlake decreases (2 to 1), and lowers some SA 275 kV and
+Tasmanian lines to one circuit. On layer 3 the variants tie, and B is worse on VIC1-NSW1, V-SA, layer 2 and layer 1, so A is adopted and B's code removed. The
+layer 3 score cannot tell whether Elaine carries 2 or 3 circuits: the constraint's r2 is 0.98 either way. The doubts about Elaine, Gladstone to Calliope and South Morang
+to Thomastown stay open (they are listed among the least certain increases below); they need the cut-in structure of the substations, which the corridor search
+does not read.
+
+### Result against the cache of a25d91f9
+
+Corridors matched 417 to 511, conflated 388 to 461, grid lines on a conflated corridor 575 to 658. Of the 3,799 grid lines, 94 change (50 their circuit
+count, all their rating). At 220 kV and above, 24 lines change rating only; one line decreases and 30 increase.
+
+Decrease (1): Tarrone to Heywood 500 kV, 2 to 1 circuits (6,235 to 2,771 MVA). The OSM tag is 1; AEMO lists `HYTS_TRTS1_500` (1) and the Heywood to
+Moorabool corridor (2) runs along it, so the sum is 3 but is capped at the tag. The earlier cache had 2 from the Heywood to Moorabool path claim alone.
+The other decreases of the first version (Mortlake to Tarrone, Cressy to Mortlake, Armidale to Dumaresq, Magill to Para, Western Downs to Orana, Mount Lock,
+Belalie, Tarong, Liapootah to Waddamana) are gone: the through sum or the guard keeps the tag.
+
+Increases, with the reason: corridors AEMO lists with more circuits than the tag or the earlier cache (new corridors from recovered circuits, their circuits added to
+lines the through corridors cross): Alcoa to Heywood and South Morang to Hazelwood 500 kV (1 to 2); Ingleburn to Wallerawang 330 kV (1 to 2, through
+Sydney South); SA 275 kV Para to Robertstown, Tungkillo, Davenport, Canowie and Mokota lines (1 to 2, second circuit recovered); Calvale to Stanwell (1 to 3);
+Strathmore to Nebo (3 to 4); Gladstone to Calliope River (1 to 4, one direct plus three through circuits); Golden Plains to Cressy (1 to 2);
+Glenrowan to Shepparton and Dederang to Glenrowan (2 to 3, the Dederang to Shepparton circuit added); Elaine to Moorabool and Elaine to Ballarat (2 to 3, the
+Ballarat to Moorabool double circuit plus the Elaine circuit: the first version cut them to 1); Templestowe to Thomastown, Rowville to Ringwood and
+Gardiner and Richmond 220 kV lines (1 to 2); South Morang to Thomastown (2 to 3); Liapootah to Chapel Street (2 to 3). The Gladstone, Calvale, Strathmore and Chapel Street increases are the
+least certain.
+
+### Spot checks against public knowledge (no web; confidence in the resolved pair)
+
+High: Hazelwood to South Morang 500 kV (`HWTS_SMTS1_500`), Keilor to Sydenham 500 kV, Dederang to South Morang 330 kV (two circuits), Dederang to Mt Beauty
+220 kV, Rowville to Richmond 220 kV, Moorabool to Terang 220 kV, Bendigo to Kerang 220 kV, Waddamana to Lindisfarne 220 kV (two circuits), Para to Robertstown
+275 kV, Para to Magill 275 kV, Armidale to Dumaresq 330 kV (`8C`), Stanwell to Calvale 275 kV (`8873`, `8874`). Medium: Blackstone to Greenbank 275 kV
+(`8887`, `8888`), Bannaby to Marulan 330 kV (`35`, `36`), Mount Lock to Canowie 275 kV. The circuit counts of the Tasmanian Tungatinah to New Norfolk lines could not be checked from memory.
+
+### Effect on the layers (grid rebuilt from the same raw files; layer 1 on a holdout build of each state, both read with the code of their state)
+
+| layer | before | after |
+| --- | --- | --- |
+| 1, corridors with both ends matched, found (recall) | 458, 419 (91.5 %) | 541, 513 (94.8 %); without through corridors 483 (89.3 %) |
+| 1, holdout build: held out corridors, circuits equal; conflated corridors, circuits equal | 30, 76.67 %; 149, 100 % | 32, 81.25 %; 189, 91.53 % |
+| 2, RMS of E, as built | 166.8 MW | 169.9 MW (V-SA 26.6 to 25.6 MW against 42.9; VIC1-NSW1 354 to 355 against 338) |
+| 3, mean r2 of the 34 binding constraints, share above 0.8 | 0.92, 0.94 | 0.92, 0.94 (V>>NIL_ELML_BAML2 0.98 to 0.98) |
+| 3, V-SA RMSE as built / in service | 0.110 / 0.094 | 0.098 / 0.093 |
+| 3, VIC1-NSW1 RMSE in service, false terms | 0.064, 8 | 0.072, 9 |
+| 3, V-S-MNSP1 RMSE in service, false terms | 0.104, 23 | 0.102, 23 |
+| 4, loss-factor slope NSW, QLD, SA, TAS, VIC | 1.05, 1.00, 0.96, 0.80, 1.12 | 1.08, 1.01, 0.99, 0.79, 1.23 (with 132 kV at 0.92: 1.05, 1.00, 0.93, 0.79, 1.22) |
+| 4, refit of the resistance scale (275 kV, 132 kV) | 0.635, 0.871 | 0.641, 0.915 (0.075 above the build factor 0.84: `RESISTANCE_SCALE` 132 kV set to 0.92, see below) |
+| ISP sub-regional thermal sum, CSA-NSA, SEV-MEL, MEL-WNV | 1,671, 15,142, 10,477 MW | 2,386, 18,676, 10,147 MW |
+
+Regressions:
+
+- Layer 1, circuits equal of conflated corridors, 100 % to 91.5 %: by design, since a line that carries through circuits or keeps its tag no longer shows the
+  count of its own corridor; held out corridors improve (76.67 to 81.25 %).
+- Layer 4, VIC1 slope 1.12 to 1.23 and the 132 kV fit 0.871 to 0.915: the Victorian 220 kV and 500 kV circuit counts now follow AEMO's, and the 132 kV fit
+  moved 0.075 against the build factor 0.84 (see the refit below).
+- ISP: CSA-NSA (1.45 to 2.08 of the IASR limit) and SEV-MEL (2.13 to 2.63) thermal sums rise with the South Australian and Victorian circuit counts; those limits are stability limits, as in step 11.
+- VIC1-NSW1 RMSE in service 0.064 to 0.072.
+
+### Refit of the 132 kV factor
+
+The 132 kV fit (odd months) is 0.915 on the adopted cache, 0.075 above the build factor 0.84, so Step 9 and 10's rule was applied. Fitted on the units
+of four regions and scored on the fifth, the free factors give no region worse than the textbook resistances (RMSE of the loss factor, textbook to fit without
+the region: NSW 0.031 to 0.030, QLD 0.038 to 0.024, SA 0.016 to 0.015, TAS 0.022 to 0.020, VIC 0.018 to 0.018), and the factors fitted without a region lie between
+0.78 and 1.03 at 132 kV, around 0.915. `RESISTANCE_SCALE_MLF_FIT` therefore takes 0.92 for 132 kV and the cache was rebuilt once more. On the rebuilt cache the 132 kV fit is
+0.915 again (0.005 from the build factor); 275 kV stays at 0.641 against 0.63. Layer 3, layer 2 and the ISP sums do not depend on the factors and are unchanged.
+
 ## Current state and open gaps
 
 ```mermaid

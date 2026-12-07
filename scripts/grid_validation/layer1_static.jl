@@ -63,10 +63,12 @@ function main()
         groupby(filter(:kv => in(VOLTAGES), pairs_df), :kv), nrow => :aemo_corridors, :both_matched => sum => :both_ends_matched,
         :via_plain => (v -> count(!isempty, v)) => :found_tees_only,
         :via => (v -> count(==("relaxed"), v)) => :added_by_relaxation,
+        :via => (v -> count(==("through"), v)) => :added_by_through,
         :found => sum => :found,
     )
     recall.recall_tees_only_pct = pct.(recall.found_tees_only, recall.both_ends_matched)
     recall.recall_pct = pct.(recall.found, recall.both_ends_matched)
+    recall.recall_without_through_pct = pct.(recall.found .- recall.added_by_through, recall.both_ends_matched)
     sort!(recall, order(:kv; rev = true))
     recall_region = combine(
         groupby(filter(r -> r.both_matched && r.kv >= 220, pairs_df), :REGIONID), nrow => :corridors_220kV_plus,
@@ -125,7 +127,8 @@ function main()
         "A corridor is the set of AEMO circuits between two substations at one voltage. It is present when the grid joins any",
         "name candidates of the two substations at that voltage directly or through tees and unnamed single-voltage substations",
         "(`found_tees_only`), or also through at most three grid substations that match no AEMO name over a path of at most",
-        "1.5 times the straight distance plus 5 km (`found`; `added_by_relaxation` of them).",
+        "1.5 times the straight distance plus 5 km (`added_by_relaxation`), or also through matched substations (`added_by_through`, a corridor",
+        "that passes substations where other AEMO circuits end); `found` counts all of them and `recall_without_through_pct` leaves the last kind out.",
         "", md_table(recall; digits = 1)...,
         "", md_table(recall_region; digits = 1)...,
         "",

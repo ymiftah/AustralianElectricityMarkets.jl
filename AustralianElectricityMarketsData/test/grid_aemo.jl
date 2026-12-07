@@ -282,8 +282,111 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         byid = Dict(r.EQUIPMENTID => r for r in eachrow(circuits))
         @test haskey(byid, "ALPBRA_2") && byid["ALPBRA_2"].from == "ALPHA" && byid["ALPBRA_2"].to == "BRAVO"
         @test byid["ALPBRA_2"].end_inferred && byid["ALPBRA_2"].REGIONID == "NSW1" && !byid["ALPBRA_1"].end_inferred
-        @test sum(circuits.end_inferred) == 1
+        @test sum(circuits.end_inferred) == 1 && byid["ALPBRA_2"].end_source == "sibling"
         @test !any(in(keys(byid)), ["XX_3", "YY_2", "ZZ_2", "330KV_2", "REACTOR_1", "REACTOR_2"])
+    end
+
+    @testset "circuit with one end named in the description" begin
+        extra = mktempdir()
+        _ag_write_network(extra)
+        subs_path = _G.aemo_network_path(extra, "SUBSTATIONDETAIL")
+        sub(id, name, region) = "D,NETWORK,SUBSTATIONDETAIL,2,$(id),\"2003/04/28 16:51:08.000\",\"9999/12/31 00:00:00.000\",\"$(name)\",$(region),Owner,\"2003/04/28 16:51:18.000\""
+        subs = [
+            sub("TUNGKI", "Tungkillo 330kV", "NSW1"), sub("TAILEM", "Tailem Bend 330kV", "NSW1"),
+            sub("YASSA", "Yass 330kV", "NSW1"), sub("YASSB", "Yass 330kV", "NSW1"), sub("BRAVO2", "Bravo 132kV", "NSW1"),
+            sub("HWTS", "Hazelwood 500kV", "VIC1"), sub("SMTS", "South Morang 500kV", "VIC1"),
+        ]
+        write(subs_path, replace(read(subs_path, String), "\nC,END OF REPORT,1\n" => "\n" * join(subs, "\n") * "\nC,END OF REPORT,1\n"))
+        path = _G.aemo_network_path(extra, "EQUIPMENTDETAIL")
+        row(s, id, kv, description) = "D,NETWORK,EQUIPMENTDETAIL,2,$(s),LINE,$(id),\"2003/04/28 16:54:02.000\",\"9999/12/31 00:00:00.000\",$(kv),\"$(description)\",\"2003/04/28 16:54:12.000\",1"
+        rows = [
+            # Both ends named: Tungkillo is the only 330 kV substation of that name.
+            row("ALPHA", "3J", 330, "Alpha-Tungkillo 3J 330kV LINE"),
+            # An abbreviated name: `Tailem_Bnd` for Tailem Bend.
+            row("GOLF", "3K", 330, "Golf-Tailem_Bnd 3K 330kV LINE"),
+            # Two substations are called Yass: no unique match.
+            row("CHARLI", "3L", 330, "Charlie-Yass 3L 330kV LINE"),
+            # Delta, the known end, is not in the description.
+            row("DELTA", "3M", 330, "Foxtrot-Tungkillo 3M 330kV LINE"),
+            # A line to a tee point or through a third substation joins no second substation.
+            row("ECHO", "3N_T", 330, "Echo-Tungkillo-T 330kV LINE"), row("ECHO", "3O", 330, "Echo-Tungkillo-Tailem Bend 3O 330kV LINE"),
+            # A line listed once per end is one circuit.
+            row("BRAVO", "3P", 330, "Bravo-Tungkillo 3P 330kV LINE"), row("TUNGKI", "3P/1", 330, "Bravo-Tungkillo 3P 330kV LINE"),
+            # Bravo 132 kV and Bravo 330 kV are one site, joined by a transformer.
+            row("BRAVO", "3Q", 330, "Bravo-Bravo 3Q 330kV LINE"),
+            # AusNet ids carry the codes of both ends.
+            row("HWTS", "HWTS_SMTS1_500", 500, "Hazelwood S Morang 1 500kV LINE"),
+            # The other end is a substation of another region: not matched.
+            row("ALPHA", "3R", 330, "Alpha-Hazelwood 3R 330kV LINE"),
+        ]
+        write(path, replace(read(path, String), "\nC,END OF REPORT,1\n" => "\n" * join(rows, "\n") * "\nC,END OF REPORT,1\n"))
+        circuits = _G.read_aemo_network(extra).circuits
+        byid = Dict(r.EQUIPMENTID => r for r in eachrow(circuits))
+        @test byid["3J"].end_source == "description" && byid["3J"].end_inferred
+        @test (byid["3J"].from, byid["3J"].to) == ("ALPHA", "TUNGKI") && byid["3J"].REGIONID == "NSW1"
+        @test (byid["3K"].from, byid["3K"].to) == ("GOLF", "TAILEM")
+        @test !any(in(keys(byid)), ["3L", "3M", "3N_T", "3O", "3Q", "3R"])
+        @test haskey(byid, "3P") && !haskey(byid, "3P/1") && (byid["3P"].from, byid["3P"].to) == ("BRAVO", "TUNGKI")
+        @test (byid["HWTS_SMTS1_500"].from, byid["HWTS_SMTS1_500"].to) == ("HWTS", "SMTS") && byid["HWTS_SMTS1_500"].REGIONID == "VIC1"
+        # The declared circuits keep an empty source.
+        @test all(s -> s == "", circuits.end_source[.!circuits.end_inferred])
+        @test sum(circuits.end_source .== "description") == 4
+        # The resolver reports why a circuit stays one-ended.
+        index = _G._aemo_substation_index(_G.read_aemo_network(extra).substations)
+        status(id, known, description, kv) = _G._aemo_resolve_end(id, known, description, kv, index).status
+        @test status("3L", "CHARLI", "Charlie-Yass 3L 330kV LINE", 330.0) == :ambiguous
+        @test status("3M", "DELTA", "Foxtrot-Tungkillo 3M 330kV LINE", 330.0) == :known_end_absent
+        @test status("3N_T", "ECHO", "Echo-Tungkillo-T 330kV LINE", 330.0) == :tee
+        @test status("3Q", "BRAVO", "Bravo-Bravo 3Q 330kV LINE", 330.0) == :same_site
+        @test status("3S", "UNKNOWN", "Alpha-Bravo 330kV LINE", 330.0) == :known_unlisted
+        # Words: a prefix, a subsequence and an initial stand for a name word.
+        @test _G._aemo_word_match("tungk", "tungkillo") && _G._aemo_word_match("bnd", "bend") && _G._aemo_word_match("n", "north")
+        @test !_G._aemo_word_match("xyz", "tungkillo") && !_G._aemo_word_match("be", "bend")
+    end
+
+    @testset "through circuits" begin
+        extra = mktempdir()
+        _ag_write_network(extra)
+        path = _G.aemo_network_path(extra, "EQUIPMENTDETAIL")
+        row(s, id) = "D,NETWORK,EQUIPMENTDETAIL,2,$(s),LINE,$(id),\"2003/04/28 16:54:02.000\",\"9999/12/31 00:00:00.000\",330,\"$(id)\",\"2003/04/28 16:54:12.000\",1"
+        # AD1 joins Alpha and Delta; the grid line runs through Charlie, where the Charlie-Delta and Alpha-Charlie circuits end.
+        write(path, replace(read(path, String), "\nC,END OF REPORT,1\n" => "\n" * join([row("ALPHA", "AD1"), row("DELTA", "AD1")], "\n") * "\nC,END OF REPORT,1\n"))
+        network = _G.read_aemo_network(extra)
+        con = DuckDB.DB()
+        _ag_grid(con)
+        subs, buses, lines = (_ag_query(con, "SELECT * FROM NETWORK_$(t)") for t in ("SUBSTATION", "BUS", "LINE"))
+        matches = _G.match_aemo_substations(network.substations, subs; aliases = joinpath(extra, "none.csv"))
+        with = _G.aemo_corridors(network.circuits, matches, subs, buses, lines)
+        without = _G.aemo_corridors(network.circuits, matches, subs, buses, lines; through = false)
+        i = findfirst(==("ALPHA|DELTA|330"), with.key)
+        @test with.via[i] == "through" && with.found[i] && length(with.line_rows[i]) == 3
+        @test !without.found[i] && without.via[i] == ""
+        # The other corridors are found the same way with and without.
+        @test with.via[with.key .!= "ALPHA|DELTA|330"] == without.via[without.key .!= "ALPHA|DELTA|330"]
+        # The conflation adds the through circuit to the lines it runs along, capped at their OSM tag: Alpha-Mike has one
+        # circuit tagged and AEMO lists one on Alpha-Charlie, so it stays at 1; Charlie-Delta takes its two AEMO circuits.
+        none = joinpath(extra, "overrides.csv")
+        write(none, "aemo_from,aemo_to,grid_from,grid_to,voltage_kv,circuits,rating_mva,length_km,note,action\n")
+        _G.conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
+        after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        @test after.circuits[2:4] == [1, 1, 2]
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test only(report[report.metric .== "aemo_lines_through", :value]) == 0
+        DBInterface.close!(con)
+
+        # A line the OSM tag counts three circuits on, with two AEMO circuits on its own corridor and one through circuit,
+        # carries the sum of three, capped at the tag; with a tag of four it is capped at the sum.
+        for (tag, expected) in ((3, 3), (4, 3))
+            con = DuckDB.DB()
+            _ag_grid(con)
+            DuckDB.execute(con, "UPDATE NETWORK_LINE SET circuits = $(tag) WHERE line_id = (SELECT line_id FROM NETWORK_LINE ORDER BY line_id OFFSET 3 LIMIT 1)")
+            _G.conflate_aemo_equipment!(con, extra; overrides = none, aliases = joinpath(extra, "none.csv"))
+            summed = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+            @test summed.circuits[4] == expected && summed.circuits_source[4] == "AEMO"
+            report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+            @test only(report[report.metric .== "aemo_lines_through", :value]) == 1
+            DBInterface.close!(con)
+        end
     end
 
     @testset "in-service dates" begin
