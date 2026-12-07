@@ -41,7 +41,7 @@ const _NETWORK_SCHEMAS = Dict(
         "circuits" => "INTEGER", "is_cable" => "BOOLEAN", "r_pu" => "DOUBLE",
         "x_pu" => "DOUBLE", "b_pu" => "DOUBLE", "rating_mva" => "DOUBLE",
         "source" => "VARCHAR", "osm_ids" => "BIGINT[]", "ga_guid" => "VARCHAR",
-        "voltage_source" => "VARCHAR",
+        "voltage_source" => "VARCHAR", "circuits_source" => "VARCHAR", "rating_source" => "VARCHAR",
     ],
     "NETWORK_TRANSFORMER" => [
         "transformer_id" => "VARCHAR", "from_bus" => "INTEGER", "to_bus" => "INTEGER",
@@ -1492,6 +1492,8 @@ function _write_network!(con::DuckDB.DB, nodes, segs, report, metric!)
         osm_ids = [ac_segs[i].osm_ids for i in ac_kept],
         ga_guid = [ac_segs[i].ga_guid for i in ac_kept],
         voltage_source = [ac_segs[i].voltage_source for i in ac_kept],
+        circuits_source = [ac_segs[i].source for i in ac_kept],
+        rating_source = fill("INFERRED", length(ac_kept)),
     )
     tx = [t for t in transformers if keep[t.from]]
     transformer = DataFrame(

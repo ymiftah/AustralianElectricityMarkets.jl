@@ -24,6 +24,7 @@ end
 @testset "Open-data grid tests" begin
     include("grid_ingest.jl")
     include("grid_topology.jl")
+    include("grid_aemo.jl")
 end
 
 @testset "Aqua" begin

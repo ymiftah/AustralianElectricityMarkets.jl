@@ -12,8 +12,7 @@ const Cache = AustralianElectricityMarkets.AustralianElectricityMarketsCache
 const grid_cache_path = Cache.grid_cache_path
 const grid_snapshots = Cache.grid_snapshots
 
-export HIVE, CONFIG, grid_snapshots, grid_query, mmsdm_table, write_report, save_analysis, md_table, pct, haversine_km,
-    name_similarity
+export HIVE, CONFIG, grid_snapshots, grid_query, write_report, save_analysis, md_table, pct, haversine_km
 
 "Local NEMWEB and grid cache used by every validation script."
 const HIVE = get(ENV, "AEM_HIVE", joinpath(homedir(), ".nemdb_cache"))
@@ -43,48 +42,6 @@ function validation_dir(parts...)
     dir = joinpath(HIVE, "GRID", "validation", parts...)
     mkpath(dir)
     return dir
-end
-
-"""
-    mmsdm_table(table, month::Date) -> DataFrame
-
-Download (once) the MMSDM archive CSV of `table` for `month` from NEMWEB and read it. Tables outside
-the parquet cache's `TABLE_SPECS`, such as the `NETWORK_*` package, are read this way.
-"""
-function mmsdm_table(table::AbstractString, month::Date)::DataFrame
-    raw = validation_dir("raw")
-    stamp = Dates.format(month, dateformat"yyyymm")
-    csv = joinpath(raw, "$(table)_$(stamp).csv")
-    if !isfile(csv)
-        url = "https://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/$(year(month))/MMSDM_$(year(month))_" *
-            Dates.format(month, dateformat"mm") * "/MMSDM_Historical_Data_SQLLoader/DATA/PUBLIC_ARCHIVE%23$(table)%23FILE01%23$(stamp)010000.zip"
-        zip = joinpath(raw, "$(table)_$(stamp).zip")
-        run(`curl -sSfL -o $zip $url`)
-        unpacked = mktempdir(raw)
-        run(`unzip -q -o $zip -d $unpacked`)
-        source = only(filter(f -> occursin(r"\.csv$"i, f), readdir(unpacked; join = true)))
-        mv(source, csv; force = true)
-        rm(zip)
-        rm(unpacked; recursive = true)
-    end
-    return _read_mms_csv(csv)
-end
-
-# MMS CSVs carry C/I/D record markers: `I` is the header and `D` rows are data.
-function _read_mms_csv(path::AbstractString)::DataFrame
-    db = DuckDB.DB()
-    try
-        df = DataFrame(
-            DuckDB.execute(
-                db,
-                "SELECT * FROM read_csv('$path', delim = ',', quote = '\"', header = true, skip = 1, " *
-                    "all_varchar = true, null_padding = true, strict_mode = false)",
-            ),
-        )
-        return df[coalesce.(df[!, 1], "") .== "D", 5:end]
-    finally
-        DuckDB.close(db)
-    end
 end
 
 "Path of a layer's markdown report under `docs/analysis/grid-validation/`."
@@ -129,21 +86,5 @@ end
 pct(a, b) = b == 0 ? NaN : 100 * a / b
 
 const haversine_km = AustralianElectricityMarkets._haversine_km
-
-const _STOP_WORDS = Set(["substation", "sub", "station", "terminal", "switching", "switchyard", "zone", "ts", "zs", "kv", "the", "power", "transmission"])
-
-"Lower-case alphabetic tokens of a substation name without generic words."
-function name_tokens(name)::Vector{String}
-    ismissing(name) && return String[]
-    words = split(lowercase(replace(String(name), r"[^A-Za-z ]" => " ")))
-    return [String(w) for w in words if length(w) > 1 && !(w in _STOP_WORDS)]
-end
-
-"Jaccard similarity of the token sets of two names, in [0, 1]."
-function name_similarity(a, b)::Float64
-    ta, tb = Set(name_tokens(a)), Set(name_tokens(b))
-    (isempty(ta) || isempty(tb)) && return 0.0
-    return length(intersect(ta, tb)) / length(union(ta, tb))
-end
 
 end

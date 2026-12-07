@@ -33,7 +33,9 @@ end
         fetch = (overpass = _download_overpass, ga = _download_ga_layer,
                  facilities = _download_facilities, postcodes = _download_postcodes,
                  population = _download_population, rin = _download_rin,
-                 places = _download_places, oe_facilities = _download_oe_facilities)) -> String
+                 places = _download_places, oe_facilities = _download_oe_facilities,
+                 aemo_network = download_aemo_network),
+        conflate_aemo = true, holdout = false) -> String
 
 Download the OpenStreetMap (power features and place nodes), Geoscience Australia,
 OpenElectricity, ABS postcode area and census, and AER Category Analysis RIN inputs into
@@ -49,8 +51,9 @@ features is optional: a failed download is logged and the build continues withou
 - `force_new`: download and rebuild even when the snapshot database exists.
 - `oe_api_key`: OpenElectricity API key, or `nothing` to use the published facility snapshot.
 - `fetch`: downloaders, `overpass(state, dest)`, `ga(layer, dest)`, `facilities(dest)`,
-  `postcodes(dest)`, `population(dest)`, `rin(dir)`, `places(dest)` and `oe_facilities(dest, api_key)`,
-  the last five optional; injectable for tests.
+  `postcodes(dest)`, `population(dest)`, `rin(dir)`, `places(dest)`, `oe_facilities(dest, api_key)` and
+  `aemo_network(dir)`, the last six optional; injectable for tests.
+- `conflate_aemo`, `holdout`: see [`build_grid_cache`](@ref).
 
 # Returns
 - `String`: path of the built database.
@@ -60,11 +63,13 @@ function populate_grid(
         states = NEM_STATES,
         force_new::Bool = false,
         oe_api_key::Union{Nothing, AbstractString} = nothing,
+        conflate_aemo::Bool = true, holdout::Bool = false,
         fetch = (
             overpass = _download_overpass, ga = _download_ga_layer,
             facilities = _download_facilities, postcodes = _download_postcodes,
             population = _download_population, rin = _download_rin,
             places = _download_places, oe_facilities = _download_oe_facilities,
+            aemo_network = download_aemo_network,
         ),
     )::String
     root = AustralianElectricityMarketsCache.grid_root(config)
@@ -103,13 +108,15 @@ function populate_grid(
             path = joinpath(staging, file)
             _optional_download(() -> getproperty(fetch, key)(path), message, path)
         end
+        hasproperty(fetch, :aemo_network) && conflate_aemo &&
+            _optional_download(() -> fetch.aemo_network(staging), "AEMO NETWORK tables unavailable; line circuits and ratings are not conflated")
         hasproperty(fetch, :rin) &&
             _optional_download(() -> fetch.rin(staging), "AER RIN responses unavailable; load participation uses census persons only")
         raw_dir = joinpath(dirname(target), "raw")
         mkpath(dirname(target))
         rm(raw_dir; recursive = true, force = true)
         mv(staging, raw_dir)
-        return build_grid_cache(config, raw_dir; snapshot, force_new = true)
+        return build_grid_cache(config, raw_dir; snapshot, force_new = true, conflate_aemo, holdout)
     finally
         rm(staging; recursive = true, force = true)
     end
@@ -159,12 +166,13 @@ end
 
 """
     build_grid_cache(config::HiveConfiguration, raw_dir::AbstractString; snapshot::Date,
-        min_voltage_kv = 66.0, force_new = false) -> String
+        min_voltage_kv = 66.0, force_new = false, conflate_aemo = true, holdout = false) -> String
 
 Build the grid cache database of `snapshot` from the raw downloads in `raw_dir`
 (`osm_<STATE>.json`, `ga_<layer>.geojson`, `oe_facilities.json` or `facilities_nem.parquet`,
-`postcodes.geojson`): write the raw tables, then the network, load participation, postcode and
-facility boundary tables. The database is built beside its target and renamed into place.
+`postcodes.geojson`): write the raw tables, then the network, the conflation with AEMO's equipment list
+(see [`conflate_aemo_equipment!`](@ref); needs the `NETWORK_*` CSV files in `raw_dir`, which are skipped with a
+warning when absent), load participation, postcode and facility boundary tables. The database is built beside its target and renamed into place.
 
 # Arguments
 - `config`: cache configuration; must use the local filesystem.
@@ -172,6 +180,9 @@ facility boundary tables. The database is built beside its target and renamed in
 - `snapshot`: snapshot date naming the database.
 - `min_voltage_kv`: lines below this voltage are left out of the network.
 - `force_new`: rebuild even when the database exists.
+- `conflate_aemo`: set line circuits and ratings from AEMO's equipment list and add the reviewed override lines.
+- `holdout`: leave the deterministic holdout sample of AEMO corridors unconflated, to measure the OSM and GA
+  data against AEMO's.
 
 # Returns
 - `String`: path of the database.
@@ -179,6 +190,7 @@ facility boundary tables. The database is built beside its target and renamed in
 function build_grid_cache(
         config::HiveConfiguration, raw_dir::AbstractString;
         snapshot::Date, min_voltage_kv::Real = 66.0, force_new::Bool = false,
+        conflate_aemo::Bool = true, holdout::Bool = false,
     )::String
     target = grid_cache_path(config; snapshot)
     mkpath(dirname(target))
@@ -186,7 +198,7 @@ function build_grid_cache(
     isdir(raw_dir) || throw(ArgumentError("raw directory not found at $(raw_dir)"))
     building = target * ".building-" * string(time_ns())
     try
-        _write_grid_cache(building, raw_dir; min_voltage_kv = Float64(min_voltage_kv))
+        _write_grid_cache(building, raw_dir; min_voltage_kv = Float64(min_voltage_kv), conflate_aemo, holdout)
         Base.Filesystem.rename(building, target)
     catch
         _remove_quietly(building)
@@ -366,7 +378,10 @@ end
 
 Write the whole grid database at `path` and validate it.
 """
-function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_voltage_kv::Float64)
+function _write_grid_cache(
+        path::AbstractString, raw_dir::AbstractString; min_voltage_kv::Float64,
+        conflate_aemo::Bool = true, holdout::Bool = false,
+    )
     osm_paths = Dict{String, String}()
     for state in NEM_STATES
         file = joinpath(raw_dir, "osm_$(state).json")
@@ -392,6 +407,8 @@ function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_vo
                 "osm_snapshot" => Dates.format(minimum(stamps), dateformat"yyyy-mm-ddTHH:MM:SS") * "Z",
                 "ga_fetched" => string(!isempty(ga_paths)),
                 "min_voltage_kv" => string(min_voltage_kv),
+                "aemo_conflation" => string(conflate_aemo),
+                "aemo_holdout" => string(conflate_aemo && holdout),
                 "built_at" => string(Dates.now()),
             ]
             for (key, value) in metadata
@@ -402,6 +419,7 @@ function _write_grid_cache(path::AbstractString, raw_dir::AbstractString; min_vo
             end
             _write_oe_facility!(conn, raw_dir)
             build_network!(db; min_voltage_kv)
+            conflate_aemo && conflate_aemo_equipment!(db, raw_dir; holdout)
             build_postcode_buses!(db, raw_dir)
             build_dnsp_substations!(db, raw_dir)
             build_load_participation!(db)

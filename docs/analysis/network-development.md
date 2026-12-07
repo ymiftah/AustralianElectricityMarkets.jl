@@ -190,6 +190,34 @@ Key revisions made after validation:
 | Separate lines sharing towers into a substation | two single-circuit lines joined double-circuit towers before the substation |
 | Eyre Peninsula sections as double circuits | ElectraNet's rebuilt line was tagged single circuit |
 
+### Conflation with AEMO's equipment list
+
+AEMO's `NETWORK_EQUIPMENTDETAIL` and `NETWORK_STATICRATING` list every 66 kV+ line circuit with its normal
+ratings. `conflate_aemo_equipment!` (`AustralianElectricityMarketsData`, `src/grid/aemo_equipment.jl`) matches
+AEMO's substations to grid substations by name within a region (token Jaccard of at least 0.5, after the
+reviewed `data/grid/substation_aliases.csv` of AEMO ids and grid substation ids), groups AEMO's circuits
+into corridors (a substation pair at one voltage) and finds each corridor in the grid: directly, through
+tees and unnamed single-voltage substations, or through at most three grid substations that match no AEMO
+name over a path of at most 1.5 times the straight distance plus 5 km. Every grid line on a corridor takes
+AEMO's circuit count and the sum of its circuits' median normal ratings (`circuits_source` and `rating_source`
+read `AEMO`); `r` and `x` scale by old over new circuits and `b` by the inverse. A corridor with no rated
+circuit keeps the inferred per-circuit rating. Lines on corridors with different AEMO values are left alone.
+Transformer ratings are recomputed from the new line ratings, and the reviewed `data/grid/line_overrides.csv`
+adds AEMO circuits that OSM and GA lack when both substations are in the grid. `build_grid_cache(...;
+conflate_aemo = true, holdout = false)` runs it after `build_network!`; the `holdout` option leaves a
+deterministic 20% of corridors (SHA-1 of the corridor key) unconflated so that layer 1 can measure the
+OSM and GA values against AEMO's on corridors the build never saw.
+
+The remaining corridor gaps at 220 kV and above, by cause:
+
+| Gap | Cause |
+| --- | --- |
+| Rowville-Templestowe, Ringwood-Thomastown, Rowville-Thomastown, Eildon-Thomastown, Dederang-Shepparton, Sydney South-Wallerawang, Canberra-Upper Tumut | AEMO lists a through circuit past a substation it also lists (Ringwood, South Morang, Glenrowan, Ingleburn, Lower Tumut); the grid has two lines at that substation |
+| Brooklyn-Newport D, Fishermans Bend-Newport D | power-station switchyard naming: Newport D has no 220 kV node in OSM and its name matches a 66 kV zone substation |
+| Callide B and C-Calvale | power-station switchyard naming: OSM has Callide A at 132 kV only; the 275 kV lines end at junctions |
+| Gladstone Ps-Gladstone | both AEMO nodes are one OSM substation |
+| Brinkworth-Para | through circuit past Templers West, itself an AEMO substation |
+
 ### Electrical parameters
 
 Per-circuit textbook values by nominal voltage (ohm/km and nF/km), with `r, x` divided and `b`
@@ -342,14 +370,17 @@ Loss factor correlation by region (1 - MLF, modelled against AEMO):
 | Snuggery Industrial (ElectraNet forecast) | | | 0.91 | | |
 | **current** | **0.82** | **0.85** | **0.91** | **0.85** | **0.85** |
 
-Blank cells did not change at that step. Slopes (AEMO's 1 - MLF over the model's) are now 1.09, 0.65,
-0.77, 0.69 and 0.88: Queensland's modelled losses run about 1.5 times AEMO's.
+Blank cells did not change at that step. Slopes (AEMO's 1 - MLF over the model's) were 1.09, 0.65,
+0.77, 0.69 and 0.88 before the conflation with AEMO's equipment list and are now 1.05, 0.64, 0.63, 0.69
+and 0.83: AEMO's circuit counts are lower than OSM's on many 275 and 330 kV lines (of 45 conflated 275 kV lines,
+19 lose a circuit and 6 gain one), so their resistance rises and the textbook per-km values show as too
+high. Restoring the pre-conflation transformer ratings leaves the slopes unchanged.
 
 ### Experiments not adopted
 
 | Experiment | Outcome |
 | --- | --- |
-| AEMO circuit counts on matched lines | layer 3 unchanged |
+| AEMO circuit counts on matched lines, alone | layer 3 unchanged (adopted since, with ratings, as the conflation step) |
 | TasNetworks RIN | only 13 Hobart subtransmission substations |
 | Pairing circuits across shared sections | 3 of 49 paired, no change |
 | Powerlink zone energy | Queensland 0.85 to 0.71 |

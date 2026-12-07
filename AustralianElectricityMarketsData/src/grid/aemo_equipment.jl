@@ -1,0 +1,575 @@
+# ── AEMO's equipment list: circuits and ratings of the NEM transmission lines ───────────────
+#
+# AEMO's MMSDM NETWORK package lists every 66 kV+ line circuit at both end substations, with
+# its voltage and static ratings. Its substations carry names but no coordinates, so they are
+# matched to grid substations by name within a region. A corridor is the set of AEMO circuits
+# joining two substations at one voltage.
+
+"Month of the MMSDM NETWORK tables the grid build reads."
+const AEMO_NETWORK_MONTH = Date(2025, 1, 1)
+
+const _AEMO_NETWORK_TABLES = ("SUBSTATIONDETAIL", "EQUIPMENTDETAIL", "STATICRATING")
+const _AEMO_MIN_KV = 66.0
+const _AEMO_NAME_MATCH = 0.5
+const _AEMO_ABBREVIATIONS = Dict(
+    "mt" => "mount", "pt" => "port", "nth" => "north", "sth" => "south", "st" => "saint",
+    "ck" => "creek", "jct" => "junction", "hts" => "heights", "pk" => "park", "is" => "island",
+)
+const _AEMO_STOP_WORDS = Set(
+    [
+        "substation", "sub", "station", "terminal", "switching", "switchyard", "zone", "ts", "zs", "kv",
+        "the", "power", "transmission", "bulk", "supply",
+    ]
+)
+
+# Corridor paths may pass through at most this many grid substations that match no AEMO name.
+const _AEMO_MAX_RELAXED_HOPS = 3
+const _AEMO_PATH_RATIO = 1.5
+const _AEMO_PATH_SLACK_KM = 5.0
+# Share of AEMO corridors (by key hash) the holdout option leaves out of the conflation.
+const _AEMO_HOLDOUT_FRACTION = 0.2
+# Straight-line length of an override line without a known length is stretched by this factor.
+const _AEMO_OVERRIDE_DETOUR = 1.2
+
+"Reviewed AEMO substation to grid substation aliases for names the matcher cannot pair."
+const AEMO_SUBSTATION_ALIASES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "substation_aliases.csv")
+
+"Reviewed line overrides: AEMO circuits that OSM and GA miss, added to the grid by the build."
+const AEMO_LINE_OVERRIDES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_overrides.csv")
+
+"""
+    aemo_network_path(raw_dir, table, month = AEMO_NETWORK_MONTH) -> String
+
+Path of the MMSDM `NETWORK_<table>` CSV of `month` inside `raw_dir`.
+"""
+function aemo_network_path(raw_dir::AbstractString, table::AbstractString, month::Date = AEMO_NETWORK_MONTH)::String
+    return joinpath(raw_dir, "NETWORK_$(table)_$(Dates.format(month, dateformat"yyyymm")).csv")
+end
+
+"""
+    download_aemo_network(raw_dir; month = AEMO_NETWORK_MONTH, http_get = HTTP.get) -> Vector{String}
+
+Download the MMSDM `NETWORK_SUBSTATIONDETAIL`, `NETWORK_EQUIPMENTDETAIL` and `NETWORK_STATICRATING`
+archives of `month` from NEMWEB into `raw_dir` as CSV files, skipping files already present.
+
+# Arguments
+- `raw_dir`: output directory; created when absent.
+- `month`: MMSDM archive month.
+- `http_get`: request function passed to the retrying downloader; injectable for tests.
+
+# Returns
+- `Vector{String}`: the CSV paths.
+"""
+function download_aemo_network(
+        raw_dir::AbstractString; month::Date = AEMO_NETWORK_MONTH, http_get = HTTP.get,
+    )::Vector{String}
+    mkpath(raw_dir)
+    stamp = Dates.format(month, dateformat"yyyymm")
+    paths = String[]
+    for table in _AEMO_NETWORK_TABLES
+        path = aemo_network_path(raw_dir, table, month)
+        push!(paths, path)
+        isfile(path) && continue
+        url = "https://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/$(year(month))/" *
+            "MMSDM_$(year(month))_$(Dates.format(month, dateformat"mm"))/MMSDM_Historical_Data_SQLLoader/DATA/" *
+            "PUBLIC_ARCHIVE%23NETWORK_$(table)%23FILE01%23$(stamp)010000.zip"
+        archive = path * ".zip"
+        try
+            _fetch_with_retry(url; dest = archive, http_get)
+            reader = ZipReader(read(archive))
+            entry = findfirst(n -> endswith(lowercase(n), ".csv"), zip_names(reader))
+            isnothing(entry) && throw(MissingDataError("no CSV in $(url)"))
+            write(path, zip_readentry(reader, zip_names(reader)[entry]))
+        finally
+            rm(archive; force = true)
+        end
+    end
+    return paths
+end
+
+# MMS CSVs carry C/I/D record markers: `I` is the header and `D` rows are data.
+function _read_mms_csv(path::AbstractString)::DataFrame
+    db = DuckDB.DB()
+    try
+        quoted = replace(path, "'" => "''")
+        frame = DataFrame(
+            DuckDB.execute(
+                db,
+                "SELECT * FROM read_csv('$(quoted)', delim = ',', quote = '\"', header = true, skip = 1, " *
+                    "all_varchar = true, null_padding = true, strict_mode = false)",
+            ),
+        )
+        return frame[coalesce.(frame[!, 1], "") .== "D", 5:end]
+    finally
+        DuckDB.close(db)
+    end
+end
+
+# Rows of an MMS table valid in `month`.
+function _aemo_active(frame::DataFrame, month::Date)::DataFrame
+    from = Dates.format(month, dateformat"yyyy/mm/dd")
+    return frame[[coalesce(v, "9999") >= from for v in frame.VALIDTO], :]
+end
+
+"""
+    read_aemo_network(raw_dir; month = AEMO_NETWORK_MONTH)
+        -> Union{Nothing, NamedTuple{(:substations, :circuits)}}
+
+Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations
+(`SUBSTATIONID`, `DESCRIPTION`, `REGIONID`) and the line circuits of `66 kV` and above with two end
+substations (`EQUIPMENTID`, `from`, `to` as sorted substation ids, `kv`, `REGIONID` of the `from` end,
+`rating_mva`). A circuit's rating is the median of its normal static ratings over the applications
+(season and temperature) AEMO lists, and is missing when it has none.
+
+# Arguments
+- `raw_dir`: directory holding the NETWORK CSV files.
+- `month`: archive month of the files.
+
+# Returns
+- `nothing` when a file is absent, else the named tuple of `DataFrame`s.
+"""
+function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_MONTH)
+    paths = [aemo_network_path(raw_dir, t, month) for t in _AEMO_NETWORK_TABLES]
+    all(isfile, paths) || return nothing
+    subs = _aemo_active(_read_mms_csv(paths[1]), month)
+    subs = combine(
+        groupby(subs, :SUBSTATIONID), :DESCRIPTION => last => :DESCRIPTION, :REGIONID => last => :REGIONID
+    )
+    equipment = _aemo_active(_read_mms_csv(paths[2]), month)
+    lines = equipment[coalesce.(equipment.EQUIPMENTTYPE, "") .== "LINE", :]
+    lines.kv = something.(tryparse.(Float64, coalesce.(lines.VOLTAGE, "")), NaN)
+    ends = combine(
+        groupby(unique(lines, [:EQUIPMENTID, :SUBSTATIONID]), :EQUIPMENTID),
+        :SUBSTATIONID => (s -> [sort(collect(s))]) => :ends, :kv => maximum => :kv,
+    )
+    circuits = ends[[length(e) == 2 && kv >= _AEMO_MIN_KV for (e, kv) in zip(ends.ends, ends.kv)], :]
+    circuits.from = first.(circuits.ends)
+    circuits.to = last.(circuits.ends)
+    ratings = _aemo_active(_read_mms_csv(paths[3]), month)
+    ratings = ratings[(coalesce.(ratings.EQUIPMENTTYPE, "") .== "LINE") .& (coalesce.(ratings.RATINGLEVEL, "") .== "NORM"), :]
+    ratings.value = something.(tryparse.(Float64, coalesce.(ratings.RATINGVALUE, "")), NaN)
+    rated = combine(
+        groupby(ratings, :EQUIPMENTID),
+        :value => _finite_median => :rating_mva,
+    )
+    circuits = leftjoin(circuits, rated; on = :EQUIPMENTID)
+    circuits.rating_mva = coalesce.(circuits.rating_mva, NaN)
+    circuits = leftjoin(
+        circuits, rename(subs[:, [:SUBSTATIONID, :REGIONID]], :SUBSTATIONID => :from); on = :from
+    )
+    return (; substations = subs, circuits = select(circuits, Not(:ends)))
+end
+
+# Median of the finite values, NaN when there are none.
+function _finite_median(values)::Float64
+    sorted = sort(filter(isfinite, values))
+    isempty(sorted) && return NaN
+    return (sorted[(end + 1) ÷ 2] + sorted[end ÷ 2 + 1]) / 2
+end
+
+# Lower-case alphabetic tokens of a substation name without generic words, abbreviations expanded.
+function _aemo_name_tokens(name)::Vector{String}
+    ismissing(name) && return String[]
+    text = replace(String(name), r"[0-9]+\s*kv"i => " ", r"\bps\b"i => " ")
+    words = split(lowercase(replace(text, r"[^A-Za-z ]" => " ")))
+    expanded = [get(_AEMO_ABBREVIATIONS, String(w), String(w)) for w in words]
+    return [w for w in expanded if length(w) > 1 && !(w in _AEMO_STOP_WORDS)]
+end
+
+# Jaccard similarity of the token sets of two names, in [0, 1].
+function _aemo_name_similarity(a, b)::Float64
+    ta, tb = Set(_aemo_name_tokens(a)), Set(_aemo_name_tokens(b))
+    (isempty(ta) || isempty(tb)) && return 0.0
+    return length(intersect(ta, tb)) / length(union(ta, tb))
+end
+
+"""
+    match_aemo_substations(aemo_substations, grid_substations; aliases = AEMO_SUBSTATION_ALIASES_CSV) -> DataFrame
+
+Match every AEMO substation listed in the `aliases` CSV (`aemo_substation`, `grid_substation_id`, `note`)
+to its aliased grid substation, when that exists in the grid, and every other AEMO substation to the named, non-junction grid substations of its region whose name
+shares at least half its tokens (Jaccard). OSM often has several (a terminal station and a zone
+substation share a name), so all are kept as candidates.
+
+# Arguments
+- `aemo_substations`: `substations` of [`read_aemo_network`](@ref).
+- `grid_substations`: `NETWORK_SUBSTATION` rows.
+- `aliases`: alias CSV; ignored when absent.
+
+# Returns
+- `DataFrame` with `SUBSTATIONID`, `candidates` (grid `substation_id`s) and `similarity` (best score,
+  1 for an alias).
+"""
+function match_aemo_substations(
+        aemo_substations::DataFrame, grid_substations::DataFrame;
+        aliases::AbstractString = AEMO_SUBSTATION_ALIASES_CSV,
+    )::DataFrame
+    alias_of = Dict{String, String}()
+    if isfile(aliases)
+        known = Set(grid_substations.substation_id)
+        db = DuckDB.DB()
+        try
+            table = DataFrame(DuckDB.execute(db, "SELECT aemo_substation::VARCHAR AS a, grid_substation_id::VARCHAR AS g FROM read_csv('$(replace(aliases, "'" => "''"))', header = true, all_varchar = true)"))
+            for r in eachrow(table)
+                r.g in known && (alias_of[r.a] = r.g)
+            end
+        finally
+            DuckDB.close(db)
+        end
+    end
+    named = grid_substations[[k != "junction" && !ismissing(n) for (k, n) in zip(grid_substations.kind, grid_substations.name)], :]
+    by_region = Dict(k.region => g for (k, g) in pairs(groupby(named, :region)) if !ismissing(k.region))
+    rows = NamedTuple{(:SUBSTATIONID, :candidates, :similarity), Tuple{String, Vector{String}, Float64}}[]
+    for r in eachrow(aemo_substations)
+        if haskey(alias_of, r.SUBSTATIONID)
+            push!(rows, (; SUBSTATIONID = r.SUBSTATIONID, candidates = [alias_of[r.SUBSTATIONID]], similarity = 1.0))
+            continue
+        end
+        region_subs = get(by_region, coalesce(r.REGIONID, ""), nothing)
+        candidates, score = String[], 0.0
+        if !isnothing(region_subs)
+            for c in eachrow(region_subs)
+                s = _aemo_name_similarity(r.DESCRIPTION, c.name)
+                s >= _AEMO_NAME_MATCH && push!(candidates, c.substation_id)
+                score = max(score, s)
+            end
+        end
+        push!(rows, (; SUBSTATIONID = r.SUBSTATIONID, candidates, similarity = score))
+    end
+    return DataFrame(rows)
+end
+
+"""
+    aemo_holdout(key) -> Bool
+
+Whether the corridor `key` belongs to the deterministic holdout sample, a SHA-1 hash of the key
+taken modulo 5. The holdout option of the grid build leaves these corridors out of the conflation.
+"""
+function aemo_holdout(key::AbstractString)::Bool
+    digest = SHA.sha1(codeunits(key))
+    value = (UInt32(digest[1]) << 24) | (UInt32(digest[2]) << 16) | (UInt32(digest[3]) << 8) | UInt32(digest[4])
+    return value % 5 == 0
+end
+
+# Lowest-cost walk from `starts` to `targets` over `adjacency` (bus => [(neighbour, line row, length)]),
+# crossing only `free` buses, or also `relaxed` buses up to `max_hops` of them, within `max_cost` km.
+# Returns the line rows along the walk, or `nothing`.
+function _corridor_walk(adjacency, starts, targets, free, relaxed, max_hops, max_cost)
+    # state: (bus, hops, cost, parent state, line row)
+    states = [(b, 0, 0.0, 0, 0) for b in starts]
+    open = collect(eachindex(states))
+    seen = Set((s[1], s[2]) for s in states)
+    while !isempty(open)
+        k = argmin([states[i][3] for i in open])
+        i = open[k]
+        deleteat!(open, k)
+        bus, hops, cost, _, _ = states[i]
+        for (n, row, len) in get(adjacency, bus, ())
+            c = cost + len
+            c > max_cost && continue
+            if n in targets
+                rows = Int[row]
+                j = i
+                while states[j][4] != 0
+                    push!(rows, states[j][5])
+                    j = states[j][4]
+                end
+                return reverse(rows)
+            end
+            h = hops + (n in free ? 0 : (n in relaxed ? 1 : typemax(Int) ÷ 2))
+            h > max_hops && continue
+            (n, h) in seen && continue
+            push!(seen, (n, h))
+            push!(states, (n, h, c, i, row))
+            push!(open, length(states))
+        end
+    end
+    return nothing
+end
+
+"""
+    aemo_corridors(circuits, matches, grid_substations, buses, lines; relaxed = true) -> DataFrame
+
+Group AEMO's circuits into corridors (one per substation pair and voltage) and look each up in the
+grid. A corridor is present when the grid joins any name candidates of its two substations at its
+voltage with a line (`via = "direct"`), through tees and unnamed single-voltage substations
+(`"tee"`), or, with `relaxed`, also through at most three grid substations that match no AEMO
+substation of that voltage, over a path of at most 1.5 times the straight distance plus 5 km
+(`"relaxed"`).
+
+# Arguments
+- `circuits`: `circuits` of [`read_aemo_network`](@ref).
+- `matches`: [`match_aemo_substations`](@ref) result.
+- `grid_substations`, `buses`, `lines`: `NETWORK_SUBSTATION`, `NETWORK_BUS` and `NETWORK_LINE` rows.
+- `relaxed`: allow passing through unmatched named substations.
+
+# Returns
+- `DataFrame` with `from`, `to`, `kv`, `REGIONID`, `aemo_circuits`, `aemo_rated` (circuits with a rating),
+  `aemo_rating` (the rated circuits' sum, scaled to all circuits), `key`, `holdout`, `grid_from`, `grid_to`,
+  `both_matched`, `found`, `via`, `line_rows` (rows of `lines` the corridor runs along), `grid_rating` (the
+  parallel sum of direct lines, else the minimum along the path) and `grid_circuits` (likewise).
+"""
+function aemo_corridors(
+        circuits::DataFrame, matches::DataFrame, grid_substations::DataFrame, buses::DataFrame,
+        lines::DataFrame; relaxed::Bool = true,
+    )::DataFrame
+    candidates_of = Dict(zip(matches.SUBSTATIONID, matches.candidates))
+    corridors = copy(circuits)
+    corridors.grid_from = [get(candidates_of, s, String[]) for s in corridors.from]
+    corridors.grid_to = [get(candidates_of, s, String[]) for s in corridors.to]
+    rated = [isfinite(r) for r in corridors.rating_mva]
+    corridors.rated = Int.(rated)
+    corridors.rating = [r ? v : 0.0 for (r, v) in zip(rated, corridors.rating_mva)]
+    corridors = combine(
+        groupby(corridors, [:from, :to, :kv, :REGIONID, :grid_from, :grid_to]),
+        nrow => :aemo_circuits, :rated => sum => :aemo_rated, :rating => sum => :rating_sum,
+    )
+    corridors.aemo_rating = [r == 0 ? 0.0 : s / r * n for (r, s, n) in zip(corridors.aemo_rated, corridors.rating_sum, corridors.aemo_circuits)]
+    select!(corridors, Not(:rating_sum))
+    corridors.key = ["$(f)|$(t)|$(Int(round(k)))" for (f, t, k) in zip(corridors.from, corridors.to, corridors.kv)]
+    corridors.holdout = aemo_holdout.(corridors.key)
+    corridors.both_matched = .!isempty.(corridors.grid_from) .& .!isempty.(corridors.grid_to)
+
+    bus_of = Dict{Tuple{String, Float64}, Vector{Int}}()
+    for r in eachrow(buses)
+        push!(get!(bus_of, (r.substation_id, r.voltage_kv), Int[]), r.bus_id)
+    end
+    sub_of = Dict(zip(buses.bus_id, buses.substation_id))
+    position = Dict(zip(buses.bus_id, zip(buses.lon, buses.lat)))
+    info = Dict(r.substation_id => (named = !ismissing(r.name), kind = r.kind) for r in eachrow(grid_substations))
+    voltages_at = Dict(k.substation_id => length(unique(g.voltage_kv)) for (k, g) in pairs(groupby(buses, :substation_id)))
+    free = Set(
+        r.bus_id for r in eachrow(buses) if
+            info[r.substation_id].kind == "junction" || (!info[r.substation_id].named && voltages_at[r.substation_id] == 1)
+    )
+    adjacency = Dict{Int, Vector{Tuple{Int, Int, Float64}}}()
+    for (row, l) in enumerate(eachrow(lines))
+        push!(get!(adjacency, l.from_bus, Tuple{Int, Int, Float64}[]), (l.to_bus, row, l.length_km))
+        push!(get!(adjacency, l.to_bus, Tuple{Int, Int, Float64}[]), (l.from_bus, row, l.length_km))
+    end
+    # Buses of grid substations matching an AEMO substation with a circuit at that voltage.
+    unmatched_at = Dict{Float64, Set{Int}}()
+    matched_at = Dict{Float64, Set{String}}()
+    for r in eachrow(corridors), s in vcat(r.grid_from, r.grid_to)
+        push!(get!(matched_at, r.kv, Set{String}()), s)
+    end
+
+    n = nrow(corridors)
+    found = fill(false, n)
+    via = fill("", n)
+    line_rows = [Int[] for _ in 1:n]
+    grid_rating = fill(NaN, n)
+    grid_circuits = zeros(Int, n)
+    for i in 1:n
+        corridors.both_matched[i] || continue
+        kv = corridors.kv[i]
+        starts = unique(vcat((get(bus_of, (s, kv), Int[]) for s in corridors.grid_from[i])...))
+        targets = Set(vcat((get(bus_of, (s, kv), Int[]) for s in corridors.grid_to[i])...))
+        (isempty(starts) || isempty(targets)) && continue
+        direct = [row for b in starts for (nb, row, _) in get(adjacency, b, ()) if nb in targets]
+        if !isempty(direct)
+            rows = unique(direct)
+            found[i], via[i], line_rows[i] = true, "direct", rows
+            grid_rating[i] = sum(lines.rating_mva[rows])
+            grid_circuits[i] = sum(lines.circuits[rows])
+            continue
+        end
+        rows = _corridor_walk(adjacency, starts, targets, free, Set{Int}(), 0, Inf)
+        kind = "tee"
+        if isnothing(rows) && relaxed
+            unmatched = get!(unmatched_at, kv) do
+                Set{Int}(
+                    r.bus_id for r in eachrow(buses) if
+                        r.voltage_kv == kv && !(r.substation_id in get(matched_at, kv, Set{String}())) && r.bus_id ∉ free
+                )
+            end
+            straight = minimum(
+                _haversine_km(position[a]..., position[b]...) for a in starts for b in targets
+            )
+            rows = _corridor_walk(
+                adjacency, starts, targets, free, unmatched, _AEMO_MAX_RELAXED_HOPS,
+                _AEMO_PATH_RATIO * straight + _AEMO_PATH_SLACK_KM,
+            )
+            kind = "relaxed"
+        end
+        isnothing(rows) && continue
+        found[i], via[i], line_rows[i] = true, kind, rows
+        grid_rating[i] = minimum(lines.rating_mva[rows])
+        grid_circuits[i] = minimum(lines.circuits[rows])
+    end
+    corridors.found = found
+    corridors.via = via
+    corridors.line_rows = line_rows
+    corridors.grid_rating = grid_rating
+    corridors.grid_circuits = grid_circuits
+    return corridors
+end
+
+# Rows of the reviewed overrides CSV: AEMO substation ids and grid substation ids of the two ends,
+# the voltage, AEMO's circuit count and rating, the length (blank when unknown) and the note.
+function _read_line_overrides(path::AbstractString)::DataFrame
+    isfile(path) || return DataFrame()
+    db = DuckDB.DB()
+    try
+        quoted = replace(path, "'" => "''")
+        return DataFrame(
+            DuckDB.execute(
+                db,
+                "SELECT aemo_from::VARCHAR AS aemo_from, aemo_to::VARCHAR AS aemo_to, grid_from::VARCHAR AS grid_from, " *
+                    "grid_to::VARCHAR AS grid_to, voltage_kv::DOUBLE AS voltage_kv, circuits::INTEGER AS circuits, " *
+                    "rating_mva::DOUBLE AS rating_mva, length_km::DOUBLE AS length_km, note::VARCHAR AS note " *
+                    "FROM read_csv('$(quoted)', header = true, all_varchar = true, comment = '#')",
+            ),
+        )
+    finally
+        DuckDB.close(db)
+    end
+end
+
+"""
+    conflate_aemo_equipment!(con, raw_dir; holdout = false, overrides = AEMO_LINE_OVERRIDES_CSV,
+        month = AEMO_NETWORK_MONTH) -> Nothing
+
+Replace the OSM and GA circuit counts and the textbook ratings of the grid lines that lie on an
+AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circuit count and
+`rating_mva` the sum of its circuits' normal ratings; `r_pu` and `x_pu` scale by old over new circuits
+and `b_pu` by new over old; `circuits_source` and `rating_source` read `AEMO` (a corridor without any
+rated circuit keeps its inferred per-circuit rating times the new circuit count). A line shared by corridors with different values, or one of several
+direct lines of a corridor, is left alone. Then the transformers' inferred ratings are recomputed
+from the new line ratings, and the reviewed override lines whose two substations are in the grid
+and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. The counts go to
+`NETWORK_BUILD_REPORT`. Calling it again on the result changes nothing further.
+
+# Arguments
+- `con`: open database holding the network tables of [`build_network!`](@ref).
+- `raw_dir`: directory holding AEMO's NETWORK CSV files; without them nothing changes.
+- `holdout`: leave the deterministic holdout sample of corridors ([`aemo_holdout`](@ref)) unconflated.
+- `overrides`: CSV of override lines.
+- `aliases`: CSV of substation aliases for [`match_aemo_substations`](@ref).
+- `month`: archive month of the NETWORK files.
+
+# Returns
+- `nothing`.
+"""
+function conflate_aemo_equipment!(
+        con::DuckDB.DB, raw_dir::AbstractString; holdout::Bool = false,
+        overrides::AbstractString = AEMO_LINE_OVERRIDES_CSV,
+        aliases::AbstractString = AEMO_SUBSTATION_ALIASES_CSV, month::Date = AEMO_NETWORK_MONTH,
+    )
+    network = read_aemo_network(raw_dir; month)
+    if isnothing(network)
+        @warn "AEMO NETWORK tables not found in $(raw_dir); line circuits and ratings are not conflated"
+        return nothing
+    end
+    query(sql) = DataFrame(DuckDB.execute(con, sql))
+    substations = query("SELECT * FROM NETWORK_SUBSTATION")
+    buses = query("SELECT * FROM NETWORK_BUS")
+    lines = query("SELECT * FROM NETWORK_LINE ORDER BY line_id")
+    matches = match_aemo_substations(network.substations, substations; aliases)
+    corridors = aemo_corridors(network.circuits, matches, substations, buses, lines)
+
+    # A line takes the value of the one corridor claiming it; direct claims beat path claims.
+    claims = Dict{Int, Vector{Int}}()
+    for (i, c) in enumerate(eachrow(corridors))
+        c.found || continue
+        (holdout && c.holdout) && continue
+        c.via == "direct" && length(c.line_rows) > 1 && continue
+        for row in c.line_rows
+            push!(get!(claims, row, Int[]), i)
+        end
+    end
+    value(i) = (corridors.aemo_circuits[i], corridors.aemo_rated[i] > 0 ? corridors.aemo_rating[i] : NaN)
+    conflated_lines = Set{Int}()
+    conflated_corridors = Set{Int}()
+    contested = 0
+    for (row, ids) in claims
+        direct = [i for i in ids if corridors.via[i] == "direct"]
+        pool = isempty(direct) ? ids : direct
+        if length(unique(value.(pool))) != 1
+            contested += 1
+            continue
+        end
+        circuits, rating = value(first(pool))
+        old = lines.circuits[row]
+        scale = old / circuits
+        lines.r_pu[row] *= scale
+        lines.x_pu[row] *= scale
+        lines.b_pu[row] /= scale
+        lines.circuits[row] = circuits
+        lines.rating_mva[row] = isfinite(rating) ? rating : lines.rating_mva[row] / scale
+        lines.circuits_source[row] = "AEMO"
+        isfinite(rating) && (lines.rating_source[row] = "AEMO")
+        push!(conflated_lines, row)
+        union!(conflated_corridors, pool)
+    end
+    held_out = holdout ? count(c -> c.found && c.holdout, eachrow(corridors)) : 0
+
+    added, skipped = _add_override_lines!(lines, corridors, network, substations, buses, overrides)
+
+    transformers = query("SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
+    rating_at = Dict{Int, Float64}()
+    for l in eachrow(lines), b in (l.from_bus, l.to_bus)
+        rating_at[b] = max(get(rating_at, b, 0.0), l.rating_mva)
+    end
+    retuned = 0
+    for t in eachrow(transformers)
+        t.source == "INFERRED" || continue
+        p = _transformer_parameters(get(rating_at, t.to_bus, 0.0))
+        (p.rating_mva == t.rating_mva && p.x_pu == t.x_pu) && continue
+        t.r_pu, t.x_pu, t.rating_mva = p.r_pu, p.x_pu, p.rating_mva
+        retuned += 1
+    end
+
+    report = query("SELECT * FROM NETWORK_BUILD_REPORT")
+    for (name, v, note) in (
+            ("aemo_corridors_matched", count(c -> c.found, eachrow(corridors)), "AEMO corridors (substation pair and voltage) present in the grid"),
+            ("aemo_corridors_conflated", length(conflated_corridors), "corridors whose lines took AEMO's circuits and ratings"),
+            ("aemo_lines_conflated", length(conflated_lines), "grid lines on a conflated corridor"),
+            ("aemo_lines_contested", contested, "lines on corridors with different AEMO values, left unconflated"),
+            ("aemo_corridors_held_out", held_out, "corridors left unconflated by the holdout option"),
+            ("aemo_override_lines_added", added, "lines of the reviewed overrides added"),
+            ("aemo_override_lines_skipped", skipped, "overrides whose substations, voltage or AEMO corridor are absent, or the grid already has the corridor"),
+            ("aemo_transformers_retuned", retuned, "inferred transformer ratings recomputed from the conflated line ratings"),
+        )
+        push!(report, (name, Float64(v), note))
+    end
+    _write_grid_table!(con, "NETWORK_LINE", lines)
+    _write_grid_table!(con, "NETWORK_TRANSFORMER", transformers)
+    _write_grid_table!(con, "NETWORK_BUILD_REPORT", report)
+    return nothing
+end
+
+# Append the override lines that apply to `lines`; returns the counts added and skipped.
+function _add_override_lines!(lines, corridors, network, substations, buses, path)
+    overrides = _read_line_overrides(path)
+    isempty(overrides) && return (0, 0)
+    ids = Set(substations.substation_id)
+    bus_of = Dict((r.substation_id, r.voltage_kv) => r.bus_id for r in eachrow(buses))
+    position = Dict((r.substation_id, r.voltage_kv) => (r.lon, r.lat) for r in eachrow(buses))
+    listed = Set((r.from, r.to, r.kv) for r in eachrow(network.circuits))
+    present = Set((r.from, r.to, r.kv) for r in eachrow(corridors) if r.found)
+    names = Dict(zip(network.substations.SUBSTATIONID, network.substations.DESCRIPTION))
+    added = skipped = 0
+    for o in eachrow(overrides)
+        a, b = minmax(o.aemo_from, o.aemo_to)
+        valid = o.grid_from in ids && o.grid_to in ids && haskey(bus_of, (o.grid_from, o.voltage_kv)) &&
+            haskey(bus_of, (o.grid_to, o.voltage_kv)) && (a, b, o.voltage_kv) in listed && !((a, b, o.voltage_kv) in present)
+        if !valid
+            skipped += 1
+            continue
+        end
+        p1, p2 = position[(o.grid_from, o.voltage_kv)], position[(o.grid_to, o.voltage_kv)]
+        length_km = coalesce(o.length_km, _AEMO_OVERRIDE_DETOUR * _haversine_km(p1..., p2...))
+        p = _line_parameters(o.voltage_kv, length_km, o.circuits, false)
+        push!(
+            lines, (
+                "L$(nrow(lines) + 1)", "$(get(names, a, a)) to $(get(names, b, b))",
+                bus_of[(o.grid_from, o.voltage_kv)], bus_of[(o.grid_to, o.voltage_kv)], o.voltage_kv, length_km,
+                o.circuits, false, p.r_pu, p.x_pu, p.b_pu, coalesce(o.rating_mva, p.rating_mva), "AEMO", Int64[],
+                missing, "AEMO", "AEMO", ismissing(o.rating_mva) ? "INFERRED" : "AEMO",
+            ),
+        )
+        added += 1
+    end
+    return added, skipped
+end

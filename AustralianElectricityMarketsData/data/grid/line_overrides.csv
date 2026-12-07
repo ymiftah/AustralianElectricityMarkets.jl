@@ -1,0 +1,3 @@
+aemo_from,aemo_to,grid_from,grid_to,voltage_kv,circuits,rating_mva,length_km,note
+MAGILL,TIPS_A,w172364006,w831284077,275,1,617,,"NETWORK_EQUIPMENTDETAIL lists one 275 kV Magill to Torrens A circuit (NETWORK_STATICRATING normal 617 MVA); OSM and GA lack the line, whose route is not drawn so the length is the straight line times 1.2"
+CH_GDN,TIPS_B,w172364007,w831284076,275,1,857,,"NETWORK_EQUIPMENTDETAIL lists one 275 kV Cherry Gardens to Torrens B circuit (NETWORK_STATICRATING normal 857 MVA); OSM and GA lack the line, so the length is the straight line times 1.2"

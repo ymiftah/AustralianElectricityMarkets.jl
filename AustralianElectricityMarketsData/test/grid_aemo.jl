@@ -1,0 +1,219 @@
+# AEMO equipment list tests: substation and corridor matching, conflation, holdout and overrides.
+
+const _G = AustralianElectricityMarketsData
+
+# Synthetic MMSDM NETWORK CSVs: eight substations and the circuits between them.
+function _ag_write_network(dir)
+    quoted(s) = "\"" * s * "\""
+    subs = [
+        ("ALPHA", "Alpha 330kV", "NSW1"), ("BRAVO", "Bravo 330kV", "NSW1"), ("CHARLI", "Charlie 330kV", "NSW1"),
+        ("DELTA", "Delta 330kV", "NSW1"), ("ECHO", "Echo 330kV", "NSW1"), ("FOXTRO", "Foxtrot 330kV", "NSW1"),
+        ("GOLF", "Golf 330kV", "NSW1"), ("HOTEL", "Hotel 330kV", "NSW1"), ("BLANCH", "Blanch 132kV", "NSW1"),
+    ]
+    write(
+        _G.aemo_network_path(dir, "SUBSTATIONDETAIL"),
+        "C,SETP.WORLD,DVD_NETWORK_SUBSTATIONDETAIL,AEMO,PUBLIC\n" *
+            "I,NETWORK,SUBSTATIONDETAIL,2,SUBSTATIONID,VALIDFROM,VALIDTO,DESCRIPTION,REGIONID,OWNERID,LASTCHANGED\n" *
+            join(
+            [
+                "D,NETWORK,SUBSTATIONDETAIL,2,$(id),\"2003/04/28 16:51:08.000\",\"9999/12/31 00:00:00.000\",$(quoted(name)),$(region),Owner,\"2003/04/28 16:51:18.000\""
+                    for (id, name, region) in subs
+            ], "\n"
+        ) * "\nC,END OF REPORT,1\n",
+    )
+    # (equipment id, from, to, rating of each circuit, voltage)
+    circuits = [
+        ("AB1", "ALPHA", "BRAVO", 1000.0, 330), ("AB2", "ALPHA", "BRAVO", 1000.0, 330),
+        ("CD1", "CHARLI", "DELTA", 500.0, 330), ("CD2", "CHARLI", "DELTA", 600.0, 330),
+        ("AC1", "ALPHA", "CHARLI", 700.0, 330), ("EF1", "ECHO", "FOXTRO", NaN, 330), ("EF2", "ECHO", "FOXTRO", NaN, 330),
+        ("GH1", "GOLF", "HOTEL", 900.0, 330), ("DE1", "DELTA", "ECHO", NaN, 330),
+    ]
+    equipment = String[]
+    ratings = String[]
+    for (id, a, b, rating, kv) in circuits, s in (a, b)
+        push!(
+            equipment,
+            "D,NETWORK,EQUIPMENTDETAIL,2,$(s),LINE,$(id),\"2003/04/28 16:54:02.000\",\"9999/12/31 00:00:00.000\",$(kv),\"$(id)\",\"2003/04/28 16:54:12.000\",1",
+        )
+        isnan(rating) || push!(
+            ratings,
+            "D,NETWORK,STATICRATING,1,$(s),LINE,$(id),NORM,SUMMER,\"2011/04/06 10:05:00\",\"9999/12/31 00:00:00\",$(rating),\"2011/04/06 10:05:00\"",
+        )
+    end
+    write(
+        _G.aemo_network_path(dir, "EQUIPMENTDETAIL"),
+        "C,SETP.WORLD,DVD_NETWORK_EQUIPMENTDETAIL,AEMO,PUBLIC\n" *
+            "I,NETWORK,EQUIPMENTDETAIL,2,SUBSTATIONID,EQUIPMENTTYPE,EQUIPMENTID,VALIDFROM,VALIDTO,VOLTAGE,DESCRIPTION,LASTCHANGED,ELEMENTID\n" *
+            join(equipment, "\n") * "\nC,END OF REPORT,1\n",
+    )
+    write(
+        _G.aemo_network_path(dir, "STATICRATING"),
+        "C,SETP.WORLD,DVD_NETWORK_STATICRATING,AEMO,PUBLIC\n" *
+            "I,NETWORK,STATICRATING,1,SUBSTATIONID,EQUIPMENTTYPE,EQUIPMENTID,RATINGLEVEL,APPLICATIONID,VALIDFROM,VALIDTO,RATINGVALUE,LASTCHANGED\n" *
+            join(ratings, "\n") * "\nC,END OF REPORT,1\n",
+    )
+    return nothing
+end
+
+# Grid with Mike, a named substation no AEMO name matches, between Alpha and Charlie; an Alpha-Bravo double
+# circuit and a Charlie-Delta single circuit; a Kilo-Lima line AEMO does not list; Golf and Hotel unconnected.
+function _ag_grid(con)
+    ids = ["a", "b", "c", "d", "e", "f", "g", "h", "m", "k", "l"]
+    names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "Mike", "Kilo", "Lima"]
+    lons = [150.0, 150.0, 150.4, 150.4, 151.0, 151.2, 152.0, 152.2, 150.2, 153.0, 153.2]
+    lats = [-33.0, -33.2, -33.0, -33.2, -33.0, -33.0, -33.0, -33.0, -33.0, -33.0, -33.0]
+    substation = DataFrame(
+        substation_id = ids, name = names, osm_feature_id = ids, ga_guid = Vector{Union{Missing, String}}(missing, 11),
+        lon = lons, lat = lats, state = fill("NSW", 11), region = fill("NSW1", 11), kind = fill("substation", 11),
+    )
+    bus = DataFrame(
+        bus_id = 1:11, bus_name = ids .* "_330kV", substation_id = ids, voltage_kv = fill(330.0, 11), lon = lons, lat = lats,
+        state = fill("NSW", 11), region = fill("NSW1", 11), synchronous_area = fill("MAINLAND", 11),
+    )
+    segments = [(1, 2, 2), (1, 9, 1), (9, 3, 1), (3, 4, 1), (10, 11, 1), (5, 6, 1)]
+    rows = map(enumerate(segments)) do (i, (a, b, n))
+        length_km = _G._haversine_km(lons[a], lats[a], lons[b], lats[b])
+        p = _G._line_parameters(330.0, length_km, n, false)
+        return (
+            line_id = "L$(i)", name = missing, from_bus = a, to_bus = b, voltage_kv = 330.0, length_km, circuits = n,
+            is_cable = false, r_pu = p.r_pu, x_pu = p.x_pu, b_pu = p.b_pu, rating_mva = p.rating_mva, source = "OSM",
+            osm_ids = Int64[i], ga_guid = missing, voltage_source = "OSM", circuits_source = "OSM", rating_source = "INFERRED",
+        )
+    end
+    lines = DataFrame(rows)
+    lines.name = Vector{Union{Missing, String}}(missing, nrow(lines))
+    lines.ga_guid = Vector{Union{Missing, String}}(missing, nrow(lines))
+    transformer = DataFrame(
+        transformer_id = String[], from_bus = Int[], to_bus = Int[], primary_kv = Float64[], secondary_kv = Float64[],
+        r_pu = Float64[], x_pu = Float64[], rating_mva = Float64[], source = String[],
+    )
+    report = DataFrame(metric = ["lines"], value = [Float64(nrow(lines))], note = [""])
+    for (name, frame) in (
+            "NETWORK_SUBSTATION" => substation, "NETWORK_BUS" => bus, "NETWORK_LINE" => lines,
+            "NETWORK_TRANSFORMER" => transformer, "NETWORK_BUILD_REPORT" => report,
+        )
+        _G._write_grid_table!(con, name, frame)
+    end
+    return nothing
+end
+
+_ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
+
+@testset "AEMO equipment list" begin
+    dir = mktempdir()
+    _ag_write_network(dir)
+    overrides = joinpath(dir, "overrides.csv")
+    write(
+        overrides,
+        "aemo_from,aemo_to,grid_from,grid_to,voltage_kv,circuits,rating_mva,length_km,note\n" *
+            "GOLF,HOTEL,g,h,330,1,900,,listed by AEMO\n" *
+            # AEMO lists no such circuit, and a grid substation is unknown: both skipped
+            "GOLF,ECHO,g,e,330,1,100,,not listed\n" * "GOLF,HOTEL,g,zz,330,1,900,,unknown substation\n",
+    )
+
+    network = _G.read_aemo_network(dir)
+    @test nrow(network.circuits) == 9 && nrow(network.substations) == 9
+    @test isnothing(_G.read_aemo_network(mktempdir()))
+    cd = only(network.circuits[network.circuits.EQUIPMENTID .== "CD2", :])
+    @test cd.rating_mva == 600.0 && cd.from == "CHARLI" && cd.to == "DELTA" && cd.REGIONID == "NSW1"
+    @test isnan(only(network.circuits[network.circuits.EQUIPMENTID .== "DE1", :]).rating_mva)
+
+    @testset "matching" begin
+        con = DuckDB.DB()
+        _ag_grid(con)
+        grid = _ag_query(con, "SELECT * FROM NETWORK_SUBSTATION")
+        matches = _G.match_aemo_substations(network.substations, grid; aliases = joinpath(dir, "none.csv"))
+        @test only(matches[matches.SUBSTATIONID .== "ALPHA", :candidates]) == ["a"]
+        @test isempty(only(matches[matches.SUBSTATIONID .== "BLANCH", :candidates]))
+        # An alias pairs names the token matcher cannot, and is ignored when its grid substation is absent.
+        aliases = joinpath(dir, "aliases.csv")
+        write(aliases, "aemo_substation,grid_substation_id,note\nBLANCH,m,spelling\nGOLF,absent,none\n")
+        aliased = _G.match_aemo_substations(network.substations, grid; aliases)
+        @test only(aliased[aliased.SUBSTATIONID .== "BLANCH", :candidates]) == ["m"]
+        @test only(aliased[aliased.SUBSTATIONID .== "GOLF", :candidates]) == ["g"]
+        @test _G._aemo_name_similarity("Mt Gambier 132kV", "Mount Gambier Bulk Supply Substation") == 1.0
+        DBInterface.close!(con)
+    end
+
+    @testset "corridors" begin
+        con = DuckDB.DB()
+        _ag_grid(con)
+        grid = _ag_query(con, "SELECT * FROM NETWORK_SUBSTATION")
+        buses = _ag_query(con, "SELECT * FROM NETWORK_BUS")
+        lines = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        matches = _G.match_aemo_substations(network.substations, grid; aliases = joinpath(dir, "none.csv"))
+        corridors = _G.aemo_corridors(network.circuits, matches, grid, buses, lines)
+        corridor(a, b) = only(corridors[(corridors.from .== a) .& (corridors.to .== b), :])
+        ab = corridor("ALPHA", "BRAVO")
+        @test ab.aemo_circuits == 2 && ab.aemo_rating == 2000.0 && ab.via == "direct" && ab.grid_circuits == 2
+        @test ab.holdout && !corridor("CHARLI", "DELTA").holdout
+        # Charlie-Delta has two rated circuits, 500 + 600.
+        @test corridor("CHARLI", "DELTA").aemo_rating == 1100.0
+        # Delta-Echo has a circuit without a rating, so no rating.
+        @test corridor("DELTA", "ECHO").aemo_rated == 0 && !corridor("DELTA", "ECHO").found
+        # Alpha-Charlie runs through Mike, a named grid substation no AEMO name matches.
+        ac = corridor("ALPHA", "CHARLI")
+        @test ac.found && ac.via == "relaxed" && length(ac.line_rows) == 2
+        plain = _G.aemo_corridors(network.circuits, matches, grid, buses, lines; relaxed = false)
+        @test !only(plain[(plain.from .== "ALPHA") .& (plain.to .== "CHARLI"), :found])
+        # Golf and Hotel match but are not joined.
+        @test corridor("GOLF", "HOTEL").both_matched && !corridor("GOLF", "HOTEL").found
+        DBInterface.close!(con)
+    end
+
+    @testset "conflation" begin
+        con = DuckDB.DB()
+        _ag_grid(con)
+        before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
+        after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        metric(name) = only(report[report.metric .== name, :value])
+        # Alpha-Bravo: two AEMO circuits of 1000 MVA, like the two OSM circuits, replace the inferred rating.
+        @test after.circuits[1] == 2 && after.rating_mva[1] == 2000.0 && after.circuits_source[1] == "AEMO" && after.rating_source[1] == "AEMO"
+        @test after.circuits[1] == before.circuits[1] && after.r_pu[1] == before.r_pu[1]
+        # Charlie-Delta: one OSM circuit becomes two with 1100 MVA.
+        @test after.circuits[4] == 2 && after.rating_mva[4] == 1100.0
+        @test after.r_pu[4] ≈ before.r_pu[4] / 2 && after.x_pu[4] ≈ before.x_pu[4] / 2 && after.b_pu[4] ≈ before.b_pu[4] * 2
+        # Both Alpha-Mike-Charlie lines carry the one AEMO circuit and its rating.
+        @test after.circuits[2:3] == [1, 1] && after.rating_mva[2:3] == [700.0, 700.0]
+        # Kilo-Lima is not on an AEMO corridor; unlisted lines keep their values.
+        @test after.circuits_source[5] == "OSM" && after.rating_mva[5] == before.rating_mva[5] && after.rating_source[5] == "INFERRED"
+        # Echo-Foxtrot has two unrated AEMO circuits: two circuits, the inferred rating per circuit doubled.
+        @test after.circuits[6] == 2 && after.rating_mva[6] ≈ 2 * before.rating_mva[6] && after.rating_source[6] == "INFERRED" && after.circuits_source[6] == "AEMO"
+        # The override joins Golf and Hotel with AEMO's circuit; the unlisted and unknown overrides are skipped.
+        added = after[after.source .== "AEMO", :]
+        @test nrow(added) == 1 && added.rating_mva[1] == 900.0 && added.circuits[1] == 1 && added.rating_source[1] == "AEMO"
+        @test added.length_km[1] ≈ 1.2 * _G._haversine_km(152.0, -33.0, 152.2, -33.0)
+        @test metric("aemo_override_lines_added") == 1 && metric("aemo_override_lines_skipped") == 2
+        @test metric("aemo_lines_conflated") == 5 && metric("aemo_corridors_held_out") == 0
+        # A second pass leaves the lines as they are.
+        _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
+        again = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        @test again[1:6, [:circuits, :rating_mva, :r_pu]] == after[1:6, [:circuits, :rating_mva, :r_pu]]
+        DBInterface.close!(con)
+    end
+
+    @testset "holdout" begin
+        con = DuckDB.DB()
+        _ag_grid(con)
+        before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        _G.conflate_aemo_equipment!(con, dir; holdout = true, overrides, aliases = joinpath(dir, "none.csv"))
+        after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        # Alpha-Bravo is in the holdout sample: its line keeps the OSM and textbook values.
+        @test after.rating_mva[1] == before.rating_mva[1] && after.rating_source[1] == "INFERRED" && after.circuits_source[1] == "OSM"
+        @test after.rating_mva[4] == 1100.0
+        @test only(report[report.metric .== "aemo_corridors_held_out", :value]) >= 1
+        DBInterface.close!(con)
+    end
+
+    @testset "build without NETWORK files" begin
+        con = DuckDB.DB()
+        _ag_grid(con)
+        before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        @test_logs (:warn, r"not conflated") _G.conflate_aemo_equipment!(con, mktempdir())
+        @test isequal(_ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id"), before)
+        DBInterface.close!(con)
+    end
+end

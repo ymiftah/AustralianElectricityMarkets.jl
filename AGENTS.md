@@ -45,6 +45,7 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | Path | Role |
 | --- | --- |
 | `…Cache/src/tables.jl` | `TABLE_SPECS`: the supported NEMWEB tables and their columns |
+| `…Data/src/grid/aemo_equipment.jl`, `…Data/data/grid/` | AEMO equipment list matching and the conflation of grid circuits and ratings; reviewed `substation_aliases.csv` and `line_overrides.csv` of the grid build |
 | `…Data/src/nemweb_load/column_types.jl` | `COLUMN_TYPES`; unlisted columns silently become `VARCHAR` |
 | `AustralianElectricityMarkets/src/AustralianElectricityMarkets.jl` | Exports and includes |
 | `AustralianElectricityMarkets/src/types/` | Domain types, their accessors and type-specific calculations |

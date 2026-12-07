@@ -1,0 +1,10 @@
+aemo_substation,grid_substation_id,note
+BLANCH,w164682626,AEMO "Blanch 132kV" is OSM "Blanche" (spelling)
+MAYURA,w177601131,AEMO "Mayura 132kV" is OSM "Mayurra" (spelling)
+MDLBCK,w170406718,AEMO "Midback 132kV" is OSM "Middleback Substation" (spelling)
+MW_1,w601678876,AEMO "Mwps1 132kV" is OSM "Morgan / Whyalla Pumping Station 1" (abbreviation)
+MW_2,w601678899,AEMO "Mwps2 132kV" is OSM "Morgan / Whyalla Pumping Station 2" (abbreviation)
+MW_3,w601678933,AEMO "Mwps3 132kV" is OSM "Morgan / Whyalla Pumping Station 3" (abbreviation)
+MW_4,w601693459,AEMO "Mwps4 132kV" is OSM "Morgan / Whyalla Pumping Station 4" (abbreviation)
+PT_NOA,w188600746,AEMO "Point Noarlunga 66kV" is OSM "Port Noarlunga" (name variant)
+PT_STA,w602733888,AEMO "Point Stanvac 66kV" is OSM "Port Stanvac" (name variant)
