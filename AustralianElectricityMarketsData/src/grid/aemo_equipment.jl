@@ -34,7 +34,7 @@ const _AEMO_OVERRIDE_DETOUR = 1.2
 "Reviewed AEMO substation to grid substation aliases for names the matcher cannot pair."
 const AEMO_SUBSTATION_ALIASES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "substation_aliases.csv")
 
-"Reviewed line overrides: AEMO circuits that OSM and GA miss, added to the grid by the build."
+"Reviewed line overrides: AEMO circuits that OSM and GA miss, added to the grid by the build, and circuit counts it sets."
 const AEMO_LINE_OVERRIDES_CSV = joinpath(@__DIR__, "..", "..", "data", "grid", "line_overrides.csv")
 
 """
@@ -142,6 +142,8 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     )
     equipment = _aemo_active(_read_mms_csv(paths[2]), month)
     lines = equipment[coalesce.(equipment.EQUIPMENTTYPE, "") .== "LINE", :]
+    # AEMO files South East's series reactor to Tailem Bend as a `LINE` named `REACTOR`: not a circuit.
+    lines = lines[.!occursin.(r"REACTOR"i, coalesce.(lines.EQUIPMENTID, "")), :]
     lines.kv = something.(tryparse.(Float64, coalesce.(lines.VOLTAGE, "")), NaN)
     ends = combine(
         groupby(unique(lines, [:EQUIPMENTID, :SUBSTATIONID]), :EQUIPMENTID),
@@ -450,19 +452,22 @@ function aemo_corridors(
 end
 
 # Rows of the reviewed overrides CSV: AEMO substation ids and grid substation ids of the two ends,
-# the voltage, AEMO's circuit count and rating, the length (blank when unknown) and the note.
+# the voltage, AEMO's circuit count and rating, the length (blank when unknown), the note, and the action
+# (`add` a line AEMO lists and the grid lacks, the default; `set` the circuits of the grid line between the ends).
 function _read_line_overrides(path::AbstractString)::DataFrame
     isfile(path) || return DataFrame()
     db = DuckDB.DB()
     try
-        quoted = replace(path, "'" => "''")
+        source = "read_csv('$(replace(path, "'" => "''"))', header = true, all_varchar = true, comment = '#')"
+        columns = DataFrame(DuckDB.execute(db, "DESCRIBE SELECT * FROM $(source)")).column_name
+        action = "action" in columns ? "coalesce(nullif(trim(action), ''), 'add')" : "'add'"
         return DataFrame(
             DuckDB.execute(
                 db,
                 "SELECT aemo_from::VARCHAR AS aemo_from, aemo_to::VARCHAR AS aemo_to, grid_from::VARCHAR AS grid_from, " *
                     "grid_to::VARCHAR AS grid_to, voltage_kv::DOUBLE AS voltage_kv, circuits::INTEGER AS circuits, " *
-                    "rating_mva::DOUBLE AS rating_mva, length_km::DOUBLE AS length_km, note::VARCHAR AS note " *
-                    "FROM read_csv('$(quoted)', header = true, all_varchar = true, comment = '#')",
+                    "rating_mva::DOUBLE AS rating_mva, length_km::DOUBLE AS length_km, note::VARCHAR AS note, " *
+                    "$(action)::VARCHAR AS action FROM $(source)",
             ),
         )
     finally
@@ -476,7 +481,7 @@ end
 
 Replace the OSM and GA circuit counts and the textbook ratings of the grid lines that lie on an
 AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circuit count and
-`rating_mva` the sum of its circuits' normal ratings; `r_pu` and `x_pu` scale by old over new circuits
+`rating_mva` the sum of its circuits' normal ratings (a `LINE` named `REACTOR` is not a circuit); `r_pu` and `x_pu` scale by old over new circuits
 and `b_pu` by new over old; `circuits_source` and `rating_source` read `AEMO` (a corridor without any
 rated circuit keeps its inferred per-circuit rating times the new circuit count). A line shared by corridors with different values, or one of several
 direct lines of a corridor, is left alone. Then the transformers are recomputed: one whose substation and
@@ -491,7 +496,7 @@ and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. T
 - `con`: open database holding the network tables of [`build_network!`](@ref).
 - `raw_dir`: directory holding AEMO's NETWORK CSV files; without them nothing changes.
 - `holdout`: leave the deterministic holdout sample of corridors and of transformer groups ([`aemo_holdout`](@ref)) unconflated.
-- `overrides`: CSV of override lines.
+- `overrides`: CSV of reviewed override rows: `action = add` lines AEMO lists and the grid lacks, `action = set` the circuit count of the one grid line between two substations.
 - `aliases`: CSV of substation aliases for [`match_aemo_substations`](@ref).
 - `month`: archive month of the NETWORK files.
 - `resistance_scale`: factor per resistance class of the retuned transformers and added lines, see [`RESISTANCE_SCALE`](@ref).
@@ -553,6 +558,7 @@ function conflate_aemo_equipment!(
     end
     held_out = holdout ? count(c -> c.found && c.holdout, eachrow(corridors)) : 0
 
+    set_circuits = _set_override_circuits!(lines, buses, overrides)
     added, skipped = _add_override_lines!(lines, corridors, network, substations, buses, overrides; resistance_scale)
 
     transformers = query("SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
@@ -583,6 +589,7 @@ function conflate_aemo_equipment!(
             ("aemo_lines_contested", contested, "lines on corridors with different AEMO values, left unconflated"),
             ("aemo_corridors_held_out", held_out, "corridors left unconflated by the holdout option"),
             ("aemo_override_lines_added", added, "lines of the reviewed overrides added"),
+            ("aemo_override_lines_set", set_circuits, "grid lines whose circuit count a reviewed `set` override changed"),
             ("aemo_override_lines_skipped", skipped, "overrides whose substations, voltage or AEMO corridor are absent, or the grid already has the corridor"),
             ("aemo_transformers_retuned", retuned, "transformers whose parameters were recomputed from AEMO's units and the conflated line ratings"),
             ("aemo_transformers_matched", length(aemo_units.found), "grid transformers that took AEMO's unit count of their voltage pair"),
@@ -648,7 +655,7 @@ function _add_override_lines!(lines, corridors, network, substations, buses, pat
     present = Set((r.from, r.to, r.kv) for r in eachrow(corridors) if r.found)
     names = Dict(zip(network.substations.SUBSTATIONID, network.substations.DESCRIPTION))
     added = skipped = 0
-    for o in eachrow(overrides)
+    for o in eachrow(filter(:action => ==("add"), overrides))
         a, b = minmax(o.aemo_from, o.aemo_to)
         valid = o.grid_from in ids && o.grid_to in ids && haskey(bus_of, (o.grid_from, o.voltage_kv)) &&
             haskey(bus_of, (o.grid_to, o.voltage_kv)) && (a, b, o.voltage_kv) in listed && !((a, b, o.voltage_kv) in present)
@@ -670,4 +677,31 @@ function _add_override_lines!(lines, corridors, network, substations, buses, pat
         added += 1
     end
     return added, skipped
+end
+
+# Apply the `set` overrides: the one grid line between the two substations at the voltage takes the stated circuit
+# count (and rating when given), rescaling r, x and b as the conflation does. Returns the number of lines changed.
+function _set_override_circuits!(lines, buses, path)
+    overrides = filter(:action => ==("set"), _read_line_overrides(path))
+    isempty(overrides) && return 0
+    sub_of = Dict(zip(buses.bus_id, buses.substation_id))
+    changed = 0
+    for o in eachrow(overrides)
+        rows = [
+            i for (i, l) in enumerate(eachrow(lines)) if l.voltage_kv == o.voltage_kv &&
+                Set((sub_of[l.from_bus], sub_of[l.to_bus])) == Set((o.grid_from, o.grid_to))
+        ]
+        (length(rows) == 1 && lines.circuits[only(rows)] != o.circuits) || continue
+        row = only(rows)
+        scale = lines.circuits[row] / o.circuits
+        lines.r_pu[row] *= scale
+        lines.x_pu[row] *= scale
+        lines.b_pu[row] /= scale
+        lines.rating_mva[row] = ismissing(o.rating_mva) ? lines.rating_mva[row] / scale : o.rating_mva
+        lines.circuits[row] = o.circuits
+        lines.circuits_source[row] = "AEMO"
+        ismissing(o.rating_mva) || (lines.rating_source[row] = "AEMO")
+        changed += 1
+    end
+    return changed
 end

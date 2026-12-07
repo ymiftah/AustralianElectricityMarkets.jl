@@ -37,6 +37,7 @@ function load_inputs()
     db = aem_connect(CONFIG)
     buses = read_grid_buses(db)
     lines = read_grid_lines(db)
+    substations = read_grid_substations(db)
     transformers = read_grid_transformers(db)
     dclinks = read_grid_dclinks(db)
     participation = read_load_participation(db)
@@ -80,7 +81,7 @@ function load_inputs()
     @info "units whose market region differs from their bus's region" nrow(relabelled)
     unmapped = setdiff(unique(dispatch.DUID), keys(bus_of))
     isempty(unmapped) || @info "DUIDs dispatched but not placed (ignored)" length(unmapped) first(unmapped, 10)
-    return (; buses, lines, transformers, dclinks, participation, bus_of, connection_of, kind_of, region_of_unit, dispatch, flows, placement, relabelled)
+    return (; buses, substations, lines, transformers, dclinks, participation, bus_of, connection_of, kind_of, region_of_unit, dispatch, flows, placement, relabelled)
 end
 
 
@@ -156,12 +157,26 @@ function replay(inputs, v::Variant)
     dc_ends = [(idx[d.from_bus], idx[d.to_bus], d.interconnector_id) for d in eachrow(inputs.dclinks)]
     # Directlink is in series with the Terranora AC lines: where both its ends share a region, the AC lines carry it.
     terranora_ac = any(e[3] == "N-Q-MNSP1" && region[e[1]] == region[e[2]] for e in dc_ends)
+    # A phase-shifter-controlled line carries `controlled_mw` from its South Australian end to the other end.
+    controlled = nothing
+    if !isempty(v.controlled)
+        l = only(filter(:line_id => ==(v.controlled), inputs.lines))
+        a, b = idx[l.from_bus], idx[l.to_bus]
+        region[a] == "SA1" || ((a, b) = (b, a))
+        controlled = (; a, b, mw = v.controlled_mw)
+    end
     for stamp in SAMPLE
         p, metered, at_connection = injections(inputs, stamp)
         isempty(metered) && continue
+        if !isnothing(controlled)
+            p[controlled.a] -= controlled.mw
+            p[controlled.b] += controlled.mw
+        end
         θ = angles(n, solvers, p, sink)
         push!(imbalance, sum(abs(sum(p[m])) for m in comps))
         boundary = copy(at_connection)
+        isnothing(controlled) || region[controlled.a] == region[controlled.b] ||
+            (boundary[(region[controlled.a], region[controlled.b])] = get(boundary, (region[controlled.a], region[controlled.b]), 0.0) + controlled.mw)
         for b in br
             region[b.f] == region[b.t] && continue
             flow = (θ[b.f] - θ[b.t]) / b.x
@@ -204,6 +219,21 @@ function score(df)
     return out
 end
 
+"""Statistics of the modelled South Australia to New South Wales flow E (EnergyConnect) per variant. AEMO publishes no
+flow for it: it is inside the metered V-SA and VIC1-NSW1 flows, so E is the model's free quantity."""
+function ec_statistics(df)
+    ec = filter(:interconnector => ==("SA1-NSW1 (EnergyConnect)"), df)
+    return combine(
+        groupby(ec, :variant),
+        :model => (m -> round(mean(m); digits = 1)) => :mean_mw,
+        :model => (m -> round(sqrt(mean(m .^ 2)); digits = 1)) => :rms_mw,
+        :model => (m -> round(quantile(m, 0.05); digits = 1)) => :p05,
+        :model => (m -> round(quantile(m, 0.95); digits = 1)) => :p95,
+        :model => (m -> round(maximum(abs, m); digits = 1)) => :max_abs,
+        :model => (m -> round(mean(abs.(m) .> 150); digits = 2)) => :share_above_150,
+    )
+end
+
 "Dispatched units on buses outside the two largest AC components (mainland and Tasmania), with their mean output."
 function stranded_units(inputs, v::Variant)
     n = nrow(inputs.buses)
@@ -230,6 +260,7 @@ function main()
         Variant(; name = "sub-transmission (<=132 kV) x0.5", x_scale = Dict(66.0 => 0.5, 110.0 => 0.5, 132.0 => 0.5)),
         Variant(; name = "sub-transmission (<=132 kV) x2", x_scale = Dict(66.0 => 2.0, 110.0 => 2.0, 132.0 => 2.0)),
         Variant(; name = "275-500 kV x1.25", x_scale = Dict(275.0 => 1.25, 330.0 => 1.25, 500.0 => 1.25)),
+        pec_variants(inputs)[2:end]...,
     ]
     results = DataFrame()
     imbalances = Dict{String, Float64}()
@@ -241,6 +272,7 @@ function main()
         @info "variant" v.name imb
     end
     scores = score(results)
+    ec_stats = ec_statistics(results)
     show(stdout, scores; allrows = true, truncate = 60)
     println()
     lines = String[
@@ -253,6 +285,17 @@ function main()
         "## Flows across region boundaries",
         "",
         md_table(scores)...,
+        "",
+        "## Modelled South Australia to New South Wales flow E (EnergyConnect, MW)",
+        "",
+        "AEMO publishes no EnergyConnect flow: stage 1 is not an interconnector in `INTERCONNECTOR`, and the metered " *
+            "V-SA and VIC1-NSW1 flows carry it (the `incl. EnergyConnect` rows above). Each region balances on its metered " *
+            "net export, so the model's V-SA and VIC1-NSW1 differ from the metered ones by +E and -E: their RMSE is the " *
+            "RMS of E, and a model with EnergyConnect open scores perfectly. E is the free quantity of this layer, " *
+            "and the layer cannot tell a right split from a wrong one. Stage 1 is rated 150 MW either way (AEMO), and " *
+            "the controlled variant holds E at its setting.",
+        "",
+        md_table(ec_stats)...,
         "",
         "## Mean injection on AC islands, spread over each island's load buses (MW)",
         "",
@@ -268,6 +311,7 @@ function main()
     ]
     save_analysis("layer2_intervals", results)
     save_analysis("layer2_scores", scores)
+    save_analysis("layer2_ec_flow", ec_stats)
     save_analysis("layer2_islands", DataFrame(variant = collect(keys(imbalances)), mw = collect(values(imbalances))))
     write_report("layer2-flows.md", lines)
     return

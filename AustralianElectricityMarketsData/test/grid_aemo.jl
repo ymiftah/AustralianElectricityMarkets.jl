@@ -27,6 +27,8 @@ function _ag_write_network(dir)
         ("CD1", "CHARLI", "DELTA", 500.0, 330), ("CD2", "CHARLI", "DELTA", 600.0, 330),
         ("AC1", "ALPHA", "CHARLI", 700.0, 330), ("EF1", "ECHO", "FOXTRO", NaN, 330), ("EF2", "ECHO", "FOXTRO", NaN, 330),
         ("GH1", "GOLF", "HOTEL", 900.0, 330), ("DE1", "DELTA", "ECHO", NaN, 330),
+        # A series reactor AEMO files as a line between Echo and Foxtrot: not a circuit.
+        ("REACTOR", "ECHO", "FOXTRO", NaN, 330),
     ]
     equipment = String[]
     ratings = String[]
@@ -133,6 +135,7 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
 
     network = _G.read_aemo_network(dir)
     @test nrow(network.circuits) == 9 && nrow(network.substations) == 9
+    @test !("REACTOR" in network.circuits.EQUIPMENTID)
     # Units group by substation and snapped pair; the rating is the sum of absolute ratings scaled to all units.
     tx = network.transformers
     @test nrow(tx) == 3 && Set(tx.SUBSTATIONID) == Set(["ALPHA", "BRAVO", "CHARLI"])
@@ -226,6 +229,32 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
         again = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
         @test again[1:6, [:circuits, :rating_mva, :r_pu]] == after[1:6, [:circuits, :rating_mva, :r_pu]]
+        DBInterface.close!(con)
+    end
+
+    @testset "set overrides" begin
+        # `action` defaults to `add` when the column is absent.
+        legacy = _G._read_line_overrides(overrides)
+        @test legacy.action == ["add", "add", "add"]
+        sets = joinpath(dir, "sets.csv")
+        write(
+            sets,
+            "aemo_from,aemo_to,grid_from,grid_to,voltage_kv,circuits,rating_mva,length_km,note,action\n" *
+                # Kilo-Lima is one OSM circuit; the override makes it two. Alpha-zz has no grid line and is skipped.
+                "KILO,LIMA,k,l,330,2,,,second circuit AEMO's list misses,set\n" * "ALPHA,BRAVO,a,zz,330,3,,,no such line,set\n",
+        )
+        @test _G._read_line_overrides(sets).action == ["set", "set"]
+        con = DuckDB.DB()
+        _ag_grid(con)
+        before = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        _G.conflate_aemo_equipment!(con, dir; overrides = sets, aliases = joinpath(dir, "none.csv"))
+        after = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test after.circuits[5] == 2 && after.circuits_source[5] == "AEMO" && after.rating_source[5] == "INFERRED"
+        @test after.x_pu[5] ≈ before.x_pu[5] / 2 && after.b_pu[5] ≈ before.b_pu[5] * 2 && after.rating_mva[5] ≈ 2 * before.rating_mva[5]
+        @test only(report[report.metric .== "aemo_override_lines_set", :value]) == 1
+        # The set lines are the only added or changed ones besides the conflation of the AEMO corridors.
+        @test nrow(after) == nrow(before)
         DBInterface.close!(con)
     end
 

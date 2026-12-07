@@ -21,6 +21,15 @@ import AustralianElectricityMarkets as AEM
 const MONTH = Date(2026, 6, 1)
 const AS_OF = DateTime(2026, 6, 15)
 const N_CONSTRAINTS = 150
+# Constraints of the interconnector-factor section: every system-normal thermal constraint dispatched in the month, up to this many.
+const N_WIDE = 800
+# A constraint whose fitted unit factors explain at least this share of the variance enters the interconnector scores.
+const R2_MIN = 0.8
+# Metered direction of each interconnector (from region, to region): the direction of a positive flow and of its factor.
+const IC_REGIONS = Dict(
+    "V-SA" => ("VIC1", "SA1"), "VIC1-NSW1" => ("VIC1", "NSW1"), "NSW1-QLD1" => ("NSW1", "QLD1"),
+    "T-V-MNSP1" => ("TAS1", "VIC1"), "V-S-MNSP1" => ("VIC1", "SA1"), "N-Q-MNSP1" => ("NSW1", "QLD1"),
+)
 const REGION_OF_PREFIX = Dict('N' => "NSW1", 'Q' => "QLD1", 'V' => "VIC1", 'S' => "SA1", 'T' => "TAS1")
 # Regional reference nodes: substation name and voltage.
 const RRN = Dict(
@@ -28,21 +37,24 @@ const RRN = Dict(
     "SA1" => ("Torrens Island", 275.0), "TAS1" => ("George Town", 220.0),
 )
 
-"Most often binding system-normal thermal constraints of the month, with their latest description."
-function binding_constraints(mms)
+"""System-normal thermal constraints of the month, with their latest description: the `limit` binding most often,
+or with `dispatched` every one the month's dispatch invoked, ordered by binding count and then by intervals invoked."""
+function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false)
     month = Dates.format(MONTH, "yyyy-mm-dd")
+    having = dispatched ? "" : "HAVING count(*) FILTER (WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0) > 0"
     return DataFrame(
         DuckDB.execute(
             mms, """
             WITH b AS (
-                SELECT CONSTRAINTID, count(*) n FROM read_parquet('$HIVE/DISPATCHCONSTRAINT/archive_month=$month/*.parquet')
-                WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0 AND CAST(INTERVENTION AS INT) = 0 GROUP BY 1),
+                SELECT CONSTRAINTID, count(*) FILTER (WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0) n, count(*) invoked
+                FROM read_parquet('$HIVE/DISPATCHCONSTRAINT/archive_month=$month/*.parquet')
+                WHERE CAST(INTERVENTION AS INT) = 0 GROUP BY 1 $having),
             g AS (
                 SELECT GENCONID, arg_max(DESCRIPTION, EFFECTIVEDATE) descr, arg_max(LIMITTYPE, EFFECTIVEDATE) lt
                 FROM read_parquet('$HIVE/GENCONDATA/archive_month=*/*.parquet') GROUP BY 1)
             SELECT b.CONSTRAINTID genconid, b.n binding, g.descr FROM b JOIN g ON b.CONSTRAINTID = g.GENCONID
             WHERE g.lt = 'Thermal' AND regexp_matches(g.descr, '^\\s*Out\\s*=\\s*Nil', 'i')
-            ORDER BY n DESC LIMIT $N_CONSTRAINTS"""
+            ORDER BY n DESC, invoked DESC LIMIT $limit"""
         )
     )
 end
@@ -62,6 +74,35 @@ function constraint_factors(mms, ids)
             SELECT f.GENCONID genconid, f.CONNECTIONPOINTID cpid, f.factor
             FROM f JOIN latest l ON f.GENCONID = l.GENCONID AND f.EFFECTIVEDATE = l.e AND f.v = l.v"""
         )
+    )
+end
+
+"""Interconnector factors of the constraints' left-hand sides (`SPDINTERCONNECTORCONSTRAINT`), latest version in
+force at `AS_OF`: the weight of the interconnector's metered flow in its positive direction."""
+function interconnector_factors(mms, ids)
+    list = join(["'" * replace(i, "'" => "''") * "'" for i in ids], ", ")
+    asof = Dates.format(AS_OF, "yyyy-mm-dd HH:MM:SS")
+    return DataFrame(
+        DuckDB.execute(
+            mms, """
+            WITH f AS (
+                SELECT GENCONID, INTERCONNECTORID, CAST(FACTOR AS DOUBLE) factor, EFFECTIVEDATE, CAST(VERSIONNO AS INT) v
+                FROM read_parquet('$HIVE/SPDINTERCONNECTORCONSTRAINT/archive_month=*/*.parquet')
+                WHERE GENCONID IN ($list) AND EFFECTIVEDATE <= TIMESTAMP '$asof'),
+            latest AS (SELECT GENCONID, max_by(EFFECTIVEDATE, (EFFECTIVEDATE, v)) e, max_by(v, (EFFECTIVEDATE, v)) v FROM f GROUP BY 1)
+            SELECT f.GENCONID genconid, f.INTERCONNECTORID ic, f.factor FROM f JOIN latest l ON f.GENCONID = l.GENCONID AND f.EFFECTIVEDATE = l.e AND f.v = l.v"""
+        )
+    )
+end
+
+"Smallest nonzero interconnector factor magnitude AEMO publishes: a term below it is dropped from the equation."
+function publication_threshold(mms)
+    return only(
+        DataFrame(
+            DuckDB.execute(
+                mms, "SELECT min(abs(CAST(FACTOR AS DOUBLE))) t FROM read_parquet('$HIVE/SPDINTERCONNECTORCONSTRAINT/archive_month=*/*.parquet') WHERE CAST(FACTOR AS DOUBLE) <> 0"
+            )
+        ).t
     )
 end
 
@@ -134,12 +175,13 @@ function load_inputs()
     substations = read_grid_substations(db)
     lines = read_grid_lines(db)
     transformers = read_grid_transformers(db)
+    dclinks = read_grid_dclinks(db)
     units = AEM.read_units(db, DateTime(2026, 6, 1, 0, 5):Minute(5):DateTime(2026, 7, 1, 0, 0))
     placement = AEM.unit_bus_map(db, units)
     bus_id_of = Dict(zip(buses.bus_name, buses.bus_id))
     bus_of = Dict(r.DUID => bus_id_of[r.bus_name] for r in eachrow(placement) if r.method != "fallback")
     unit_rows = unique(units, :DUID)
-    return (; buses, substations, lines, transformers, bus_of, units = unit_rows)
+    return (; buses, substations, lines, transformers, dclinks, bus_of, units = unit_rows)
 end
 
 """Bus indices of the substations whose name is within 0.1 of the best match to `name`: in `region` first, then in
@@ -231,7 +273,7 @@ function transfer(solvers, n, f, t)
 end
 
 "Score the grid's sensitivities against every resolved constraint under a variant."
-function evaluate(inputs, constraints, factors, v::Variant)
+function evaluate(inputs, constraints, factors, v::Variant; sensitivities = nothing)
     buses = inputs.buses
     n = nrow(buses)
     br = branches(inputs, v)
@@ -326,8 +368,82 @@ function evaluate(inputs, constraints, factors, v::Variant)
         slope = sum(model .* actual) / max(sum(model .^ 2), 1.0e-12)
         r2 = 1 - sum((actual .- slope .* model) .^ 2) / sum(actual .^ 2)
         r = std(model) > 0 && std(actual) > 0 ? cor(model, actual) * sign(slope) : NaN
+        isnothing(sensitivities) || (sensitivities[c.genconid] = (; sens, rrn = copy(rrn), slope, r2))
         row(c, "resolved"; n = length(model), r2, r, slope, m, k)
         append!(points, [(; c.genconid, connection_point = cp, model = x, factor = y, fitted = slope * x) for (cp, x, y) in zip(cps, model, actual)])
+    end
+    return DataFrame(rows), DataFrame(points)
+end
+
+"""Model factor of every interconnector in a constraint: the change of the constraint's left-hand side per MW of
+metered flow in the interconnector's positive direction, in the constraint's own units (`slope` times the grid's
+sensitivity). A flow from region A to region B raises A's net export and lowers B's, which at the regional reference
+nodes is a withdrawal at B and an injection at A: the factor is `sens[rrn A] - sens[rrn B]`. A DC link also injects
+at its ends, so it adds `sens[to end] - sens[from end]` on top. EnergyConnect has no interconnector of its own: its
+flow is inside V-SA and VIC1-NSW1, so its transfer is the regional one and the grid's physical split sets the factor."""
+function model_factors(inputs, s)
+    buses = inputs.buses
+    idx = Dict(b => i for (i, b) in enumerate(buses.bus_id))
+    out = Dict{String, Float64}()
+    for (ic, (from, to)) in IC_REGIONS
+        (haskey(s.rrn, from) && haskey(s.rrn, to)) || continue
+        x = s.sens[s.rrn[from]] - s.sens[s.rrn[to]]
+        dc = filter(:interconnector_id => ==(ic), inputs.dclinks)
+        if !isempty(dc)
+            a, b = idx[only(dc).from_bus], idx[only(dc).to_bus]
+            buses.region[a] == from || ((a, b) = (b, a))
+            x += s.sens[b] - s.sens[a]
+        end
+        out[ic] = s.slope * x
+    end
+    return out
+end
+
+"""Score the model's interconnector factors against AEMO's, by variant and interconnector. A factor AEMO does not
+list is zero; the model's is zero when its magnitude is below `threshold`, AEMO's publication limit. Rows: constraints
+scored, those `with_aemo_term`, RMSE and correlation over those, RMSE over all with the tolerance, and the
+no-term constraints where the model's factor overshoots."""
+function interconnector_scores(inputs, constraints, factors, icf, threshold, variants)
+    actual = Dict((r.genconid, r.ic) => r.factor for r in eachrow(icf))
+    rows = NamedTuple[]
+    points = NamedTuple[]
+    rms(x) = isempty(x) ? NaN : sqrt(mean(abs2, x))
+    for v in variants
+        sens = Dict{String, Any}()
+        evaluate(inputs, constraints, factors, v; sensitivities = sens)
+        modelled = Dict(g => model_factors(inputs, s) for (g, s) in sens)
+        # The constraint's own region is the first letter of its id: N, V, S, Q or T.
+        subsets = Tuple{String, Function}[("r2 >= $R2_MIN", g -> true)]
+        append!(subsets, [("r2 >= $R2_MIN, $(p)>> constraints", g -> first(g) == p) for p in ('N', 'V', 'S')])
+        for (subset, in_subset) in subsets
+            ids = [g for (g, s) in sens if s.r2 >= R2_MIN && in_subset(g)]
+            for ic in sort!(collect(keys(IC_REGIONS)))
+                err_all, err_present, mod_p, aem_p, over = Float64[], Float64[], Float64[], Float64[], Float64[]
+                for g in ids
+                    m = get(modelled[g], ic, NaN)
+                    isnan(m) && continue
+                    a = get(actual, (g, ic), nothing)
+                    if isnothing(a)
+                        push!(err_all, abs(m) > threshold ? m : 0.0)
+                        abs(m) > threshold && push!(over, m)
+                    else
+                        push!(err_all, m - a)
+                        push!(err_present, m - a)
+                        push!(mod_p, m)
+                        push!(aem_p, a)
+                        subset == first(subsets)[1] && push!(points, (; variant = v.name, interconnector = ic, genconid = g, aemo = a, model = m))
+                    end
+                end
+                push!(
+                    rows, (;
+                        variant = v.name, subset, interconnector = ic, constraints = length(err_all), with_aemo_term = length(aem_p),
+                        rmse_with_term = rms(err_present),
+                        corr_with_term = length(aem_p) >= 3 && std(mod_p) > 0 && std(aem_p) > 0 ? cor(mod_p, aem_p) : NaN,
+                        rms_aemo_term = rms(aem_p), no_term_overshoot = length(over), rms_overshoot = rms(over), rmse_all = rms(err_all),
+                    )
+                )
+            end
+        end
     end
     return DataFrame(rows), DataFrame(points)
 end
@@ -373,6 +489,15 @@ function main()
     save_analysis("layer3_variants", summary)
     save_analysis("layer3_constraints", leftjoin(detail, select(constraints, :genconid, :binding, :descr); on = :genconid))
     save_analysis("layer3_points", points)
+    wide = binding_constraints(mms; limit = N_WIDE, dispatched = true)
+    wide_factors = constraint_factors(mms, wide.genconid)
+    icf = interconnector_factors(mms, wide.genconid)
+    threshold = publication_threshold(mms)
+    ic_scores, ic_points = interconnector_scores(inputs, wide, wide_factors, icf, threshold, pec_variants(inputs))
+    save_analysis("layer3_interconnector_scores", ic_scores)
+    save_analysis("layer3_interconnector_points", ic_points)
+    show(stdout, ic_scores; allrows = true, truncate = 40)
+    println()
     lines = String[
         "# Layer 3: grid sensitivities against NEMDE thermal constraint factors",
         "",
@@ -392,6 +517,22 @@ function main()
         "## Grid branches the resolved constraints monitor and trip (as built)",
         "",
         md_table(select(filter(:status => ==("resolved"), base), :genconid, :monitored, :tripped))...,
+        "",
+        "## Interconnector factors",
+        "",
+        "The weight of each interconnector's metered flow in the constraints' left-hand sides " *
+            "(`SPDINTERCONNECTORCONSTRAINT`, in force on $(Dates.format(AS_OF, "yyyy-mm-dd"))) against the grid's. " *
+            "The sample is the $(nrow(wide)) system-normal thermal constraints dispatched in $(Dates.format(MONTH, "yyyy-mm")) " *
+            "(up to $N_WIDE, binding ones first); `r2 >= $R2_MIN` keeps those whose unit factors the grid explains. " *
+            "A flow from region A to region B has the factor `sens[A reference node] - sens[B reference node]` (a DC link adds " *
+            "its two ends), scaled by the constraint's fitted slope. EnergyConnect is inside V-SA and VIC1-NSW1, so the grid's " *
+            "physical split decides what they get. AEMO lists no term below $(round(threshold; digits = 3)); " *
+            "such a term is zero, and the model's counts as zero below that magnitude. `no_term_overshoot` counts constraints " *
+            "with no AEMO term where the grid's is larger. The variants are the grid as built (all of PEC), stage 1 only (the " *
+            "network of June 2026) with the Bundey to Buronga line passive, and stage 1 only with that line held by its phase " *
+            "shifting transformer (it then carries a fixed flow and has no sensitivity).",
+        "",
+        md_table(ic_scores; digits = 3)...,
     ]
     write_report("layer3-constraints.md", lines)
     return

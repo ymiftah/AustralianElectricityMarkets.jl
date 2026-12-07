@@ -679,6 +679,91 @@ Ballarat 0.979 to 0.964, South Morang 500/330 0.923 to 0.908). The ISP reduction
 four digits (SNSW-CNSW 0.0045 to 0.0043), `r_over_iasr_r` within 0.01 (MEL-WNV 0.177 to 0.183, SEV-MEL 0.759 to 0.767,
 VIC1-NSW1 0.0023 to 0.0026).
 
+## Step 11: EnergyConnect, interconnector factors and three circuit counts
+
+Layer 2 balances every region on its metered net export and fixes the DC links at their metered flows, so its
+one free quantity is the flow E from South Australia to New South Wales across Project EnergyConnect (PEC). AEMO
+has no EnergyConnect interconnector (`INTERCONNECTOR` lists `V-SA`, `VIC1-NSW1`, `NSW1-QLD1` and the three MNSPs),
+so E is inside the metered `V-SA` and `VIC1-NSW1` flows: South Australia's `TOTALDEMAND` closes with `V-SA` and
+Murraylink alone (residual standard deviation 17 MW over the sample). The model's `V-SA` and `VIC1-NSW1` therefore
+differ from the metered ones by +E and -E, their RMSE is the RMS of E, and a grid with EnergyConnect open scores
+perfectly. The layer cannot judge the split; it can only report E.
+
+### Facts
+
+- Stage 1 (Robertstown to Bundey, a 275 kV double circuit; one circuit of the 330 kV double-circuit line Bundey to
+  Buronga; one 330 kV phase shifting transformer (PST) at Buronga "to control the power flow on the single 330 kV
+  circuit"; two 220 kV circuits Buronga to Red Cliffs; 150 MW for import and export) is the stage in the market
+  during June 2026, the month of the sample (AEMO, "PEC Stage 1 and HIC: Inter-network Test Program Document", 2024,
+  section 2.1 and principle 2, which relies on "PST tap settings to achieve desired power transfer":
+  <https://aemo.com.au/-/media/files/stakeholder_consultation/consultations/nem-consultations/2023/project-energyconnect-stage-1-and-hic-capacity-release/pec-stage-1-and-hic---final-test-program.pdf>).
+- Stage 2 (Buronga to Dinawan to Wagga Wagga, 540 km) "is now being energised following detailed commissioning checks"
+  on 10 June 2026 and AEMO "will begin its inter-network testing on stage 2" later in 2026 (Transgrid, "EnergyConnect
+  powers up", <https://www.transgrid.com.au/media-publications/news-articles/energyconnect-powers-up-as-clean-energy-transition-forges-ahead/>).
+  A search snippet of AEMO's market integration page says stage 2 will be registered as a separate interconnector;
+  the page itself returns 403 to automated clients and was not read.
+- Black Range has two series capacitors (`BlkRgeSCap 1` and `2`) on the South East to Tailem Bend lines, which AEMO
+  lists as two circuits `TABSES_1` and `TABSES_2` (MMSDM `NETWORK_EQUIPMENTDETAIL`, 2025-01). The degree of
+  compensation is in none of the documents read, so it is not modelled.
+- Robertstown to Tungkillo (`ROBTUN_1`, `ROBTUN_2`) and Tailem Bend to Tungkillo (`TUNTAB_1`, `TUNTAB_2`) are two
+  circuits each in the same list; the test program switches "one of the 275 kV lines between Robertstown and Tungkillo".
+
+### Interconnector factors in layer 3
+
+`SPDINTERCONNECTORCONSTRAINT` gives each constraint's weight on each interconnector's metered flow, the one thing
+AEMO publishes about how a transfer splits. Layer 3 now scores it. A flow from region A to region B raises A's net
+export and lowers B's; at the regional reference nodes that is an injection at A and a withdrawal at B, so the
+factor is `sens[A] - sens[B]` (a DC link adds `sens[to end] - sens[from end]`), scaled by the constraint's fitted
+slope. AEMO lists no term below 0.068, the smallest factor in the table: an absent term is zero and the model's
+counts as zero below that magnitude. The sample is the 800 system-normal thermal constraints dispatched in June
+2026 that are in force (229 resolve with R² at least 0.8), up from 34 binding ones.
+
+Three variants, none tuned: the grid as built (all of PEC), stage 1 only (the stage 2 lines out of service: Buronga to
+Balranald, Balranald to Dinawan and Dinawan to Wagga Wagga), and stage 1 with the Bundey to Buronga line held by
+its PST (a fixed flow, no sensitivity). Interconnectors with a term in the constraint, R² at least 0.8
+(before the circuit-count fixes below, then after):
+
+| Interconnector | with term | RMSE as built | RMSE stage 1 | RMSE PST-held | corr as built / stage 1 | terms the model adds, as built / stage 1 / PST-held |
+| --- | --- | --- | --- | --- | --- | --- |
+| V-SA | 19, then 21 | 0.098, 0.109 | 0.080, 0.093 | 0.262, 0.252 | 0.988, 0.982 / 0.991, 0.985 | 44, 43 / 36, 37 / 3, 5 |
+| VIC1-NSW1 | 85 | 0.075, 0.076 | 0.064 | 0.064 | 0.992 / 0.994 | 23 / 8, 10 / 7 |
+| V-S-MNSP1 (Murraylink) | 39 | 0.138, 0.137 | 0.109, 0.104 | 0.095, 0.092 | 0.974 / 0.986 | 24, 26 / 21, 25 / 21, 20 |
+| NSW1-QLD1 | 27 | 0.032 | 0.032 | 0.032 | 0.999 | 11 |
+| N-Q-MNSP1 | 27 | 0.030 | 0.030 | 0.030 | 0.999 | 7 |
+| T-V-MNSP1 | 6 | 0.79 | 0.79 | 0.79 | 0.999 | 0 |
+
+Closing the stage 2 lines, which were not in service, improves every row that EnergyConnect touches: V-SA, whose
+sample is now 19 constraints instead of 3, 0.098 to 0.080 and false terms 44 to 36; VIC1-NSW1 0.075 to 0.064 and
+false terms 23 to 8. NSW1-QLD1 and Directlink are unaffected, as they should be. T-V-MNSP1 is not scored by
+the grid: four of its six constraints limit Basslink itself (`T>>T_NIL_BL_EXP_*`), whose factor on its own flow is
+plus or minus one. Holding the Bundey to Buronga line at a fixed flow removes the false V-SA terms of the New
+South Wales constraints (6 to 0 of 116) but doubles the error on the terms AEMO does list (South Australian
+constraints 0.07 to 0.24): the PST is set by operators, and at a fixed tap it is an angle source, whose
+sensitivity to other injections equals a line's. The passive stage 1 is therefore the model used by the scripts,
+and the held variant a bound. What the fit would want, not adopted for want of a physical fact: reactances of
+EnergyConnect and Robertstown to Tungkillo three to five times larger (a factor RMSE of 0.155 against 0.07 over
+the three constraints then resolved).
+
+### Layer 2: E
+
+With stage 1 only, RMS E falls from 169.8 to 128.7 MW (166.8 and 130.1 after the circuit fixes) and the share of
+intervals above stage 1's 150 MW rating from 0.45 to 0.25 (0.43 and 0.23). A quarter of the intervals still
+exceed the 150 MW AEMO releases, which is the model's error and the reason E is reported.
+The metered flows give no E; the held variant fixes it at 0 MW and every row scores perfectly by construction.
+
+### Grid changes
+
+`read_aemo_network` ignores the `LINE` named `REACTOR` between South East and Tailem Bend (a series reactor, counted
+as a third circuit): the Black Range lines go from 3 circuits to 2. `line_overrides.csv` gains an `action` column
+(`add` the default, `set`): a `set` row gives the circuit count of the one grid line between two substations,
+rescaling `r`, `x` and `b`. The two rows added set Robertstown to Tungkillo and Tailem Bend to Tungkillo to two
+circuits, where AEMO's list carries one end of the second circuit only. Effect on the other layers: layer 3's
+34-constraint summary and layer 2's other rows are unchanged to rounding; layer 4's South Australian slope moves
+from 0.88 to 0.95 (correlation 0.91 to 0.90). The ISP cut-set SESA-CSA gains 615 MW of thermal capacity (798 to 1,413 MW) and its ratio to the
+IASR limit moves from 1.01 to 1.79: the earlier match was the single-circuit count, and a thermal sum
+above a stability-limited transfer is not wrong, but the check no longer agrees. The grid itself keeps stage 2: it is a December 2026 snapshot, and
+a replay of an earlier date needs the stage 2 lines out (`pec_variants` in `scripts/grid_validation/dc_model.jl`).
+
 ## Current state and open gaps
 
 ```mermaid
