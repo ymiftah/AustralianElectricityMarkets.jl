@@ -40,6 +40,23 @@ function _ag_write_network(dir)
             "D,NETWORK,STATICRATING,1,$(s),LINE,$(id),NORM,SUMMER,\"2011/04/06 10:05:00\",\"9999/12/31 00:00:00\",$(rating),\"2011/04/06 10:05:00\"",
         )
     end
+    # Transformer units: Alpha has two 330/132 kV units rated 300 and 400, Bravo one unrated 330/138.6 kV unit,
+    # Charlie one on an unknown grid pair; a unit without a substation and a generator step-up are ignored.
+    for (s, id, v) in (
+            ("ALPHA", "T1", "330_132"), ("ALPHA", "T2", "330_132_11"), ("BRAVO", "T1", "330_138.6"),
+            ("CHARLI", "T1", "275_132"), ("N/A", "X1", "330_132"), ("ALPHA", "G1", "330_22"),
+        )
+        push!(
+            equipment,
+            "D,NETWORK,EQUIPMENTDETAIL,2,$(s),TRANS,$(id),\"2003/04/28 16:54:02.000\",\"9999/12/31 00:00:00.000\",$(v),\"$(id)\",\"2003/04/28 16:54:12.000\",1",
+        )
+    end
+    for (id, v) in (("T1", 300.0), ("T2", -400.0))
+        push!(
+            ratings,
+            "D,NETWORK,STATICRATING,1,ALPHA,TRANS,$(id),NORM,SUMMER,\"2011/04/06 10:05:00\",\"9999/12/31 00:00:00\",$(v),\"2011/04/06 10:05:00\"",
+        )
+    end
     write(
         _G.aemo_network_path(dir, "EQUIPMENTDETAIL"),
         "C,SETP.WORLD,DVD_NETWORK_EQUIPMENTDETAIL,AEMO,PUBLIC\n" *
@@ -67,8 +84,9 @@ function _ag_grid(con)
         lon = lons, lat = lats, state = fill("NSW", 11), region = fill("NSW1", 11), kind = fill("substation", 11),
     )
     bus = DataFrame(
-        bus_id = 1:11, bus_name = ids .* "_330kV", substation_id = ids, voltage_kv = fill(330.0, 11), lon = lons, lat = lats,
-        state = fill("NSW", 11), region = fill("NSW1", 11), synchronous_area = fill("MAINLAND", 11),
+        bus_id = 1:13, bus_name = vcat(ids .* "_330kV", ["a_132kV", "b_132kV"]), substation_id = vcat(ids, ["a", "b"]),
+        voltage_kv = vcat(fill(330.0, 11), [132.0, 132.0]), lon = vcat(lons, lons[1:2]), lat = vcat(lats, lats[1:2]),
+        state = fill("NSW", 13), region = fill("NSW1", 13), synchronous_area = fill("MAINLAND", 13),
     )
     segments = [(1, 2, 2), (1, 9, 1), (9, 3, 1), (3, 4, 1), (10, 11, 1), (5, 6, 1)]
     rows = map(enumerate(segments)) do (i, (a, b, n))
@@ -83,9 +101,11 @@ function _ag_grid(con)
     lines = DataFrame(rows)
     lines.name = Vector{Union{Missing, String}}(missing, nrow(lines))
     lines.ga_guid = Vector{Union{Missing, String}}(missing, nrow(lines))
+    # Buses 12 and 13 are the 132 kV sides of Alpha and Bravo, each behind an inferred 330/132 kV transformer.
     transformer = DataFrame(
-        transformer_id = String[], from_bus = Int[], to_bus = Int[], primary_kv = Float64[], secondary_kv = Float64[],
-        r_pu = Float64[], x_pu = Float64[], rating_mva = Float64[], source = String[],
+        transformer_id = ["T1", "T2"], from_bus = [1, 2], to_bus = [12, 13], primary_kv = [330.0, 330.0],
+        secondary_kv = [132.0, 132.0], r_pu = [0.0, 0.0], x_pu = [0.0, 0.0], rating_mva = [0.0, 0.0],
+        source = ["INFERRED", "INFERRED"], units = [1, 1], rating_source = ["INFERRED", "INFERRED"],
     )
     report = DataFrame(metric = ["lines"], value = [Float64(nrow(lines))], note = [""])
     for (name, frame) in (
@@ -113,6 +133,13 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
 
     network = _G.read_aemo_network(dir)
     @test nrow(network.circuits) == 9 && nrow(network.substations) == 9
+    # Units group by substation and snapped pair; the rating is the sum of absolute ratings scaled to all units.
+    tx = network.transformers
+    @test nrow(tx) == 3 && Set(tx.SUBSTATIONID) == Set(["ALPHA", "BRAVO", "CHARLI"])
+    alpha = only(tx[tx.SUBSTATIONID .== "ALPHA", :])
+    @test alpha.hv == 330.0 && alpha.lv == 132.0 && alpha.units == 2 && alpha.rated == 2 && alpha.rating_mva == 700.0
+    bravo = only(tx[tx.SUBSTATIONID .== "BRAVO", :])
+    @test bravo.lv == 132.0 && bravo.units == 1 && bravo.rated == 0 && isnan(bravo.rating_mva)
     @test isnothing(_G.read_aemo_network(mktempdir()))
     cd = only(network.circuits[network.circuits.EQUIPMENTID .== "CD2", :])
     @test cd.rating_mva == 600.0 && cd.from == "CHARLI" && cd.to == "DELTA" && cd.REGIONID == "NSW1"
@@ -187,6 +214,14 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         @test added.length_km[1] ≈ 1.2 * _G._haversine_km(152.0, -33.0, 152.2, -33.0)
         @test metric("aemo_override_lines_added") == 1 && metric("aemo_override_lines_skipped") == 2
         @test metric("aemo_lines_conflated") == 5 && metric("aemo_corridors_held_out") == 0
+        # Transformers: Alpha takes AEMO's two units and 700 MVA, Bravo its unit count only, Charlie's 275/132 kV
+        # group has no pair in the grid. The 330/132 kV x on the own rating is 0.14.
+        tx = _ag_query(con, "SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
+        @test tx.units == [2, 1] && tx.source == ["AEMO", "AEMO"] && tx.rating_source == ["AEMO", "INFERRED"]
+        @test tx.rating_mva[1] == 700.0 && tx.x_pu[1] ≈ 0.14 * 100 / 700
+        @test tx.rating_mva[2] == 280.0 && tx.x_pu[2] ≈ 0.14 * 100 / 280
+        @test metric("aemo_transformers_matched") == 2 && metric("aemo_transformers_rated") == 1
+        @test metric("aemo_transformers_ambiguous") == 0
         # A second pass leaves the lines as they are.
         _G.conflate_aemo_equipment!(con, dir; overrides, aliases = joinpath(dir, "none.csv"))
         again = _ag_query(con, "SELECT * FROM NETWORK_LINE ORDER BY line_id")
@@ -205,6 +240,10 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         @test after.rating_mva[1] == before.rating_mva[1] && after.rating_source[1] == "INFERRED" && after.circuits_source[1] == "OSM"
         @test after.rating_mva[4] == 1100.0
         @test only(report[report.metric .== "aemo_corridors_held_out", :value]) >= 1
+        # Each transformer group is held out by its hash key; those that are keep the typical-value inference.
+        tx = _ag_query(con, "SELECT * FROM NETWORK_TRANSFORMER ORDER BY transformer_id")
+        held = [_G.aemo_holdout("$(s)|330|132") for s in ("ALPHA", "BRAVO")]
+        @test tx.source == [h ? "INFERRED" : "AEMO" for h in held]
         DBInterface.close!(con)
     end
 

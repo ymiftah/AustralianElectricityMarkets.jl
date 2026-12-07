@@ -47,6 +47,7 @@ const _NETWORK_SCHEMAS = Dict(
         "transformer_id" => "VARCHAR", "from_bus" => "INTEGER", "to_bus" => "INTEGER",
         "primary_kv" => "DOUBLE", "secondary_kv" => "DOUBLE", "r_pu" => "DOUBLE",
         "x_pu" => "DOUBLE", "rating_mva" => "DOUBLE", "source" => "VARCHAR",
+        "units" => "INTEGER", "rating_source" => "VARCHAR",
     ],
     "NETWORK_DCLINK" => [
         "dclink_id" => "VARCHAR", "name" => "VARCHAR", "from_bus" => "INTEGER",
@@ -1436,7 +1437,7 @@ function _write_network!(
             transformers,
             (
                 from = hi, to = lo, primary = ac[n][i], secondary = ac[n][i + 1],
-                p = _transformer_parameters(get(rating_at, lo, 0.0); resistance_scale),
+                p = _transformer_parameters(ac[n][i], ac[n][i + 1], get(rating_at, lo, 0.0); resistance_scale),
             ),
         )
     end
@@ -1512,6 +1513,8 @@ function _write_network!(
         x_pu = [t.p.x_pu for t in tx],
         rating_mva = [t.p.rating_mva for t in tx],
         source = fill("INFERRED", length(tx)),
+        units = [t.p.units for t in tx],
+        rating_source = fill("INFERRED", length(tx)),
     )
     dc_kept = [i for i in eachindex(dc_segs) if keep[dc_ends[i][1]]]
     dclink = DataFrame(

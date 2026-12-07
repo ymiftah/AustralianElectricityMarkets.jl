@@ -331,7 +331,7 @@ flowchart TD
 | 1 | AEMO corridors present at 220 kV and above | 73% (QLD) to 94% (TAS) recall |
 | 2 | flows across region boundaries | exact (RMSE 0) with EnergyConnect inside V-SA and VIC1-NSW1: connectivity and region accounting hold |
 | 3 | sensitivities against 34 resolved NEMDE thermal constraints | median R² 0.98, mean 0.92, 94% above 0.8 |
-| 4 | modelled loss factors against AEMO's | correlation 0.77 to 0.91 by region, slopes 0.87 to 1.04 after the resistance scale (Step 9) |
+| 4 | modelled loss factors against AEMO's | correlation 0.76 to 0.91 by region, slopes 0.80 to 1.10 after the resistance scale (Steps 9 and 10) |
 
 Layer 2's exact match is an identity once every region balances on its metered net export: it tests that
 the network is one island and that every injection is counted in the right region, not the impedances.
@@ -567,6 +567,118 @@ To rebuild: `build_grid_cache(config, raw; snapshot, force_new = true)` from the
 values. Rerun `scripts/grid_validation/layer4_loss_factors.jl` to refit: it divides the cache's deficits by the
 scale stored in `GRID_METADATA`, so the fit does not depend on the scale the cache was built with.
 
+## Step 10: transformers by voltage pair
+
+Step 9 left the transformer factor at its 0.5 lower bound. The cause was the placeholder: every inferred
+transformer had x = 0.12 per unit on its own rating, r = x/40 and a rating of the largest low-voltage line (at
+least 100 MVA), whatever its voltages, and transformers carried 7% of the pooled loss sensitivity and 19% of
+Victoria's.
+
+### Inventory of the placeholder
+
+405 transformers, one per pair of consecutive voltages at a substation (`NETWORK_TRANSFORMER`, before this step):
+
+| HV/LV (kV) | count | HV/LV (kV) | count | HV/LV (kV) | count |
+| --- | --- | --- | --- | --- | --- |
+| 500/330 | 10 | 330/66 | 2 | 220/132 | 3 |
+| 500/275 | 1 | 275/132 | 45 | 220/110 | 11 |
+| 500/220 | 19 | 275/110 | 12 | 220/66 | 40 |
+| 500/132 | 2 | 275/66 | 12 | 132/110 | 1 |
+| 500/66 | 1 | 330/275 | 3 | 132/66 | 195 |
+| 330/220 | 5 | 330/132 | 42 | 110/66 | 1 |
+
+The 132/66 kV units (48%) are mostly distribution and lossless in layer 4. The Victorian sensitivity sat in the
+500/220 kV (19) and 500/330 kV (10) units, rated by the largest line at the low-voltage bus (up to 2,629 MVA
+for one unit) with a single x on that rating: transformer share of Victoria's sensitivity 0.187, against 0.039
+after this step.
+
+### Typical values by voltage pair
+
+`_TRANSFORMER_PAIR_TABLE` (in `parameters.jl`) lists 21 pairs (500/330, 500/275, 500/220, 500/132, 500/66, 330/275,
+330/220, 330/132, 330/110, 330/66, 275/132, 275/110, 275/66, 220/132, 220/110, 220/66, 132/110, 132/66, 132/33,
+110/66, 110/33); another pair uses the nearest row by log voltage ratio. Each row gives the leakage reactance on
+the unit's own rating (0.10 to 0.18), the X/R ratio (30 to 60) and a typical unit rating. The reactances follow
+IEC 60076-5 (minimum impedance 12.5% from 63 MVA, agreed above 100 MVA) and the usual ranges of power
+transformers; the unit ratings are the median normal ratings of AEMO's rated units of the pair in
+`NETWORK_STATICRATING` (1,200 MVA at 500/330 kV, 675 MVA at 500/220 kV, 280 MVA at 330/132 kV, 200 MVA at 275/132 kV,
+333 MVA at 275/110 kV, 147 MVA at 275/66 kV, 200 MVA at 220/110 kV, 65 MVA at 132/66 kV) and common sizes for the pairs AEMO rates no unit of.
+A transformer with a ratio below 3 and both sides at 220 kV or more is taken as an autotransformer and its x is multiplied by
+`1 - V_LV/V_HV` clamped to [0.20, 0.65], as in Britto et al. (arXiv 2605.04289, Section 3.4.2, which also gives
+Xpu 0.05 to 0.16 and Rpu 0.002 to 0.008 on the own base; its Appendix A table could not be retrieved, so the
+values here are not its table). The units in parallel are the connected capacity over the typical unit rating
+(rounded, 1 to 8), the rating is units times the typical rating, and `x_pu = x_own * 100 / rating`. These are
+typical values, not equipment data.
+
+### AEMO's transformer units
+
+`NETWORK_EQUIPMENTDETAIL` lists 1,410 active `TRANS` units (474 with a substation and a pair of 66 kV or more
+after snapping 225, 230, 131.4, 138.6 and similar to the nearest NEM voltage within 6%); `NETWORK_STATICRATING`
+gives a normal rating for 88 of them (the sign of a rating is a direction flag and is dropped). Units are
+grouped by substation and voltage pair and matched to the grid transformer of that substation and pair through
+`match_aemo_substations`, only when one candidate grid substation holds the pair. A matched transformer takes
+AEMO's unit count (`units`, `source = "AEMO"`) and, when any unit is rated, the summed normal rating
+(`rating_source = "AEMO"`); the others keep the table. The holdout option leaves the same deterministic 20%
+(`aemo_holdout` of `substation|hv|lv`) unmatched. Coverage on this cache: 140 of 405 transformers matched, 37 with a rating,
+1 AEMO group ambiguous (`aemo_transformers_*` in `NETWORK_BUILD_REPORT`). AEMO lists ratings for only 8% of its units,
+so most ratings stay at the table's typical unit times AEMO's count or the inferred count.
+
+### Refit and decision
+
+Refitting Step 9's procedure on the new transformers (transformer share of the pooled sensitivity 1.9%): the
+transformer factor leaves its lower bound but goes to the upper one (1.2), a different pin on a class under
+the 2% identifiability threshold, so it is fixed at 1 like 500 kV, 66 kV and cables.
+
+The 220 kV factor was then the unstable one: fitted with all classes it was 1.0 to 1.08, but without Victoria
+(74% of Tasmania's and most of Victoria's sensitivity sits in 220 kV) it is 0.67. Three fixed values were
+compared on the final cache's deficits, the other factors refitted (330, 275, 132, 110 kV), by RMSE of the loss
+factor over all intervals (fixed factors) and leave-one-region-out (the four free factors refitted without the
+region):
+
+| 220 kV | NSW | QLD | SA | TAS | VIC | sum, fixed | sum, LORO |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| textbook (all 1) | 0.0304 | 0.0394 | 0.0217 | 0.0205 | 0.0159 | 0.1279 | |
+| 0.91, LORO | 0.0298 | 0.0226 | 0.0142 | 0.0173 | 0.0175 | 0.0958 | 0.1014 |
+| 1.00, LORO | 0.0300 | 0.0228 | 0.0140 | 0.0189 | 0.0161 | 0.0961 | 0.1018 |
+| 1.02, LORO | 0.0300 | 0.0229 | 0.0140 | 0.0193 | 0.0159 | 0.0963 | 0.1021 |
+
+The rule was that no region's RMSE may exceed the textbook's by more than 5%, then the lowest sum. 0.91 fails in
+Victoria (+10%, 0.0175 against 0.0159); 1.00 and 1.02 pass; 1.00 has the lower sum and is the textbook value, so
+220 kV is fixed at 1 and, like the transformers, leaves `CALIBRATED_CLASSES` of the layer 4 script and the fit. Fitted on the
+odd months, the other classes:
+
+| Class | Step 9 | Step 10 |
+| --- | --- | --- |
+| 330 kV | 1.20 | 1.20 (upper bound) |
+| 275 kV | 0.63 | 0.63 |
+| 220 kV | 0.91 | 1 (fixed) |
+| 132 kV | 0.82 | 0.84 |
+| 110 kV | 0.50 | 0.50 (lower bound) |
+| transformer | 0.50 | 1 (fixed) |
+
+Two bound pins remain (330 and 110 kV); 220 kV and the transformers are physical (textbook and typical) values.
+Layer 4 by region on all 281 intervals, slope, correlation, RMSE of the loss factor:
+
+| Region | Step 9 | Step 10 |
+| --- | --- | --- |
+| NSW | 1.04, 0.82, 0.0288 | 1.04, 0.81, 0.0291 |
+| QLD | 1.00, 0.86, 0.0192 | 1.00, 0.85, 0.0196 |
+| SA | 0.89, 0.91, 0.0126 | 0.88, 0.91, 0.0124 |
+| TAS | 0.87, 0.77, 0.0168 | 0.80, 0.76, 0.0189 |
+| VIC | 1.02, 0.88, 0.0175 | 1.10, 0.90, 0.0161 |
+
+Tasmania worsens (slope 0.80, RMSE +13%; Step 9's 0.91 for 220 kV favoured it) and Victoria improves. In the
+leave-one-region-out check no region is worse than the textbook resistances by more than 1%: QLD 0.0394 to 0.0228 and
+SA 0.0217 to 0.0140 improve, NSW ties, TAS improves 0.0205 to 0.0189 and VIC ties (0.0159 to 0.0161).
+
+### Effect on the other layers
+
+Transformer x changes DC flows. Layer 2 (as built, 60 intervals): VIC1-NSW1 correlation 0.94 and V-SA 0.84, both
+unchanged; RMSE 165.1 to 169.8 MW (+3%); mean modelled flows 328.7 to 332.3 (metered 338.1) and 52.2 to
+48.7 MW (metered 42.9). Layer 3: median R² 0.98 and mean R² 0.92 unchanged; Victorian constraints dip slightly (Moorabool to Geelong 0.942 to 0.926, Waubra to
+Ballarat 0.979 to 0.964, South Morang 500/330 0.923 to 0.908). The ISP reduction: x of the cut-sets unchanged to
+four digits (SNSW-CNSW 0.0045 to 0.0043), `r_over_iasr_r` within 0.01 (MEL-WNV 0.177 to 0.183, SEV-MEL 0.759 to 0.767,
+VIC1-NSW1 0.0023 to 0.0026).
+
 ## Current state and open gaps
 
 ```mermaid
@@ -574,7 +686,7 @@ flowchart LR
     subgraph done["Built and validated"]
         A["nodal grid: 3,218 buses, 3,797 lines,<br/>405 transformers, 3 HVDC links"]
         B["99.8% of registered MW placed<br/>off the fallback bus"]
-        C["layer 3 mean R² 0.92;<br/>layer 4 correlation 0.77 to 0.91,<br/>slopes 0.87 to 1.04"]
+        C["layer 3 mean R² 0.92;<br/>layer 4 correlation 0.76 to 0.91,<br/>slopes 0.80 to 1.10"]
         D["ISP sub-regional system:<br/>15 nodes, 18 lines"]
     end
     subgraph open["Open"]

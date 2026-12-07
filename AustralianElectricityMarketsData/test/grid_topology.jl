@@ -175,9 +175,28 @@ end
     c = _G._line_parameters(132.0, 5.0, 1, true)
     @test c.x_pu ≈ 0.12 * 5 / (132.0^2 / 100)
     @test c.rating_mva ≈ sqrt(3) * 132 * 0.8
-    t = _G._transformer_parameters(50.0; resistance_scale = unscaled)
-    @test t.rating_mva == 100.0 && t.x_pu ≈ 0.12 && t.r_pu ≈ 0.12 / 40
-    @test _G._transformer_parameters(200.0).x_pu ≈ 0.06
+    # transformer table: exact pair, own-base reactance on the 100 MVA base, X/R, units from connected capacity
+    t = _G._transformer_parameters(132.0, 66.0, 50.0; resistance_scale = unscaled)
+    @test t.units == 1 && t.rating_mva == 65.0 && t.x_pu ≈ 0.12 * 100 / 65 && t.r_pu ≈ t.x_pu / 35
+    t3 = _G._transformer_parameters(132.0, 66.0, 200.0; resistance_scale = unscaled)
+    @test t3.units == 3 && t3.rating_mva == 195.0 && t3.x_pu ≈ t.x_pu / 3
+    @test _G._transformer_parameters(132.0, 66.0, 1.0e6).units == 8
+    @test _G._transformer_parameters(132.0, 66.0, 0.0).units == 1
+    # AEMO's unit count and rating override the inference; a count without a rating uses the typical unit
+    a = _G._transformer_parameters(275.0, 132.0, 0.0; units = 2, rating_mva = 600.0, resistance_scale = unscaled)
+    @test a.units == 2 && a.rating_mva == 600.0 && a.x_pu ≈ 0.14 * 100 / 600 && a.r_pu ≈ a.x_pu / 50
+    @test _G._transformer_parameters(275.0, 132.0, 0.0; units = 2).rating_mva == 400.0
+    # nearest pair fallback: 345/138 kV reads the 330/132 row, 500/230 the 500/220 row
+    @test _G._transformer_pair_row(345.0, 138.0).hv == 330.0 && _G._transformer_pair_row(345.0, 138.0).lv == 132.0
+    @test _G._transformer_pair_row(500.0, 230.0).lv == 220.0 && _G._transformer_pair_row(500.0, 230.0).hv == 500.0
+    # autotransformer reduction: 1 - LV/HV clamped to [0.20, 0.65] below ratio 3 with both sides at 220 kV or more
+    @test _G._autotransformer_factor(500.0, 330.0) ≈ 1 - 330 / 500
+    @test _G._autotransformer_factor(330.0, 275.0) == 0.2
+    @test _G._autotransformer_factor(500.0, 220.0) ≈ 1 - 220 / 500
+    @test _G._autotransformer_factor(500.0, 66.0) == 1.0 && _G._autotransformer_factor(330.0, 132.0) == 1.0
+    @test _G._autotransformer_factor(900.0, 310.0) == 0.65
+    b = _G._transformer_parameters(500.0, 330.0, 2400.0; resistance_scale = unscaled)
+    @test b.units == 2 && b.x_pu ≈ 0.18 * (1 - 330 / 500) * 100 / 2400
     # resistance scale: one factor per class multiplies r only; an absent class keeps the table value
     scale = Dict("330" => 0.5, "cable" => 2.0, "transformer" => 0.25)
     ps = _G._line_parameters(330.0, 10.0, 2, false; resistance_scale = scale)
@@ -185,7 +204,7 @@ end
     @test _G._line_parameters(345.0, 10.0, 2, false; resistance_scale = scale).r_pu ≈ 0.5 * 0.03 * 10 / 2 / (345.0^2 / 100)
     @test _G._line_parameters(132.0, 5.0, 1, true; resistance_scale = scale).r_pu ≈ 2 * 0.03 * 5 / (132.0^2 / 100)
     @test _G._line_parameters(132.0, 5.0, 1, false; resistance_scale = scale).r_pu ≈ 0.1 * 5 / (132.0^2 / 100)
-    @test _G._transformer_parameters(50.0; resistance_scale = scale).r_pu ≈ 0.25 * t.r_pu
+    @test _G._transformer_parameters(132.0, 66.0, 50.0; resistance_scale = scale).r_pu ≈ 0.25 * t.r_pu
     # the default scale is the documented RESISTANCE_SCALE
     @test _G._line_parameters(275.0, 10.0, 1, false).r_pu ≈ _G.RESISTANCE_SCALE["275"] * 0.04 * 10 / (275.0^2 / 100)
     @test all(0.5 <= f <= 1.2 for f in values(_G.RESISTANCE_SCALE_MLF_FIT))
@@ -331,12 +350,12 @@ end
         busname = Dict(bus.bus_id .=> bus.bus_name)
         @test Set((busname[r.from_bus], busname[r.to_bus]) for r in eachrow(transformer)) ==
             Set([("w3_330kV", "w3_132kV"), ("n5_330kV", "n5_132kV")])
-        rating = sqrt(3) * 132 * 0.63
-        @test all(≈(rating), transformer.rating_mva)
-        @test all(==("INFERRED"), transformer.source)
+        # One 280 MVA unit of the 330/132 kV row serves the 144 MVA line at the low-voltage bus.
+        @test all(==(280.0), transformer.rating_mva) && all(==(1), transformer.units)
+        @test all(==("INFERRED"), transformer.source) && all(==("INFERRED"), transformer.rating_source)
         @test all(transformer.primary_kv .== 330.0) && all(transformer.secondary_kv .== 132.0)
-        @test all(≈(0.12 * 100 / rating), transformer.x_pu)
-        @test all(transformer.r_pu .≈ _G.RESISTANCE_SCALE["transformer"] .* transformer.x_pu ./ 40)
+        @test all(≈(0.14 * 100 / 280), transformer.x_pu)
+        @test all(transformer.r_pu .≈ _G.RESISTANCE_SCALE["transformer"] .* transformer.x_pu ./ 50)
     end
 
     @testset "DC link" begin

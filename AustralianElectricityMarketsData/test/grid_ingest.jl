@@ -249,7 +249,7 @@ end
             metadata = Dict(DataFrame(DuckDB.execute(db.db, "SELECT * FROM GRID_METADATA")) |> d -> zip(d.key, d.value))
             @test metadata["osm_snapshot"] == "2026-12-03T03:00:00Z"
             @test metadata["ga_fetched"] == "true" && metadata["min_voltage_kv"] == "66.0"
-            @test occursin("330=1.2", metadata["resistance_scale"]) && occursin("transformer=0.5", metadata["resistance_scale"])
+            @test occursin("330=1.2", metadata["resistance_scale"]) && occursin("transformer=1.0", metadata["resistance_scale"])
             DBInterface.close!(db.db)
 
             fetch = (

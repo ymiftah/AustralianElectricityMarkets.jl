@@ -113,13 +113,18 @@ end
 
 """
     read_aemo_network(raw_dir; month = AEMO_NETWORK_MONTH)
-        -> Union{Nothing, NamedTuple{(:substations, :circuits)}}
+        -> Union{Nothing, NamedTuple{(:substations, :circuits, :transformers)}}
 
 Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations
 (`SUBSTATIONID`, `DESCRIPTION`, `REGIONID`) and the line circuits of `66 kV` and above with two end
 substations (`EQUIPMENTID`, `from`, `to` as sorted substation ids, `kv`, `REGIONID` of the `from` end,
 `rating_mva`). A circuit's rating is the median of its normal static ratings over the applications
-(season and temperature) AEMO lists, and is missing when it has none.
+(season and temperature) AEMO lists, and is missing when it has none. The transformers are the `TRANS`
+units with a substation, one row per substation and nominal voltage pair of 66 kV and above
+(`SUBSTATIONID`, `hv`, `lv`, `units`, `rated`, `rating_mva`): a unit's `VOLTAGE` such as `132_66_11` gives
+the pair of its first two voltages, snapped to the nearest NEM nominal voltage within 6 percent; its rating
+is the median of the absolute normal static ratings and `rating_mva` is the rated units' sum scaled to all
+units (`NaN` when none is rated).
 
 # Arguments
 - `raw_dir`: directory holding the NETWORK CSV files.
@@ -157,7 +162,46 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     circuits = leftjoin(
         circuits, rename(subs[:, [:SUBSTATIONID, :REGIONID]], :SUBSTATIONID => :from); on = :from
     )
-    return (; substations = subs, circuits = select(circuits, Not(:ends)))
+    return (;
+        substations = subs, circuits = select(circuits, Not(:ends)),
+        transformers = _aemo_transformers(equipment, _aemo_active(_read_mms_csv(paths[3]), month)),
+    )
+end
+
+const _NOMINAL_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
+
+# Nominal NEM voltage within 6 percent of the text `v`, or NaN.
+function _aemo_nominal_kv(v)::Float64
+    x = tryparse(Float64, coalesce(v, ""))
+    isnothing(x) && return NaN
+    best = _NOMINAL_KV[argmin(abs.(_NOMINAL_KV .- x))]
+    return abs(best - x) / best <= 0.06 ? best : NaN
+end
+
+# AEMO's TRANS units grouped by substation and nominal voltage pair, with normal ratings.
+function _aemo_transformers(equipment::DataFrame, ratings::DataFrame)::DataFrame
+    units = equipment[
+        (coalesce.(equipment.EQUIPMENTTYPE, "") .== "TRANS") .& (coalesce.(equipment.SUBSTATIONID, "N/A") .!= "N/A"), :,
+    ]
+    units = unique(units, [:SUBSTATIONID, :EQUIPMENTID])
+    parts = [split(coalesce(v, ""), "_") for v in units.VOLTAGE]
+    units.hv = [length(p) >= 2 ? _aemo_nominal_kv(p[1]) : NaN for p in parts]
+    units.lv = [length(p) >= 2 ? _aemo_nominal_kv(p[2]) : NaN for p in parts]
+    units = units[[isfinite(h) && isfinite(l) && h > l for (h, l) in zip(units.hv, units.lv)], :]
+    ratings = ratings[
+        (coalesce.(ratings.RATINGLEVEL, "") .== "NORM") .& in.(coalesce.(ratings.EQUIPMENTTYPE, ""), Ref(("TRANS", "TF", "TX"))), :,
+    ]
+    ratings.value = abs.(something.(tryparse.(Float64, coalesce.(ratings.RATINGVALUE, "")), NaN))
+    rated = combine(groupby(ratings, [:SUBSTATIONID, :EQUIPMENTID]), :value => _finite_median => :unit_mva)
+    units = leftjoin(units, rated; on = [:SUBSTATIONID, :EQUIPMENTID])
+    units.unit_mva = [ismissing(v) || !isfinite(v) || v <= 0 ? NaN : v for v in units.unit_mva]
+    units.rated = Int.(isfinite.(units.unit_mva))
+    units.mva = [isfinite(v) ? v : 0.0 for v in units.unit_mva]
+    out = combine(
+        groupby(units, [:SUBSTATIONID, :hv, :lv]), nrow => :units, :rated => sum => :rated, :mva => sum => :mva_sum,
+    )
+    out.rating_mva = [r == 0 ? NaN : m / r * n for (r, m, n) in zip(out.rated, out.mva_sum, out.units)]
+    return select!(sort!(out, [:SUBSTATIONID, :hv, :lv]), Not(:mva_sum))
 end
 
 # Median of the finite values, NaN when there are none.
@@ -435,15 +479,18 @@ AEMO corridor (same voltage) with AEMO's: `circuits` becomes the corridor's circ
 `rating_mva` the sum of its circuits' normal ratings; `r_pu` and `x_pu` scale by old over new circuits
 and `b_pu` by new over old; `circuits_source` and `rating_source` read `AEMO` (a corridor without any
 rated circuit keeps its inferred per-circuit rating times the new circuit count). A line shared by corridors with different values, or one of several
-direct lines of a corridor, is left alone. Then the transformers' inferred ratings are recomputed
-from the new line ratings, and the reviewed override lines whose two substations are in the grid
+direct lines of a corridor, is left alone. Then the transformers are recomputed: one whose substation and
+voltage pair [`read_aemo_network`](@ref) lists as `TRANS` units (matched with [`match_aemo_substations`](@ref),
+only when a single candidate grid substation holds the pair) takes AEMO's unit count and, when any unit is
+rated, its summed normal rating (`source = "AEMO"`, and `rating_source = "AEMO"` with a rating); the others
+take the typical-value table with the units counted from the new line ratings. The reviewed override lines whose two substations are in the grid
 and whose corridor AEMO lists but the grid lacks are added with source `AEMO`. The counts go to
 `NETWORK_BUILD_REPORT`. Calling it again on the result changes nothing further.
 
 # Arguments
 - `con`: open database holding the network tables of [`build_network!`](@ref).
 - `raw_dir`: directory holding AEMO's NETWORK CSV files; without them nothing changes.
-- `holdout`: leave the deterministic holdout sample of corridors ([`aemo_holdout`](@ref)) unconflated.
+- `holdout`: leave the deterministic holdout sample of corridors and of transformer groups ([`aemo_holdout`](@ref)) unconflated.
 - `overrides`: CSV of override lines.
 - `aliases`: CSV of substation aliases for [`match_aemo_substations`](@ref).
 - `month`: archive month of the NETWORK files.
@@ -513,13 +560,19 @@ function conflate_aemo_equipment!(
     for l in eachrow(lines), b in (l.from_bus, l.to_bus)
         rating_at[b] = max(get(rating_at, b, 0.0), l.rating_mva)
     end
+    aemo_units = _match_aemo_transformers(network.transformers, matches, transformers, buses; holdout)
     retuned = 0
-    for t in eachrow(transformers)
-        t.source == "INFERRED" || continue
-        p = _transformer_parameters(get(rating_at, t.to_bus, 0.0); resistance_scale)
-        (p.rating_mva == t.rating_mva && p.x_pu == t.x_pu) && continue
-        t.r_pu, t.x_pu, t.rating_mva = p.r_pu, p.x_pu, p.rating_mva
-        retuned += 1
+    for (i, t) in enumerate(eachrow(transformers))
+        a = get(aemo_units.found, i, nothing)
+        p = _transformer_parameters(
+            t.primary_kv, t.secondary_kv, get(rating_at, t.to_bus, 0.0);
+            units = isnothing(a) ? nothing : a.units, rating_mva = isnothing(a) ? NaN : a.rating_mva, resistance_scale,
+        )
+        source = isnothing(a) ? "INFERRED" : "AEMO"
+        rating_source = isnothing(a) || !isfinite(a.rating_mva) ? "INFERRED" : "AEMO"
+        (p.rating_mva == t.rating_mva && p.x_pu == t.x_pu && p.r_pu == t.r_pu && source == t.source) || (retuned += 1)
+        t.r_pu, t.x_pu, t.rating_mva, t.units = p.r_pu, p.x_pu, p.rating_mva, p.units
+        t.source, t.rating_source = source, rating_source
     end
 
     report = query("SELECT * FROM NETWORK_BUILD_REPORT")
@@ -531,7 +584,11 @@ function conflate_aemo_equipment!(
             ("aemo_corridors_held_out", held_out, "corridors left unconflated by the holdout option"),
             ("aemo_override_lines_added", added, "lines of the reviewed overrides added"),
             ("aemo_override_lines_skipped", skipped, "overrides whose substations, voltage or AEMO corridor are absent, or the grid already has the corridor"),
-            ("aemo_transformers_retuned", retuned, "inferred transformer ratings recomputed from the conflated line ratings"),
+            ("aemo_transformers_retuned", retuned, "transformers whose parameters were recomputed from AEMO's units and the conflated line ratings"),
+            ("aemo_transformers_matched", length(aemo_units.found), "grid transformers that took AEMO's unit count of their voltage pair"),
+            ("aemo_transformers_rated", count(a -> isfinite(a.rating_mva), values(aemo_units.found)), "matched transformers that also took AEMO's normal rating"),
+            ("aemo_transformers_ambiguous", aemo_units.ambiguous, "AEMO unit groups with several grid substations holding the pair, left unmatched"),
+            ("aemo_transformers_held_out", aemo_units.held_out, "AEMO unit groups left unmatched by the holdout option"),
         )
         push!(report, (name, Float64(v), note))
     end
@@ -539,6 +596,45 @@ function conflate_aemo_equipment!(
     _write_grid_table!(con, "NETWORK_TRANSFORMER", transformers)
     _write_grid_table!(con, "NETWORK_BUILD_REPORT", report)
     return nothing
+end
+
+# Match AEMO's transformer groups (substation, hv, lv) to the grid transformers of the same substation and
+# consecutive voltage pair. A group applies only when exactly one candidate grid substation of its AEMO
+# substation holds the pair; groups of several AEMO substations on one grid substation add up.
+# Returns `found` (transformer row => (units, rating_mva)), `ambiguous` and `held_out` counts.
+function _match_aemo_transformers(groups::DataFrame, matches::DataFrame, transformers::DataFrame, buses::DataFrame; holdout::Bool = false)
+    substation_of = Dict(zip(buses.bus_id, buses.substation_id))
+    row_of = Dict{Tuple{String, Float64, Float64}, Int}()
+    for (i, t) in enumerate(eachrow(transformers))
+        row_of[(substation_of[t.from_bus], t.primary_kv, t.secondary_kv)] = i
+    end
+    candidates_of = Dict(zip(matches.SUBSTATIONID, matches.candidates))
+    found = Dict{Int, NamedTuple{(:units, :rating_mva, :rated), Tuple{Int, Float64, Int}}}()
+    ambiguous = held_out = 0
+    for g in eachrow(groups)
+        holes = [
+            s for s in get(candidates_of, g.SUBSTATIONID, String[]) if haskey(row_of, (s, g.hv, g.lv))
+        ]
+        isempty(holes) && continue
+        if length(holes) > 1
+            ambiguous += 1
+            continue
+        end
+        if holdout && aemo_holdout("$(g.SUBSTATIONID)|$(Int(g.hv))|$(Int(g.lv))")
+            held_out += 1
+            continue
+        end
+        i = row_of[(only(holes), g.hv, g.lv)]
+        prev = get(found, i, (units = 0, rating_mva = 0.0, rated = 0))
+        # Summed rating of the rated units, scaled to all units once at the end.
+        mva = isfinite(g.rating_mva) ? g.rating_mva / g.units * g.rated : 0.0
+        found[i] = (units = prev.units + g.units, rating_mva = prev.rating_mva + mva, rated = prev.rated + g.rated)
+    end
+    resolved = Dict(
+        i => (units = f.units, rating_mva = f.rated == 0 ? NaN : f.rating_mva / f.rated * f.units)
+            for (i, f) in found
+    )
+    return (; found = resolved, ambiguous, held_out)
 end
 
 # Append the override lines that apply to `lines`; returns the counts added and skipped.

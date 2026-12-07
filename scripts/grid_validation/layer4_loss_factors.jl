@@ -239,8 +239,8 @@ end
 # The grid build multiplies each class's textbook resistance by a factor (`RESISTANCE_SCALE`). The fit below
 # recovers the factors from the model's loss deficits at unit factors and AEMO's loss sensitivities.
 const SCALE_BOUNDS = (0.5, 1.2)
-# Classes fitted; the others carry too little of the marginal losses to identify and stay at 1.
-const CALIBRATED_CLASSES = ["330", "275", "220", "132", "110", "transformer"]
+# Classes fitted; the others stay at 1: 500 kV, 66 kV, cable and transformers (under 2% of the marginal losses) cannot be identified, and 220 kV is fixed at the textbook value because Victoria and Tasmania disagree on it.
+const CALIBRATED_CLASSES = ["330", "275", "132", "110"]
 # Months whose intervals train the fit (odd calendar months); the rest are the holdout.
 TRAIN_MONTH(m) = isodd(m)
 
@@ -327,7 +327,7 @@ function calibrate(inputs, v::Variant, published, built)
         fitted = [round(fitted[c]; digits = 3) for c in RESISTANCE_CLASSES],
         build = [get(built, c, 1.0) for c in RESISTANCE_CLASSES],
         status = [
-            !(c in CALIBRATED_CLASSES) ? "not identifiable, fixed at 1" :
+            c == "220" ? "fixed at 1, regions disagree" : !(c in CALIBRATED_CLASSES) ? "not identifiable, fixed at 1" :
                 fitted[c] <= SCALE_BOUNDS[1] + 1.0e-6 ? "at lower bound" : fitted[c] >= SCALE_BOUNDS[2] - 1.0e-6 ? "at upper bound" : "interior"
                 for c in RESISTANCE_CLASSES
         ],
