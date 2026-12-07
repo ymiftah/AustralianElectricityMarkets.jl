@@ -103,6 +103,7 @@ function _ag_grid(con)
     lines = DataFrame(rows)
     lines.name = Vector{Union{Missing, String}}(missing, nrow(lines))
     lines.ga_guid = Vector{Union{Missing, String}}(missing, nrow(lines))
+    lines.in_service_from = Vector{Union{Missing, Date}}(missing, nrow(lines))
     # Buses 12 and 13 are the 132 kV sides of Alpha and Bravo, each behind an inferred 330/132 kV transformer.
     transformer = DataFrame(
         transformer_id = ["T1", "T2"], from_bus = [1, 2], to_bus = [12, 13], primary_kv = [330.0, 330.0],
@@ -256,6 +257,60 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         # The set lines are the only added or changed ones besides the conflation of the AEMO corridors.
         @test nrow(after) == nrow(before)
         DBInterface.close!(con)
+    end
+
+    @testset "parallel circuit with one end listed" begin
+        extra = mktempdir()
+        _ag_write_network(extra)
+        path = _G.aemo_network_path(extra, "EQUIPMENTDETAIL")
+        row(s, id, kv) = "D,NETWORK,EQUIPMENTDETAIL,2,$(s),LINE,$(id),\"2003/04/28 16:54:02.000\",\"9999/12/31 00:00:00.000\",$(kv),\"$(id)\",\"2003/04/28 16:54:12.000\",1"
+        rows = [
+            # ALPBRA_2 lists Alpha only, its sibling ALPBRA_1 lists both ends: Bravo is filled in.
+            row("ALPHA", "ALPBRA_1", 330), row("BRAVO", "ALPBRA_1", 330), row("ALPHA", "ALPBRA_2", 330),
+            # XX_1 and XX_2 join different pairs, so the stem names no single corridor and XX_3 stays one-ended.
+            row("ALPHA", "XX_1", 330), row("BRAVO", "XX_1", 330), row("CHARLI", "XX_2", 330), row("DELTA", "XX_2", 330),
+            row("ALPHA", "XX_3", 330),
+            # The known end is not on the sibling's pair, or the voltage differs.
+            row("ECHO", "YY_1", 330), row("FOXTRO", "YY_1", 330), row("GOLF", "YY_2", 330),
+            row("GOLF", "ZZ_1", 330), row("HOTEL", "ZZ_1", 330), row("GOLF", "ZZ_2", 132),
+            # A stem that is a voltage prefix is shared by unrelated corridors; a reactor is never a circuit.
+            row("ALPHA", "330KV_1", 330), row("BRAVO", "330KV_1", 330), row("ALPHA", "330KV_2", 330),
+            row("ECHO", "REACTOR_1", 330), row("FOXTRO", "REACTOR_1", 330), row("ECHO", "REACTOR_2", 330),
+        ]
+        write(path, replace(read(path, String), "\nC,END OF REPORT,1\n" => "\n" * join(rows, "\n") * "\nC,END OF REPORT,1\n"))
+        circuits = _G.read_aemo_network(extra).circuits
+        byid = Dict(r.EQUIPMENTID => r for r in eachrow(circuits))
+        @test haskey(byid, "ALPBRA_2") && byid["ALPBRA_2"].from == "ALPHA" && byid["ALPBRA_2"].to == "BRAVO"
+        @test byid["ALPBRA_2"].end_inferred && byid["ALPBRA_2"].REGIONID == "NSW1" && !byid["ALPBRA_1"].end_inferred
+        @test sum(circuits.end_inferred) == 1
+        @test !any(in(keys(byid)), ["XX_3", "YY_2", "ZZ_2", "330KV_2", "REACTOR_1", "REACTOR_2"])
+    end
+
+    @testset "in-service dates" begin
+        dates = joinpath(dir, "in_service.csv")
+        write(
+            dates,
+            "grid_from,grid_to,voltage_kv,in_service_from,note\n" *
+                # Kilo-Lima (L5) in either direction; no 132 kV line there and an unknown substation: both skipped
+                "l,k,330,2026-07-01,reviewed\n" * "k,l,132,2026-07-01,no such voltage\n" * "k,zz,330,2026-07-01,unknown\n",
+        )
+        con = DuckDB.DB()
+        _ag_grid(con)
+        @test _G.apply_line_in_service!(con, dates) == 1
+        lines = _ag_query(con, "SELECT line_id, in_service_from FROM NETWORK_LINE ORDER BY line_id")
+        @test lines.in_service_from[5] == Date(2026, 7, 1) && count(!ismissing, lines.in_service_from) == 1
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test only(report[report.metric .== "lines_with_in_service_date", :value]) == 1
+        @test only(report[report.metric .== "in_service_rows_skipped", :value]) == 2
+        # A repeat call with an absent file clears the dates and leaves one row per metric.
+        @test _G.apply_line_in_service!(con, joinpath(dir, "none.csv")) == 0
+        @test all(ismissing, _ag_query(con, "SELECT in_service_from FROM NETWORK_LINE").in_service_from)
+        @test count(==("lines_with_in_service_date"), _ag_query(con, "SELECT metric FROM NETWORK_BUILD_REPORT").metric) == 1
+        DBInterface.close!(con)
+        # The committed file is well formed: dated rows with a note.
+        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G.LINE_IN_SERVICE_CSV)', header = true, all_varchar = true)"))
+        @test names(committed) == ["grid_from", "grid_to", "voltage_kv", "in_service_from", "note"]
+        @test all(d -> d isa Date, Date.(committed.in_service_from)) && all(!isempty, committed.note)
     end
 
     @testset "holdout" begin

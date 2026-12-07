@@ -118,7 +118,9 @@ end
 Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations
 (`SUBSTATIONID`, `DESCRIPTION`, `REGIONID`) and the line circuits of `66 kV` and above with two end
 substations (`EQUIPMENTID`, `from`, `to` as sorted substation ids, `kv`, `REGIONID` of the `from` end,
-`rating_mva`). A circuit's rating is the median of its normal static ratings over the applications
+`rating_mva`, `end_inferred`). A parallel circuit AEMO lists at one end only (`TUNTAB_2` beside `TUNTAB_1`) takes the
+other end from its siblings of the same id stem and voltage when they all join one substation pair that
+includes the known end, and `end_inferred` marks it. A circuit's rating is the median of its normal static ratings over the applications
 (season and temperature) AEMO lists, and is missing when it has none. The transformers are the `TRANS`
 units with a substation, one row per substation and nominal voltage pair of 66 kV and above
 (`SUBSTATIONID`, `hv`, `lv`, `units`, `rated`, `rating_mva`): a unit's `VOLTAGE` such as `132_66_11` gives
@@ -149,7 +151,9 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
         groupby(unique(lines, [:EQUIPMENTID, :SUBSTATIONID]), :EQUIPMENTID),
         :SUBSTATIONID => (s -> [sort(collect(s))]) => :ends, :kv => maximum => :kv,
     )
+    ends.inferred = _aemo_infer_circuit_ends!(ends)
     circuits = ends[[length(e) == 2 && kv >= _AEMO_MIN_KV for (e, kv) in zip(ends.ends, ends.kv)], :]
+    circuits.end_inferred = circuits.inferred
     circuits.from = first.(circuits.ends)
     circuits.to = last.(circuits.ends)
     ratings = _aemo_active(_read_mms_csv(paths[3]), month)
@@ -165,9 +169,34 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
         circuits, rename(subs[:, [:SUBSTATIONID, :REGIONID]], :SUBSTATIONID => :from); on = :from
     )
     return (;
-        substations = subs, circuits = select(circuits, Not(:ends)),
+        substations = subs, circuits = select(circuits, Not(:ends, :inferred)),
         transformers = _aemo_transformers(equipment, _aemo_active(_read_mms_csv(paths[3]), month)),
     )
+end
+
+# AEMO registers a later parallel circuit (`<STEM>_2` next to `<STEM>_1`) with a row for one end substation only. Fill
+# the missing end of such a circuit from its siblings: equipment ids of the same stem and voltage that carry both ends,
+# when all of them join one substation pair that includes the known end. A stem that is only a voltage prefix
+# (Queensland's `110KV_<feeder>`) names unrelated corridors and is never a sibling group. Returns the filled flags.
+function _aemo_infer_circuit_ends!(ends::DataFrame)::Vector{Bool}
+    pattern = r"^(.+)_(\d+)$"
+    stems = [(m = match(pattern, e); isnothing(m) ? nothing : String(m.captures[1])) for e in ends.EQUIPMENTID]
+    pairs = Dict{Tuple{String, Float64}, Set{Vector{String}}}()
+    for (i, stem) in enumerate(stems)
+        (isnothing(stem) || length(ends.ends[i]) != 2 || occursin(r"^\d+kv$"i, stem)) && continue
+        push!(get!(pairs, (stem, ends.kv[i]), Set{Vector{String}}()), ends.ends[i])
+    end
+    inferred = falses(nrow(ends))
+    for (i, stem) in enumerate(stems)
+        (isnothing(stem) || length(ends.ends[i]) != 1 || !(ends.kv[i] >= _AEMO_MIN_KV)) && continue
+        siblings = get(pairs, (stem, ends.kv[i]), nothing)
+        (isnothing(siblings) || length(siblings) != 1) && continue
+        pair = only(siblings)
+        (only(ends.ends[i]) in pair && !("N/A" in pair)) || continue
+        ends.ends[i] = copy(pair)
+        inferred[i] = true
+    end
+    return inferred
 end
 
 const _NOMINAL_KV = [500.0, 330.0, 275.0, 220.0, 132.0, 110.0, 66.0]
@@ -671,7 +700,7 @@ function _add_override_lines!(lines, corridors, network, substations, buses, pat
                 "L$(nrow(lines) + 1)", "$(get(names, a, a)) to $(get(names, b, b))",
                 bus_of[(o.grid_from, o.voltage_kv)], bus_of[(o.grid_to, o.voltage_kv)], o.voltage_kv, length_km,
                 o.circuits, false, p.r_pu, p.x_pu, p.b_pu, coalesce(o.rating_mva, p.rating_mva), "AEMO", Int64[],
-                missing, "AEMO", "AEMO", ismissing(o.rating_mva) ? "INFERRED" : "AEMO",
+                missing, "AEMO", "AEMO", ismissing(o.rating_mva) ? "INFERRED" : "AEMO", missing,
             ),
         )
         added += 1

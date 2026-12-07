@@ -528,9 +528,9 @@ function main()
             "its two ends), scaled by the constraint's fitted slope. EnergyConnect is inside V-SA and VIC1-NSW1, so the grid's " *
             "physical split decides what they get. AEMO lists no term below $(round(threshold; digits = 3)); " *
             "such a term is zero, and the model's counts as zero below that magnitude. `no_term_overshoot` counts constraints " *
-            "with no AEMO term where the grid's is larger. The variants are the grid as built (all of PEC), stage 1 only (the " *
-            "network of June 2026) with the Bundey to Buronga line passive, and stage 1 only with that line held by its phase " *
-            "shifting transformer (it then carries a fixed flow and has no sensitivity).",
+            "with no AEMO term where the grid's is larger. The variants are the grid as built (every line, all of PEC), the grid in " *
+            "service on 2026-06-01 by the `in_service_from` dates of the grid cache (stage 1 only, the network of June 2026) with the " *
+            "Bundey to Buronga line passive, and that grid with the line held by its phase shifting transformer (it then carries a fixed flow and has no sensitivity).",
         "",
         md_table(ic_scores; digits = 3)...,
     ]

@@ -756,13 +756,94 @@ The metered flows give no E; the held variant fixes it at 0 MW and every row sco
 `read_aemo_network` ignores the `LINE` named `REACTOR` between South East and Tailem Bend (a series reactor, counted
 as a third circuit): the Black Range lines go from 3 circuits to 2. `line_overrides.csv` gains an `action` column
 (`add` the default, `set`): a `set` row gives the circuit count of the one grid line between two substations,
-rescaling `r`, `x` and `b`. The two rows added set Robertstown to Tungkillo and Tailem Bend to Tungkillo to two
-circuits, where AEMO's list carries one end of the second circuit only. Effect on the other layers: layer 3's
+rescaling `r`, `x` and `b`. The two rows first added set Robertstown to Tungkillo and Tailem Bend to Tungkillo to two
+circuits, where AEMO's list carries one end of the second circuit only; step 12 replaces them with a general rule in
+the reader. Effect on the other layers: layer 3's
 34-constraint summary and layer 2's other rows are unchanged to rounding; layer 4's South Australian slope moves
 from 0.88 to 0.95 (correlation 0.91 to 0.90). The ISP cut-set SESA-CSA gains 615 MW of thermal capacity (798 to 1,413 MW) and its ratio to the
 IASR limit moves from 1.01 to 1.79: the earlier match was the single-circuit count, and a thermal sum
-above a stability-limited transfer is not wrong, but the check no longer agrees. The grid itself keeps stage 2: it is a December 2026 snapshot, and
-a replay of an earlier date needs the stage 2 lines out (`pec_variants` in `scripts/grid_validation/dc_model.jl`).
+above a stability-limited transfer is not wrong, but the check no longer agrees. The grid itself keeps stage 2: it is a December 2026 snapshot; step 12 dates the stage 2 lines so that
+`nem_system` leaves them out of an earlier replay.
+
+## Step 12: circuits AEMO lists at one end, and in-service dates
+
+### Parallel circuits listed at one end
+
+In `NETWORK_EQUIPMENTDETAIL` (MMSDM 2025-01) a line circuit is a set of `LINE` rows sharing an `EQUIPMENTID`, one per end
+substation. The first circuit of a corridor, registered in 2003 to 2006, has both rows. A later parallel circuit,
+registered in 2013 or 2023 (`CULWHY_2`, `PARTUN_2`, `ROBTUN_2`, `TUNTAB_2`), has one row for one end only, with a
+description that names both ends and the circuit number (`Tungkillo-Tailem_Bnd 2 275kV LINE`). The reader counted
+circuits by distinct end substations, so it saw a one-ended circuit as none. The table has 585 one-ended `LINE` ids of 66 kV and above,
+most of them lines whose other end is not a listed substation at all (Queensland's `275KV_<feeder>` ids, Victoria's
+`HWTS_SMTS1_500`, the series of wind-farm connections); there the second end is in no other row, and only the
+description names it.
+
+`read_aemo_network` now fills the missing end of a one-ended circuit named `<STEM>_<n>` from its siblings: the ids of the
+same stem and voltage that carry two ends. It does so only when
+
+- all siblings join the same substation pair, so a stem shared by different corridors fills nothing;
+- the known end is one of that pair, so a row that is a different line fills nothing;
+- neither end is `N/A`;
+- the stem is not just a voltage prefix: Queensland's `110KV_733` and `330KV_9919` share the stem `110KV` and `330KV` across
+  unrelated corridors; and
+- the equipment is not a `REACTOR` (already excluded).
+
+`circuits.end_inferred` marks the filled circuits. In the 2025-01 tables the rule recovers four circuits and fires on
+no ambiguous case:
+
+| circuit | corridor | kV | region |
+| --- | --- | --- | --- |
+| `PARTUN_2` | Para to Tungkillo | 275 | SA1 |
+| `ROBTUN_2` | Robertstown to Tungkillo | 275 | SA1 |
+| `TUNTAB_2` | Tailem Bend to Tungkillo | 275 | SA1 |
+| `CULWHY_2` | Cultana to Whyalla Terminal | 132 | SA1 |
+
+Against the grid built with the two `set` rows, three corridors change: Para to Tungkillo goes from 1 to 2 circuits
+(rating 714 to 1,429 MVA), the Whyalla Terminal to Cultana 132 kV path (two grid lines, through the Whyalla Central
+connection point) from 1 to 2 (144 to 270 MVA each), and Tailem Bend to Tungkillo keeps two circuits but takes the sum of AEMO's
+two normal ratings (1,230 to 1,103 MVA, where the override had kept the one circuit's rating scaled). Robertstown to
+Tungkillo is unchanged. The `set` rows of `line_overrides.csv` are removed (the `set` action stays). Layer 1 of the holdout
+build is unchanged: the corridors, ratios and the held-out share are the same, with one more conflated 132 kV corridor.
+
+### In-service dates
+
+The grid is a December 2026 snapshot that a replay of any date used whole. `data/grid/line_in_service.csv` (`grid_from`,
+`grid_to`, `voltage_kv`, `in_service_from`, `note` with the source) dates the lines that entered service recently; the
+build writes it to `NETWORK_LINE.in_service_from` (`apply_line_in_service!`, NULL for a line always in service, build
+metrics `lines_with_in_service_date` and `in_service_rows_skipped`). The three rows are EnergyConnect stage 2: Buronga to
+Balranald (330 kV), Balranald to Dinawan (330 kV) and Dinawan to Wagga 330 STS (500 kV, as OpenStreetMap tags it),
+all dated 2026-07-01. The date is a placeholder, not a fact: Transgrid (10 June 2026) says stage 2 "is
+being energised following detailed commissioning checks" and that AEMO "will begin its inter-network testing on stage 2"
+later in 2026, and no page read gives the date the lines enter market service (AEMO's page returns 403 to automated
+clients and was not read). Replace it when AEMO confirms.
+
+The rule: `nem_system` for a `NodalNetworkConfiguration` leaves out a line whose `in_service_from` is after
+`Date(first(date_range))`, because a system has one topology and a line energised in the middle of a range cannot be half
+present. Buses that the dropped lines leave outside the largest connected component (Dinawan 330 and 500 kV) are
+dropped with their transformers and participation rows, and the weights of each region are renormalised; a unit placed
+on such a bus throws an `ArgumentError`. The ISP sub-regional configuration builds from the same nodal grid and applies
+the same rule to the branches it reduces to ISP lines: a Dinawan bus no label reaches takes the reference node of its region, which
+carries no unit. A grid cache built before the column reads as always in service.
+
+The second Bundey to Buronga circuit is not dated: the grid has it as one two-circuit line, so a line date cannot split it, and
+no source read says when it entered service. The validation scripts' stage 2 line list (`PEC_STAGE2_ENDS`) is gone; their
+`in service at 2026-06-01` variant uses the rule (`Variant.in_service_at`) and the held PST variant is kept.
+
+### Effect on the layers (grid rebuilt from the same raw files, options of `GRID_METADATA`)
+
+| layer | before | after |
+| --- | --- | --- |
+| 1, corridor recall and circuits equal (holdout build) | held out 30 corridors, circuits equal 76.67 %; conflated 148, 100 % | unchanged held out; conflated 149, 100 % |
+| 2, RMS of E, as built / stage 1 | 166.8 / 130.1 MW | 166.8 / 130.0 MW (stage 1 is now the in-service variant) |
+| 3, 34 binding constraints, median r of the as-built grid | 0.98 | 0.99 |
+| 3, V-SA RMSE as built / in service | 0.109 / 0.093 | 0.110 / 0.094 |
+| 3, VIC1-NSW1 RMSE in service, false terms | 0.064, 10 | 0.064, 8 |
+| 3, V-S-MNSP1 RMSE in service, false terms | 0.104, 25 | 0.104, 23 |
+| 4, SA1 slope | 0.95 | 0.96 |
+| ISP sub-regional (2025-01-15), SESA-CSA thermal sum | 1,413 MW | 1,286 MW (ratio to IASR 1.79 to 1.63) |
+
+No regression beyond the third decimal. The in-service variant reproduces the earlier hand-picked stage 1 variant, which
+is what it replaces.
 
 ## Current state and open gaps
 

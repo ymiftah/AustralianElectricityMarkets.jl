@@ -1,15 +1,17 @@
 # DC network model shared by the grid validation layers: branch reactances under a parameter variant and a
 # factorised susceptance matrix per connected component. Included by the layer scripts after `common.jl`.
+using Dates
 using LinearAlgebra
 using SparseArrays
 
 """
     Variant(name; open_border_kv = 0.0, min_line_kv = 0.0, x_scale = Dict(), transformer_scale = 1.0,
-        open_lines = String[], controlled = "", controlled_mw = 0.0)
+        open_lines = String[], in_service_at = nothing, controlled = "", controlled_mw = 0.0)
 
 A set of network parameters: AC branches between regions below `open_border_kv` are opened, lines below
 `min_line_kv` are dropped, line reactances are multiplied by `x_scale[voltage_kv]` and transformer
-reactances by `transformer_scale`. The lines `open_lines` (ids) are out of service. The line `controlled`
+reactances by `transformer_scale`. The lines `open_lines` (ids) are out of service, as are those whose
+`in_service_from` is after the date `in_service_at` (the rule of `nem_system`, which this variant mirrors). The line `controlled`
 is a phase-shifter-controlled branch: it carries a fixed `controlled_mw` from its from end to its to end,
 whatever the angles, so the AC network sees it as a pair of fixed injections and not as a susceptance.
 """
@@ -20,8 +22,15 @@ Base.@kwdef struct Variant
     x_scale::Dict{Float64, Float64} = Dict{Float64, Float64}()
     transformer_scale::Float64 = 1.0
     open_lines::Vector{String} = String[]
+    in_service_at::Union{Nothing, Date} = nothing
     controlled::String = ""
     controlled_mw::Float64 = 0.0
+end
+
+"Whether grid line `l` has an `in_service_from` date after `at` (never when `at` is `nothing`)."
+function not_yet_in_service(l, at)::Bool
+    (isnothing(at) || !hasproperty(l, :in_service_from)) && return false
+    return !ismissing(l.in_service_from) && l.in_service_from > at
 end
 
 "Branches of a variant: (from index, to index, reactance, voltage, label, circuits)."
@@ -32,6 +41,7 @@ function branches(inputs, v::Variant)
     for l in eachrow(inputs.lines)
         l.voltage_kv < v.min_line_kv && continue
         (l.line_id in v.open_lines || l.line_id == v.controlled) && continue
+        not_yet_in_service(l, v.in_service_at) && continue
         f, t = idx[l.from_bus], idx[l.to_bus]
         region[f] != region[t] && l.voltage_kv < v.open_border_kv && continue
         x = l.x_pu * get(v.x_scale, l.voltage_kv, 1.0)
@@ -76,12 +86,11 @@ end
 # Project EnergyConnect (PEC) as the network stood in June 2026, the month of the sample. Stage 1 (Robertstown to
 # Bundey at 275 kV, one 330 kV circuit Bundey to Buronga behind a phase shifting transformer, 150 MW) is in the
 # market; stage 2 (Buronga to Dinawan to Wagga Wagga) was being energised on 10 June 2026 and AEMO's inter-network
-# testing starts later in 2026. Sources: AEMO, "PEC Stage 1 and HIC: Inter-network Test Program Document" (2024),
-# section 2.1; Transgrid, "EnergyConnect powers up" (10 June 2026).
-const PEC_STAGE2_ENDS = [
-    (r"^Buronga", r"^Balranald", 330.0), (r"^Balranald", r"^Dinawan", 330.0), (r"^Dinawan", r"^Wagga", 500.0),
-]
+# testing starts later in 2026. Stage 2 is dated in `line_in_service.csv` of AustralianElectricityMarketsData, so the
+# variants below use the in-service rule of `nem_system`. Sources: AEMO, "PEC Stage 1 and HIC: Inter-network Test
+# Program Document" (2024), section 2.1; Transgrid, "EnergyConnect powers up" (10 June 2026).
 const PEC_PST_ENDS = (r"^Bundey", r"^Buronga", 330.0)
+const PEC_SAMPLE_START = Date(2026, 6, 1)
 
 "Ids of the grid lines between substations whose names match `a` and `b` at `kv`."
 function lines_between(inputs, a::Regex, b::Regex, kv)
@@ -97,22 +106,21 @@ function lines_between(inputs, a::Regex, b::Regex, kv)
     return out
 end
 
-"The PEC stage 2 line ids and the id of the Bundey to Buronga line behind the phase shifting transformer."
-function pec_lines(inputs)
-    stage2 = reduce(vcat, [lines_between(inputs, a, b, kv) for (a, b, kv) in PEC_STAGE2_ENDS])
-    pst = lines_between(inputs, PEC_PST_ENDS...)
-    return (; stage2, pst = only(pst))
-end
-
 """
-The June 2026 PEC variants: the as-built grid (stage 2 in, no flow control), stage 1 only with the Bundey to
-Buronga line passive, and stage 1 only with that line phase-shifter-controlled at `controlled_mw` (SA to NSW).
+The June 2026 PEC variants: the as-built grid (every line, stage 2 in, no flow control), the grid as in service at
+`PEC_SAMPLE_START` by the `in_service_from` rule of `nem_system` (stage 2 out) with the Bundey to Buronga line
+passive, and that grid with the line phase-shifter-controlled at `controlled_mw` (SA to NSW).
 """
 function pec_variants(inputs; controlled_mw = 0.0)
-    pec = pec_lines(inputs)
+    hasproperty(inputs.lines, :in_service_from) && any(!ismissing, inputs.lines.in_service_from) ||
+        error("the grid cache has no `in_service_from` dates; rebuild it with the reviewed line_in_service.csv")
+    pst = only(lines_between(inputs, PEC_PST_ENDS...))
     return [
         Variant(; name = "as built"),
-        Variant(; name = "PEC stage 1 only", open_lines = pec.stage2),
-        Variant(; name = "PEC stage 1 only, Bundey-Buronga controlled at $(round(Int, controlled_mw)) MW", open_lines = pec.stage2, controlled = pec.pst, controlled_mw),
+        Variant(; name = "in service at $(PEC_SAMPLE_START)", in_service_at = PEC_SAMPLE_START),
+        Variant(;
+            name = "in service at $(PEC_SAMPLE_START), Bundey-Buronga controlled at $(round(Int, controlled_mw)) MW",
+            in_service_at = PEC_SAMPLE_START, controlled = pst, controlled_mw,
+        ),
     ]
 end

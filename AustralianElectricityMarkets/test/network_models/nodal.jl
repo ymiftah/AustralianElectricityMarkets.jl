@@ -233,6 +233,31 @@ using Logging
         @test has_time_series(first(loads), SingleTimeSeries, "loss_demand")
     end
 
+    @testset "lines not yet in service" begin
+        # L7 (George Town to Palmerston) is energised after the range starts and L6 before it.
+        late = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, late)
+        write_mock_grid(late; snapshot = Date(2026, 12, 3), in_service = Dict("L7" => Date(2025, 6, 1), "L6" => Date(2024, 12, 31)))
+        db_late = aem_connect(HiveConfiguration(hive_location = late, filesystem = "file"))
+        @test Date.(read_grid_lines(db_late).in_service_from[[6, 7]]) == [Date(2024, 12, 31), Date(2025, 6, 1)]
+        lines = read_grid_lines(db_late)
+        RM = AustralianElectricityMarkets.RegionModel
+        @test RM._lines_in_service(lines, date_range).line_id == ["L1", "L2", "L3", "L4", "L5", "L6"]
+        @test RM._lines_in_service(lines, DateTime(2025, 6, 1, 0, 5):Minute(5):DateTime(2025, 6, 1, 1)) |> isequal(lines)
+        @test isequal(RM._lines_in_service(lines[:, Not(:in_service_from)], date_range), lines[:, Not(:in_service_from)])
+        dated = with_logger(NullLogger()) do
+            nem_system(db_late, NodalNetworkConfiguration(; overrides, connection_points = no_cp); date_range)
+        end
+        @test length(get_components(Line, dated)) == 6 && isnothing(get_component(Line, dated, "L7"))
+        # George Town (bus 11) is left with no branch and goes with the line; Palmerston takes over as the TAS reference.
+        @test length(get_components(ACBus, dated)) == 12 && !(11 in get_number.(get_components(ACBus, dated)))
+        refs = [get_name(b) for b in get_components(ACBus, dated) if get_bustype(b) == ACBusTypes.REF]
+        @test sort(refs) == ["s1_330kV", "s8_220kV"]
+        @test length(get_components(Transformer2W, dated)) == 4 && length(get_components(TwoTerminalGenericHVDCLine, dated)) == 1
+        # A grid cache without the column behaves as before.
+        @test length(get_components(Line, sys)) == 7
+    end
+
     @testset "configuration and regional system unchanged" begin
         @test NodalNetworkConfiguration().security_factor == 0.7
         @test isfile(NodalNetworkConfiguration().overrides)

@@ -1,0 +1,4 @@
+grid_from,grid_to,voltage_kv,in_service_from,note
+w172740336,w169794711,330,2026-07-01,"EnergyConnect stage 2 Buronga to Balranald: Transgrid (10 June 2026) says stage 2 is 'being energised following detailed commissioning checks' and AEMO 'will begin its inter-network testing on stage 2' later in 2026; no market service date is published on a page read, so 2026-07-01 is a placeholder (first full month after energisation began), to be replaced when AEMO confirms: https://www.transgrid.com.au/media-publications/news-articles/energyconnect-powers-up-as-clean-energy-transition-forges-ahead/"
+w169794711,w1531761169,330,2026-07-01,"EnergyConnect stage 2 Balranald to Dinawan; same source and placeholder date as the Buronga to Balranald row"
+w1531761169,w172231145,500,2026-07-01,"EnergyConnect stage 2 Dinawan to Wagga 330 STS (built to 500 kV); same source and placeholder date as the Buronga to Balranald row"

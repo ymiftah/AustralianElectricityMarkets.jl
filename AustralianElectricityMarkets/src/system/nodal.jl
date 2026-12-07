@@ -110,12 +110,60 @@ function _add_nodal_loads!(sys, participation, bus_df, demand, date_range)
 end
 
 """
+    _lines_in_service(lines, date_range) -> DataFrame
+
+The rows of the grid `lines` in service when `date_range` starts: those without an `in_service_from` date
+(or in a cache without that column) and those whose date is on or before `Date(first(date_range))`. A line
+energised later in the range is left out for the whole range, as a nodal system has one topology.
+"""
+function _lines_in_service(lines::DataFrame, date_range)::DataFrame
+    hasproperty(lines, :in_service_from) || return lines
+    start = Date(first(date_range))
+    keep = [ismissing(d) || d <= start for d in lines.in_service_from]
+    return all(keep) ? lines : lines[keep, :]
+end
+
+# Buses outside the largest connected component of lines, transformers and DC links, with the branches and
+# participation rows on them removed and the weights of each region renormalised. Returns the tables unchanged
+# when the network is one component.
+function _drop_stranded_buses(buses, lines, transformers, dclinks, participation)
+    parent = Dict{Int, Int}(b => b for b in buses.bus_id)
+    function root(b)
+        while parent[b] != b
+            parent[b] = parent[parent[b]]
+            b = parent[b]
+        end
+        return b
+    end
+    for df in (lines, transformers, dclinks), r in eachrow(df)
+        parent[root(r.from_bus)] = root(r.to_bus)
+    end
+    sizes = Dict{Int, Int}()
+    for b in buses.bus_id
+        sizes[root(b)] = get(sizes, root(b), 0) + 1
+    end
+    length(sizes) == 1 && return (; buses, lines, transformers, dclinks, participation, dropped = Int[])
+    main = argmax(r -> (sizes[r], -r), collect(keys(sizes)))
+    kept = Set(b for b in buses.bus_id if root(b) == main)
+    on_main(df) = df[[r.from_bus in kept && r.to_bus in kept for r in eachrow(df)], :]
+    part = participation[[b in kept for b in participation.bus_id], :]
+    part = transform(groupby(part, :region), :weight => (w -> w ./ sum(w)) => :weight)
+    return (;
+        buses = buses[[b in kept for b in buses.bus_id], :], lines = on_main(lines), transformers = on_main(transformers),
+        dclinks = on_main(dclinks), participation = part, dropped = sort!([b for b in buses.bus_id if !(b in kept)]),
+    )
+end
+
+"""
     nem_system(db, cfg::NodalNetworkConfiguration; date_range, time_series_in_memory = true, kwargs...)
 
 Builds an energy-only `PowerSystems.System` on the nodal grid of the grid cache with ISP 2025 generator
 operating costs and no [`NEMUnitData`](@ref). Units, batteries and scheduled loads sit on the buses of
 [`unit_bus_map`](@ref); regional demand is attached to one `PowerLoad` per `LOAD_PARTICIPATION` bus,
-scaled by its weight. The system has no `AreaInterchange`.
+scaled by its weight. The system has no `AreaInterchange`. A grid line whose `in_service_from` date (see
+[`read_grid_lines`](@ref)) is after `Date(first(date_range))` is left out, together with the buses, branches and
+participation rows it leaves disconnected from the main network; an `ArgumentError` is thrown when a unit's
+[`unit_bus_map`](@ref) bus is one of them.
 
 # Arguments
 - `db`: an `AEMDB` connection.
@@ -134,10 +182,15 @@ function AustralianElectricityMarkets.nem_system(
     snapshot = cfg.snapshot
     @info "reading the grid cache"
     buses = read_grid_buses(db; snapshot)
-    lines = read_grid_lines(db; snapshot)
+    all_lines = read_grid_lines(db; snapshot)
+    lines = _lines_in_service(all_lines, date_range)
     transformers = read_grid_transformers(db; snapshot)
     dclinks = read_grid_dclinks(db; snapshot)
     participation = read_load_participation(db; snapshot)
+    if nrow(lines) < nrow(all_lines)
+        (; buses, lines, transformers, dclinks, participation, dropped) = _drop_stranded_buses(buses, lines, transformers, dclinks, participation)
+        @info "grid lines not yet in service at $(first(date_range)): $(nrow(all_lines) - nrow(lines)) dropped, with $(length(dropped)) stranded buses"
+    end
     bus_df = _nodal_bus_dataframe(buses, read_grid_substations(db; snapshot), lines, transformers, dclinks)
     interconnectors = read_interconnectors(db, date_range)
     units = read_units(db, date_range)
@@ -146,6 +199,8 @@ function AustralianElectricityMarkets.nem_system(
         db, units; snapshot, overrides = cfg.overrides, connection_points = cfg.connection_points,
     )
     bus_of = Dict{String, String}(zip(placement.DUID, placement.bus_name))
+    stranded = sort!([d for (d, n) in bus_of if !(n in bus_df.name)])
+    isempty(stranded) || throw(ArgumentError("units placed on buses that are not in service over $date_range: $(join(stranded, ", "))"))
     gen_df = get_generators_dataframe(bus_df, unit_df; bus_of)
     batteries_df = get_batteries_dataframe(bus_df, unit_df; bus_of)
     scheduled_loads_df = get_scheduled_loads_dataframe(bus_df, units; bus_of)

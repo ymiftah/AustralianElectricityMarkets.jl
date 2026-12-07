@@ -8,7 +8,7 @@ IASR workbook: `~/.nemdb_cache/ISP/2026/archives/2026-isp-inputs-and-assumptions
 
 ## Structure
 
-The system has 15 buses, 14 AC lines and 3 HVDC lines. 1 ISP line(s) have no crossing nodal branch: Marinus. These have neither a crossing branch nor a DC link and are not built. DC link(s) with both ends in one ISP node are internal to it and not built: Directlink (N-Q-MNSP1) in NNSW. 0 nodal branch(es) cross between node pairs that no ISP line joins (listed below). 0 bus(es) took the reference node of their region because no label reached them.
+The system has 15 buses, 14 AC lines and 3 HVDC lines. 1 ISP line(s) have no crossing nodal branch: Marinus. These have neither a crossing branch nor a DC link and are not built. DC link(s) with both ends in one ISP node are internal to it and not built: Directlink (N-Q-MNSP1) in NNSW. 0 nodal branch(es) cross between node pairs that no ISP line joins (listed below). 2 bus(es) took the reference node of their region because no label reached them: w1531761169_330kV, w1531761169_500kV.
 
 ### ISP lines
 
@@ -26,7 +26,7 @@ Rating is the unscaled sum of the crossing branch ratings; x and r the parallel 
 | Marinus | TAS | SEV | 0 | 0 |  |  | 0.0 |  |  | NOT BUILT: NO CROSSING BRANCH |
 | N-Q-MNSP1 | NNSW | SQ | 0 | 0 | 66, 110 | J11464373496-w1234515211, w171581686-J11464373518, w45020488-w171581686 | 0.0 |  |  | HVDC (MNSP); 3 branch(es) absorbed by MNSP |
 | NSW1-QLD1 | NNSW | SQ | 3 | 0 | 66, 330 | r5447641-w366294530, w172887193-w172887491, w366059308-w366252364 | 2720.7054 | 0.0223 | 0.0027 |  |
-| SESA-CSA | SESA | CSA | 2 | 0 | 275, 132 | w75514732-w172998381, w75514732-w224209320 | 1413.0 | 0.0117 | 0.001 |  |
+| SESA-CSA | SESA | CSA | 2 | 0 | 275, 132 | w75514732-w172998381, w75514732-w224209320 | 1286.0 | 0.0117 | 0.001 |  |
 | SEV-MEL | SEV | MEL | 7 | 0 | 66, 500, 220 | J3282108758-J5002829333, w229887636-w570175005, w348778201-w570175005, w480009927-J256835240, w480009927-w48955336, w480009927-w570175005, w64943050-w480009927 | 15141.8352 | 0.0027 | 0.0002 |  |
 | SNSW-CNSW | SNSW | CNSW | 9 | 0 | 66, 330, 132 | J1345328077-w160295596, r6754997-w1046534016, w1303472061-w160295596, w149985564-w1311426819, w164280399-w243736783, w168227360-w931703186, w480673876-w149985564, w655511723-J12016463379, w697990451-J6555129186 | 5279.1701 | 0.0043 | 0.0006 |  |
 | SQ-CQ | SQ | CQ | 8 | 0 | 275, 132 | w1453174374-w171735144, w170990862-w171002668, w170990862-w171728751, w171728751-w175017770, w173139255-J1827218289, w173139255-w171735144, w173551375-w171735144, w544496526-w119995150 | 4773.1826 | 0.0054 | 0.0006 |  |
@@ -55,8 +55,8 @@ None.
 | NSA | SA1 | 42 | 4 | 2 | 36 | 0 |
 | SESA | SA1 | 13 | 3 | 4 | 6 | 0 |
 | SEV | VIC1 | 76 | 3 | 11 | 62 | 0 |
-| SNSW | NSW1 | 408 | 25 | 23 | 360 | 0 |
-| SNW | NSW1 | 397 | 8 | 19 | 370 | 0 |
+| SNSW | NSW1 | 406 | 25 | 23 | 358 | 0 |
+| SNW | NSW1 | 399 | 8 | 19 | 370 | 2 |
 | SQ | QLD1 | 358 | 26 | 17 | 315 | 0 |
 | TAS | TAS1 | 136 | 15 | 0 | 121 | 0 |
 | WNV | VIC1 | 205 | 34 | 14 | 157 | 0 |
@@ -97,9 +97,9 @@ Per ISP line and condition: the PLEXOS `Max Flow` and `Min Flow` (MW) in force a
 | NSW1-QLD1 | peak_demand |  |  |  |  | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
 | NSW1-QLD1 | summer_typical | iasr | 1450.0 | 950.0 | 1450.0 | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
 | NSW1-QLD1 | winter_reference |  |  |  |  | 950.0 | -1450.0 | NNSW-SQ | 950.0 | 1450.0 | yes | 2720.705 | 1.876 | 1.876 |
-| SESA-CSA | peak_demand |  |  |  |  | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1413.0 | 1.789 | 1.789 |
-| SESA-CSA | summer_typical | iasr | 790.0 | 750.0 | 790.0 | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1413.0 | 1.789 | 1.789 |
-| SESA-CSA | winter_reference |  |  |  |  | 800.0 | -820.0 | SESA-CSA | 800.0 | 820.0 | yes | 1413.0 | 1.723 | 1.723 |
+| SESA-CSA | peak_demand |  |  |  |  | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1286.0 | 1.628 | 1.628 |
+| SESA-CSA | summer_typical | iasr | 790.0 | 750.0 | 790.0 | 750.0 | -790.0 | SESA-CSA | 750.0 | 790.0 | yes | 1286.0 | 1.628 | 1.628 |
+| SESA-CSA | winter_reference |  |  |  |  | 800.0 | -820.0 | SESA-CSA | 800.0 | 820.0 | yes | 1286.0 | 1.568 | 1.568 |
 | SEV-MEL | peak_demand |  |  |  |  | 7100.0 | -7100.0 | SEV-MEL | 7100.0 | 7100.0 | yes | 15141.835 | 2.133 | 2.133 |
 | SEV-MEL | summer_typical | iasr | 7430.0 | 7430.0 | 7430.0 | 7430.0 | -7430.0 | SEV-MEL | 7430.0 | 7430.0 | yes | 15141.835 | 2.038 | 2.038 |
 | SEV-MEL | winter_reference |  |  |  |  | 8170.0 | -8170.0 | SEV-MEL | 8170.0 | 8170.0 | yes | 15141.835 | 1.853 | 1.853 |

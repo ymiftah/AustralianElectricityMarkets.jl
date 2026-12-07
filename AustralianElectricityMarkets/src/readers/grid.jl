@@ -63,7 +63,8 @@ Reads `NETWORK_LINE` of the grid cache, ordered by `line_id`.
 $_GRID_READER_ARGUMENTS
 # Returns
 A `DataFrame` with `line_id`, `name`, `from_bus`, `to_bus`, `voltage_kv`, `length_km`, `circuits`,
-`is_cable`, per-unit `r_pu`, `x_pu` and `b_pu` of the whole branch, `rating_mva` and the source columns.
+`is_cable`, per-unit `r_pu`, `x_pu` and `b_pu` of the whole branch, `rating_mva`, the source columns and, in
+caches built with the in-service dates, `in_service_from` (`Date`, `missing` for a line always in service).
 """
 function read_grid_lines(db::AEMDB; snapshot::Union{Nothing, Date} = nothing)::DataFrame
     return _grid_query(db, "SELECT * FROM NETWORK_LINE ORDER BY line_id", snapshot)

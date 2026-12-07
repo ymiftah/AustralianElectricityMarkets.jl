@@ -427,6 +427,7 @@ function _write_grid_cache(
             _write_oe_facility!(conn, raw_dir)
             build_network!(db; min_voltage_kv, resistance_scale)
             conflate_aemo && conflate_aemo_equipment!(db, raw_dir; holdout, resistance_scale)
+            apply_line_in_service!(db)
             build_postcode_buses!(db, raw_dir)
             build_dnsp_substations!(db, raw_dir)
             build_load_participation!(db)

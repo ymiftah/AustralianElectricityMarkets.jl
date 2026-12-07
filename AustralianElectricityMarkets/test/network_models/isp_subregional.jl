@@ -91,6 +91,23 @@ using Logging
         @test row("Basslink").n_dc_links == 1 && ismissing(row("Basslink").x_pu)
     end
 
+    @testset "lines not yet in service" begin
+        late = joinpath(mktempdir(), "hive")
+        cp(AEM_TEST_HIVE_DIR, late)
+        write_mock_grid(late; snapshot = Date(2026, 12, 3), parallel_vic_line = true, in_service = Dict("L7" => Date(2025, 6, 1)))
+        write_mock_isp(late)
+        db_late = aem_connect(HiveConfiguration(hive_location = late, filesystem = "file"))
+        before = with_logger(NullLogger()) do
+            isp_line_equivalents(db, cfg; date_range)
+        end
+        after = with_logger(NullLogger()) do
+            isp_line_equivalents(db_late, cfg; date_range)
+        end
+        @test only(before[before.isp_line .== "TAS_INT", :n_branches]) == 1
+        @test only(after[after.isp_line .== "TAS_INT", :n_branches]) == 0 && ismissing(only(after[after.isp_line .== "TAS_INT", :x_pu]))
+        @test isequal(after[after.isp_line .!= "TAS_INT", :], before[before.isp_line .!= "TAS_INT", :])
+    end
+
     logger = Test.TestLogger(min_level = Logging.Warn)
     sys = with_logger(logger) do
         nem_system(db, cfg_thermal; date_range)

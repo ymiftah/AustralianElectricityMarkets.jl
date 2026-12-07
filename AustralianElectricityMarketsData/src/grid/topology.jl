@@ -42,6 +42,7 @@ const _NETWORK_SCHEMAS = Dict(
         "x_pu" => "DOUBLE", "b_pu" => "DOUBLE", "rating_mva" => "DOUBLE",
         "source" => "VARCHAR", "osm_ids" => "BIGINT[]", "ga_guid" => "VARCHAR",
         "voltage_source" => "VARCHAR", "circuits_source" => "VARCHAR", "rating_source" => "VARCHAR",
+        "in_service_from" => "DATE",
     ],
     "NETWORK_TRANSFORMER" => [
         "transformer_id" => "VARCHAR", "from_bus" => "INTEGER", "to_bus" => "INTEGER",
@@ -1248,7 +1249,7 @@ end
 const _SQL_JULIA_TYPES = Dict(
     "VARCHAR" => Union{Missing, String}, "DOUBLE" => Union{Missing, Float64},
     "INTEGER" => Union{Missing, Int32}, "BOOLEAN" => Union{Missing, Bool},
-    "BIGINT[]" => Union{Missing, String},
+    "BIGINT[]" => Union{Missing, String}, "DATE" => Union{Missing, Date},
 )
 
 # DuckDB.jl cannot register list-typed DataFrame columns: lists travel as text and are cast.
@@ -1501,6 +1502,7 @@ function _write_network!(
         voltage_source = [ac_segs[i].voltage_source for i in ac_kept],
         circuits_source = [ac_segs[i].source for i in ac_kept],
         rating_source = fill("INFERRED", length(ac_kept)),
+        in_service_from = fill(missing, length(ac_kept)),
     )
     tx = [t for t in transformers if keep[t.from]]
     transformer = DataFrame(

@@ -8,7 +8,8 @@
 # With `parallel_vic_line`, line L8 runs in parallel with L2 (Melbourne to Moorabool) with twice its reactance. With
 # `qld_tie`, line L9 joins Sydney West 132 to Tarong, a second NSW to QLD tie beside L4 (Sydney West to Halys). With
 # `tas_tie`, line L10 joins Palmerston 220 to Moorabool, an AC branch beside the DC link of mock interconnector IC2.
-function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3), parallel_vic_line::Bool = false, qld_tie::Bool = false, tas_tie::Bool = false)
+# `in_service` maps line ids to the `in_service_from` date of `NETWORK_LINE`, which the table has only when it is given.
+function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(2026, 12, 3), parallel_vic_line::Bool = false, qld_tie::Bool = false, tas_tie::Bool = false, in_service::AbstractDict = Dict{String, Date}())
     dir = joinpath(hive_location, "GRID", Dates.format(snapshot, dateformat"yyyy-mm-dd"))
     mkpath(dir)
     path = joinpath(dir, "grid.duckdb")
@@ -48,6 +49,9 @@ function write_mock_grid(hive_location::AbstractString; snapshot::Date = Date(20
     end
     if tas_tie
         push!(lines, ("L10", "line 10", 12, 6, 220.0, 100.0, 2, false, 0.002, 0.05, 0.02, 100.0, "OSM"))
+    end
+    if !isempty(in_service)
+        lines.in_service_from = Union{Missing, Date}[get(in_service, id, missing) for id in lines.line_id]
     end
     transformers = DataFrame(
         transformer_id = ["T$i" for i in 1:4], from_bus = [1, 4, 9, 12], to_bus = [2, 5, 10, 13],

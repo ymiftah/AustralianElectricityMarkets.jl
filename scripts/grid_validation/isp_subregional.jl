@@ -274,9 +274,9 @@ module ISPSubregionalValidation
 
     # The buses, branches, placement, ISP tables and bus labelling of the configuration's topology.
     function _topology(db, cfg, units, date_range)
-        topo = AEM.RegionModel._isp_topology(db, cfg, units, AEM.RegionModel._isp_mnsp_ids(db, date_range))
+        topo = AEM.RegionModel._isp_topology(db, cfg, units, AEM.RegionModel._isp_mnsp_ids(db, date_range), date_range)
         snapshot = cfg.snapshot
-        lines = read_grid_lines(db; snapshot)
+        lines = AEM.RegionModel._lines_in_service(read_grid_lines(db; snapshot), date_range)
         transformers = read_grid_transformers(db; snapshot)
         unit_nodes = read_isp_unit_nodes(db; cfg.scenario)
         overrides = AEM._read_isp_node_overrides(cfg.node_overrides)

@@ -31,11 +31,11 @@ end
 
 # Everything `nem_system` and `isp_line_equivalents` share: the grid tables, the node of each bus, and the
 # equivalent of the nodal branches that cross each ISP line.
-function _isp_topology(db, cfg::ISPSubregionalConfiguration, units, mnsp)
+function _isp_topology(db, cfg::ISPSubregionalConfiguration, units, mnsp, date_range)
     AEM = AustralianElectricityMarkets
     snapshot = cfg.snapshot
     buses = read_grid_buses(db; snapshot)
-    lines = read_grid_lines(db; snapshot)
+    lines = _lines_in_service(read_grid_lines(db; snapshot), date_range)
     transformers = read_grid_transformers(db; snapshot)
     dclinks = read_grid_dclinks(db; snapshot)
     nodes = read_isp_nodes(db; cfg.scenario)
@@ -137,7 +137,8 @@ absorbed by it, count in `n_absorbed` and enter no equivalent, and no unmatched 
 # Arguments
 - `db::AEMDB`: an `AEMDB` connection.
 - `cfg::ISPSubregionalConfiguration`: the configuration whose snapshot, scenario and overrides apply.
-- `date_range`: half-open range of interval-ending stamps over which units are read for placement.
+- `date_range`: half-open range of interval-ending stamps over which units are read for placement. Grid lines
+  whose `in_service_from` date is after `Date(first(date_range))` are left out of the equivalents.
 
 # Returns
 A `DataFrame` with one row per ISP line: `isp_line`, `node_from`, `node_to`, `x_pu` and `r_pu` (per unit
@@ -146,7 +147,7 @@ on the system base, `missing` when no nodal branch crosses the line), `rating_mv
 `n_absorbed` (branches absorbed by an MNSP line).
 """
 function AustralianElectricityMarkets.isp_line_equivalents(db, cfg::ISPSubregionalConfiguration; date_range)::DataFrame
-    return _isp_topology(db, cfg, read_units(db, date_range), _isp_mnsp_ids(db, date_range)).equivalents
+    return _isp_topology(db, cfg, read_units(db, date_range), _isp_mnsp_ids(db, date_range), date_range).equivalents
 end
 
 const _ISP_LINE_LIMITS = (:iasr, :thermal)
@@ -242,7 +243,8 @@ an ISP line named like a NEMWEB MNSP interconnector whether or not a nodal DC li
 its cut-set carry its flow and are dropped). The HVDC line runs from the node of the ISP line to its other node, and its
 active power limits are, with `:iasr`, the IASR forward limit for from-to flow and the reverse limit for to-from flow, else those of its interconnector; its
 loss stays zero; a DC link with both ends in one node is internal to it and is not built, and a warning names it.
-Nodal branches between two nodes that no ISP line joins are dropped and counted in a warning. Units sit on the node of
+Nodal branches between two nodes that no ISP line joins are dropped and counted in a warning. Grid lines whose
+`in_service_from` is after the start of `date_range` are not in the equivalents, as in the nodal system. Units sit on the node of
 their [`unit_bus_map`](@ref) bus, a unit on an unmapped bus on the reference node of its region. Regional
 demand is split over the nodes by the summed participation weights of their buses.
 
@@ -262,7 +264,7 @@ function AustralianElectricityMarkets.nem_system(
     )
     @info "reading the grid and ISP caches"
     units = read_units(db, date_range)
-    topo = _isp_topology(db, cfg, units, _isp_mnsp_ids(db, date_range))
+    topo = _isp_topology(db, cfg, units, _isp_mnsp_ids(db, date_range), date_range)
     bus_df = _isp_bus_dataframe(topo.nodes)
     id_of = Dict{String, Int}(zip(bus_df.name, bus_df.bus_id))
     reference_nodes = Set(topo.nodes.node[topo.nodes.is_reference])
