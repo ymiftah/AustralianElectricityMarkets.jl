@@ -222,16 +222,16 @@ function read_offers(db, date_range; markets = NEM_MARKETS)
         """,
         [_offer_days(start_date, end_date); start_date; end_date; _offer_days(start_date, end_date); _offer_days(start_date, end_date)],
     )
-    missing_duids = sort(unique(subset(offers, :MISSING_PRICE).DUID))
-    isempty(missing_duids) || throw(
-        ArgumentError(
-            "missing price bids for period offers: $(join(missing_duids, ", ")); populate BIDDAYOFFER_D for the referenced trading days",
-        ),
-    )
-    return @chain offers begin
-        select(Not(:MISSING_PRICE))
-        transform!(:BIDTYPE => ByRow(BidType) => :BIDTYPE)
+    if any(offers.MISSING_PRICE)
+        missing_duids = sort!(unique(offers.DUID[offers.MISSING_PRICE]))
+        throw(
+            ArgumentError(
+                "missing price bids for period offers: $(join(missing_duids, ", ")); populate BIDDAYOFFER_D for the referenced trading days",
+            ),
+        )
     end
+    select!(offers, Not(:MISSING_PRICE))
+    return transform!(offers, :BIDTYPE => ByRow(BidType) => :BIDTYPE)
 end
 
 

@@ -232,16 +232,16 @@ A `DataFrame` with `SETTLEMENTDATE`, `INTERCONNECTORID`, `METEREDMWFLOW`, `EXPOR
 `IMPORTLIMIT`.
 """
 function read_interconnector_limits(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHINTERCONNECTORRES, date_range)
     return _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, INTERCONNECTORID, METEREDMWFLOW, EXPORTLIMIT, IMPORTLIMIT, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, INTERCONNECTORID,
                TRY_CAST(METEREDMWFLOW AS DOUBLE) AS METEREDMWFLOW,
@@ -251,6 +251,6 @@ function read_interconnector_limits(db, date_range; intervention::Integer = 0)
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, INTERCONNECTORID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, INTERCONNECTORID
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
 end

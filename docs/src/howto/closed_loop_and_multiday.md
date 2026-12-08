@@ -119,7 +119,7 @@ published = read_published_interval(db, steps; intervention = 1)
 - **Market Price Cap override:** pass `market_price_cap = 17500.0` (`$/MWh`) to override the
   financial-year cap resolved from `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR`.
 - **Area-balance slacks:** `area_balance_slacks = true` (default) replaces PSI's default
-  balance slacks with [`AreaBalanceSlack`](@ref) priced at `150 * MPC`.
+  balance slacks with [`AreaBalanceSlack`](@ref AustralianElectricityMarketsSimulations.AreaBalanceSlack) priced at `150 * MPC`.
 - **Single-pass vs. fast-start two-pass:** pass `fast_start = false` to solve one model per
   interval without inflexibility profiles. When two-pass fast-start is active, inspect the
   commitment pass results using [`FAST_START_COMMITMENT_NAME`](@ref):

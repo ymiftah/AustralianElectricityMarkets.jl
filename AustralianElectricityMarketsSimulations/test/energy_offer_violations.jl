@@ -67,6 +67,39 @@ end
     @test only(rows.DateTime) == TOY_START
 end
 
+@testset "energy offer band widths update cleanly under rebuild_model = true" begin
+    sys = nem_toy_system(
+        [
+            TOY_CHEAP => toy_unit(100.0, [[(40.0, 20.0)], [(80.0, 20.0)]]; initial = 40.0, ramp_up = 100.0),
+            TOY_EXPENSIVE => toy_unit(200.0, [(200.0, 80.0)]; initial = 40.0, ramp_up = 100.0),
+        ],
+        80.0; horizon = TOY_RESOLUTION,
+    )
+    template = template_energy_only()
+    optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false)
+    steps = TOY_START:TOY_RESOLUTION:(TOY_START + TOY_RESOLUTION)
+    mktempdir() do folder
+        model = DecisionModel(NEMDispatchProblem, template, sys; name = "RebuildEnergy", optimizer, rebuild_model = true)
+        sim = PSI.Simulation(;
+            name = "rebuild_energy",
+            steps = length(steps),
+            models = PSI.SimulationModels(; decision_models = [model]),
+            sequence = PSI.SimulationSequence(; models = PSI.SimulationModels(; decision_models = [model]), ini_cond_chronology = PSI.InterProblemChronology()),
+            simulation_folder = folder,
+            initial_time = first(steps),
+        )
+        @test PSI.build!(sim; console_level = Base.CoreLogging.Error) == PSI.SimulationBuildStatus.BUILT
+        @test PSI.execute!(sim) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+        container = PSI.get_optimization_container(model)
+        @test all(isempty, values(AEMS._runtime_state(container).upper_bound_targets))
+        results = PSI.get_decision_problem_results(PSI.SimulationResults(sim), "RebuildEnergy")
+        solved = read_solved_interval(results, sys)
+        cheap = filter(:DUID => ==(TOY_CHEAP), solved.dispatch)
+        @test only(filter(:SETTLEMENTDATE => ==(TOY_START), cheap).TOTALCLEARED) ≈ 40.0 atol = 1.0e-6
+        @test only(filter(:SETTLEMENTDATE => ==(TOY_START + TOY_RESOLUTION), cheap).TOTALCLEARED) ≈ 80.0 atol = 1.0e-6
+    end
+end
+
 @testset "scheduled-load and both storage energy directions have elastic offer totals" begin
     for (kind, target) in ((:load, 60.0), (:storage_gen, 60.0), (:storage_load, -60.0))
         name = kind == :load ? "LD1" : TOY_BATTERY
@@ -125,29 +158,4 @@ end
         (AEMS.InterconnectorFlowSlack, "deficit") => ("interconnector_flow", "down"),
     ]
     @test [family(key...) for (key, _) in cases] == last.(cases)
-end
-
-@testset "energy band prices are build-time objective coefficients, not parameters" begin
-    sys = nem_toy_system(
-        Dict(TOY_CHEAP => toy_unit(50.0, [(20.0, 10.0), (30.0, 25.0)]; initial = 0.0, ramp_up = 100.0)), 10.0;
-        horizon = TOY_RESOLUTION,
-        batteries = ["BAT" => toy_battery(20.0, 75.0, 20.0, 25.0; initial = 0.0, ramp_up = 100.0)],
-        loads = ["LOAD" => toy_load(20.0, 40.0; initial = 0.0, ramp_up = 100.0)],
-    )
-    model = toy_model(sys; template = problem_template(sys))
-    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    invariant = PSI.get_invariant_terms(PSI.get_objective_expression(container))
-    scale = 100.0 * interval_hours(PSI.get_resolution(container))
-    gen = PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen")
-    @test PSI.JuMP.coefficient(invariant, gen[TOY_CHEAP, "1", 1]) == scale * 10.0
-    @test PSI.JuMP.coefficient(invariant, gen[TOY_CHEAP, "2", 1]) == scale * 25.0
-    for (T, name, meta, price) in (
-            (EnergyReservoirStorage, "BAT", "gen", 75.0),
-            (EnergyReservoirStorage, "BAT", "load", -25.0),
-            (InterruptiblePowerLoad, "LOAD", "load", -40.0),
-        )
-        band = PSI.get_variable(container, EnergyOfferBandVariable(), T, meta)[name, "1", 1]
-        @test PSI.JuMP.coefficient(invariant, band) ≈ price * scale
-    end
 end

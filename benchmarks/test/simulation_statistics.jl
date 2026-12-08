@@ -47,6 +47,10 @@ end
         @test stats["p95"] ≈ 9.2
         @test stats["signed_p5"] ≈ -9
         @test SS.distribution(Float64[])["n"] == 0
+        for c in (-7.5, 0.0, 3.0)  # a constant sample has bias c and every absolute statistic |c|
+            constant = SS.error_distribution(fill(c, 5))
+            @test constant["bias"] ≈ c && constant["mae"] ≈ abs(c) && constant["p95"] ≈ abs(c)
+        end
     end
 
     @testset "the day window is the trading day's 288 interval-ending stamps" begin
@@ -316,6 +320,28 @@ end
             @test occursin("## Energy price tail", read(joinpath(output, "report.md"), String))
             json = read(joinpath(output, "statistics.json"), String)
             @test occursin("\"price_tail\"", json) && !occursin("\"price_duration\"", json)
+        end
+    end
+
+    @testset "interval_timings.csv is parsed once without duplicating warnings and counts unique written intervals" begin
+        mktempdir() do root
+            run_a, day_a = ss_day(root, "run_a")
+            run_b, day_b = ss_day(root, "run_b")
+            # Incomplete trailing record + negative wall_s row: warning emitted once, written interval counted across runs.
+            path_a = joinpath(day_a, "chunk_1", "problems", "dispatch", "interval_timings.csv")
+            mkpath(dirname(path_a))
+            write(
+                path_a,
+                "phase,execution_count,interval_aest,wall_s\n" *
+                    "result_write,0,2026-04-07T04:05:00,1.0\n" *
+                    "result_write,1,2026-04-07T04:10:00,-1.0\n" *
+                    "result_write,2,2026-04-07T04:15:00,0.5",
+            )
+            ss_timings(day_b, ["phase", "execution_count", "interval_aest", "wall_s"], [["result_write", 0, "2026-04-07T04:05:00", 1.0]])
+            result = SS.analyze([run_a, run_b])
+            trailing_warnings = filter(w -> occursin("Incomplete trailing CSV record ignored", w), result["warnings"])
+            @test length(trailing_warnings) == 1
+            @test result["unique_written_intervals"] == 2
         end
     end
 

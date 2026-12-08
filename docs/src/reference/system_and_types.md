@@ -9,7 +9,7 @@ scalar derivation kernels see [Public internals and market constants](@ref ref-p
 
 ```@docs
 AustralianElectricityMarkets
-AustralianElectricityMarkets.RegionModel.nem_network
+nem_network
 ```
 
 ## Network configurations and system builders
@@ -19,6 +19,8 @@ Modules = [AustralianElectricityMarkets]
 Pages = [
     "network_configurations.jl",
     "system/interface.jl",
+    "system/regional.jl",
+    "system/nemde.jl",
     "system/demand.jl",
     "system/bids.jl",
     "system/regional_availability.jl",
@@ -63,7 +65,6 @@ Pages = [
     "accessors/bids.jl",
     "accessors/constraints.jl",
     "accessors/device_flags.jl",
-    "accessors/fcas.jl",
     "accessors/field_docs.jl",
 ]
 Private = false

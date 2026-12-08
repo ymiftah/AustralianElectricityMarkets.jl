@@ -2,8 +2,6 @@
 
 PSI.get_multiplier_value(::Union{FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter}, ::PSY.StaticInjection, ::AbstractNEMDispatch) = 1.0
 
-PSI.convert_result_to_natural_units(::Type{FixedLoadTimeSeriesParameter}) = true
-
 # Offset, in MW, that moves both fixed-loading rows out of reach at an interval with no fixed loading.
 const _FIXED_LOAD_INACTIVE_MW = 1.0e5
 
@@ -64,17 +62,13 @@ function PSI.add_constraints!(
     lower = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, steps; meta = "fixed_load|lower")
     inactive = _FIXED_LOAD_INACTIVE_MW / PSI.get_base_power(container)
     jm = PSI.get_jump_model(container)
+    vars = [(PSI.get_variable(container, V(), T), m) for (V, m) in _energy_variables(first(fixed))]
     for device in fixed, t in steps
         name = PSY.get_name(device)
         relax = inactive * (1.0 - invoked(name, t))
-        upper[name, t] = JuMP.@constraint(
-            jm, sum(m * PSI.get_variable(container, V(), T)[name, t] for (V, m) in _energy_variables(device)) -
-                surplus[name, t] <= target(name, t) + relax
-        )
-        lower[name, t] = JuMP.@constraint(
-            jm, sum(m * PSI.get_variable(container, V(), T)[name, t] for (V, m) in _energy_variables(device)) +
-                deficit[name, t] >= target(name, t) - relax
-        )
+        net = sum(m * var[name, t] for (var, m) in vars)
+        upper[name, t] = JuMP.@constraint(jm, net - surplus[name, t] <= target(name, t) + relax)
+        lower[name, t] = JuMP.@constraint(jm, net + deficit[name, t] >= target(name, t) - relax)
     end
     return
 end

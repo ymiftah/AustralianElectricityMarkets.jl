@@ -48,8 +48,8 @@ Copy of a [`read_units`](@ref) DataFrame with `:TECHNOLOGY::PrimeMovers` and
 function _map_unit_technology(units)
     return transform(
         units,
-        :CO2E_ENERGY_SOURCE => ByRow(x -> AustralianElectricityMarkets.AEMO_PM_MAPPING[x]) => :TECHNOLOGY,
-        :CO2E_ENERGY_SOURCE => ByRow(x -> AustralianElectricityMarkets.AEMO_FUEL_MAPPING[x]) => :FUELTYPE,
+        :CO2E_ENERGY_SOURCE => ByRow(x -> AEMO_PM_MAPPING[x]) => :TECHNOLOGY,
+        :CO2E_ENERGY_SOURCE => ByRow(x -> AEMO_FUEL_MAPPING[x]) => :FUELTYPE,
     )
 end
 
@@ -447,7 +447,7 @@ function _add_branches!(sys, branch_df)
             r = row.r, # Per-unit
             x = row.x, # Per-unit
             b = (from = row.b / 2, to = row.b / 2), # Per-unit
-            rating = row.rate, # Line rating of 200 MVA / System base of 100 MVA
+            rating = row.rate, # Per-unitized by system base_power
             angle_limits = (min = -0.7, max = 0.7),
         ) for row in eachrow(branch_df)
     )
@@ -473,7 +473,7 @@ function _add_loads!(sys, loads_df)
             active_power = row.active_power, # Per-unitized by device base_power
             reactive_power = 0.0, # Per-unitized by device base_power
             base_power = BASE_POWER, # MVA
-            max_active_power = row.max_active_power, # 10 MW per-unitized by device base_power
+            max_active_power = row.max_active_power, # Per-unitized by device base_power
             max_reactive_power = row.max_active_power,
         ) for row in eachrow(loads_df)
     )
@@ -624,7 +624,7 @@ parameters.
 `sys`.
 """
 function _set_isp_generation_costs!(sys, gen_df)
-    primemover(x) = AustralianElectricityMarkets.PM_MAPPING[x]
+    primemover(x) = PM_MAPPING[x]
     variable_opex_df = transform(read_isp_variable_opex(), :isp_technology => ByRow(primemover) => :primemover)
     fixed_opex_df = transform(read_isp_fixed_opex(), :isp_technology => ByRow(primemover) => :primemover)
     pm_var_medians = combine(

@@ -48,7 +48,7 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | `AustralianElectricityMarkets/src/readers/` | Readers submodule, one file per external-data category |
 | `AustralianElectricityMarkets/src/system/` | System construction; `nemde_inputs/` writes the per-interval NEMDE inputs |
 | `AustralianElectricityMarkets/src/derivations/` | Scalar run-input kernels, with no System access |
-| `AustralianElectricityMarkets/src/network_configurations/` | `RegionalNetworkConfiguration` and `NEMDEConfiguration` |
+| `AustralianElectricityMarkets/src/network_configurations.jl` | `RegionalNetworkConfiguration` and `NEMDEConfiguration` |
 | `…Simulations/src/types/`, `formulations/` | PowerSimulations types and the NEM device, FCAS, constraint and loss formulations |
 | `…Simulations/src/templates/`, `problems/`, `results/`, `checks/` | Template builder, problem types, result readers, pre-flight checks |
 | `…Simulations/src/psi_compat.jl` | Overrides of, and calls into, private PowerSimulations internals |
@@ -68,7 +68,9 @@ julia --project=AustralianElectricityMarketsSimulations/test \
   behaviour in each public mutator's docstring.
 - Export the user workflow only. Names a sibling package or an advanced user needs are declared
   `public`, not exported. A sibling never imports a `_`-prefixed name: make it `public` first.
-- Names exported from Cache or the Readers/RegionModel submodules are re-exported at the top level
+- `date_range` is positional in readers and setters, and a keyword in `nem_system` and
+  `nem_network`. `as_of` and `resolution` are always keywords; `resolution` defaults to `Minute(5)`.
+- Names exported from Cache or the Readers submodule are re-exported at the top level
   with `@doc (@doc Sub.f) f`.
 - DataFrame work uses `@chain`. Parquet access goes through DuckDB.jl: `read_hive` returns a SQL
   source fragment you query with `DuckDB.execute`.

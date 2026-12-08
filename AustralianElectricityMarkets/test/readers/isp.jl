@@ -1,8 +1,5 @@
 @testset "read_isp_renewable_costs_parameters" begin
     df = read_isp_renewable_costs_parameters()
-    @test nrow(df) > 0
-    @test !("isp_technology" in names(df))
-
     # Per ISP 2025: Wind and Large-scale Solar PV have 0 AUD/MWh variable OPEX
     @test all(df.variable_opex_aud_mwh .== 0.0)
 

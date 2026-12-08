@@ -23,6 +23,7 @@ offers = read_mnsp_offers(db, DateTime(2026, 6, 15, 12):Minute(5):DateTime(2026,
 function read_mnsp_offers(db, date_range)
     # Interval t ending at `t` belongs to the trading day starting 04:00 of CAST(t - 5 min - 4 h); its
     # period is the number of five-minute steps since that 04:00.
+    bid_window = (first(date_range) - Day(1), last(date_range) + Day(1))
     return _query(
         db,
         """
@@ -43,7 +44,7 @@ function read_mnsp_offers(db, date_range)
             ON o.SETTLEMENTDATE = trk.OFFERSETTLEMENTDATE AND o.LINKID = trk.LINKID
            AND o.PARTICIPANTID = trk.PARTICIPANTID AND o.OFFERDATE = trk.OFFEREFFECTIVEDATE
            AND o.VERSIONNO = trk.OFFERVERSIONNO
-        INNER JOIN $(read_hive(db, :MNSP_BIDOFFERPERIOD)) AS p
+        INNER JOIN $(read_hive(db, :MNSP_BIDOFFERPERIOD, bid_window)) AS p
             ON p.TRADINGDATE = trk.TRADINGDATE AND p.LINKID = trk.LINKID
            AND p.OFFERDATETIME = trk.OFFEREFFECTIVEDATE
            AND p.PERIODID = date_diff('minute', CAST(trk.TRADINGDATE AS TIMESTAMP) + INTERVAL 4 HOUR, trk.INTERVAL_DATETIME) / 5

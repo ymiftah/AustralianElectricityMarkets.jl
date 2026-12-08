@@ -1,3 +1,14 @@
+IS.@scoped_enum(FCASBidDirection, NONE = 0, INCREMENTAL = 1, DECREMENTAL = 2, BOTH = 3)
+
+
+@doc """
+    FCASBidDirection
+
+Which sides of an FCAS bid a device carries: `NONE`, `INCREMENTAL` (generation side),
+`DECREMENTAL` (load side) or `BOTH`. Returned by [`fcas_bid_direction`](@ref).
+""" FCASBidDirection
+
+
 """
     FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail)
 
@@ -198,6 +209,8 @@ function fcas_service_name(device::Device, bid_type::BidType)
     return fcas_service_name(get_name(get_area(get_bus(device))), bid_type)
 end
 
+
+IS.get_internal(value::FCASService) = value.internal
 
 # The FCASServices for `bid_type` attached to `device`: empty when `device` does not bid that market.
 function _fcas_services(device::PSY.Device, bid_type::BidType)

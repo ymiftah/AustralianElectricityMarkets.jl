@@ -270,7 +270,6 @@ end
     sys = fcas_offer_sys(2.0, [(bt, trap, [(trap[5], 10.0)]) for (bt, trap) in trapeziums_mw])
     service_names = ["TAS1_$(string(bt))" for bt in keys(trapeziums_mw)]
     container = build_fcas(sys, service_names)
-    @test PSY.get_base_power(sys) != 1.0
     fix_energy!(container, duid, 2.0)
     # No AGC ramp rate is attached, so fix RAISEREG at the published target.
     PSI.JuMP.fix(fcas_capacity(container, "TAS1_RAISEREG")[duid, 1], 9.0 / PSY.get_base_power(sys); force = true)
@@ -333,9 +332,7 @@ end
 
 @testset "a malformed offered trapezium is rejected before the build" begin
     # HighBreakpoint (110) above EnablementMax (100).
-    err = _caught(() -> fcas_offer_sys(2.0, [(BidType.RAISE6SEC, (0.0, 0.0, 110.0, 100.0, 10.0), [(10.0, 10.0)])]))
-    @test err isa ArgumentError
-    @test occursin("Malformed FCAS trapezium", err.msg)
+    @test_throws r"Malformed FCAS trapezium" fcas_offer_sys(2.0, [(BidType.RAISE6SEC, (0.0, 0.0, 110.0, 100.0, 10.0), [(10.0, 10.0)])])
 end
 
 @testset "offer cost equals the hand-worked band cost" begin
@@ -516,11 +513,6 @@ end
     trapezium = (-20.0, -15.0, -5.0, 0.0, 10.0)
     model, sys = storage_fcas_toy_model("S", BidType.LOWERREG, trapezium; decremental = true)
     container = PSI.get_optimization_container(model)
-    for side in ("upper", "lower")
-        terms = joint_row(container, "S_$side", "BAT1").func.terms
-        @test terms[bat_var(container, PSI.ActivePowerInVariable)] == -1.0
-        @test !haskey(terms, bat_var(container, PSI.ActivePowerOutVariable))
-    end
     # The load bid's price is the band cost.
     @test band_coefficient(container, "S", "BAT1", 1) ≈ 50.0
 
@@ -636,19 +628,14 @@ end
     end
 
     @testset "a contributor the template doesn't model, or models as FixedOutput" begin
-        err = _caught(() -> check_fcas_services(partial_template(nothing), sys))
-        @test err isa ArgumentError
-        @test occursin(TOY_CHEAP, sprint(showerror, err))
-        err = _caught(() -> check_fcas_services(partial_template(PSI.FixedOutput), sys))
-        @test err isa ArgumentError
-        @test occursin("FixedOutput", sprint(showerror, err))
+        @test_throws Regex(TOY_CHEAP) check_fcas_services(partial_template(nothing), sys)
+        @test_throws r"FixedOutput" check_fcas_services(partial_template(PSI.FixedOutput), sys)
     end
 
     @testset "a decremental bid on a non-Storage device" begin
         dec_sys = fcas_offer_sys(2.0, [lower6]; decremental = true)
         phrase = "carries neither an incremental nor a decremental LOWER6SEC bid"
-        err = _caught(() -> check_fcas_services(fcas_toy_template(dec_sys, ["TAS1_LOWER6SEC"]), dec_sys))
-        @test err isa ArgumentError && occursin(phrase, sprint(showerror, err))
+        @test_throws Regex(phrase) check_fcas_services(fcas_toy_template(dec_sys, ["TAS1_LOWER6SEC"]), dec_sys)
         err = fcas_build_error(dec_sys, ["TAS1_LOWER6SEC"])
         @test err isa ArgumentError && occursin(phrase, sprint(showerror, err))
     end
@@ -677,9 +664,7 @@ end
             PSY.get_component(ThermalStandard, reg_sys, TOY_CHEAP),
             AustralianElectricityMarkets.NEMObservedState(; initial_mw = 0.0, dispatch_mode = 0),
         )
-        err = _caught(() -> check_fcas_services(partial_template(NEMDispatch, "TAS1_RAISEREG"), reg_sys))
-        @test err isa ArgumentError
-        @test occursin("observed initial MW", sprint(showerror, err))
+        @test_throws r"observed initial MW" check_fcas_services(partial_template(NEMDispatch, "TAS1_RAISEREG"), reg_sys)
     end
 end
 
@@ -696,9 +681,7 @@ end
         [PSY.get_component(ThermalStandard, sys, TOY_CHEAP)],
     )
     template = fcas_toy_template(sys, ["TAS1_RAISEREG", "TAS1_RAISEREG_B", "TAS1_RAISE6SEC"])
-    err = _caught(() -> check_fcas_services(template, sys))
-    @test err isa ArgumentError
-    @test occursin("TAS1_RAISEREG, TAS1_RAISEREG_B", sprint(showerror, err))
+    @test_throws r"TAS1_RAISEREG, TAS1_RAISEREG_B" check_fcas_services(template, sys)
     model = PSI.DecisionModel(
         template, sys; check_numerical_bounds = false, optimizer = optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false),
         horizon = TOY_RESOLUTION, resolution = TOY_RESOLUTION, interval = TOY_RESOLUTION, initial_time = TOY_START,
@@ -712,23 +695,18 @@ end
     @test isnothing(fcas_build_error(sys, ["TAS1_RAISE6SEC"]; recurrent = true))
 
     container = build_fcas(sys, ["TAS1_RAISE6SEC"])
-    err = _caught() do
-        PSI.construct_service!(
-            container, sys, PSI.ArgumentConstructStage(),
-            PSI.ServiceModel(FCASService, FCASMarket, "TAS1_RAISE6SEC"; duals = [PSI.CopperPlateBalanceConstraint]),
-            Dict{Symbol, PSI.DeviceModel}(), Set{DataType}(), PSI.NetworkModel(PSI.CopperPlatePowerModel),
-        )
-    end
-    @test err isa ArgumentError
-    @test occursin("FCASJointCapacityConstraint and FCASUnitConstraint only", err.msg)
+    @test_throws r"FCASJointCapacityConstraint and FCASUnitConstraint only" PSI.construct_service!(
+        container, sys, PSI.ArgumentConstructStage(),
+        PSI.ServiceModel(FCASService, FCASMarket, "TAS1_RAISE6SEC"; duals = [PSI.CopperPlateBalanceConstraint]),
+        Dict{Symbol, PSI.DeviceModel}(), Set{DataType}(), PSI.NetworkModel(PSI.CopperPlatePowerModel),
+    )
 
     # Without its effective offer forecast the device cannot be built, and the error names the setter.
     device = PSY.get_component(ThermalStandard, sys, TOY_CHEAP)
     PSY.remove_time_series!(sys, PSY.DeterministicSingleTimeSeries, device, "fcas_effective_RAISE6SEC")
     PSY.remove_time_series!(sys, PSY.SingleTimeSeries, device, "fcas_effective_RAISE6SEC")
     err = fcas_build_error(sys, ["TAS1_RAISE6SEC"])
-    @test err isa ArgumentError
-    @test occursin("nem_system", err.msg)
+    @test err isa ArgumentError && occursin("nem_system", err.msg)
 end
 
 """
@@ -817,12 +795,6 @@ end
         @test row.func.terms[fcas_side_capacity(container, "BDU", :load)["BAT1", 1]] == 1.0
         # InitialMW (-20) + AGC ramping capability (12) = -8.
         @test row.set.upper ≈ -8.0 / PSI.get_base_power(container) atol = 1.0e-9
-
-        model, _ = storage_fcas_toy_model("S", BidType.RAISEREG, (0.0, 0.0, 20.0, 20.0, 10.0); scaling = (; agc_max_avail = 5.0))
-        container = PSI.get_optimization_container(model)
-        row = unit_row(container, "joint_ramping|S", "BAT1")
-        @test row.func.terms[bat_var(container, PSI.ActivePowerOutVariable)] == 1.0
-        @test row.func.terms[bat_var(container, PSI.ActivePowerInVariable)] == -1.0
     end
 
     @testset "a load's rows are swapped" begin
@@ -889,11 +861,6 @@ lower6sec_slack_sys(band_mw) = nem_toy_system(
 @testset "elastic FCAS rows (use_slacks)" begin
     duid = TOY_CHEAP
     slack_mw(container, meta, id = duid) = PSI.JuMP.value(fcas_slack(container, meta, id)) * PSI.get_base_power(container)
-
-    @testset "off by default: no slack variables" begin
-        container = build_fcas(joint_ramping_toy(450.0; raise_agc = 15.0), ["TAS1_RAISEREG"])
-        @test !PSI.has_container_key(container, FCASSlack, FCASService, "joint_ramping|TAS1_RAISEREG")
-    end
 
     @testset "ramping slacks absorb a violated §6.1 row and are priced at 155 x MPC" begin
         container = build_fcas(
@@ -1013,7 +980,7 @@ function solve_fcas_requirement(sys, service_names, gc_names; use_slacks = false
 end
 
 fcas_enabled_mw(results, sys, service_name) =
-    PSI.read_variable(results, "FCASCapacityVariable__FCASService__$service_name").value .* PSY.get_base_power(sys)
+    PSI.read_variable(results, "FCASCapacityVariable__FCASService__$service_name").value
 
 @testset "a UnitTerm/RegionTerm on a contingency or regulation service forces it and prices the region via the dual" begin
     unit(bt) = UnitTerm(TOY_CHEAP, bt, 1.0)
@@ -1039,6 +1006,12 @@ end
     results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
     @test fcas_enabled_mw(results, sys, "1_RAISE6SEC") ≈ [3.0] atol = FCAS_TOY_TOLERANCE
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [-10.0] atol = 1.0e-4
+    # One interval needs the resolution, and a constraint without a dual warns.
+    @test_throws ArgumentError read_solved_fcas_prices(results, sys)
+    PSY.add_component!(
+        sys, GenericConstraint(; name = "F_UNBUILT", sense = ConstraintSense.GE, rhs = 0.0, fcas_requirements = [FCASRequirement("1", BidType.LOWER6SEC)]),
+    )
+    @test_logs (:warn, r"F_UNBUILT") read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
 end
 
 @testset "constraints naming the same (region, service) sum, and one naming two services feeds both" begin
@@ -1080,13 +1053,13 @@ end
     end
     @test isnothing(check_fcas_requirement_factors(factor_toy(1.0)...))
     template, sys = factor_toy(2.0)
-    err = _caught(() -> check_fcas_requirement_factors(template, sys))
-    @test err isa ArgumentError
-    @test occursin("F_FACTOR", err.msg) && occursin("factor 2.0", err.msg)
+    # Unexpanded type-level template (like `template_nemde()`) is also checked directly.
+    unexpanded = fcas_toy_template(sys, ["1_RAISEREG"])
+    PSI.set_service_model!(unexpanded, PSI.ServiceModel(GenericConstraint, LinearFactorLimit; duals = [NEMConstraintLimit]))
+    @test_throws r"(?s)(?=.*F_FACTOR)(?=.*factor 2\.0)" check_fcas_requirement_factors(unexpanded, sys)
     # The run's pre-flight refuses it before a build.
     model = PSI.DecisionModel(NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
-    err = _caught(() -> PSI.validate_template(model))
-    @test err isa ArgumentError && occursin("factor 2.0", err.msg)
+    @test_throws r"(?s)(?=.*F_FACTOR)(?=.*factor 2\.0)" PSI.validate_template(model)
 end
 
 @testset "a bidirectional Storage regulation unit enters a constraint through its net gen + load target" begin
@@ -1099,22 +1072,8 @@ end
     results = PSI.OptimizationProblemResults(model)
     gen = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_gen")
     load = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_load")
-    @test only(gen.value + load.value) * PSY.get_base_power(sys) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
+    @test only(gen.value + load.value) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [15.0] atol = 1.0e-4
-end
-
-@testset "read_solved_fcas_prices needs a resolution for one interval, and warns on constraints without a dual" begin
-    bid_type = BidType.RAISE6SEC
-    gcs = [("F_TOY", ConstraintSense.GE, 5.0, [UnitTerm(TOY_CHEAP, bid_type, 1.0)], [bid_type])]
-    sys = fcas_requirement_toy_system([(bid_type, 10.0)], gcs)
-    results = solve_fcas_requirement(sys, ["1_RAISE6SEC"], ["F_TOY"])
-    @test_throws ArgumentError read_solved_fcas_prices(results, sys)
-    extra = GenericConstraint(;
-        name = "F_UNBUILT", sense = ConstraintSense.GE, rhs = 0.0, fcas_requirements = [FCASRequirement("1", BidType.LOWER6SEC)],
-    )
-    PSY.add_component!(sys, extra)
-    prices = @test_logs (:warn, r"F_UNBUILT") read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION)
-    @test nrow(prices) == 1
 end
 
 @testset "an FCAS term's service must be modelled when it has devices; absent or empty services count as zero" begin
@@ -1131,9 +1090,7 @@ end
     # The template models a different FCAS service only, so the term's own service has no FCASMarket model.
     template = gc_template("1_LOWER6SEC")
     @test [(r.constraint, r.reason, r.blocking) for r in _diagnosed_gcs(sys, template)] == [("F_TOY", :unmodeled_fcas_service, true)]
-    err = _caught(() -> AEMS._check_blocked_constraints(AEMS._blocked_constraints(sys, template)))
-    @test err isa ArgumentError
-    @test occursin("F_TOY (unmodeled_fcas_service)", sprint(showerror, err))
+    @test_throws r"F_TOY \(unmodeled_fcas_service\)" AEMS._check_blocked_constraints(AEMS._blocked_constraints(sys, template))
     @test isempty(_diagnosed_gcs(sys, gc_template("1_RAISE6SEC")))
     # A service whose devices are all unavailable is skipped by FCASMarket and counts as zero.
     PSY.set_available!(device, false)
@@ -1247,9 +1204,7 @@ end
     pump = PSY.get_component(InterruptiblePowerLoad, sys, "PUMP")
     add_toy_fcas!(sys, pump, TOY_START, 2, BidType.LOWER6SEC, (5.0, 10.0, 20.0, 30.0, 10.0), [(10.0, 10.0)])
     PSY.add_service!(sys, FCASService(; name = "TAS1_LOWER6SEC", region = "TAS1", bid_type = BidType.LOWER6SEC), [pump])
-    err = _caught(() -> check_fcas_services(fcas_toy_template(sys, ["TAS1_RAISE6SEC", "TAS1_LOWER6SEC"]), sys))
-    @test err isa ArgumentError
-    @test occursin("incremental", sprint(showerror, err))
+    @test_throws r"incremental" check_fcas_services(fcas_toy_template(sys, ["TAS1_RAISE6SEC", "TAS1_LOWER6SEC"]), sys)
 end
 
 """

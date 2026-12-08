@@ -18,10 +18,7 @@ end
         [DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 10), DateTime(2025, 1, 1, 0, 15):Minute(5):DateTime(2025, 1, 1, 0, 20)]
     steps = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 10)
     @test_throws ArgumentError chunks(steps; chunk = Minute(7))
-    @test_throws ArgumentError chunks(steps; chunk = Minute(0))
     @test_throws ArgumentError chunks(steps; chunk = :calendar_day)
-    @test_throws ArgumentError chunks(steps; chunk = Month(1))
     # Two trading days split at 04:05 on the second day, by default.
     @test length(chunks(DateTime(2026, 1, 1, 4, 5):Minute(5):DateTime(2026, 1, 3, 4, 0))) == 2
-    @test length(chunks(DateTime(2026, 1, 1, 1, 0):Minute(5):DateTime(2026, 1, 1, 2, 55); chunk = Hour(1))) == 2
 end

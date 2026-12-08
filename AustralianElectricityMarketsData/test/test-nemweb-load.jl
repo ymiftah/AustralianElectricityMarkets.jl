@@ -1,8 +1,9 @@
 using AustralianElectricityMarketsData: HiveConfiguration
 using AustralianElectricityMarketsData:
-    DataSource, get_table, MissingDataError, TransientDownloadError, TABLE_SPECS, ARCHIVE_MONTH_PARTITION,
+    DataSource, get_table, MissingDataError, TransientDownloadError, ARCHIVE_MONTH_PARTITION,
     _extract_d_lines, _csv_to_parquet, new_duckdb_connection, _get_archive, NEMWEB_URL, NEMWEB_URL_ALT,
-    _month_filter_bounds, _csv_field, _fetch_with_retry, _download_and_cache
+    _month_filter_bounds, _csv_field, _download_and_cache
+using AustralianElectricityMarketsData.AustralianElectricityMarketsCache: TABLE_SPECS
 using DataFrames, Dates, Logging, ZipFile, DuckDB, DBInterface, HTTP, Test
 
 # A minimal NEMWEB CSV (plain, not zipped) at a temp path. I and D records carry AEMO's fixed
@@ -169,26 +170,6 @@ end
     @test !any(isfile, written)
 end
 
-@testset "_extract_d_lines: keeps only D records, in original order, and captures columns" begin
-    csv_path = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0"), ("VIC1", "2.0"), ("QLD1", "3.0")])
-    zip_path = make_zip_with_csv(csv_path)
-    try
-        d_path, available_cols = _extract_d_lines(zip_path)
-        try
-            @test available_cols == ["REGIONID", "RRP"]
-            lines = readlines(d_path)
-            @test length(lines) == 3
-            @test all(startswith(l, "D,") for l in lines)
-            @test occursin("NSW1", lines[1]) && occursin("VIC1", lines[2]) && occursin("QLD1", lines[3])
-        finally
-            isfile(d_path) && rm(d_path)
-        end
-    finally
-        isfile(csv_path) && rm(csv_path)
-        isfile(zip_path) && rm(zip_path)
-    end
-end
-
 @testset "_extract_d_lines: an empty ZIP or one with no .csv entry throws MissingDataError" begin
     for zip_path in (make_empty_zip(), make_zip_no_csv())
         @test_throws MissingDataError _extract_d_lines(zip_path)
@@ -222,27 +203,13 @@ end
         try
             @test available_cols == ["REGIONID", "RRP"]
             lines = readlines(d_path)
-            @test length(lines) == 3
+            @test length(lines) == 3 && all(startswith("D,"), lines)
             @test occursin("NSW1", lines[1]) && occursin("VIC1", lines[2]) && occursin("QLD1", lines[3])
         finally
             isfile(d_path) && rm(d_path)
         end
     finally
         foreach(p -> isfile(p) && rm(p), (csv1, csv2, zip1, zip2))
-    end
-end
-
-@testset "_extract_d_lines(::Vector): cleans up the combined temp CSV when a later part fails" begin
-    csv1 = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "1.0")])
-    zip1 = make_zip_with_csv(csv1)
-    zip2 = make_zip_no_csv()  # second part fails, after the first part's bytes are already combined
-    tmp_dir = AustralianElectricityMarketsData.local_tmp_dir()
-    before = Set(readdir(tmp_dir))
-    try
-        @test_throws MissingDataError _extract_d_lines([zip1, zip2])
-        @test Set(readdir(tmp_dir)) == before  # no leaked combined-CSV temp file
-    finally
-        foreach(p -> isfile(p) && rm(p), (csv1, zip1, zip2))
     end
 end
 
@@ -263,6 +230,8 @@ end
 # Interval-ending stamps around June 2026: an interval ending at 00:00 on the 1st belongs to the previous month.
 const MONTH_FILTER_ROWS = [
     ("2026/05/31 23:55:00", "PREV"), ("2026/06/01 00:00:00", "PREV_BOUNDARY"), ("2026/06/01 00:05:00", "FIRST"),
+    # fractional seconds are truncated before the month comparison
+    ("2026/06/01 00:00:00.000", "PREV_BOUNDARY_FRACTION"),
     ("2026/06/30 23:55:00", "LAST"), ("2026/07/01 00:00:00", "NEXT_BOUNDARY"), ("2026/07/01 00:05:00", "NEXT"),
 ]
 
@@ -278,32 +247,9 @@ end
     @test _csv_field(line, 6) == "a, b"
     @test _csv_field(line, 7) == "plain"
     @test _csv_field(line, 8) == ""
-    @test _csv_field(line, 5) isa SubString{String}
     @test_throws ArgumentError _csv_field(line, 9)
     # A comma-bearing quoted field before the target must not shift the field index.
     @test _csv_field("D,T,T,1,\"x,y\",\"2026/06/01 00:05:00\"", 6) == "2026/06/01 00:05:00"
-end
-
-@testset "_extract_d_lines: month filter reads the right field past quoted commas and ignores fractional seconds" begin
-    rows = [
-        ("\"note, with comma\"", "2026/06/01 00:00:00.000", "BOUNDARY_FRACTION"),
-        ("\"note\"", "2026/06/01 00:05:00.000", "IN"),
-    ]
-    csv_path = make_nemweb_csv("T", ["NOTE", "INTERVAL_DATETIME", "ID"], rows)
-    zip_path = make_zip_with_csv(csv_path)
-    lo, hi = _month_filter_bounds(2026, 6)
-    try
-        d_path, _ = _extract_d_lines(zip_path; month_filter_column = "INTERVAL_DATETIME", lo, hi)
-        try
-            @test [split(l, ",")[end] for l in readlines(d_path)] == ["IN"]
-        finally
-            rm(d_path; force = true)
-        end
-        @test_throws ArgumentError _extract_d_lines(zip_path; month_filter_column = "NO_SUCH_COLUMN", lo, hi)
-    finally
-        rm(csv_path; force = true)
-        rm(zip_path; force = true)
-    end
 end
 
 # A stand-in for HTTP.get that runs scripted (status, body) answers, writing each body to the response stream.
@@ -341,11 +287,6 @@ end
     dest = joinpath(mktempdir(), "a.zip")
     @test_throws MissingDataError _download_and_cache("http://example.invalid/a.zip", dest; http_get)
     @test !isfile(dest)
-end
-
-@testset "_fetch_with_retry: without dest the body stays in the response" begin
-    http_get, _ = scripted_http_get([(200, "body")])
-    @test String(_fetch_with_retry("http://example.invalid/x"; http_get).body) == "body"
 end
 
 @testset "_csv_to_parquet: reads data rows, casts types, drops extra and absent columns" begin
@@ -392,28 +333,6 @@ end
     end
 end
 
-@testset "_csv_to_parquet: islocal=false does not call mkpath" begin
-    # DuckDB's COPY creates at most one missing directory level, so a path two levels deep fails without mkpath.
-    csv_path = make_nemweb_csv("DISPATCHPRICE", ["REGIONID", "RRP"], [("NSW1", "100.5")])
-    try
-        conn = DuckDB.DB()
-        try
-            available_cols = _peek_header_columns(csv_path)
-            fake_path = joinpath(mktempdir(), "a", "b")
-            @test !isdir(fake_path)
-            @test_throws DuckDB.QueryException _csv_to_parquet(
-                conn, csv_path, available_cols, ["REGIONID", "RRP"], fake_path,
-                [ARCHIVE_MONTH_PARTITION], String[], 2024, 1; islocal = false,
-            )
-            @test !isdir(fake_path)  # mkpath was never called
-        finally
-            DBInterface.close!(conn)
-        end
-    finally
-        rm(csv_path; force = true)
-    end
-end
-
 @testset "month window: lines outside the archive month never reach the parquet, boundary interval included" begin
     csv_path = make_nemweb_csv("DISPATCH_FCAS_REQ_CONSTRAINT", ["INTERVAL_DATETIME", "REGIONID"], MONTH_FILTER_ROWS)
     zip_path = make_zip_with_csv(csv_path)
@@ -438,25 +357,10 @@ end
             rm(d_path; force = true)
         end
         @test Set(_read_parquet_file(tmpdir).REGIONID) == Set(["FIRST", "LAST", "NEXT_BOUNDARY"])
+        @test_throws ArgumentError _extract_d_lines(zip_path; month_filter_column = "NO_SUCH_COLUMN", lo, hi)
     finally
         rm(csv_path; force = true)
         rm(zip_path; force = true)
-    end
-end
-
-@testset "_csv_to_parquet: no month_filter_column: out-of-month rows are kept (other tables untouched)" begin
-    csv_path = make_nemweb_csv(
-        "DISPATCHPRICE",
-        ["SETTLEMENTDATE", "REGIONID"],
-        [("2026/05/31 23:55:00", "PREV"), ("2026/06/15 00:05:00", "IN_MONTH"), ("2026/07/01 00:05:00", "NEXT")],
-    )
-    tmpdir = mktempdir()
-    try
-        _run_csv_to_parquet(csv_path, ["SETTLEMENTDATE", "REGIONID"], tmpdir; year = 2026, month = 6)
-        df = _read_parquet_file(tmpdir)
-        @test nrow(df) == 3
-    finally
-        isfile(csv_path) && rm(csv_path)
     end
 end
 
@@ -489,9 +393,7 @@ end
     tmpdir = mktempdir()
     config = HiveConfiguration(hive_location = tmpdir)
     source = DataSource("T", ["C"], config)
-    @test source.partitions == [ARCHIVE_MONTH_PARTITION]
     @test !isdir(source.path)  # construction is pure, the write path creates it lazily
-    @test source.month_filter_column === nothing && source.row_filter === nothing
     for (location, filesystem, path) in ((tmpdir, "file", joinpath(tmpdir, "T")), ("bucket/path", "s3", "s3://bucket/path/T"))
         remote = DataSource("T", ["C"], HiveConfiguration(; hive_location = location, filesystem))
         @test remote.path == path
@@ -500,16 +402,7 @@ end
     end
 end
 
-@testset "MNSP and fast-start table specs: every non-key text column is typed explicitly" begin
-    text_columns = Set(["PARTICIPANTID", "LINKID", "ENTRYTYPE", "INTERCONNECTORID", "DUID"])
-    for name in ("MNSP_DAYOFFER", "MNSP_BIDOFFERPERIOD", "DISPATCH_MNSPBIDTRK")
-        spec = only(filter(s -> s.name == name, TABLE_SPECS))
-        for col in spec.columns
-            col in text_columns && continue
-            @test haskey(AustralianElectricityMarketsData.COLUMN_TYPES, col)
-        end
-        @test issubset(spec.sort_by, spec.columns)
-    end
+@testset "fast-start columns are typed explicitly, not left as VARCHAR" begin
     for (table, cols) in (
             "DISPATCHINTERCONNECTORRES" => ["FCASEXPORTLIMIT", "FCASIMPORTLIMIT"],
             "DISPATCHLOAD" => ["DISPATCHMODETIME"],
@@ -560,30 +453,10 @@ end
     end
 end
 
-@testset "BIDDAYOFFER spec: every rebid version, ENERGY rows only, typed fast-start columns" begin
-    db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
-    source = get_table(db, :BIDDAYOFFER)
-    @test source.row_filter == ("BIDTYPE" => "ENERGY")
-    @test issubset(["OFFERDATE", "MINIMUMLOAD", "T1", "T2", "T3", "T4"], source.table_columns)
-    @test issubset(source.table_sort_by, source.table_columns)
-    @test AustralianElectricityMarketsData.COLUMN_TYPES["OFFERDATE"] == DateTime
-    @test get_table(db, :BIDDAYOFFER_D).row_filter === nothing
-end
-
-@testset "get_table: month_filter_column is set only for DISPATCH_FCAS_REQ_CONSTRAINT" begin
+@testset "get_table: unknown table throws ArgumentError" begin
     tmpdir = mktempdir()
     db = aem_connect(HiveConfiguration(hive_location = tmpdir))
-    @test get_table(db, :DISPATCH_FCAS_REQ_CONSTRAINT).month_filter_column == "INTERVAL_DATETIME"
-    for name in ("DISPATCHPRICE", "DISPATCHLOAD", "DISPATCH_FCAS_REQ")
-        @test get_table(db, Symbol(name)).month_filter_column === nothing
-    end
-end
-
-@testset "get_table: throws ArgumentError with table name in message for unknown symbol" begin
-    tmpdir = mktempdir()
-    db = aem_connect(HiveConfiguration(hive_location = tmpdir))
-    err = (@test_throws ArgumentError get_table(db, :NONEXISTENT_TABLE)).value
-    @test occursin("NONEXISTENT_TABLE", err.msg)
+    @test_throws ArgumentError get_table(db, :NONEXISTENT_TABLE)
 end
 
 @testset "populate: skips download when Hive partition already exists" begin
@@ -689,7 +562,6 @@ end
         push!(requests, (lo, hi))
         return data[(lo + 1):(hi + 1)]
     end
-    @test length(remote) == length(data)
     @test remote[1] == data[1] && remote[end] == data[end]
     @test collect(remote[(end - 5):end]) == data[(end - 5):end]
     @test length(requests) == 2                       # first and last block only

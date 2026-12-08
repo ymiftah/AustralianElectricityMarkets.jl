@@ -94,6 +94,8 @@ system base. Indexed `(device name, band label, t)` with the meta of its capacit
 """
 struct FCASOfferBandVariable <: PSI.VariableType end
 
+PSI.should_write_resulting_value(::Type{FCASOfferBandVariable}) = false
+
 
 """
     FCASUnitConstraint
@@ -136,7 +138,7 @@ Time-series parameter of a device's effective FCAS offer band widths for one mar
 from its `"fcas_effective_<BIDTYPE>[_decremental]"` series, per-unit of the system base, with a band
 axis `"1"` to `"10"` ([`FCAS_BAND_COUNT`](@ref)). Keyed by device type with meta `"<BIDTYPE>[_decremental]"`.
 """
-struct FCASBandWidthParameter <: PSI.TimeSeriesParameter end
+struct FCASBandWidthParameter <: NEMVariableUpperBoundParameter end
 
 
 """

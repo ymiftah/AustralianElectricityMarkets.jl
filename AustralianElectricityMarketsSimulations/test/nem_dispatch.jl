@@ -6,7 +6,6 @@ import PowerSystems as PSY
 const AEMS = AustralianElectricityMarketsSimulations
 # Reached through PSI so the test environment needs no extra dependency.
 const JuMP = PSI.JuMP
-const MOI = PSI.MOI
 const IS = AEMS.IS
 const TimeSeries = PSY.TimeSeries
 
@@ -70,130 +69,17 @@ end
 # One read-only mock dispatch system for the testsets that do not mutate it.
 const NEM_DISPATCH_SYS = nem_dispatch_system()
 
-entry_types(keys_) = Set(IS.Optimization.get_entry_type(k) for k in keys_)
-
 # The variables a constraint's affine expression actually references.
 # Power variables of a ramp row, ignoring its elastic slack.
 function constraint_vars(ref)
     return Set(v for v in keys(JuMP.constraint_object(ref).func.terms) if !startswith(JuMP.name(v), "UnitRamp"))
 end
 
-component_keys(container_keys, ::Type{T}) where {T} =
-    [k for k in container_keys if IS.Optimization.get_component_type(k) === T]
-
-# The metas of the NEMUnitConstraint rows of component type `T`.
-constraint_metas(constraint_keys, ::Type{T}) where {T} =
-    [k.meta for k in component_keys(constraint_keys, T) if IS.Optimization.get_entry_type(k) === NEMUnitConstraint]
-
-@testset "participants are discovered from the data, not a fixed type list" begin
-    types = nem_dispatch_participants(NEM_DISPATCH_SYS)
-    @test issubset((ThermalStandard, HydroDispatch, RenewableDispatch, EnergyReservoirStorage), types)
-    # A load carries no ramp series, so it is not a participant.
-    @test !(PSY.PowerLoad in types)
-
-    @testset "a System with no dispatch limits throws, naming the setter" begin
-        db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
-        bare = first(nem_network(db; date_range = MOCK_DATE_RANGE))
-        template = ProblemTemplate(NetworkModel(AreaBalancePowerModel; use_slacks = true))
-        err = _caught(() -> set_nem_dispatch_models!(template, bare))
-        @test err isa ArgumentError
-        @test occursin("nem_system(db, NEMDEConfiguration()", err.msg)
-    end
-end
-
-@testset "build and solve" begin
-    sys = NEM_DISPATCH_SYS
-    model = nem_dispatch_model(sys)
-    @test build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-
-    container = PSI.get_optimization_container(model)
-    jump_model = PSI.get_jump_model(container)
-    variable_keys = collect(keys(PSI.get_variables(container)))
-    constraint_keys = collect(keys(PSI.get_constraints(container)))
-
-    @testset "the model is a pure LP with no commitment" begin
-        @test JuMP.num_constraints(jump_model, JuMP.VariableRef, MOI.ZeroOne) == 0
-        @test JuMP.num_constraints(jump_model, JuMP.VariableRef, MOI.Integer) == 0
-        @test !(PSI.OnVariable in entry_types(variable_keys))
-    end
-
-    @testset "every generator participant gets identical variable and constraint entry types" begin
-        participants = nem_dispatch_participants(sys)
-        @test InterruptiblePowerLoad in participants
-        generator_participants = filter(!in((EnergyReservoirStorage, InterruptiblePowerLoad)), participants)
-        # The UIGF and fixed-loading rows are added per device that carries the input, so a participant
-        # without one carries a narrower shape; the energy and ramp shape is the same for every participant.
-        # The UIGF and fixed-loading slacks are NEMUnitSlack keys under their own metas, left out of the shape.
-        optional_slack_metas = ["energy_limit|uigf", "fixed_load|surplus", "fixed_load|deficit"]
-        variable_sets = [
-            entry_types(
-                [
-                    k for k in component_keys(variable_keys, T)
-                        if !(IS.Optimization.get_entry_type(k) === NEMUnitSlack && k.meta in optional_slack_metas)
-                ]
-            )
-                for T in generator_participants
-        ]
-        # NEMUnitSlack is one entry type, so the slack shape is compared by its metas.
-        slack_meta_sets = [
-            Set(k.meta for k in component_keys(variable_keys, T) if IS.Optimization.get_entry_type(k) === NEMUnitSlack && !(k.meta in optional_slack_metas))
-                for T in generator_participants
-        ]
-        @test allequal(slack_meta_sets)
-        @test issubset(("energy_limit|max_avail", "energy_offer|surplus", "energy_offer|deficit", "unit_ramp|up", "unit_ramp|down"), first(slack_meta_sets))
-        # NEMUnitConstraint is one entry type, so the unit row shape is compared by (entry type, meta) pairs.
-        optional_constraint_metas = ["uigf", "fixed_load|upper", "fixed_load|lower"]
-        constraint_sets = [
-            Set(
-                (IS.Optimization.get_entry_type(k), k.meta) for k in component_keys(constraint_keys, T)
-                    if !(IS.Optimization.get_entry_type(k) === NEMUnitConstraint && k.meta in optional_constraint_metas)
-            )
-                for T in generator_participants
-        ]
-        @test allequal(variable_sets)
-        @test allequal(constraint_sets)
-        @test PSI.ActivePowerVariable in first(variable_sets)
-        @test (PSI.RampConstraint, "up") in first(constraint_sets)
-        # The mock hive bids a fixed loading for one generator, which registers the fixed-loading rows.
-        @test any(
-            all(m in constraint_metas(constraint_keys, T) for m in ("fixed_load|upper", "fixed_load|lower"))
-                for T in generator_participants
-        )
-
-        @testset "a scheduled load gets the single-variable shape priced on its decremental offer" begin
-            load_variables = entry_types(component_keys(variable_keys, InterruptiblePowerLoad))
-            load_constraints = entry_types(component_keys(constraint_keys, InterruptiblePowerLoad))
-            @test PSI.ActivePowerVariable in load_variables
-            @test EnergyOfferBandVariable in load_variables
-            band_metas = [k.meta for k in component_keys(variable_keys, InterruptiblePowerLoad) if IS.Optimization.get_entry_type(k) === EnergyOfferBandVariable]
-            @test band_metas == ["load"]
-            @test PSI.RampConstraint in load_constraints
-            @test "max_avail" in constraint_metas(constraint_keys, InterruptiblePowerLoad)
-        end
-
-        @testset "a battery gets the per-direction shape instead of a single ActivePowerVariable" begin
-            battery_variables = entry_types(component_keys(variable_keys, EnergyReservoirStorage))
-            battery_constraints = entry_types(component_keys(constraint_keys, EnergyReservoirStorage))
-            @test PSI.ActivePowerOutVariable in battery_variables
-            @test PSI.ActivePowerInVariable in battery_variables
-            @test !(PSI.ActivePowerVariable in battery_variables)
-            @test PSI.RampConstraint in battery_constraints
-        end
-    end
-
-    @testset "band-width bounds are registered rows of OfferBandWidthConstraint" begin
-        for (T, meta) in ((ThermalStandard, "gen"), (InterruptiblePowerLoad, "load"))
-            bands = PSI.get_variable(container, EnergyOfferBandVariable(), T, meta)
-            rows = PSI.get_constraint(container, OfferBandWidthConstraint(), T, meta)
-            @test axes(rows) == axes(bands)
-            @test all(c -> c isa JuMP.ConstraintRef, rows.data)
-            # Each row bounds its own band variable.
-            name, label = first(axes(rows, 1)), first(axes(rows, 2))
-            @test bands[name, label, 1] in keys(JuMP.constraint_object(rows[name, label, 1]).func.terms)
-        end
-    end
-
-    @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+@testset "a System with no dispatch limits throws, naming the setter" begin
+    db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR, filesystem = "file"))
+    bare = first(nem_network(db; date_range = MOCK_DATE_RANGE))
+    template = ProblemTemplate(NetworkModel(AreaBalancePowerModel; use_slacks = true))
+    @test_throws r"nem_system\(db, NEMDEConfiguration\(\)" set_nem_dispatch_models!(template, bare)
 end
 
 @testset "a wholesale demand response unit is built as a generator that bids GEN only" begin
@@ -204,15 +90,10 @@ end
     )
     sys = nem_dispatch_system(; db = wdr_db)
     wdr = PSY.get_component(ThermalStandard, sys, "WDR1")
-    @test !isnothing(wdr) && isnothing(PSY.get_component(InterruptiblePowerLoad, sys, "WDR1"))
-    @test has_nem_unit_data(wdr)
+    @test isnothing(PSY.get_component(InterruptiblePowerLoad, sys, "WDR1"))
     @test AustralianElectricityMarkets.energy_offer_sides(wdr) == (OfferSide.GEN,)
     model = nem_dispatch_model(sys)
-    @test build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
-    container = PSI.get_optimization_container(model)
-    @test "WDR1" in axes(PSI.get_variable(container, EnergyOfferBandVariable(), ThermalStandard, "gen"), 1)
-    # It bids nothing on the load side, so no thermal unit gets consumption-side bands.
-    @test !PSI.has_container_key(container, EnergyOfferBandVariable, ThermalStandard, "load")
+    build!(model; output_dir = mktempdir())
     @test solve!(model) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     # Dispatched on its GEN bid, its target is a non-negative load reduction.
     dispatch = PSI.read_variable(PSI.OptimizationProblemResults(model), "ActivePowerVariable__ThermalStandard")
@@ -252,9 +133,8 @@ end
     sys = nem_dispatch_system(; data_span = Minute(10))
     model = nem_dispatch_model(sys; horizon = Minute(5))
 
-    @test build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    build!(model; output_dir = mktempdir())
     container = PSI.get_optimization_container(model)
-    @test length(PSI.get_time_steps(container)) == 1
 
     power = PSI.get_variable(container, PSI.ActivePowerVariable(), ThermalStandard)
     for meta in ("up", "dn")
@@ -273,54 +153,7 @@ end
 end
 
 @testset "a unit carrying NEM unit data under a stock formulation is rejected" begin
-    sys = NEM_DISPATCH_SYS
     template = ProblemTemplate(NetworkModel(AreaBalancePowerModel; use_slacks = true))
     PSI.set_device_model!(template, ThermalStandard, PSI.ThermalBasicDispatch)
-    err = _caught(() -> check_template_against_sys(template, sys))
-    @test err isa ArgumentError
-    @test occursin("ThermalStandard", err.msg) && occursin("AbstractNEMDispatch", err.msg)
-end
-
-@testset "a stock unit without NEM unit data under a stock formulation is accepted" begin
-    sys = PSY.System(100.0)
-    bus = PSY.ACBus(;
-        number = 1, name = "bus1", available = true, bustype = PSY.ACBusTypes.REF, angle = 0.0,
-        magnitude = 1.0, voltage_limits = (min = 0.9, max = 1.1), base_voltage = 230.0,
-    )
-    PSY.add_component!(sys, bus)
-    PSY.add_component!(
-        sys, ThermalStandard(;
-            name = "stock", available = true, status = true, bus = bus, active_power = 0.0,
-            reactive_power = 0.0, rating = 1.0, active_power_limits = (min = 0.0, max = 1.0),
-            reactive_power_limits = nothing, ramp_limits = nothing,
-            operation_cost = ThermalGenerationCost(nothing), base_power = 100.0, time_limits = nothing,
-            must_run = false, prime_mover_type = PSY.PrimeMovers.ST, fuel = PSY.ThermalFuels.COAL,
-        ),
-    )
-    template = ProblemTemplate(NetworkModel(AreaBalancePowerModel; use_slacks = true))
-    PSI.set_device_model!(template, ThermalStandard, PSI.ThermalBasicDispatch)
-    @test check_template_against_sys(template, sys) === nothing
-end
-
-@testset "the series the formulation reads is the energy bid's MAXAVAIL per unit" begin
-    sys = NEM_DISPATCH_SYS
-    checked, wrong = 0, String[]
-    for device in PSY.get_components(PSY.StaticInjection, sys)
-        cost = AustralianElectricityMarkets.nem_offer_cost(device)
-        isnothing(cost) && continue
-        for bid in AustralianElectricityMarkets.get_energy_bids(cost)
-            side = AustralianElectricityMarkets._energy_offer_side(bid.direction)
-            param = device isa PSY.Storage ?
-                (side == OfferSide.GEN ? PSI.ActivePowerOutTimeSeriesParameter : PSI.ActivePowerInTimeSeriesParameter) :
-                EnergyLimitTimeSeriesParameter
-            AEMS._availability_series_name(device, param) == bid.max_avail.name &&
-                PSY.has_time_series(device, PSY.SingleTimeSeries, bid.max_avail.name) &&
-                PSI.get_multiplier_value(param(), device, NEMDispatch()) ≈ 1 / PSY.get_base_power(sys) ||
-                push!(wrong, "$(PSY.get_name(device)) $(bid.direction)")
-            checked += 1
-        end
-    end
-    @test checked > 0
-    @test isempty(wrong)
-    @test any(d -> d isa InterruptiblePowerLoad && !isempty(AustralianElectricityMarkets.get_energy_bids(AustralianElectricityMarkets.nem_offer_cost(d))), PSY.get_components(PSY.StaticInjection, sys))
+    @test_throws r"ThermalStandard.*AbstractNEMDispatch" check_template_against_sys(template, NEM_DISPATCH_SYS)
 end

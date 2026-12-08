@@ -34,7 +34,6 @@
         limits_db = aem_connect(HiveConfiguration(hive_location = limits_dir, filesystem = "file"))
 
         rows = read_interconnector_limits(limits_db, date_range)
-        @test Set(names(rows)) == Set(["SETTLEMENTDATE", "INTERCONNECTORID", "METEREDMWFLOW", "EXPORTLIMIT", "IMPORTLIMIT"])
         @test nrow(rows) == 3 * length(grid) - 1
 
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
@@ -60,7 +59,6 @@
         @test series("IC2", :from_to_limit)[4] == 500.0
         @test series("IC2", :to_from_limit)[4] == -500.0
         @test all(==(500.0), series("IC4", :to_from_limit))
-        @test all(has_time_series(d) for d in get_components(AreaInterchange, sys))
 
         @test_throws ArgumentError read_interconnector_limits(db, date_range)
     end

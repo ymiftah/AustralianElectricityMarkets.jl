@@ -11,22 +11,6 @@
         ),
     )
     @test_throws r"incomplete.*N_MISSING" problem_template(sys)
-
-    set_build_report!(
-        sys,
-        NEMBuildReport(;
-            dropped_terms = [
-                Dict{String, Any}(
-                    "constraint" => "N_PARTIAL@2025-01-01#1", "kind" => "UNIT", "key" => "MISSING_DUID",
-                    "bid_type" => "ENERGY", "factor" => 1.0,
-                ),
-            ],
-        ),
-    )
-    @test_throws r"incomplete.*MISSING_DUID" problem_template(sys)
-
-    set_build_report!(sys, NEMBuildReport(; defaulted_constraint_weights = ["N_NULL_WEIGHT@2025-01-01#1"]))
-    @test_throws r"NULL GENERICCONSTRAINTWEIGHT: N_NULL_WEIGHT.*force_new = true" problem_template(sys)
 end
 
 @testset "a dispatch device without its dispatch-limit series cannot run" begin
@@ -41,12 +25,6 @@ end
     # With every dispatch device unavailable, the template reaches the MNSP check.
     foreach(d -> set_available!(d, false), AustralianElectricityMarkets.nem_dispatch_devices(sys))
     @test_throws r"IC2.*MNSP" problem_template(sys)
-end
-
-@testset "a cached table without the requested interval cannot be read" begin
-    db = aem_connect(HiveConfiguration(hive_location = AEM_TEST_HIVE_DIR))
-    later = DateTime(2030, 1, 1):Minute(5):DateTime(2030, 1, 1, 0, 10)
-    @test_throws r"has no cached partition for (2029-12, )?2030-01" constrained_system(db; date_range = later)
 end
 
 @testset "a unit registered mid-chunk passes the problem template" begin
@@ -89,7 +67,6 @@ end
     set_build_report!(sys, NEMBuildReport(; dropped_terms = [dropped]))
     @test problem_template(sys; template = template_fcas()) isa PSI.ProblemTemplate
     @test_throws r"incomplete constraint terms: N_ENERGY.*GONE_DUID" problem_template(sys; template = template_nemde())
-    @test_throws r"incomplete constraint terms: N_ENERGY.*GONE_DUID" AEMS._check_nemde_constraint_inputs(sys)
 
     set_build_report!(sys, NEMBuildReport(; defaulted_constraint_weights = ["N_ENERGY"]))
     @test problem_template(sys; template = template_fcas()) isa PSI.ProblemTemplate

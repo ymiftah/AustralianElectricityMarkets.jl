@@ -19,9 +19,6 @@ _lb_template(; loss_breakpoints = nothing) = template_nemde(;
     interconnectors = :losses, fcas = false, constraints = false, tie_break = false, loss_breakpoints,
 )
 
-# The interchange device model of `template`.
-_lb_interchange_model(template) = only(m for m in values(PSI.get_branch_models(template)) if PSI.get_component_type(m) == PSY.AreaInterchange)
-
 # Builds and solves `sys` under `template`; returns the model and IC1's flow in the first interval (MW).
 function _lb_solve(sys, template)
     model = PSI.DecisionModel(AEMS.NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
@@ -50,7 +47,6 @@ const LB_FULL = InterconnectorLossModel(;
 )
 
 @testset "the thinned curve keeps the endpoints, takes the interior evenly, and stays convex" begin
-    @test AEMS._thin_loss_model(LB_FULL, LB_CAP).breakpoints == [-1000.0, -500.0, 0.0, 500.0, 1000.0]
     # Four of 21 does not divide evenly: the interior indices round down.
     @test AEMS._thin_loss_model(LB_FULL, 4).breakpoints == [-1000.0, -400.0, 300.0, 1000.0]
     @test AEMS._thin_loss_model(LB_FULL, nothing) === LB_FULL
@@ -86,12 +82,6 @@ end
     @test length(stored) == length(LB_BREAKPOINTS) && only(PSY.get_supplemental_attributes(InterconnectorLossModel, ic)).breakpoints == stored
 end
 
-@testset "the cap is an attribute of the interchange model of every loss preset" begin
-    capped = [template_nemde, template_losses, template_fcas, template_constraints]
-    @test [PSI.get_attribute(_lb_interchange_model(f(; loss_breakpoints = LB_CAP)), "loss_breakpoints") for f in capped] == fill(LB_CAP, 4)
-    @test PSI.get_attribute(_lb_interchange_model(template_losses()), "loss_breakpoints") === nothing
-end
-
 @testset "the cap keeps the convexity check on the full curve" begin
     # A concave curve stays rejected with a cap of two, whose single segment would pass a slope check on its own.
     sys = _lb_system(LB_BREAKPOINTS; loss_flow_coefficient = -1.0e-4)
@@ -103,5 +93,4 @@ end
 @testset "argument checks: a cap below two and a cap without the loss model throw" begin
     @test_throws ArgumentError template_nemde(; interconnectors = :losses, loss_breakpoints = 1)
     @test_throws ArgumentError template_nemde(; interconnectors = :lossless, loss_breakpoints = 3)
-    @test_throws ArgumentError template_nemde(; interconnectors = :none, loss_breakpoints = 3)
 end

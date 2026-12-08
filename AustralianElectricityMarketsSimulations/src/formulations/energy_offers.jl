@@ -98,9 +98,6 @@ function _check_energy_offer_sides(devices::Union{Vector{T}, IS.FlattenIteratorW
 end
 
 
-# The band count of the offers being added, scoped so the series are scanned once per side.
-const _ENERGY_BAND_COUNT = Base.ScopedValues.ScopedValue(0)
-
 """
     _energy_band_count(devices) -> Int
 
@@ -111,8 +108,6 @@ series; at least 1.
 `Int`.
 """
 function _energy_band_count(devices)
-    scoped = _ENERGY_BAND_COUNT[]
-    scoped > 0 && return scoped
     n = 1
     for d in devices, side in (OfferSide.GEN, OfferSide.LOAD)
         name = energy_offer_series_name(side)
@@ -128,10 +123,12 @@ end
 
 # The band axis of the energy offer parameters.
 function PSI.calc_additional_axes(
-        ::PSI.OptimizationContainer, ::EnergyBandWidthParameter,
+        container::PSI.OptimizationContainer, ::EnergyBandWidthParameter,
         devices::Union{Vector{D}, IS.FlattenIteratorWrapper{D}}, ::PSI.DeviceModel{D, <:AbstractNEMDispatch},
     ) where {D <: PSY.StaticInjection}
-    return (string.(1:_energy_band_count(devices)),)
+    n = _build_stage_state(container).energy_band_count
+    n > 0 || (n = _energy_band_count(devices))
+    return (string.(1:n),)
 end
 
 # The day band prices of `device`'s energy bid on `side`; throws when the NEMDE inputs have not set them.
@@ -144,25 +141,70 @@ function _energy_band_prices(device::PSY.Component, side::OfferSide)
 end
 
 """
+    _add_energy_offer_arguments!(container, devices, model)
+
+Validates energy offer sides and adds [`EnergyOfferBandVariable`](@ref)s and
+[`EnergyBandWidthParameter`](@ref)s (with variable upper bounds) for every side of `devices` during
+`ArgumentConstructStage`.
+
+# Returns
+`nothing`.
+"""
+function _add_energy_offer_arguments!(
+        container::PSI.OptimizationContainer, devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
+        model::PSI.DeviceModel{T, <:AbstractNEMDispatch},
+    ) where {T <: PSY.StaticInjection}
+    _check_energy_offer_sides(devices)
+    time_steps = PSI.get_time_steps(container)
+    jm = PSI.get_jump_model(container)
+    inv_base = 1.0 / PSI.get_base_power(container)
+    scratch = _build_stage_state(container)
+    for side in _energy_offer_sides(T)
+        selected = _energy_offer_devices(devices, side)
+        isempty(selected) && continue
+        names = [PSY.get_name(d) for d in selected]
+        meta = _energy_offer_meta(side)
+        count = _energy_band_count(selected)
+        labels = string.(1:count)
+        bands = PSI.add_variable_container!(container, EnergyOfferBandVariable(), T, names, labels, time_steps; meta)
+        series = energy_offer_series_name(side)
+        scratch.energy_band_count = count
+        try
+            _add_time_series_parameters!(container, EnergyBandWidthParameter, selected, model; meta, time_series_name = series)
+        finally
+            scratch.energy_band_count = 0
+        end
+        widths_key = PSI.ParameterKey(EnergyBandWidthParameter, T, meta)
+        ctx = _upper_bound_target_context(container, widths_key)
+        label_indices = Int[ctx.label_lookup[label] for label in labels]
+        for name in names
+            param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)]
+            mult_row = ctx.mult_lookup[name]
+            for t in time_steps, (label, additional_index) in zip(labels, label_indices)
+                var = JuMP.@variable(
+                    jm, lower_bound = 0.0, base_name = "EnergyOfferBandVariable_$(meta)_{$name,$label,$t}",
+                )
+                bands[name, label, t] = var
+                _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, var, inv_base)
+            end
+        end
+    end
+    return
+end
+
+"""
     _add_energy_offer_bands!(container, devices, model, side)
 
-Adds [`EnergyOfferBandVariable`](@ref)s, [`EnergyBandWidthParameter`](@ref) bounds as
-[`OfferBandWidthConstraint`](@ref) rows, offer-balance
-[`NEMUnitConstraint`](@ref) rows, and invariant objective band costs for the devices in `devices`
-carrying an energy offer series on `side`. Devices without that series are skipped.
-
-# Arguments
-- `container`: the `PSI.OptimizationContainer` being built.
-- `devices`: the devices of `model`.
-- `model`: the `PSI.DeviceModel` for `devices`.
-- `side`: the [`OfferSide`](@ref) to add.
+Adds offer-balance [`NEMUnitConstraint`](@ref) rows and invariant objective band costs for the
+devices in `devices` carrying an energy offer series on `side`. Devices without that series are
+skipped.
 
 # Returns
 `nothing`.
 """
 function _add_energy_offer_bands!(
         container::PSI.OptimizationContainer, devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
-        model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, side::OfferSide,
+        ::PSI.DeviceModel{T, <:AbstractNEMDispatch}, side::OfferSide,
     ) where {T <: PSY.StaticInjection}
     selected = _energy_offer_devices(devices, side)
     isempty(selected) && return
@@ -170,44 +212,23 @@ function _add_energy_offer_bands!(
     meta = _energy_offer_meta(side)
     time_steps = PSI.get_time_steps(container)
     jm = PSI.get_jump_model(container)
-    count = _energy_band_count(selected)
-    labels = string.(1:count)
-
-    bands = PSI.add_variable_container!(container, EnergyOfferBandVariable(), T, names, labels, time_steps; meta)
-    series = energy_offer_series_name(side)
-    Base.ScopedValues.@with _ENERGY_BAND_COUNT => count begin
-        _add_time_series_parameters!(container, EnergyBandWidthParameter, selected, model; meta, time_series_name = series)
-    end
-
+    bands = PSI.get_variable(container, EnergyOfferBandVariable(), T, meta)
+    labels = axes(bands, 2)
     power = PSI.get_variable(container, _energy_offer_power_variable(T, side)(), T)
     above_meta, below_meta = _energy_offer_slacks(side)
     above = PSI.get_variable(container, NEMUnitSlack(), T, above_meta)
     below = PSI.get_variable(container, NEMUnitSlack(), T, below_meta)
-    widths = PSI.get_parameter(container, EnergyBandWidthParameter(), T, meta)
-    width_multiplier = PSI.get_multiplier_array(widths)
     rows = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta = "offer_band|" * meta)
-    width_rows = PSI.add_constraints_container!(container, OfferBandWidthConstraint(), T, names, labels, time_steps; meta)
     base_power = PSI.get_base_power(container)
     direction = side == OfferSide.GEN ? 1.0 : -1.0
     scale = direction * base_power * interval_hours(PSI.get_resolution(container))
     invariant = _invariant_objective(container)
     for (name, device) in zip(names, selected)
         prices = _energy_band_prices(device, side)
-        width_refs = PSI.get_parameter_column_refs(widths, name)
         for t in time_steps
-            for label in labels
-                bands[name, label, t] = JuMP.@variable(
-                    jm, lower_bound = 0.0, base_name = "EnergyOfferBandVariable_$(meta)_{$name,$label,$t}",
-                )
-            end
             rows[name, t] = JuMP.@constraint(
                 jm, power[name, t] == sum(bands[name, label, t] for label in labels) + above[name, t] - below[name, t]
             )
-            for label in labels
-                width_rows[name, label, t] = JuMP.@constraint(
-                    jm, bands[name, label, t] <= width_multiplier[name, label, t] * width_refs[label, t] / base_power
-                )
-            end
             for (b, label) in enumerate(labels)
                 JuMP.add_to_expression!(invariant, scale * prices[b], bands[name, label, t])
             end
