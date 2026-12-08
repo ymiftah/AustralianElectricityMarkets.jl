@@ -1,0 +1,2 @@
+grid_substation,primary_kv,secondary_kv,note
+w108712269,132,66,"NETWORK_EQUIPMENTDETAIL lists two Hume_PS 132/66/11 kV transformers, but the 132 kV side (line 995 to Albury, NSW) and the 66 kV side (lines 0843 and HPS_WOTS_66 to Wodonga, Victoria) run apart: AEMO's constraint factors place Hume (Vic) on a radial 66 kV connection to Wodonga (layer 5 of scripts/grid_validation), and a closed tie would loop NSW and Victoria through the 66 kV network (N>>NIL_060 R2 0.92 against 0.998 open)."

@@ -31,17 +31,17 @@ const RRN = Dict(
     "SA1" => ("Torrens Island", 275.0), "TAS1" => ("George Town", 220.0),
 )
 
-"""System-normal thermal constraints of the month, with their latest description: the `limit` binding most often,
-or with `dispatched` every one the month's dispatch invoked, ordered by binding count and then by intervals invoked."""
-function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false)
-    month = Dates.format(MONTH, "yyyy-mm-dd")
+"""System-normal thermal constraints of `months`, with their latest description: the `limit` binding most often,
+or with `dispatched` every one their dispatch invoked, ordered by binding count and then by intervals invoked."""
+function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false, months = [MONTH])
+    paths = join(["'$HIVE/DISPATCHCONSTRAINT/archive_month=$(Dates.format(m, "yyyy-mm-dd"))/*.parquet'" for m in months], ", ")
     having = dispatched ? "" : "HAVING count(*) FILTER (WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0) > 0"
     return DataFrame(
         DuckDB.execute(
             mms, """
             WITH b AS (
                 SELECT CONSTRAINTID, count(*) FILTER (WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0) n, count(*) invoked
-                FROM read_parquet('$HIVE/DISPATCHCONSTRAINT/archive_month=$month/*.parquet')
+                FROM read_parquet([$paths])
                 WHERE CAST(INTERVENTION AS INT) = 0 GROUP BY 1 $having),
             g AS (
                 SELECT GENCONID, arg_max(DESCRIPTION, EFFECTIVEDATE) descr, arg_max(LIMITTYPE, EFFECTIVEDATE) lt
@@ -335,7 +335,8 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
         parsed = parse_description(c.descr)
         isnothing(parsed) && (row(c, "unparsed"); continue)
         parsed.trip === :unknown && (row(c, "trip not parsed"); continue)
-        region = REGION_OF_PREFIX[first(c.genconid)]
+        region = get(REGION_OF_PREFIX, first(c.genconid), nothing)
+        isnothing(region) && (row(c, "region not in the constraint id"); continue)
         m = resolve(parsed.monitored, region)
         m == 0 && (row(c, "monitored element not found"); continue)
         zm = transfer(solvers, n, br[m].f, br[m].t)

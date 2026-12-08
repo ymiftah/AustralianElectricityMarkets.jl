@@ -1,0 +1,2 @@
+grid_from,grid_to,voltage_kv,note
+w208498232,J5499158290,132,"NETWORK_EQUIPMENTDETAIL lists Guthega's 132 kV lines 979 to Munyang, 97L to Jindabyne and 97G to Murray, but AEMO's constraint factors place Guthega on a radial connection to Murray (scripts/grid_validation layer 5: relative error 0.33 with the Munyang side closed, 0.07 open; N>>NIL_1, N>>NIL_01_62 and N>>NIL_07 R2 0.97 to 0.98 closed, 0.995 open). OSM joins Guthega to the Munyang and Snowy Adit 132 kV network over a 0.1 km span to this junction."

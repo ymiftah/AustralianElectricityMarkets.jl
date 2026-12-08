@@ -1,0 +1,2 @@
+grid_substation,voltage_kv,secondary_kv,grid_to,note
+w432510474,275,132,w171170697,"NETWORK_EQUIPMENTDETAIL lists at Gladstone 132kV (T5_GLAD) two 275/132 kV transformers (1_BT_T5, 2_BT_T5) and the 275 kV line 867 to Wurdong, apart from Gladstone 275kV (H7_GLAD) whose line 818 runs to Wurdong; OSM draws both as Calliope River Substation. With the split, Q>>NIL_CPWU_CLWU (818 for trip of 871) goes from R2 0.85 to 0.98 and Gladstone units 3 and 4 (132 kV) match their constraint factors (scripts/grid_validation layer 5)."

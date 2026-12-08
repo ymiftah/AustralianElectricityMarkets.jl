@@ -1061,6 +1061,44 @@ The three still misplaced are network questions, not matching ones: the Gladston
 Guthega fits the Murray 330 kV side better than its 132 kV bus. The ambiguous ones with ample evidence are Tallawarra (Dapto 330 kV fits better than
 its 132 kV yard), Beryl Solar Farm (Beryl 132 kV against 66 kV), The Bluff Wind Farm and Hume (Vic).
 
+## Step 15: a year of constraints, and three switching states
+
+### A wider sample
+
+Layer 5 read only the constraints dispatched in 2026-06, so 11 of its 17 ambiguous connection points rested on two to four constraints. It now reads
+every cached month of the year to 2026-06 (nine months: 510 dispatched constraints, 290 kept with R² at least 0.8). The versions of one constraint
+(`_R2`, `_R5`, `_T`, `_S`, `_SIP` suffixes) share their factors and count once: their factors and model rows are averaged, so Laverton North's eight
+constraints are three families and Yallourn's two are one. Constraint ids whose first letter names no region are reported as such by layer 3.
+
+### Normally open ties
+
+Three connection points kept missing their factors over 10 to 90 constraint families, each where the grid joins two networks that run apart. AEMO
+lists the equipment, so the grid is not wrong about what exists, only about what is closed. The build now takes three reviewed files after the
+in-service dates:
+
+| File | Row | Evidence |
+| --- | --- | --- |
+| `transformer_open.csv` | Hume 132/66 kV | The 132 kV side runs to Albury (NSW), the 66 kV side to Wodonga (Victoria). Closed, it loops NSW and Victoria through 66 kV: Hume (Vic) relative error 0.49 closed, 0.21 open; N>>NIL_060 R² 0.92 to 0.998 |
+| `bus_split.csv` | Calliope River 275 kV, with Wurdong | AEMO's Gladstone 132 kV (T5_GLAD) has its own 275/132 kV transformers on line 867 from Wurdong, apart from Gladstone 275 kV (H7_GLAD) and its line 818; OSM draws one substation. Gladstone units 3 and 4: 0.61 to 0.32; Q>>NIL_CPWU_CLWU R² 0.85 to 0.98 |
+| `line_open.csv` | Guthega to the Munyang junction, 132 kV | Guthega runs radial to Murray: 0.33 to 0.07; N>>NIL_1, N>>NIL_01_62 and N>>NIL_07 R² 0.97 to 0.98, then 0.995 |
+
+Opening the Gladstone power station's own inferred 275/132 kV transformer instead was tried and changed nothing (0.61 to 0.60). Laverton North fits
+Geelong better than Altona 220 kV, but on three constraint families; AEMO lists Altona 220 kV with Keilor and Brooklyn lines only, as the grid has it.
+
+### Result
+
+| Measure | Step 14 (June) | Year, variants counted once | With the switching states |
+| --- | --- | --- | --- |
+| Connection points evaluated | 387 | 403 | 403 |
+| Consistent | 367 (70.4 GW) | 381 (73.5 GW) | 385 (74.1 GW) |
+| Misplaced | 3 | 4 | 0 |
+| Ambiguous | 17 | 18 | 18 (10 on one constraint family) |
+
+Layers 2 to 4 barely move (interconnector correlations within 0.01, loss-factor fits in the third decimal), and layer 1 loses one matched 132 kV
+corridor, Guthega to Munyang, which AEMO lists and the grid now holds open. The ambiguous points left are mostly evidence-poor: Yallourn, Newport,
+Somerton, Mornington and Rangebank on one family each. With ample evidence: Tallawarra (Dapto 330 kV fits better than its 132 kV yard), Beryl Solar
+Farm, The Bluff and Kingaroy Solar Farm, whose factors look like a 275 kV connection though OSM ties Kingaroy into a 66 kV mesh from Tarong.
+
 ## Current state and open gaps
 
 ```mermaid
@@ -1068,7 +1106,7 @@ flowchart LR
     subgraph done["Built and validated"]
         A["nodal grid: 3,218 buses, 3,797 lines,<br/>405 transformers, 3 HVDC links"]
         B["99.8% of registered MW placed<br/>off the fallback bus"]
-        C["layer 3 mean R² 0.94;<br/>layer 4 correlation 0.73 to 0.90;<br/>layer 5: 367 of 387 units consistent"]
+        C["layer 3 mean R² 0.94;<br/>layer 4 correlation 0.73 to 0.90;<br/>layer 5: 385 of 403 units consistent"]
         D["ISP sub-regional system:<br/>15 nodes, 18 lines"]
     end
     subgraph open["Open"]

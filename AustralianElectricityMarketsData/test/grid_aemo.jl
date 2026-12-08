@@ -416,6 +416,85 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         @test all(!isempty, committed.note) && all(d -> Date(d) >= Date(2000), committed.in_service_from)
     end
 
+    @testset "normally open transformers" begin
+        open_csv = joinpath(dir, "transformer_open.csv")
+        # Alpha's 330/132 kV transformer (T1) opens; an unknown substation is skipped.
+        write(open_csv, "grid_substation,primary_kv,secondary_kv,note\n" * "a,330,132,reviewed\n" * "zz,330,132,unknown\n")
+        con = DuckDB.DB()
+        _ag_grid(con)
+        @test _G._apply_transformer_open!(con, open_csv) == 1
+        @test _ag_query(con, "SELECT transformer_id FROM NETWORK_TRANSFORMER").transformer_id == ["T2"]
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test only(report[report.metric .== "transformers_open", :value]) == 1
+        @test only(report[report.metric .== "transformer_open_rows_skipped", :value]) == 1
+        # A repeat call returns the same count and leaves one row per metric.
+        @test _G._apply_transformer_open!(con, open_csv) == 1
+        @test nrow(_ag_query(con, "SELECT * FROM NETWORK_TRANSFORMER")) == 1
+        metrics = _ag_query(con, "SELECT metric FROM NETWORK_BUILD_REPORT").metric
+        @test count(==("transformers_open"), metrics) == 1 && count(==("transformer_open_rows_skipped"), metrics) == 1
+        DBInterface.close!(con)
+        # The committed file is well formed: voltage pairs and a note.
+        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G._TRANSFORMER_OPEN_CSV)', header = true, all_varchar = true)"))
+        @test names(committed) == ["grid_substation", "primary_kv", "secondary_kv", "note"]
+        @test all(!isempty, committed.note) && all(parse.(Float64, committed.primary_kv) .> parse.(Float64, committed.secondary_kv))
+    end
+
+    @testset "normally open lines" begin
+        open_csv = joinpath(dir, "line_open.csv")
+        # Kilo-Lima (L5) opens, named in either direction; a 132 kV row and an unknown substation are skipped.
+        write(open_csv, "grid_from,grid_to,voltage_kv,note\n" * "l,k,330,reviewed\n" * "k,l,132,no such voltage\n" * "k,zz,330,unknown\n")
+        con = DuckDB.DB()
+        _ag_grid(con)
+        n = nrow(_ag_query(con, "SELECT * FROM NETWORK_LINE"))
+        @test _G._apply_line_open!(con, open_csv) == 1
+        ids = _ag_query(con, "SELECT line_id FROM NETWORK_LINE").line_id
+        @test length(ids) == n - 1 && !("L5" in ids)
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test only(report[report.metric .== "lines_open", :value]) == 1
+        @test only(report[report.metric .== "line_open_rows_skipped", :value]) == 2
+        # A repeat call returns the same count and leaves one row per metric.
+        @test _G._apply_line_open!(con, open_csv) == 1
+        @test nrow(_ag_query(con, "SELECT * FROM NETWORK_LINE")) == n - 1
+        @test count(==("lines_open"), _ag_query(con, "SELECT metric FROM NETWORK_BUILD_REPORT").metric) == 1
+        DBInterface.close!(con)
+        # The committed file is well formed: a voltage and a note on every row.
+        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G._LINE_OPEN_CSV)', header = true, all_varchar = true)"))
+        @test names(committed) == ["grid_from", "grid_to", "voltage_kv", "note"]
+        @test all(!isempty, committed.note) && all(parse.(Float64, committed.voltage_kv) .>= 66)
+    end
+
+    @testset "bus splits" begin
+        split_csv = joinpath(dir, "bus_split.csv")
+        # Alpha's 330 kV bus (with the 330/132 kV transformer T1) splits from the line to Bravo (L1, two circuits).
+        write(split_csv, "grid_substation,voltage_kv,secondary_kv,grid_to,note\n" * "a,330,132,b,reviewed\n" * "a,330,132,zz,unknown\n")
+        con = DuckDB.DB()
+        _ag_grid(con)
+        original = only(eachrow(_ag_query(con, "SELECT * FROM NETWORK_LINE WHERE line_id = 'L1'")))
+        @test _G._apply_bus_split!(con, split_csv) == 1
+        bus = only(eachrow(_ag_query(con, "SELECT * FROM NETWORK_BUS WHERE bus_name = 'a_330kV_split'")))
+        @test bus.substation_id == "a" && bus.voltage_kv == 330.0 && bus.bus_id == 14
+        @test _ag_query(con, "SELECT to_bus FROM NETWORK_TRANSFORMER WHERE transformer_id = 'T1'").to_bus == [12]
+        @test _ag_query(con, "SELECT from_bus FROM NETWORK_TRANSFORMER ORDER BY transformer_id").from_bus == [14, 2]
+        line = only(eachrow(_ag_query(con, "SELECT * FROM NETWORK_LINE WHERE line_id = 'L7'")))
+        @test line.from_bus == 2 && line.to_bus == 14 && line.circuits == 1 && line.circuits_source == "AEMO"
+        @test line.x_pu ≈ original.x_pu * original.circuits && line.rating_mva ≈ original.rating_mva / original.circuits
+        @test line.name == "L1 (split)" && line.voltage_kv == 330.0
+        report = _ag_query(con, "SELECT * FROM NETWORK_BUILD_REPORT")
+        @test only(report[report.metric .== "bus_splits", :value]) == 1
+        @test only(report[report.metric .== "bus_split_rows_skipped", :value]) == 1
+        # A repeat call returns the same count and adds nothing.
+        @test _G._apply_bus_split!(con, split_csv) == 1
+        @test nrow(_ag_query(con, "SELECT * FROM NETWORK_BUS")) == 14 && nrow(_ag_query(con, "SELECT * FROM NETWORK_LINE")) == 7
+        metrics = _ag_query(con, "SELECT metric FROM NETWORK_BUILD_REPORT").metric
+        @test count(==("bus_splits"), metrics) == 1 && count(==("bus_split_rows_skipped"), metrics) == 1
+        @test _G._apply_bus_split!(con, joinpath(dir, "none.csv")) == 0
+        DBInterface.close!(con)
+        # The committed file is well formed: voltage pair and a note.
+        committed = _G.DataFrame(DuckDB.execute(DuckDB.DB(), "SELECT * FROM read_csv('$(_G._BUS_SPLIT_CSV)', header = true, all_varchar = true)"))
+        @test names(committed) == ["grid_substation", "voltage_kv", "secondary_kv", "grid_to", "note"]
+        @test all(!isempty, committed.note) && all(parse.(Float64, committed.voltage_kv) .> parse.(Float64, committed.secondary_kv))
+    end
+
     @testset "holdout" begin
         con = DuckDB.DB()
         _ag_grid(con)
