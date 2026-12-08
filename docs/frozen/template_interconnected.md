@@ -95,5 +95,3 @@ comparison_summary(comparison)
 ```
 
 Next: [Interconnector losses](@ref template-losses), which takes the loss model.
-
-

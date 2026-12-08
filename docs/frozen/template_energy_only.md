@@ -101,5 +101,3 @@ comparison_summary(comparison)
 ```
 
 Next: [Lossless interconnectors](@ref template-interconnected), which adds the interchanges.
-
-

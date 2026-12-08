@@ -665,4 +665,3 @@ And five active hydro units:
 
 In [the next tutorial](@ref regional-market-bids), we replace these ISP operational costs
 with actual 10-band NEM energy bids and see how bidding behaviour changes the dispatch.
-

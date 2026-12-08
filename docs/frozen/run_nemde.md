@@ -222,5 +222,3 @@ Each preset has its own how-to page, run with `fast_start = false`.
 - The batch runner in `benchmarks/batch_run.jl` runs whole days, selected intervals or a
   random sample and writes the comparisons as CSV files; see
   [Batch runs and benchmark](@ref run-batch).
-
-

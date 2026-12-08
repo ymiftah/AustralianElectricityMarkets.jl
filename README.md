@@ -29,7 +29,6 @@ using Pkg
 Pkg.add(["AustralianElectricityMarkets", "AustralianElectricityMarketsData"])
 ```
 
-
 ## Quick start
 
 ```julia

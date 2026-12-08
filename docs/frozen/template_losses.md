@@ -138,5 +138,3 @@ thinned_loss_gaps = read_interconnector_loss_gaps(thinned_results, sys)
 ```
 
 Next: [FCAS markets](@ref template-fcas), which adds the FCAS market.
-
-

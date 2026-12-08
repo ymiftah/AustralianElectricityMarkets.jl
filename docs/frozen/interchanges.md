@@ -776,4 +776,3 @@ depending on the time of day and regional generation mix.
 
 In [Clearing with batteries](@ref regional-batteries), we add utility-scale storage to
 this zonal market model.
-

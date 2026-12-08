@@ -67,7 +67,7 @@ for name in pages
     for f in readdir(FROZEN_DIR)
         _is_page_file(f, name) && rm(joinpath(FROZEN_DIR, f))
     end
-    write(joinpath(FROZEN_DIR, "$name.md"), frozen_stamp(name) * "\n" * content)
+    write(joinpath(FROZEN_DIR, "$name.md"), frozen_stamp(name) * "\n" * rstrip(content) * "\n")
     for f in readdir(examples)
         _is_page_file(f, name) && f != "$name.md" && mv(joinpath(examples, f), joinpath(FROZEN_DIR, f); force = true)
     end

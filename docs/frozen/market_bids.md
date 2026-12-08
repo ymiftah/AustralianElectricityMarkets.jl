@@ -873,4 +873,3 @@ the difference:
 
 Next, in [Interchanges](@ref regional-interchanges), we replace the copper-plate network
 with inter-regional transfer limits and observe price separation across states.
-

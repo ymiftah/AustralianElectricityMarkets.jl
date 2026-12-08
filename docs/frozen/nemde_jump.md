@@ -397,4 +397,3 @@ reference = solve_toy_jump(sys, market)
 @assert maximum(abs, [constrained.dispatch[u] - reference.dispatch[u] for u in keys(reference.dispatch)]) < 1.0e-6
 @assert abs(constrained.objective - reference.objective) < 1.0e-6
 ````
-

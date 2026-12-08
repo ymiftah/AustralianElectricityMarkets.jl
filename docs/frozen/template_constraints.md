@@ -137,5 +137,3 @@ read_constraint_violations(results, sys)
 ```
 
 Next: [Running NEMDE dispatch](@ref run-nemde) runs the full model, with tie-break and FCAS.
-
-

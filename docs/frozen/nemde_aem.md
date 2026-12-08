@@ -497,4 +497,3 @@ read_interconnector_loss_gaps(results, sys)
 - AEMO, *Marginal Loss Factors* and *Loss Factor Methodology*: the interconnector loss equations.
 - [PowerSimulations.jl documentation](https://nrel-sienna.github.io/PowerSimulations.jl/stable/)
   and [PowerSystems.jl documentation](https://nrel-sienna.github.io/PowerSystems.jl/stable/).
-

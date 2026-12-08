@@ -920,4 +920,3 @@ and negative when charging:
 Ready to move from stock regional models to the full NEM Dispatch Engine? Start with
 [NEMDE as a JuMP model](@ref nemde-jump) or jump straight to
 [Running NEMDE dispatch](@ref run-nemde).
-
