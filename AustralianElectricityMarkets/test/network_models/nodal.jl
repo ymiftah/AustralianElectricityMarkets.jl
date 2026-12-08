@@ -124,6 +124,73 @@ using Logging
         ]
     end
 
+    @testset "unit_bus_map raises units along the network" begin
+        # Ararat-like: the unit sits at 132 kV; the 220 kV bus behind a 21 km line and a transformer is farther in a
+        # straight line (19 km) than an unconnected 220 kV bus (14 km), within the detour allowance.
+        buses = DataFrame(
+            bus_id = 1:5, bus_name = ["w_132kV", "t_132kV", "t_220kV", "c_220kV", "x_220kV"],
+            substation_id = ["w", "t", "t", "c", "x"], voltage_kv = [132.0, 132.0, 220.0, 220.0, 220.0],
+            lon = [150.0, 150.2, 150.2, 150.45, 150.15], lat = fill(-33.0, 5),
+        )
+        connection = Dict("WF" => (; tni = "T1", names = String[], exact = true, prefix = false, kv = 220.0))
+        rows() = [(; DUID = "WF", bus_name = "w_132kV", score = 0.9, method = "matched")]
+        edges = AustralianElectricityMarkets._network_edges(
+            DataFrame(from_bus = [1], to_bus = [2], length_km = [21.0]), DataFrame(from_bus = [3], to_bus = [2]), buses,
+        )
+        @test edges == [(1, 2, 21.0), (3, 2, 0.0)]
+        r = rows()
+        AustralianElectricityMarkets._raise_to_connection_voltage!(r, connection, buses, Set{String}(), edges)
+        @test only(r).bus_name == "t_220kV"
+        # Beyond the path limit, without edges, or on a path more than UNIT_BUS_CP_DETOUR_KM longer than the
+        # straight line to the nearest 220 kV bus, that nearest bus wins.
+        for e in ([(1, 2, 70.0), (3, 2, 0.0)], Tuple{Int, Int, Float64}[], [(1, 2, 25.0), (3, 2, 0.0)])
+            r = rows()
+            AustralianElectricityMarkets._raise_to_connection_voltage!(r, connection, buses, Set{String}(), e)
+            @test only(r).bus_name == "x_220kV"
+        end
+    end
+
+    @testset "unit_bus_map names TNIs borrowed by prefix" begin
+        cps = joinpath(mktempdir(), "connection_points.csv")
+        write(
+            cps, """
+            region,kind,name,kv,duid,connection_point_id,tni
+            SA1,load,Mannum,132,,,SMAA
+            SA1,load,Mannum Pipeline,132,,,SMAB
+            SA1,load,Other Town,132,,,SMAC
+            SA1,generation,Mannum 2 Solar,132,MANN2,NMAE1,SMAE
+            SA1,generation,Own,132,OWN1,NOWN1,SOWN
+            SA1,load,Own Load,132,,,SOWN
+            """,
+        )
+        units = DataFrame(
+            DUID = ["MANN2", "OWN1"], CONNECTIONPOINTID = ["NMAE1", "NOWN1"], STATIONNAME = ["Mannum 2 Solar Farm", "Own"],
+        )
+        cp = AustralianElectricityMarkets._unit_connection_points(cps, units)
+        # SMAE borrows by prefix SMA; the names sharing "mannum" with the station replace the unrelated one.
+        @test cp["MANN2"].prefix && !cp["MANN2"].exact
+        @test cp["MANN2"].names == ["Mannum", "Mannum Pipeline"]
+        @test !cp["OWN1"].prefix && cp["OWN1"].exact
+        # Without a station name column, or no shared word, the names are all borrowed ones.
+        cp = AustralianElectricityMarkets._unit_connection_points(cps, select(units, Not(:STATIONNAME)))
+        @test cp["MANN2"].names == ["Mannum", "Mannum Pipeline", "Other Town"]
+
+        # A prefix-borrowed TNI accepts a substation only within UNIT_BUS_CP_PREFIX_MAX_KM of its units.
+        buses = DataFrame(
+            bus_id = [1], bus_name = ["calliope_132kV"], substation_id = ["s"], voltage_kv = [132.0], lon = [150.7], lat = [-24.0],
+            region = ["QLD1"],
+        )
+        by_region = Dict("QLD1" => buses)
+        names = Dict("s" => "Calliope")
+        located = Dict("U" => (150.0, -24.0))
+        place(prefix) = AustralianElectricityMarkets._tni_buses(
+            Dict("U" => (; tni = "QCAB", names = ["Calliope"], exact = false, prefix, kv = 132.0)),
+            Dict("U" => "QLD1"), located, buses, by_region, names, Dict{Int, Int}(),
+        )
+        @test haskey(place(false), "QCAB")
+        @test isempty(place(true))
+    end
+
     @testset "unit_bus_map by plant boundary" begin
         @test isempty(Readers._read_grid_facility_buses(db))
         grid_path = joinpath(hive, "GRID", "2026-12-03", "grid.duckdb")

@@ -266,6 +266,9 @@ function transfer(solvers, n, f, t)
     return nothing
 end
 
+"Sign of a unit's constraint factor relative to an injection: -1 for a scheduled load, else 1."
+unit_sign(u)::Float64 = hasproperty(u, :DISPATCHTYPE) && coalesce(u.DISPATCHTYPE, "") == "LOAD" ? -1.0 : 1.0
+
 "Score the grid's sensitivities against every resolved constraint under a variant."
 function evaluate(inputs, constraints, factors, v::Variant; sensitivities = nothing)
     buses = inputs.buses
@@ -284,10 +287,14 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
         isempty(cands) && continue
         rrn[region] = argmin(i -> abs(buses.voltage_kv[i] - kv), cands)
     end
-    cp_units = Dict{String, Vector{Tuple{Int, String}}}()
+    # A scheduled load's factor applies to its consumption: the sensitivity of a withdrawal, of opposite sign.
+    cp_units = Dict{String, Vector{Tuple{Int, String, Float64}}}()
     for r in eachrow(inputs.units)
         (ismissing(r.CONNECTIONPOINTID) || !haskey(inputs.bus_of, r.DUID) || ismissing(r.REGIONID)) && continue
-        push!(get!(cp_units, String(r.CONNECTIONPOINTID), Tuple{Int, String}[]), (idx[inputs.bus_of[r.DUID]], String(r.REGIONID)))
+        push!(
+            get!(cp_units, String(r.CONNECTIONPOINTID), Tuple{Int, String, Float64}[]),
+            (idx[inputs.bus_of[r.DUID]], String(r.REGIONID), unit_sign(r)),
+        )
     end
     sub_name = Dict(r.substation_id => coalesce(r.name, r.substation_id) for r in eachrow(inputs.substations))
     label(i) = string(get(sub_name, buses.substation_id[i], buses.bus_name[i]), " ", round(Int, buses.voltage_kv[i]), " kV")
@@ -352,9 +359,9 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
         for f in eachrow(filter(:genconid => ==(c.genconid), factors))
             us = get(cp_units, String(f.cpid), nothing)
             isnothing(us) && continue
-            i, ur = first(us)
+            i, ur, sign = first(us)
             (i in comp && haskey(rrn, ur) && rrn[ur] in comp) || continue
-            push!(model, sens[i] - sens[rrn[ur]])
+            push!(model, sign * (sens[i] - sens[rrn[ur]]))
             push!(actual, f.factor)
             push!(cps, String(f.cpid))
         end

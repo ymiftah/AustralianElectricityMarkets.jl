@@ -16,8 +16,16 @@ const UNIT_BUS_TEE_PENALTY = 0.1
 const UNIT_BUS_CP_NAME_MIN = 0.5
 const UNIT_BUS_CP_MAX_DISTANCE_KM = 80.0
 
-# Largest distance from a unit's placed bus to a bus at its connection voltage, when it sits below that voltage.
+# Largest distance from a unit's placed bus to a bus at its connection voltage, when it sits below that voltage:
+# along the network first, else in a straight line.
 const UNIT_BUS_CP_VOLTAGE_MAX_KM = 60.0
+
+# A bus reached along the network wins over the nearest one in a straight line when its path is at most this much
+# longer than the straight-line distance (a long walk over the low-voltage network is not the unit's connection).
+const UNIT_BUS_CP_DETOUR_KM = 10.0
+
+# Largest distance from the located units of a TNI to a substation standing for it by a neighbouring TNI's name.
+const UNIT_BUS_CP_PREFIX_MAX_KM = 60.0
 
 # Words that carry no identity in a station or substation name.
 const _NAME_STOPWORDS = Set(
@@ -94,9 +102,11 @@ end
 
 # Connection point of each unit from a marginal loss factor CSV (`kind`, `name`, `kv`, `duid`,
 # `connection_point_id`, `tni`): its TNI, location names, whether they are the TNI's own load location
-# (`exact`) rather than those of neighbouring codes, and the connection voltage.
+# (`exact`) rather than those of neighbouring codes, whether they come from the three-character prefix rule
+# (`prefix`), and the connection voltage. Prefix names that share a word with the unit's station name replace
+# the others; `_tni_buses` later names a TNI by its first unit.
 function _unit_connection_points(path::AbstractString, units::DataFrame)
-    out = Dict{String, @NamedTuple{tni::String, names::Vector{String}, exact::Bool, kv::Union{Missing, Float64}}}()
+    out = Dict{String, @NamedTuple{tni::String, names::Vector{String}, exact::Bool, prefix::Bool, kv::Union{Missing, Float64}}}()
     isfile(path) || return out
     cps = CSV.read(path, DataFrame; types = String, stringtype = String)
     _kv(text) = ismissing(text) ? missing : something(tryparse(Float64, first(split(text, "/"))), missing)
@@ -112,7 +122,8 @@ function _unit_connection_points(path::AbstractString, units::DataFrame)
     known_tni = Set(cps.tni)
     tni_kv = Dict(r.tni => _kv(r.kv) for r in eachrow(units_cp))
     cpid = hasproperty(units, :CONNECTIONPOINTID) ? units.CONNECTIONPOINTID : fill(missing, nrow(units))
-    for (duid, cp) in zip(String.(units.DUID), cpid)
+    stationname = hasproperty(units, :STATIONNAME) ? units.STATIONNAME : fill(missing, nrow(units))
+    for (duid, cp, station) in zip(String.(units.DUID), cpid, stationname)
         cp = ismissing(cp) ? "" : String(cp)
         row = get(by_cp, cp, get(by_duid, duid, nothing))
         # A connection point the report does not list usually starts with its TNI.
@@ -120,9 +131,14 @@ function _unit_connection_points(path::AbstractString, units::DataFrame)
         isempty(tni) && continue
         kv = isnothing(row) ? get(tni_kv, tni, missing) : _kv(row.kv)
         exact = haskey(load_name, tni)
-        names = haskey(load_name, tni) ? [load_name[tni]] :
-            haskey(load_name, first(cp, 4)) ? [load_name[first(cp, 4)]] : unique(get(prefix_names, first(tni, 3), String[]))
-        out[duid] = (; tni, names, exact, kv)
+        prefix = !exact && !haskey(load_name, first(cp, 4))
+        names = exact ? [load_name[tni]] : !prefix ? [load_name[first(cp, 4)]] : unique(get(prefix_names, first(tni, 3), String[]))
+        if prefix
+            words = _name_tokens(station)
+            same = [n for n in names if !isdisjoint(words, _name_tokens(n))]
+            isempty(same) || (names = same)
+        end
+        out[duid] = (; tni, names, exact, prefix, kv)
     end
     return out
 end
@@ -162,11 +178,15 @@ Assigns each unit of `units` to a bus of the grid cache, in order:
    $UNIT_BUS_TEE_PENALTY for a bus at a line tee. The best candidate wins when it scores at least
    $UNIT_BUS_ACCEPT_SCORE.
 4. A unit still unplaced goes to the substation matching a load location of a neighbouring TNI code (same
-   first three characters, or its connection point's first four), as in step 2.
+   first three characters, or its connection point's first four), as in step 2. Of the names borrowed by the
+   first three characters, those sharing a word with the station name are kept when any do, and the substation
+   must lie within $(Int(UNIT_BUS_CP_PREFIX_MAX_KM)) km of the TNI's located units.
 5. Any other unit goes to the highest-voltage, best-connected bus of its region; one warning reports how many.
 6. A unit placed by steps 2 to 4 on a bus more than 10% below its connection voltage (the low-voltage side of
    its own collector or step-up substation) moves to a bus within 10% of that voltage: at the same
-   substation, else the nearest within $(Int(UNIT_BUS_CP_VOLTAGE_MAX_KM)) km.
+   substation, else the first such bus reached along the lines and transformers within
+   $(Int(UNIT_BUS_CP_VOLTAGE_MAX_KM)) km when that path is at most $(Int(UNIT_BUS_CP_DETOUR_KM)) km longer than the
+   straight-line distance to the nearest such bus, else that nearest bus within $(Int(UNIT_BUS_CP_VOLTAGE_MAX_KM)) km.
 
 A DUID that OpenElectricity does not list takes the facility named for it in the `crosswalk` CSV, else the
 facility whose code is its `STATIONID`, else that of a unit at the same connection point, else at the same
@@ -206,9 +226,8 @@ function unit_bus_map(
     isempty(buses) && throw(ArgumentError("the grid cache has no buses"))
     substations = read_grid_substations(db; snapshot)
     facilities = read_grid_facilities(db; snapshot)
-    degrees = _bus_degrees(
-        read_grid_lines(db; snapshot), read_grid_transformers(db; snapshot), read_grid_dclinks(db; snapshot),
-    )
+    lines, transformers = read_grid_lines(db; snapshot), read_grid_transformers(db; snapshot)
+    degrees = _bus_degrees(lines, transformers, read_grid_dclinks(db; snapshot))
     forced = _read_unit_bus_overrides(overrides, Set(buses.bus_name))
     sites = _read_tni_sites(tni_sites, Set(buses.bus_name))
     substation_names = Dict(zip(substations.substation_id, substations.name))
@@ -333,7 +352,7 @@ function unit_bus_map(
         regional = get(by_region, region_of[duid], buses)
         push!(rows, (; DUID = duid, bus_name = _main_bus(regional, degrees), score = 0.0, method = "fallback"))
     end
-    _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
+    _raise_to_connection_voltage!(rows, connection, buses, forced_tni, _network_edges(lines, transformers, buses))
     result = DataFrame(rows)
     # The bus of the unit's TNI: its listed site, else its own load location, else one sharing its code's prefix.
     result.connection_bus_name = map(result.DUID, result.bus_name) do duid, bus_name
@@ -347,9 +366,56 @@ function unit_bus_map(
     return result
 end
 
+# `(from_bus_id, to_bus_id, km)` of each line (its length, else the straight-line distance) and transformer (0 km).
+function _network_edges(lines, transformers, buses)
+    at = Dict(zip(buses.bus_id, 1:nrow(buses)))
+    edges = Tuple{Int, Int, Float64}[]
+    for r in eachrow(lines)
+        (haskey(at, r.from_bus) && haskey(at, r.to_bus)) || continue
+        i, j = at[r.from_bus], at[r.to_bus]
+        km = coalesce(r.length_km, _haversine_km(buses.lon[i], buses.lat[i], buses.lon[j], buses.lat[j]))
+        push!(edges, (Int(r.from_bus), Int(r.to_bus), Float64(km)))
+    end
+    for r in eachrow(transformers)
+        (haskey(at, r.from_bus) && haskey(at, r.to_bus)) && push!(edges, (Int(r.from_bus), Int(r.to_bus), 0.0))
+    end
+    return edges
+end
+
+# Dijkstra over `adjacency` (bus row => (bus row, km) pairs) from `source`: the first bus row satisfying
+# `accept` within `limit` km of path length and that length, or `nothing`.
+function _first_along_network(adjacency, source::Int, accept, limit)
+    dist = Dict(source => 0.0)
+    frontier = Set([source])
+    done = Set{Int}()
+    while !isempty(frontier)
+        i = argmin(k -> (dist[k], k), collect(frontier))
+        delete!(frontier, i)
+        push!(done, i)
+        i != source && accept(i) && return (i, dist[i])
+        for (j, km) in get(adjacency, i, Tuple{Int, Float64}[])
+            j in done && continue
+            d = dist[i] + km
+            (d <= limit && d < get(dist, j, Inf)) || continue
+            dist[j] = d
+            push!(frontier, j)
+        end
+    end
+    return nothing
+end
+
 # Moves each unit placed more than 10% below its connection voltage to a bus within 10% of it: at its own
-# substation, else the nearest within UNIT_BUS_CP_VOLTAGE_MAX_KM. Overrides and the TNIs they fix stay.
-function _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
+# substation, else the first reached along `edges` within UNIT_BUS_CP_VOLTAGE_MAX_KM unless its path is more than
+# UNIT_BUS_CP_DETOUR_KM longer than the straight line to the nearest one, else that nearest one within that distance. Overrides and the TNIs they fix stay.
+function _raise_to_connection_voltage!(rows, connection, buses, forced_tni, edges = Tuple{Int, Int, Float64}[])
+    adjacency = Dict{Int, Vector{Tuple{Int, Float64}}}()
+    if !isempty(edges)
+        at = Dict(zip(buses.bus_id, 1:nrow(buses)))
+        for (a, b, km) in edges
+            push!(get!(adjacency, at[a], Tuple{Int, Float64}[]), (at[b], km))
+            push!(get!(adjacency, at[b], Tuple{Int, Float64}[]), (at[a], km))
+        end
+    end
     row_of_name = Dict(zip(buses.bus_name, 1:nrow(buses)))
     at_voltage(i, kv) = abs(log(buses.voltage_kv[i] / kv)) <= log(1.1)
     for (k, r) in enumerate(rows)
@@ -359,12 +425,16 @@ function _raise_to_connection_voltage!(rows, connection, buses, forced_tni)
         i = row_of_name[r.bus_name]
         buses.voltage_kv[i] < cp.kv / 1.1 || continue
         same = findfirst(j -> buses.substation_id[j] == buses.substation_id[i] && at_voltage(j, cp.kv), 1:nrow(buses))
+        near = [(j, _haversine_km(buses.lon[i], buses.lat[i], buses.lon[j], buses.lat[j])) for j in 1:nrow(buses) if at_voltage(j, cp.kv)]
+        filter!(x -> last(x) <= UNIT_BUS_CP_VOLTAGE_MAX_KM, near)
+        nearest = isempty(near) ? nothing : argmin(last, near)
+        along = _first_along_network(adjacency, i, j -> at_voltage(j, cp.kv), UNIT_BUS_CP_VOLTAGE_MAX_KM)
         target = if !isnothing(same)
             same
+        elseif !isnothing(along) && (isnothing(nearest) || last(along) <= last(nearest) + UNIT_BUS_CP_DETOUR_KM)
+            first(along)
         else
-            near = [(j, _haversine_km(buses.lon[i], buses.lat[i], buses.lon[j], buses.lat[j])) for j in 1:nrow(buses) if at_voltage(j, cp.kv)]
-            filter!(x -> last(x) <= UNIT_BUS_CP_VOLTAGE_MAX_KM, near)
-            isempty(near) ? nothing : first(argmin(last, near))
+            isnothing(nearest) ? nothing : first(nearest)
         end
         isnothing(target) && continue
         rows[k] = (; DUID = r.DUID, bus_name = buses.bus_name[target], score = r.score, method = "connection_voltage")
@@ -374,7 +444,8 @@ end
 
 # Bus id and name similarity of the substation standing for each TNI that has a load location name: the
 # substation of the units' region whose name best matches, within UNIT_BUS_CP_MAX_DISTANCE_KM of the TNI's
-# located units, at the bus closest to the connection voltage, then the best connected.
+# located units (UNIT_BUS_CP_PREFIX_MAX_KM for names borrowed by prefix), at the bus closest to the
+# connection voltage, then the best connected.
 function _tni_buses(connection, region_of, facility_at, buses, by_region, substation_names, degrees)
     members = Dict{String, Vector{String}}()
     for duid in sort!(collect(keys(connection)))
@@ -384,13 +455,14 @@ function _tni_buses(connection, region_of, facility_at, buses, by_region, substa
     chosen = Dict{String, Tuple{Int, Float64}}()
     for (tni, duids) in members
         cp = connection[first(duids)]
+        limit = cp.prefix ? UNIT_BUS_CP_PREFIX_MAX_KM : UNIT_BUS_CP_MAX_DISTANCE_KM
         points = [facility_at[d] for d in duids if haskey(facility_at, d)]
         best, best_key = 0, (-Inf, -Inf, -Inf, 0)
         for b in eachrow(get(by_region, region_of[first(duids)], buses))
             substation = get(substation_names, b.substation_id, missing)
             similarity = maximum(n -> _name_similarity(n, substation), cp.names)
             similarity >= UNIT_BUS_CP_NAME_MIN || continue
-            isempty(points) || minimum(p -> _haversine_km(p[1], p[2], b.lon, b.lat), points) <= UNIT_BUS_CP_MAX_DISTANCE_KM ||
+            isempty(points) || minimum(p -> _haversine_km(p[1], p[2], b.lon, b.lat), points) <= limit ||
                 continue
             closeness = ismissing(cp.kv) || b.voltage_kv <= 0 ? 0.0 : -abs(log(cp.kv / b.voltage_kv))
             key = (similarity, closeness, Float64(get(degrees, b.bus_id, 0)), -b.bus_id)

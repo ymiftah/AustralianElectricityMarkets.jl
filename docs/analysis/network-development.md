@@ -1003,6 +1003,43 @@ the region: NSW 0.031 to 0.030, QLD 0.038 to 0.024, SA 0.016 to 0.015, TAS 0.022
 0.78 and 1.03 at 132 kV, around 0.915. `RESISTANCE_SCALE` therefore takes 0.92 for 132 kV and the cache was rebuilt once more. On the rebuilt cache the 132 kV fit is
 0.915 again (0.005 from the build factor); 275 kV stays at 0.641 against 0.63. Layer 3, layer 2 and the ISP sums do not depend on the factors and are unchanged.
 
+## Step 14: unit locations from constraint factors
+
+Layers 1b and 4 check where units sit only indirectly. The unit factors of NEMDE's thermal constraints locate them directly: a unit's factor in a
+constraint is the sensitivity of the monitored flow to its output, balanced at its regional reference node, so a unit on the wrong bus misses its factors
+across every constraint it appears in. `scripts/grid_validation/layer5_unit_locations.jl` takes the 444 system-normal thermal constraints dispatched in
+2026-06, evaluated by layer 3 on the network in service on 2026-06-01, keeps the 235 whose factors the grid explains (R² at least 0.5, five placed units),
+and for each of the 387 connection points with a factor of at least 0.01 scores every grid bus by the RMS error of its model factors
+([report](grid-validation/layer5-unit-locations.md)). A connection point is `consistent` when its placed bus is within 0.25 of the factors' RMS or within
+1.25 times the best bus's error; `misplaced` when some bus halves the error over at least four constraints and the near-best buses lie within 50 km
+(with two or three constraints, some bus among thousands fits by chance).
+
+### Findings and fixes
+
+| Finding | Cause | Fix |
+| --- | --- | --- |
+| Tumut 3, Shoalhaven and Kidston pumps at twice the factors' RMS | A scheduled load's factor applies to its consumption, so its sign is opposite to an injection's | Layers 3 and 5 flip the sign of `LOAD` units; layer 3's mean R² 0.92 to 0.94 |
+| Ararat Wind Farm (220 kV TNI) on Crowlands 220 kV | The connection-voltage step took the nearest 220 kV bus in a straight line | The step follows lines and transformers first (21 km line and transformer to Ararat Terminal Station), unless that path is more than `UNIT_BUS_CP_DETOUR_KM` (10 km) longer than the straight line to the nearest bus at the voltage, which keeps Snowtown 2 North at its own 275 kV yard instead of a 132 kV walk to Bungama |
+| Callide B and C read their loss factors at Calliope River, 79 km away; Mannum 2 Solar at Magill | TNIs QCAB and QCAC have no load location of their own and borrowed the Calliope River name by their first three characters; SMAE borrowed every SA "SMA" location | Borrowed prefix names keep those sharing a word with the station name, and a borrowed substation must lie within `UNIT_BUS_CP_PREFIX_MAX_KM` (60 km) of the TNI's units |
+| Crookwell 3 on the Crookwell 1 66 kV yard | Matched by name to the older wind farm | Override to the Crookwell 2 330 kV substation, AEMO's only Crookwell 330 kV yard |
+| Bannerton Solar Park and Mt Gellibrand Wind Farm on their own 66 kV buses | The open-data 66 kV network reaches their TNIs (Wemen and Geelong terminal stations) only through long zone-substation chains | Overrides to the TNI's 66 kV bus, where the factors fit (0.27 to 0.06 and 0.61 to 0.23) |
+
+Raising transformer or sub-transmission reactances does not explain the remaining misfits (at most four more consistent connection points under
+transformers x0.25 or lines at 132 kV and below x2), nor does opening the Gladstone 275/132 kV transformers or the Spring Hill circuits through Tallawarra.
+
+### Result
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Consistent connection points | 349 of 387 (67.6 GW) | 359 of 387 (69.5 GW) |
+| Misplaced | 12 (2.6 GW, five of them fitted on two constraints) | 3 (0.6 GW) |
+| Layer 3, 34 constraints: median and mean R² | 0.98, 0.92 | 0.98, 0.94 |
+| Layer 4 QLD1 correlation | 0.87 | 0.88 |
+
+The three still misplaced are network questions, not matching ones: the Gladstone 132 kV units fit Boyne Island 132 kV better than their own yard, and
+Guthega fits the Murray 330 kV side better than its 132 kV bus. Of the 25 ambiguous, 19 are in Victoria, mostly the northern Victorian solar farms
+around Shepparton and Glenrowan, whose best buses spread over more than 50 km: the Victorian 220 kV network that also gives VIC1 its loss slope of 1.24.
+
 ## Current state and open gaps
 
 ```mermaid
@@ -1010,7 +1047,7 @@ flowchart LR
     subgraph done["Built and validated"]
         A["nodal grid: 3,218 buses, 3,797 lines,<br/>405 transformers, 3 HVDC links"]
         B["99.8% of registered MW placed<br/>off the fallback bus"]
-        C["layer 3 mean R² 0.92;<br/>layer 4 correlation 0.76 to 0.91,<br/>slopes 0.80 to 1.10"]
+        C["layer 3 mean R² 0.94;<br/>layer 4 correlation 0.73 to 0.90;<br/>layer 5: 359 of 387 units consistent"]
         D["ISP sub-regional system:<br/>15 nodes, 18 lines"]
     end
     subgraph open["Open"]
