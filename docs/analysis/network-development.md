@@ -1165,6 +1165,17 @@ Western Downs a second exit, where AEMO's factors (1.0 for every Western Downs u
 Coopers Gap's relative error falls from 0.51 to 0.36. The remaining misfit is `Q>WDHA_CGHA_BRTX2`, where AEMO also gives the Western Downs units the
 same factor as Coopers Gap with Western Downs to Braemar in service, a simplification of AEMO's equation rather than of the network.
 
+### Cut-in switching stations
+
+The names that match no grid bus were mostly three switching stations cut into existing lines and absent from OSM: Ravine (Upper Tumut to Yass,
+Transgrid line 2, now 6X and 2) and Maragle (Upper Tumut to Lower Tumut, line 64, now 64 and 6M), built for Snowy 2.0, and Uungala (Stubbo to
+Wellington, Central-West Orana). With Snowy 2.0 and HumeLink not yet connected, nothing else is in service at Ravine or Maragle, so each section
+carries the whole line's flow and the validation resolves a section to the grid's original line. Together with "using 15 min ratings" read as noise
+(Collector was there all along) and station codes (YPS, HWPS, ROTS, TIPS, Robt, Can, Temp W) and misspellings (Herron, Dumarq, Chinchllia) spelt out,
+81 of 82 Ravine and Maragle constraints resolve at median R² 0.997, all 8 Uungala ones at 0.977, and layer 5 keeps 1,359 constraints (from 1,261).
+Layer 3's system-normal set at R² 0.8 or more grows from 278 to 287. The connection-point classes do not move: these corridors' units were already
+consistent. The cut-ins stay out of the build, which has no coordinates for them; Uungala Wind Farm's own injection sits on a line end.
+
 ## Current state and open gaps
 
 ```mermaid

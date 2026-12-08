@@ -104,7 +104,7 @@ function publication_threshold(mms)
     )
 end
 
-const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit|trip|outage)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+(?:with|considering)\s+.*$|\b(?:one|the|of|other|either|a)\b"i
+const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit|trip|outage)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+ratings?\b|\s+(?:with|considering)\s+.*$|\b(?:one|the|of|other|either|a)\b"i
 
 "Endpoint names of `text` ('A to B' or 'A - B'; the first two of a three-ended line), or nothing."
 function endpoints(text)
@@ -230,9 +230,36 @@ end
 any region (only in any region with `anywhere_only`), then with direction words dropped from `name`. A name no
 substation matches (a wind or solar farm's switchyard, or the tee it connects at) falls back to the buses of the
 placed units of the best-matching station."""
+# Station codes and misspellings in constraint descriptions.
+const _ABBREVIATIONS = (
+    r"^YPS$"i => "Yallourn", r"^HWPS$"i => "Hazelwood", r"^ROTS$"i => "Rowville", r"^TIPS$"i => "Torrens Island",
+    r"^Robt$"i => "Robertstown", r"^Can$"i => "Canowie", r"^Temp\s*W$"i => "Templers West", r"\bHerron\b"i => "Herons",
+    r"\bDumarq\b"i => "Dumaresq", r"\bChinchllia\b"i => "Chinchilla",
+)
+
+# Switching stations cut into a grid line, absent from OSM and connecting nothing else in service: either section
+# carries the whole line's flow, so a section stands for the line. Ravine and Maragle (Snowy 2.0): Transgrid lines
+# 2 and 64; Uungala: the Central-West Orana cut-in of Stubbo to Wellington.
+const _CUT_INS = (
+    r"^Ravine$"i => ("Upper Tumut", "Yass"), r"^Maragle$"i => ("Upper Tumut", "Lower Tumut"),
+    r"^Uungala$"i => ("Stubbo", "Wellington"),
+)
+
+"A line element with a cut-in end replaced by the original line's far end."
+function through_cut_in(el)
+    ends = collect(el.ends)
+    for (i, e) in enumerate(ends), (pattern, (a, b)) in _CUT_INS
+        occursin(pattern, strip(e)) || continue
+        other = ends[3 - i]
+        ends[i] = occursin(Regex("\\b" * a * "\\b", "i"), other) ? b : a
+    end
+    return merge(el, (; ends = Tuple(ends)))
+end
+
 function buses_named(inputs, name, region; anywhere_only = false)
     subs = inputs.substations
     name = replace(name, r"\bMt\b\.?"i => "Mount", r"\bMWP\s*(\d)\b"i => s"Morgan Whyalla Pumping Station \1")
+    name = replace(strip(name), _ABBREVIATIONS...)
     for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (anywhere_only ? (true,) : (false, true))
         isempty(query) && continue
         tokens = Set(AEM._name_tokens(query))
@@ -355,6 +382,7 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
     via_cost(i) = startswith(buses.substation_id[i], "J") ? 0.0 : 10.0
     function resolve(el, region)
         if el.kind === :line
+            el = through_cut_in(el)
             e = resolve_line(el, buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region), region)
             # A cut-in line keeps its id on one of the new sections, so the bracketed id only stands in for names that fail.
             ids = isnothing(el.id) ? nothing : get(inputs.circuit_ends, (el.id, region), nothing)
