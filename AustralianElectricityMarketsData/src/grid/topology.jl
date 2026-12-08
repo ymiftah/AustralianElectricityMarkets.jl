@@ -12,6 +12,13 @@ const _GRID_DC_ATTACH_KM = 2.0
 const _GRID_VOLTAGE_FILL_COVER = 0.6
 const _GRID_GA_ADD_MIN_KV = 220.0
 const _GRID_GA_ADD_COVER = 0.4
+const _GRID_PASS_KM = 0.15
+const _GRID_PASS_STEP_KM = 0.05
+const _GRID_PASS_END_KM = 0.2
+const _GRID_PASS_END_REACH_KM = 0.1
+const _GRID_PASS_WAY_KM = 0.5
+const _GRID_PASS_MIN_KV = 110.0
+const _PASS_NAME = r"switching|switchyard|terminal station|\bSTS\b|\bTS\b"i
 
 const _KNOWN_DC_LINKS = [
     "basslink" => "T-V-MNSP1",
@@ -591,6 +598,150 @@ function _join_way_ends!(ways::Vector{_Way}, index::_SubstationIndex)::Int
 end
 
 """
+    _passes_through(node, kv) -> Bool
+
+Whether a line of `kv` kilovolts that crosses the substation `node` is taken to serve it. A
+substation with a `voltage` tag qualifies when the tag lists `kv`. An untagged one qualifies when
+`kv` is at least 110 and its name says it is a switching station, switchyard, terminal station,
+STS or TS. Converters never qualify.
+
+# Arguments
+- `node`: substation node.
+- `kv`: line voltage in kV.
+
+# Returns
+- `Bool`.
+"""
+function _passes_through(node::_Node, kv::Float64)::Bool
+    node.kind == "substation" || return false
+    isempty(node.voltages) || return kv in node.voltages
+    return kv >= _GRID_PASS_MIN_KV && !ismissing(node.name) && occursin(_PASS_NAME, node.name)
+end
+
+"""
+    _add_pass_through_vertices!(nodes, ways, index) -> Tuple{Dict{Tuple{Int, Int}, Int}, Int}
+
+Add a vertex to every AC way that passes within 150 m of a substation ring (inside it, or beside
+it) without a vertex there, when [`_passes_through`](@ref) says the way's voltage serves the
+substation. The vertex goes on the way at the point nearest the substation centre among those
+within reach, and is returned as a forced label so that [`_label_vertices!`](@ref) cuts the way
+there. A substation that a way of the same voltage already touches, at a vertex within 50 m of its
+ring, is left to the ordinary labelling, so a line beside a station that other lines of its voltage
+serve is not made a tee. A point within 200 m of either end of the way is not cut, and a way end
+within 100 m of the ring joins the substation, only on ways of 500 m or more, so short ways between
+neighbouring substations are left alone. A point that the ordinary labelling already gives to another
+substation is not taken.
+
+# Arguments
+- `nodes`: substation nodes.
+- `ways`: parsed ways, their vertices extended in place.
+- `index`: substation index.
+
+# Returns
+- `Tuple` of the forced labels, keyed by way position and vertex position, and the number of
+  distinct substations that received one.
+"""
+function _add_pass_through_vertices!(
+        nodes::Vector{_Node}, ways::Vector{_Way}, index::_SubstationIndex
+    )::Tuple{Dict{Tuple{Int, Int}, Int}, Int}
+    forced = Dict{Tuple{Int, Int}, Int}()
+    served = Set{Int}()
+    reached = Set{Tuple{Int, Float64}}()
+    for way in ways, i in eachindex(way.lons)
+        s = first(
+            _nearest_node(
+                index, way.lons[i], way.lats[i]; ring_km = _GRID_RING_BUFFER_KM, point_km = _GRID_POINT_RADIUS_KM,
+            )
+        )
+        s == 0 || push!(reached, (s, way.voltage_kv))
+    end
+    synthetic = Int64(0)
+    for (w, way) in enumerate(ways)
+        way.is_dc && continue
+        n = length(way.lons)
+        n >= 2 || continue
+        kv = way.voltage_kv
+        # Samples every ~50 m: (lon, lat, previous original vertex, whether it is that vertex, km from the start).
+        samples = Tuple{Float64, Float64, Int, Bool, Float64}[]
+        along = 0.0
+        for i in 1:(n - 1)
+            len = _haversine_km(way.lons[i], way.lats[i], way.lons[i + 1], way.lats[i + 1])
+            m = max(1, ceil(Int, len / _GRID_PASS_STEP_KM))
+            for j in 0:(m - 1)
+                t = j / m
+                push!(
+                    samples,
+                    (
+                        way.lons[i] + t * (way.lons[i + 1] - way.lons[i]),
+                        way.lats[i] + t * (way.lats[i + 1] - way.lats[i]), i, j == 0, along + t * len,
+                    ),
+                )
+            end
+            along += len
+        end
+        best = Dict{Int, Tuple{Float64, Int}}()
+        for (k, (lon, lat, _, _, at_km)) in enumerate(samples)
+            (at_km < _GRID_PASS_END_KM || along - at_km < _GRID_PASS_END_KM) && continue
+            for s in _candidates(index.grid, lon, lat, _GRID_PASS_KM)
+                _passes_through(nodes[s], kv) || continue
+                nd = nodes[s]
+                length(nd.ring_lons) >= 3 || continue
+                _point_ring_distance_km(lon, lat, nd.ring_lons, nd.ring_lats) <= _GRID_PASS_KM || continue
+                d = _haversine_km(lon, lat, nd.lon, nd.lat)
+                d < get(best, s, (Inf, 0))[1] && (best[s] = (d, k))
+            end
+        end
+        free(lon, lat, s) = _nearest_node(
+            index, lon, lat; ring_km = _GRID_RING_BUFFER_KM, point_km = _GRID_POINT_RADIUS_KM
+        )[1] in (0, s)
+        inserts = Dict(
+            k => s for (s, (_, k)) in best if !((s, kv) in reached) && free(samples[k][1], samples[k][2], s)
+        )
+        # A way end 50 to 100 m from the ring is the way's own connection to the substation.
+        end_at = Dict{Int, Int}()
+        if along >= _GRID_PASS_WAY_KM
+            for i in (1, n)
+                dmin = _GRID_PASS_END_REACH_KM
+                for s in _candidates(index.grid, way.lons[i], way.lats[i], dmin)
+                    nd = nodes[s]
+                    (_passes_through(nd, kv) && length(nd.ring_lons) >= 3 && !((s, kv) in reached)) || continue
+                    free(way.lons[i], way.lats[i], s) || continue
+                    d = _point_ring_distance_km(way.lons[i], way.lats[i], nd.ring_lons, nd.ring_lats)
+                    d <= dmin && ((dmin, end_at[i]) = (d, s))
+                end
+            end
+        end
+        (isempty(inserts) && isempty(end_at)) && continue
+        lons = Float64[]
+        lats = Float64[]
+        ids = Int64[]
+        for (k, (lon, lat, i, orig, _)) in enumerate(samples)
+            (orig || haskey(inserts, k)) || continue
+            push!(lons, lon)
+            push!(lats, lat)
+            push!(ids, orig ? way.node_ids[i] : (synthetic -= 1))
+            haskey(inserts, k) && (forced[(w, length(lons))] = inserts[k])
+        end
+        push!(lons, way.lons[n])
+        push!(lats, way.lats[n])
+        push!(ids, way.node_ids[n])
+        way.lons = lons
+        way.lats = lats
+        way.node_ids = ids
+        for (i, s) in end_at
+            forced[(w, i == 1 ? 1 : length(lons))] = s
+        end
+        for (_, s) in inserts
+            push!(served, s)
+        end
+        for (_, s) in end_at
+            push!(served, s)
+        end
+    end
+    return (forced, length(served))
+end
+
+"""
     _label_vertices!(nodes, ways, index) -> Vector{Vector{Int}}
 
 Assign each way vertex to a node: a substation (within 50 m of its ring, or 100 m of a point
@@ -604,12 +755,14 @@ appended to `nodes` with id `J<osm node id>`.
 - `nodes`: node vector, extended with junctions.
 - `ways`: parsed ways.
 - `index`: substation index.
+- `forced`: vertex labels from [`_add_pass_through_vertices!`](@ref), taken as given.
 
 # Returns
 - `Vector{Vector{Int}}` of node positions per vertex, zero for a plain interior vertex.
 """
 function _label_vertices!(
-        nodes::Vector{_Node}, ways::Vector{_Way}, index::_SubstationIndex
+        nodes::Vector{_Node}, ways::Vector{_Way}, index::_SubstationIndex,
+        forced::AbstractDict = Dict{Tuple{Int, Int}, Int}(),
     )::Vector{Vector{Int}}
     shared = _shared_node_ids(ways)
     near(lon, lat; accept = i -> true) = first(
@@ -631,8 +784,11 @@ function _label_vertices!(
         kv = way.voltage_kv
         operates(s) = kv in nodes[s].voltages || (s, kv) in ending
         for i in 1:n
-            s = i == 1 || i == n ? near(way.lons[i], way.lats[i]) :
-                near(way.lons[i], way.lats[i]; accept = operates)
+            s = get(forced, (w, i), 0)
+            s == 0 && (
+                s = i == 1 || i == n ? near(way.lons[i], way.lats[i]) :
+                    near(way.lons[i], way.lats[i]; accept = operates)
+            )
             if s != 0
                 lab[i] = s
             elseif i == 1 || i == n || way.node_ids[i] in shared
@@ -1334,7 +1490,10 @@ function _build_network!(
         nodes, index, _read_ga_nodes(_read_raw_table(con, "GA_SUBSTATION"))
     )
     metric!("way_ends_joined", _join_way_ends!(ways, index), "way end moved onto a same-voltage way within 50 m")
-    labels = _label_vertices!(nodes, ways, index)
+    forced, n_passed = _add_pass_through_vertices!(nodes, ways, index)
+    metric!("substations_passed_through", n_passed, "substations given a bus by a line that passes through or beside their polygon without a vertex")
+    metric!("pass_through_vertices", length(forced), "line vertices added at those substations")
+    labels = _label_vertices!(nodes, ways, index, forced)
     segs, bypasses = _split_ways(ways, labels, nodes)
     metric!("substations_bypassed", bypasses, "multi-circuit way passing a substation: one circuit enters, the rest bypass it")
     mismatched = last(_contract_degree2!(segs, nodes))

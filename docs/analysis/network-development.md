@@ -1176,6 +1176,17 @@ carries the whole line's flow and the validation resolves a section to the grid'
 Layer 3's system-normal set at R² 0.8 or more grows from 278 to 287. The connection-point classes do not move: these corridors' units were already
 consistent. The cut-ins stay out of the build, which has no coordinates for them; Uungala Wind Farm's own injection sits on a line end.
 
+### Lines passing a substation
+
+Culcairn 330 kV Switching Station and Metz STS are in OSM but never became buses: the Wagga to Jindera line passes 70 m from Culcairn's small ring,
+and the Armidale 132 kV line 19 m from Metz, with no vertex in either ring. The build now samples each AC way every 50 m and cuts it at a substation
+it passes within 150 m of, when the substation's voltage tag lists the line's voltage (or, untagged, its name says switching station, terminal
+station, STS or TS and the line is 110 kV or more). A substation a same-voltage way already reaches is left alone, so a line beside a station other
+lines serve does not become a tee; points within 200 m of a way end and ways under 500 m are not cut. Twelve substations join the network (Culcairn,
+Canberra STS, Metz, Goorambat East, Berrybank, Karadoc, Blacktown, Ross River and four 66 kV zone substations), with 13 more lines. Culcairn's
+constraints resolve (3 of 4, median R² 0.994), Metz's resolve but hold fewer than 3 placed units, and layer 3's system-normal set at R² 0.8 or more
+grows from 287 to 289. Narrandera 132 kV and Boggabri East are not in OSM at all.
+
 ## Current state and open gaps
 
 ```mermaid

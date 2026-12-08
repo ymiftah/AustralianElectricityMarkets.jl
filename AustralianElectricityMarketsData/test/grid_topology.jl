@@ -708,3 +708,47 @@ end
     )
     DBInterface.close!(db)
 end
+
+@testset "grid line passing beside a substation without a vertex in it" begin
+    # A 132 kV line along lat -33.0013 passes 33 m south of the ring of a substation at (150.1, -33.0).
+    function build(mid_name, mid_voltage, line_voltage)
+        db = DuckDB.DB()
+        subs = [
+            _gt_substation("n1", "Alpha", 150.0, -33.0, "NSW"; voltage = "132000"),
+            _gt_substation("m1", mid_name, 150.1, -33.0, "NSW"; voltage = mid_voltage),
+            _gt_substation("n2", "Beta", 150.2, -33.0, "NSW"; voltage = "132000"),
+        ]
+        _gt_stage!(
+            db, "OSM_SUBSTATION", _gt_frame(subs),
+            Dict("ring_lons" => "DOUBLE[]", "ring_lats" => "DOUBLE[]")
+        )
+        ways = [
+            _gt_way(1, [101, 102, 103], [150.0, 150.05, 150.2], [-33.0013, -33.0013, -33.0013]; voltage = line_voltage),
+        ]
+        _gt_stage!(db, "OSM_LINE", _gt_frame(ways), _GT_LINE_CASTS)
+        _G._build_network!(db)
+        report = _gt_query(db, "SELECT * FROM NETWORK_BUILD_REPORT")
+        line = _gt_query(
+            db, """
+            SELECT fb.substation_id f, tb.substation_id t FROM NETWORK_LINE l
+            JOIN NETWORK_BUS fb ON l.from_bus = fb.bus_id JOIN NETWORK_BUS tb ON l.to_bus = tb.bus_id"""
+        )
+        DBInterface.close!(db)
+        return (Set(Set((r.f, r.t)) for r in eachrow(line)), _gt_metric(report, "substations_passed_through"))
+    end
+    # Tagged with the line voltage: the line is split at the substation.
+    ends, passed = build("Mid", "132000;33000", "132000")
+    @test ends == Set([Set(("n1", "m1")), Set(("m1", "n2"))])
+    @test passed == 1
+    # An untagged switching station on a line of 110 kV or more is split too.
+    ends, passed = build("Mid Switching Station", missing, "132000")
+    @test ends == Set([Set(("n1", "m1")), Set(("m1", "n2"))])
+    @test passed == 1
+    # A voltage tag that excludes the line voltage, or an untagged plain name: no split.
+    ends, passed = build("Mid", "66000;11000", "132000")
+    @test ends == Set([Set(("n1", "n2"))])
+    @test passed == 0
+    ends, passed = build("Mid Zone", missing, "132000")
+    @test ends == Set([Set(("n1", "n2"))])
+    @test passed == 0
+end
