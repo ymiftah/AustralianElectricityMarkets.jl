@@ -1106,7 +1106,9 @@ thermal constraints dispatched in the year: 1,400 resolve, 1,207 are kept (R² a
 points instead of 403: 416 consistent (78.5 GW), 16 ambiguous, 3 misplaced and 2 unplaced. Layer 3's own system-normal report is unchanged. The
 outage clause loses 135 constraints to parsing and 99 to elements not found, the next text to read.
 
-The new flags: Summerfield BESS (SA) falls back to the region's main bus; Mornington and Rangebank BESS sit just over the line (relative error 0.26 on
+The new flags: Summerfield BESS (SA) fell back to the region's main bus, as neither OSM nor the OpenElectricity snapshot holds it; it connects at
+ElectraNet's new Tepko 275 kV substation, 17 km of line from Tungkillo (Project Summer), and `unit_bus_overrides.csv` now places both units on Tungkillo
+275 kV, where they are consistent (418 of 437 then); Mornington and Rangebank BESS sit just over the line (relative error 0.26 on
 five families); Newport (0.70 on five) fits Brunswick 66 kV better than its 220 kV junction. Tallawarra now has 85 families and is at 0.27, still best at
 Dapto 330 kV.
 
