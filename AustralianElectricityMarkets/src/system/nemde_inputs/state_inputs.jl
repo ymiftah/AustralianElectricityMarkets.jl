@@ -141,8 +141,16 @@ function _fixed_load_step_at(gen::Real, load::Real, state::NEMUnitState, storage
 end
 
 
+# The observed states of `device` on `grid`, read once per device when `observed_cache` is given.
+function _cached_observed_states(device, grid, observed_cache::Union{Nothing, Dict{Base.UUID, Vector{NEMUnitState}}})
+    isnothing(observed_cache) && return observed_unit_states(device, grid)
+    return get!(observed_cache, IS.get_uuid(device)) do
+        return observed_unit_states(device, grid)
+    end
+end
+
 """
-    _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
+    _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys); observed_cache = nothing) -> Nothing
 
 Attaches the [`NEM_STATE_INPUT_SERIES`](@ref) time series on `grid` to each NEM dispatch device
 of `sys` with a time-series observed starting output: `initial_mw` (MW), plus per-unit
@@ -151,17 +159,11 @@ of `sys` with a time-series observed starting output: `initial_mw` (MW), plus pe
 # Arguments
 - `sys`: the `System` to update.
 - `grid`: the shared single-time-series timestamps; read from `sys` by default.
+- `observed_cache`: an optional per-device store of observed states shared with the other input writers.
 
 # Returns
 `nothing`.
 """
-function _cached_observed_states(device, grid, observed_cache::Union{Nothing, Dict{Base.UUID, Vector{NEMUnitState}}})
-    isnothing(observed_cache) && return observed_unit_states(device, grid)
-    return get!(observed_cache, IS.get_uuid(device)) do
-        return observed_unit_states(device, grid)
-    end
-end
-
 function _set_observed_state_inputs!(sys::PSY.System, grid = _nemde_grid(sys); observed_cache = nothing)
     base = PSY.get_base_power(sys)
     stamps = collect(grid)

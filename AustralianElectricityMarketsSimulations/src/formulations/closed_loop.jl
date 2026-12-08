@@ -243,6 +243,10 @@ mutable struct _StateEntry{D <: PSY.Device, V}
     const inputs::AustralianElectricityMarkets.ClosedLoopInputs{D}
     const leader::Int
     last::Union{Nothing, V}
+    # No outer constructor: `V` cannot be inferred from `last = nothing`.
+    function _StateEntry{D, V}(name, column, inputs, leader, last) where {D <: PSY.Device, V}
+        return new{D, V}(name, column, inputs, leader, last)
+    end
 end
 
 # The value of `family` for one device at `t`, from the step cache for an FCAS market; `nothing` when the device has none.

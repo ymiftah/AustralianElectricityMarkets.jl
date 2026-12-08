@@ -83,18 +83,6 @@ function dispatch_intervals(sys::PSY.System)
 end
 
 
-"""
-    _set_nemde_inputs!(sys::PSY.System) -> Nothing
-
-Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
-bid band prices and five-minute forecast windows on `sys`.
-
-# Arguments
-- `sys`: the system built by [`nem_system`](@ref).
-
-# Returns
-`nothing`. Throws `ArgumentError` when a single time series of `sys` is not at the dispatch interval.
-"""
 # Single-time-series NEMDE input writers, safe to run inside a single `PSY.begin_time_series_update` transaction.
 function _set_nemde_single_time_series!(sys::PSY.System)
     _check_nemde_resolution(sys)
@@ -116,6 +104,18 @@ function _set_nemde_single_time_series!(sys::PSY.System)
 end
 
 
+"""
+    _set_nemde_inputs!(sys::PSY.System) -> Nothing
+
+Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
+bid band prices and five-minute forecast windows on `sys`.
+
+# Arguments
+- `sys`: the system built by [`nem_system`](@ref).
+
+# Returns
+`nothing`. Throws `ArgumentError` when a single time series of `sys` is not at the dispatch interval.
+"""
 function _set_nemde_inputs!(sys::PSY.System)
     _set_nemde_single_time_series!(sys)
     _set_nemde_forecasts!(sys)

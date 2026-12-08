@@ -104,7 +104,7 @@ end
 
 
 """
-    _write_energy_bid!(sys, device, direction, on_grid, start_date, resolution, offer_cost = nem_offer_cost(device)) -> NEMEnergyBid
+    _write_energy_bid!(sys, device, direction, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device)) -> NEMEnergyBid
 
 Writes the energy bid series of `device` in `direction` from grid-aligned offer rows `on_grid` and
 records the resulting [`NEMEnergyBid`](@ref) in `offer_cost`. Optional fields that are `missing` on
@@ -112,7 +112,7 @@ every present row are stored as `nothing` (`fixed_load` also when all zero); mis
 zero-filled except `fixed_load`, which uses `NaN`. Throws an `ArgumentError` if any present
 `MAXAVAIL` is missing or non-finite.
 """
-function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start_date, resolution, offer_cost = nem_offer_cost(device))
+function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device))
     name = get_name(device)
     rows = view(on_grid, on_grid.HAS_ROW, :)
     bad = findfirst(x -> ismissing(x) || !isfinite(x), rows.MAXAVAIL)
@@ -124,7 +124,7 @@ function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, start
     )
     zero_filled(column::Symbol) = Float64.(coalesce.(on_grid[!, column], 0.0))
     field(f::Symbol) = bid_series_name(BidType.ENERGY, f, direction)
-    series(f::Symbol, values) = _bid_field!(sys, device, field(f), values, start_date, resolution)
+    series(f::Symbol, values) = _bid_field!(sys, device, field(f), values, timestamps, resolution)
     all_null(column::Symbol; zero_is_null::Bool = false) = _all_null(rows, column; zero_is_null)
     fast_start = if all_null(:T1) && all_null(:T2) && all_null(:T3) && all_null(:T4)
         nothing
@@ -201,21 +201,21 @@ end
 
 
 """
-    _write_fcas_bid!(sys, device, service, direction, on_grid, start_date, resolution) -> NEMFCASBid
+    _write_fcas_bid!(sys, device, service, direction, on_grid, timestamps, resolution) -> NEMFCASBid
 
 Writes the FCAS bid series of `device` for `service` in `direction` from grid-aligned offer rows
 `on_grid` and records the resulting [`NEMFCASBid`](@ref) in `device`'s [`NEMOfferCost`](@ref).
 Intervals without a row receive a zero-width curve, zero `MAXAVAIL`, and zero trapezium; throws an
 `ArgumentError` on an invalid trapezium.
 """
-function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection, on_grid, start_date, resolution)
+function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection, on_grid, timestamps, resolution)
     has_nem_unit_data(device) || throw(
         ArgumentError(
             "set_market_bids!: $(get_name(device)) has no NEM unit data; build it with nem_system",
         ),
     )
     field(f::Symbol) = bid_series_name(service, f, direction)
-    series(f::Symbol, values) = _bid_field!(sys, device, field(f), values, start_date, resolution)
+    series(f::Symbol, values) = _bid_field!(sys, device, field(f), values, timestamps, resolution)
     bid = NEMFCASBid(;
         service, direction,
         offer_curves = series(:offer_curves, _curves_on_grid(on_grid, direction)),
@@ -250,7 +250,7 @@ end
 # Writes the energy bids of `device`, every direction present in `groups` (the rows of one unit by
 # `(DUID, BIDTYPE, DIRECTION)`). Returns `false` and sets the device unavailable when a side of
 # `energy_offer_sides(device)` has no rows.
-function _bid_device_energy!(sys, device, groups, grid, start_date, resolution)
+function _bid_device_energy!(sys, device, groups, grid, resolution)
     name = get_name(device)
     required = _bid_direction.(energy_offer_sides(device))
     rows_of(direction::BidDirection) = get(groups, (name, BidType.ENERGY, string(direction)), nothing)
@@ -270,7 +270,7 @@ function _bid_device_energy!(sys, device, groups, grid, start_date, resolution)
     end
     for direction in (BidDirection.GEN, BidDirection.LOAD)
         isnothing(rows_of(direction)) && continue
-        _write_energy_bid!(sys, device, direction, on_grid_of(direction), start_date, resolution, unit.offer)
+        _write_energy_bid!(sys, device, direction, on_grid_of(direction), grid, resolution, unit.offer)
     end
     return true
 end
@@ -334,7 +334,6 @@ Throws an `ArgumentError` if a bidding unit has no loss factor.
 `(; added = String[], excluded = Dict{String, Vector{String}}())`.
 """
 function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = DISPATCH_INTERVAL)
-    start_date = first(date_range)
     grid = _dispatch_grid(date_range, resolution)
     offers = @chain offers begin
         subset(:BIDTYPE => ByRow(==(BidType.ENERGY)))
@@ -429,7 +428,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     gen_bid_loads = String[]
     for device in devices
         is_non_scheduled(device) && continue
-        _bid_device_energy!(sys, device, groups, grid, grid, resolution) && continue
+        _bid_device_energy!(sys, device, groups, grid, resolution) && continue
         bids_gen = device isa ControllableLoad && !isnothing(energy_rows(get_name(device), BidDirection.GEN))
         push!(bids_gen ? gen_bid_loads : unbid, get_name(device))
     end

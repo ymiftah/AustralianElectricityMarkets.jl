@@ -14,6 +14,7 @@ const Cache = AustralianElectricityMarketsCache
     @test source.path == joinpath(root, "DISPATCHPRICE")
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3")) == "s3://bucket/prefix"
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
+    @test Cache.parse_hive_root(HiveConfiguration(hive_location = "~/hive")) == joinpath(homedir(), "hive")
 end
 
 @testset "close releases the DuckDB connection" begin

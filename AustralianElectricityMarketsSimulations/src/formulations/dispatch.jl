@@ -118,11 +118,6 @@ function _has_nem_dispatch_limits(device)
 end
 
 
-# The energy availability parameters; PowerSimulations.jl reads each from one series name per device type.
-const _AVAILABILITY_PARAMETERS = (
-    EnergyLimitTimeSeriesParameter, PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter,
-)
-
 # The energy bid side `param` reads for a device type, as `energy_offer_sides` gives it: per direction for storage.
 _availability_side(::Type{<:PSY.Device}, _) = OfferSide.GEN
 _availability_side(::Type{<:PSY.ControllableLoad}, _) = OfferSide.LOAD
