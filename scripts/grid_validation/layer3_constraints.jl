@@ -100,7 +100,7 @@ function publication_threshold(mms)
     )
 end
 
-const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit|trip|outage)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+with\s+.*$|\b(?:one|the|of|other|either|a)\b"i
+const _NOISE = r"\((?:[^()]*)\)|\b\d+(?:\.\d+)?\s*kV\b|\b(?:line|lines|feeder|fdr|cct|circuit|trip|outage)\b|#\s*\d+|\bNo\.?\s*\d+\b|\busing\s+\d+\s*mins?\s+rating\b|\s+(?:with|considering)\s+.*$|\b(?:one|the|of|other|either|a)\b"i
 
 "Endpoint names of `text` ('A to B' or 'A - B'; the first two of a three-ended line), or nothing."
 function endpoints(text)
@@ -153,7 +153,7 @@ function parse_description(d)
     trip_text = strip(m.captures[2])
     trip = if occursin(r"^(?:nil|no)\b"i, trip_text)
         nothing
-    elseif occursin(r"\bother\b|\bremaining\b"i, trip_text)
+    elseif occursin(r"\bother\b|\bremaining\b|\bparallel\b"i, trip_text)
         :parallel
     else
         something(element(trip_text), :unknown)
@@ -184,6 +184,7 @@ substation matches (a wind or solar farm's switchyard, or the tee it connects at
 placed units of the best-matching station."""
 function buses_named(inputs, name, region; anywhere_only = false)
     subs = inputs.substations
+    name = replace(name, r"\bMt\b\.?"i => "Mount")
     for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (anywhere_only ? (true,) : (false, true))
         isempty(query) && continue
         tokens = Set(AEM._name_tokens(query))
@@ -244,9 +245,12 @@ function corridor(adj, br, from::Vector{Int}, to::Vector{Int}; hops = 40, usable
     end
     _, nodes, edges = best
     isempty(edges) && return 0
+    # At a tee, the named line continues past a shared multi-circuit section or a short stub into the substation's yard.
     for (k, e) in enumerate(edges)
         degree = count(t -> usable(t[2]), adj[nodes[k + 1]])
-        (k == length(edges) || !is_tee(nodes[k + 1]) || degree < 3 || br[e].circuits <= br[edges[k + 1]].circuits) && return e
+        (k == length(edges) || !is_tee(nodes[k + 1]) || degree < 3) && return e
+        next = edges[k + 1]
+        (br[e].circuits > br[next].circuits || br[e].x < 0.05 * br[next].x) || return e
     end
     return first(edges)
 end

@@ -7,7 +7,7 @@
 include(joinpath(@__DIR__, "layer3_constraints.jl"))
 
 # Constraints entering the fit: grid R² of the unit factors and placed units.
-const R2_KEEP = 0.5
+const R2_KEEP = R2_MIN
 const N_PLACED_MIN = 5
 # A connection point needs a factor of at least this magnitude in one kept constraint.
 const F_MIN = 0.01

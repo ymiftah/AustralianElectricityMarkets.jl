@@ -1008,7 +1008,7 @@ the region: NSW 0.031 to 0.030, QLD 0.038 to 0.024, SA 0.016 to 0.015, TAS 0.022
 Layers 1b and 4 check where units sit only indirectly. The unit factors of NEMDE's thermal constraints locate them directly: a unit's factor in a
 constraint is the sensitivity of the monitored flow to its output, balanced at its regional reference node, so a unit on the wrong bus misses its factors
 across every constraint it appears in. `scripts/grid_validation/layer5_unit_locations.jl` takes the 444 system-normal thermal constraints dispatched in
-2026-06, evaluated by layer 3 on the network in service on 2026-06-01, keeps the 235 whose factors the grid explains (R² at least 0.5, five placed units),
+2026-06, evaluated by layer 3 on the network in service on 2026-06-01, keeps the 257 whose factors the grid explains (R² at least 0.8, five placed units),
 and for each of the 387 connection points with a factor of at least 0.01 scores every grid bus by the RMS error of its model factors
 ([report](grid-validation/layer5-unit-locations.md)). A connection point is `consistent` when its placed bus is within 0.25 of the factors' RMS or within
 1.25 times the best bus's error; `misplaced` when some bus halves the error over at least four constraints and the near-best buses lie within 50 km
@@ -1027,18 +1027,39 @@ and for each of the 387 connection points with a factor of at least 0.01 scores 
 Raising transformer or sub-transmission reactances does not explain the remaining misfits (at most four more consistent connection points under
 transformers x0.25 or lines at 132 kV and below x2), nor does opening the Gladstone 275/132 kV transformers or the Spring Hill circuits through Tallawarra.
 
+### Constraint descriptions to grid elements
+
+Layer 5 is only as good as layer 3's reading of the constraint descriptions, so the failures of the 444-constraint sample were sorted by cause:
+
+| Cause | Constraints | Fix |
+| --- | --- | --- |
+| "Ararat to Waubra" resolved to the 0.1 km stub from Ararat Terminal Station to the tee on the Waubra to Crowlands line, which carries only Ararat's own flow (R² 0.13); likewise Snowtown to Bungama (R² 0.33) | 3 | At a tee, the monitored line continues past a stub whose reactance is under 5% of the next section's |
+| "trip of the parallel line" not read as a parallel circuit (a parallel trip scales the monitored branch's sensitivities and leaves their shape) | 10 | `parallel` joins `other` and `remaining` |
+| Trailing qualifiers ("considering NCSPS action") left in the tripped element's name, mostly Tasmania, and "Mt Lock" against OpenStreetMap's "Mount Lock" | 15 | Qualifiers dropped like `with ...`; `Mt` reads as `Mount` |
+
+Resolved constraints went from 268 to 293 of 444, and those with R² at least 0.8 from 242 to 273. Still unresolved: Snowy 2.0's Maragle and Ravine, Uungala,
+Albury, Boggabri East and Metz Tee are not named in OpenStreetMap, and Uranquinty and Corowa only as zone substations. Three constraints on the Ballarat North,
+Buangor, Ararat and Stawell 66 kV lines have no grid sensitivity because the grid's 66 kV chain ends at Stawell; the Powercor line beyond is not mapped. Four
+Murray to Dederang constraints (R² 0.65) run with the Dederang bus-splitting scheme enabled, a configuration the system-normal grid does not reproduce; they
+had pulled the northern Victorian solar farms towards southern NSW buses until layer 5 adopted layer 3's R² floor of 0.8.
+
 ### Result
 
 | Measure | Before | After |
 | --- | --- | --- |
-| Consistent connection points | 349 of 387 (67.6 GW) | 359 of 387 (69.5 GW) |
+| Consistent connection points | 349 of 387 (67.6 GW) | 367 of 387 (70.4 GW) |
 | Misplaced | 12 (2.6 GW, five of them fitted on two constraints) | 3 (0.6 GW) |
-| Layer 3, 34 constraints: median and mean R² | 0.98, 0.92 | 0.98, 0.94 |
+| Ambiguous | 26 (4.5 GW) | 17 (3.8 GW; 11 of them on four constraints or fewer) |
+| Layer 3, 34 constraints: median and mean R² | 0.98, 0.92 | 0.99, 0.96 |
+| Layer 3, 444 constraints: resolved, R² at least 0.8 | 268, 242 | 293, 273 |
 | Layer 4 QLD1 correlation | 0.87 | 0.88 |
 
+The added constraints carry interconnector terms the grid matches less well: V-SA correlation 0.984 to 0.967 and Basslink RMSE 0.79 to 0.89, as the parsed
+Tasmanian constraints bring Basslink terms into the sample.
+
 The three still misplaced are network questions, not matching ones: the Gladstone 132 kV units fit Boyne Island 132 kV better than their own yard, and
-Guthega fits the Murray 330 kV side better than its 132 kV bus. Of the 25 ambiguous, 19 are in Victoria, mostly the northern Victorian solar farms
-around Shepparton and Glenrowan, whose best buses spread over more than 50 km: the Victorian 220 kV network that also gives VIC1 its loss slope of 1.24.
+Guthega fits the Murray 330 kV side better than its 132 kV bus. The ambiguous ones with ample evidence are Tallawarra (Dapto 330 kV fits better than
+its 132 kV yard), Beryl Solar Farm (Beryl 132 kV against 66 kV), The Bluff Wind Farm and Hume (Vic).
 
 ## Current state and open gaps
 
@@ -1047,7 +1068,7 @@ flowchart LR
     subgraph done["Built and validated"]
         A["nodal grid: 3,218 buses, 3,797 lines,<br/>405 transformers, 3 HVDC links"]
         B["99.8% of registered MW placed<br/>off the fallback bus"]
-        C["layer 3 mean R² 0.94;<br/>layer 4 correlation 0.73 to 0.90;<br/>layer 5: 359 of 387 units consistent"]
+        C["layer 3 mean R² 0.94;<br/>layer 4 correlation 0.73 to 0.90;<br/>layer 5: 367 of 387 units consistent"]
         D["ISP sub-regional system:<br/>15 nodes, 18 lines"]
     end
     subgraph open["Open"]
