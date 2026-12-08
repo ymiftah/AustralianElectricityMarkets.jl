@@ -1,4 +1,4 @@
-<!-- frozen source=25202cd7b9937018d2e518c610a0b97d9f85b48554ca49d03aaebe99c95773a2 -->
+<!-- frozen source=f119c136123a4f459ef392bf37bac131080bfa88f05a8857034d91ae1e391ac0 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_interconnectors.jl"
 ```
@@ -95,24 +95,29 @@ The slope of each chord approximates the marginal loss on that segment. Because 
 curve is convex, a chord lies above it everywhere between its two ends. A chord that
 spans zero flow therefore shows a small positive loss at zero flow.
 
-!!! note "Deviation in AustralianElectricityMarkets"
+!!! note "Assumption in AustralianElectricityMarkets"
     **AEMO:** the loss equation is defined by integration from zero flow. The published
     documents do not say how the breakpoint values are placed.
-    **AustralianElectricityMarkets:** when a chord spans zero flow, every breakpoint value is lowered by that chord's value at zero,
-    so the curve passes through zero. Slopes, and therefore marginal losses, are unchanged.
+    **AustralianElectricityMarkets:** assumes the piecewise curve passes through zero. When a chord
+    spans zero flow, every breakpoint value is lowered by that chord's value at zero. Slopes,
+    and therefore marginal losses, are unchanged.
 
 ![Quadratic loss curve with its chords, as placed and shifted to zero at zero flow](nemde_interconnectors-4.png)
 
 *Constructed coefficients. The chord from -100 to 100 MW reads 5 MW at zero flow.
 Subtracting 5 MW from every breakpoint value moves the curve down and keeps its slopes.*
 
-!!! note "Deviation in AustralianElectricityMarketsSimulations"
+!!! note "Assumption in AustralianElectricityMarketsSimulations"
     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
     **AustralianElectricityMarketsSimulations:** binary segment-fill variables (`InterconnectorLossSegmentFullVariable`)
     force the segments to fill in order, making the problem a mixed-integer programme. Even
     though the curves are convex, negative regional prices require ordering constraints.
-    Prices are taken from a second solve with those binaries fixed. The first and last breakpoints also bound the flow as hard limits,
-    whatever the flow-limit slacks allow.
+    Prices are taken from a second solve with those binaries fixed.
+
+!!! note "Deviation in AustralianElectricityMarketsSimulations"
+    **AEMO:** an interconnector's flow limits can be violated at a penalty.
+    **AustralianElectricityMarketsSimulations:** the first and last breakpoints also bound the flow as hard
+    limits, whatever the flow-limit slacks allow.
 
 ![Three-segment piecewise loss curve showing natural ordering under positive prices and artificial losses without binary ordering variables under negative prices](nemde_interconnectors-6.png)
 
@@ -197,18 +202,23 @@ AEMO's penalty schedule also gives an MNSP a ramp-rate limit (item 4, factor 115
 priced violations of its total offer (item 9, factor 1135), its availability (item 16,
 factor 365) and its loss equations (item 17, factor 365).
 
-!!! note "Deviation in AustralianElectricityMarketsSimulations"
+!!! note "Assumption in AustralianElectricityMarketsSimulations"
     **AEMO:** MNSP availability and offer limits can be violated at a penalty, the flow is
-    ramp-limited, and a fixed loading can be offered.
+    ramp-limited, and a fixed loading can be offered. NEMDE prevents circulating flows
+    between an MNSP's two directions, but the published documents do not give the rows.
     **AustralianElectricityMarketsSimulations:** models the same rows, each elastic at its
     penalty factor: availability, the offered band quantities, the ramp rate and the fixed
-    loading. In addition, a binary variable allows only one direction to flow in an interval.
+    loading. It assumes a binary variable that allows only one direction to flow in an
+    interval.
+
+!!! note "Assumption in AustralianElectricityMarkets"
+    **AEMO:** the from-region loss share it publishes for Basslink (`T-V-MNSP1`) is not
+    well defined. **AustralianElectricityMarkets:** assumes all of Basslink's losses are assigned
+    to its from region, Tasmania, and always sets the share to 1.0.
 
 !!! note "Deviation in AustralianElectricityMarkets"
     **AEMO:** Basslink has fixed converter losses and cannot operate in a band of low flows
-    around zero. **AustralianElectricityMarkets:** neither is modelled. The share of
-    Basslink's (`T-V-MNSP1`) losses assigned to its from region, Tasmania, is always set to
-    1.0, in place of the value AEMO publishes, which is not well defined.
+    around zero. **AustralianElectricityMarkets:** neither is modelled.
 
 ## A worked example
 

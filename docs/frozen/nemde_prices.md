@@ -1,4 +1,4 @@
-<!-- frozen source=d4bbb0c7b70bcb9a19812175bbd4be97685fdccd25799ae28ae01e770e95364f -->
+<!-- frozen source=a5130f498cfbfea66d4d06644a834c87b61c05ee189acf8ea54505d16a37c7a3 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
@@ -43,17 +43,18 @@ constraint binds. In a ``\ge`` constraint, the same unit is pushed up. AEMO sets
 conventions in its
 [Constraint Formulation Guidelines, §§4-5](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/congestion-information/2025/constraint-formulation-guidelines.pdf).
 
-!!! note "Deviation in AustralianElectricityMarkets"
+!!! note "Published right-hand sides in AustralianElectricityMarkets"
     **AEMO:** computes each right-hand side from live system measurements.
     **AustralianElectricityMarkets:** uses the right-hand side AEMO published for the
     interval. It does not recompute it, so it reproduces the limits that applied and cannot
     answer what the limit would have been under different conditions.
 
-!!! note "Deviation in AustralianElectricityMarkets"
+!!! note "Assumption in AustralianElectricityMarkets"
     **AEMO:** evaluates each constraint using its applicable participant and interconnector
-    terms. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
-    `System` and records it in the build report. A dropped term of a unit that is not
-    registered over the run range (retired or not yet registered) contributes zero. A
+    terms. The published documents do not say how a term of a unit that is not registered is
+    treated. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
+    `System` and records it in the build report. It assumes that a dropped term of a unit
+    not registered over the run range (retired or not yet registered) contributes zero. A
     constraint whose only terms are dropped is skipped when it can never bind at its
     invoked intervals (reason `:vacuous_unknown_duid`). The run checks reject every other
     dropped term and skipped constraint, so the model is never built on a partial left-hand
@@ -132,10 +133,11 @@ The constraint asks that both bands be used to the same fraction. Its slacks car
 smallest factor in the schedule, item 53, so any other constraint overrides it. A band
 held back by a ramp limit or a network constraint breaks the tie.
 
-!!! note "Deviation in AustralianElectricityMarketsSimulations"
-    **AEMO:** item 53 lists a CVP factor of `0.000001`.
-    **AustralianElectricityMarketsSimulations:** prices tie-breaking slacks at
-    `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without multiplying by `MPC`.
+!!! note "Assumption in AustralianElectricityMarketsSimulations"
+    **AEMO:** item 53 lists a CVP factor of `0.000001` and does not state the unit of the
+    slack. **AustralianElectricityMarketsSimulations:** assumes the factor is itself a price, and
+    prices tie-breaking slacks at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without
+    multiplying by `MPC`.
 
 Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 dispatched in whatever proportion the solver arrives at.

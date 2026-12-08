@@ -136,28 +136,42 @@
 # | Non-scheduled unit | A unit that does not take part in dispatch. Its output is netted from demand |
 # | UIGF | Unconstrained intermittent generation forecast. AEMO's forecast of the output a wind or solar farm could reach |
 #
-# ## [Where this package differs from AEMO's NEMDE](@id nemde-deviations)
+# ## [Assumptions and deviations from AEMO's NEMDE](@id nemde-deviations)
 #
 # AEMO's full production NEMDE formulation is not publicly available; these chapters describe
 # what is explicitly documented in AEMO's procedures or inferred from its documentation and
-# published data. The table below lists where the NEM inputs read by
-# `AustralianElectricityMarkets` and the NEMDE formulations and run workflow of
-# `AustralianElectricityMarketsSimulations` depart from that documented or inferred
-# formulation (stock `PowerSimulations.jl` formulations can behave differently). Some
-# departures are modelling simplifications, while others were introduced to match AEMO's
-# published dispatch outputs more closely. In addition, availability, UIGF and total offered
-# energy are enforced with separate priced violations. The chapter notes give the details.
+# published data. Where the NEM inputs read by `AustralianElectricityMarkets` or the NEMDE
+# formulations and run workflow of `AustralianElectricityMarketsSimulations` go beyond or
+# against that documentation, a chapter note says so (stock `PowerSimulations.jl`
+# formulations can behave differently). The notes are of two kinds.
+#
+# An **assumption** fills a gap in AEMO's documents. It was chosen so that the solved dispatch
+# matches AEMO's published dispatch outputs, and it is not known to change them.
+#
+# | Area | Not documented by AEMO | Assumption | Chapter |
+# | --- | --- | --- | --- |
+# | Interconnector losses | Where the breakpoint losses are placed | They are shifted to zero at zero flow | [Interconnectors](@ref nemde-interconnectors) |
+# | Interconnector losses | How segment order is enforced | Segments fill in order through binary variables, a mixed-integer programme, and prices are the marginal values of a re-solve with the integer decisions fixed | [Interconnectors](@ref nemde-interconnectors) |
+# | Market interconnector | The rows that keep both directions from flowing at once | A binary allows one direction per interval | [Interconnectors](@ref nemde-interconnectors) |
+# | Basslink | A well-defined from-region loss share | The share is fixed at 1.0 | [Interconnectors](@ref nemde-interconnectors) |
+# | Generic constraints | The treatment of terms of units not registered over the range | They are dropped and contribute zero | [Prices](@ref nemde-prices) |
+# | Tie-breaking | The unit of the tie-break slack | Slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
+#
+# A **deviation** is a known difference from AEMO's documented formulation, under which the
+# results can differ from AEMO's.
 #
 # | Area | Deviation | Chapter |
 # | --- | --- | --- |
 # | FCAS joint ramping | A fast-start unit's exemption follows its starting mode in both fast-start runs | [FCAS](@ref nemde-fcas) |
 # | FCAS actual availability | Not computed; the published values can be read for comparison | [FCAS](@ref nemde-fcas) |
-# | Interconnector losses | Segments fill in order through binary variables, a mixed-integer programme; breakpoint losses are shifted to zero at zero flow; the outer breakpoints are hard flow limits | [Interconnectors](@ref nemde-interconnectors) |
-# | Market interconnector | Availability, bands, ramp rate and fixed loading are elastic as in NEMDE; a binary allows one direction per interval; no converter losses or no-go zone for Basslink, whose from-region loss share is fixed at 1.0 | [Interconnectors](@ref nemde-interconnectors) |
-# | Fast-start units | Two runs per interval with starting-mode resets as in NEMDE; a closed-loop run keeps the observed starting modes, and batteries have no profile | [Fast-start](@ref nemde-fast-start) |
-# | Generic constraints | Right-hand sides are AEMO's published values, not recomputed; terms of units not registered over the range are dropped and contribute zero | [Prices](@ref nemde-prices) |
-# | Tie-breaking | Tie-break slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
-# | Prices | Marginal values of a re-solve with the integer decisions fixed, comparable with the ROP, without AEMO's pricing adjustments | [Prices](@ref nemde-prices) |
+# | Interconnector losses | The outer breakpoints are hard flow limits | [Interconnectors](@ref nemde-interconnectors) |
+# | Basslink | No converter losses or no-go zone | [Interconnectors](@ref nemde-interconnectors) |
+# | Fast-start units | A closed-loop run keeps the observed starting modes, and batteries have no profile | [Fast-start](@ref nemde-fast-start) |
+# | Prices | Marginal values comparable with the ROP, without AEMO's pricing adjustments | [Prices](@ref nemde-prices) |
+#
+# Generic constraint right-hand sides are AEMO's published values and are not recomputed, so
+# a run reproduces the limits that applied. Availability, UIGF and total offered energy are
+# enforced with separate priced violations.
 #
 # ## [Official references](@id nemde-model-references)
 #
