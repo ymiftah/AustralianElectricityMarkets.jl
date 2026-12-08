@@ -208,6 +208,7 @@ other corridors, by voltage:
 | aemo_override_lines_skipped | 0.0 |
 | aemo_transformers_ambiguous | 1.0 |
 | aemo_transformers_held_out | 0.0 |
-| aemo_transformers_matched | 140.0 |
+| aemo_transformers_matched | 149.0 |
 | aemo_transformers_rated | 37.0 |
-| aemo_transformers_retuned | 143.0 |
+| aemo_transformers_recovered | 87.0 |
+| aemo_transformers_retuned | 152.0 |

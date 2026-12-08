@@ -111,7 +111,7 @@ end
 
 """
     read_aemo_network(raw_dir; month = AEMO_NETWORK_MONTH)
-        -> Union{Nothing, NamedTuple{(:substations, :circuits, :transformers)}}
+        -> Union{Nothing, NamedTuple{(:substations, :circuits, :transformers, :transformers_recovered)}}
 
 Read AEMO's NETWORK tables from `raw_dir` (see [`download_aemo_network`](@ref)): the substations, the line
 circuits of 66 kV and above with two end substations, and the transformer unit groups.
@@ -135,6 +135,8 @@ substation and nominal voltage pair of 66 kV and above, the pair being the first
     end, `rating_mva`, `end_inferred` and `end_source` (`""` for a circuit listed at both ends).
   - `transformers`: `SUBSTATIONID`, `hv`, `lv`, `units`, `rated` (units with a rating) and `rating_mva`
     (the rated units' sum scaled to all units, `NaN` when none is rated).
+  - `transformers_recovered`: the number of transformer units AEMO files under `N/A` that took a substation
+    from their description (the name prefix of other units, a substation id, or one matching description).
 """
 function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_MONTH)
     paths = [aemo_network_path(raw_dir, t, month) for t in _AEMO_NETWORK_TABLES]
@@ -144,6 +146,7 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
         groupby(subs, :SUBSTATIONID), :DESCRIPTION => last => :DESCRIPTION, :REGIONID => last => :REGIONID
     )
     equipment = _aemo_active(_read_mms_csv(paths[2]), month)
+    equipment, recovered = _aemo_recover_transformer_substations(equipment, subs)
     lines = equipment[coalesce.(equipment.EQUIPMENTTYPE, "") .== "LINE", :]
     # AEMO files South East's series reactor to Tailem Bend as a `LINE` named `REACTOR`: not a circuit.
     lines = lines[.!occursin.(r"REACTOR"i, coalesce.(lines.EQUIPMENTID, "")), :]
@@ -175,7 +178,7 @@ function read_aemo_network(raw_dir::AbstractString; month::Date = AEMO_NETWORK_M
     )
     return (;
         substations = subs, circuits = select(circuits, Not(:ends, :description)),
-        transformers = _aemo_transformers(equipment, static_ratings),
+        transformers = _aemo_transformers(equipment, static_ratings), transformers_recovered = recovered,
     )
 end
 
@@ -261,6 +264,60 @@ function _aemo_nominal_kv(v)::Float64
     isnothing(x) && return NaN
     best = _AEMO_NOMINAL_KV[argmin(abs.(_AEMO_NOMINAL_KV .- x))]
     return abs(best - x) / best <= 0.06 ? best : NaN
+end
+
+# Station-name prefix and unit token of a transformer description: `S Morang H1 330/220kV XFMR` gives
+# (`S Morang`, `H1`). The unit token is empty when the name is a single word before the voltage.
+function _aemo_transformer_name(description)::Tuple{String, String}
+    words = split(coalesce(description, ""))
+    i = findfirst(w -> occursin(r"^\d+(\.\d+)?/", w), words)
+    (isnothing(i) || i < 2) && return ("", "")
+    i == 2 && return (String(words[1]), "")
+    return (join(words[1:(i - 2)], " "), String(words[i - 1]))
+end
+
+# Give the TRANS rows AEMO files under `N/A` the substation their description names, in order: the substation of the other
+# TRANS rows with the same name prefix when they all agree, a substation id equal to the squashed upper-case prefix, the one
+# substation whose description matches the prefix. A row left unresolved keeps `N/A`. An `N/A` equipment id takes the unit
+# token. Returns the equipment table and the number of rows recovered.
+function _aemo_recover_transformer_substations(equipment::DataFrame, subs::DataFrame)
+    equipment = copy(equipment)
+    trans = coalesce.(equipment.EQUIPMENTTYPE, "") .== "TRANS"
+    unknown = coalesce.(equipment.SUBSTATIONID, "N/A") .== "N/A"
+    known = Dict{String, Set{String}}()
+    for i in findall(trans .& .!unknown)
+        prefix = lowercase(first(_aemo_transformer_name(equipment.DESCRIPTION[i])))
+        isempty(prefix) || push!(get!(known, prefix, Set{String}()), equipment.SUBSTATIONID[i])
+    end
+    ids = Set(String.(subs.SUBSTATIONID))
+    tokens = _aemo_substation_index(subs).tokens
+    taken = Set(
+        (s, e) for (s, e) in zip(equipment.SUBSTATIONID[trans .& .!unknown], equipment.EQUIPMENTID[trans .& .!unknown])
+    )
+    recovered = 0
+    for i in findall(trans .& unknown)
+        prefix, unit = _aemo_transformer_name(equipment.DESCRIPTION[i])
+        isempty(prefix) && continue
+        peers = get(known, lowercase(prefix), Set{String}())
+        squashed = uppercase(replace(prefix, " " => ""))
+        found = if length(peers) == 1
+            only(peers)
+        elseif squashed in ids
+            squashed
+        else
+            hits = [id for (id, name) in tokens if _aemo_side_matches(prefix, name)]
+            length(hits) == 1 ? only(hits) : ""
+        end
+        isempty(found) && continue
+        id = coalesce(equipment.EQUIPMENTID[i], "N/A")
+        id == "N/A" && (id = isempty(unit) ? prefix : unit)
+        (found, id) in taken && (id = coalesce(equipment.DESCRIPTION[i], id))
+        push!(taken, (found, id))
+        equipment.SUBSTATIONID[i] = found
+        equipment.EQUIPMENTID[i] = id
+        recovered += 1
+    end
+    return equipment, recovered
 end
 
 # AEMO's TRANS units grouped by substation and nominal voltage pair, with normal ratings.
@@ -834,6 +891,7 @@ function _conflate_aemo_equipment!(
             ("aemo_override_lines_set", set_circuits, "grid lines whose circuit count a reviewed `set` override changed"),
             ("aemo_override_lines_skipped", skipped, "overrides whose substations, voltage or AEMO corridor are absent, or the grid already has the corridor"),
             ("aemo_transformers_retuned", retuned, "transformers whose parameters were recomputed from AEMO's units and the conflated line ratings"),
+            ("aemo_transformers_recovered", network.transformers_recovered, "AEMO transformer units filed under no substation that took the substation their description names"),
             ("aemo_transformers_matched", length(aemo_units.found), "grid transformers that took AEMO's unit count of their voltage pair"),
             ("aemo_transformers_rated", count(a -> isfinite(a.rating_mva), values(aemo_units.found)), "matched transformers that also took AEMO's normal rating"),
             ("aemo_transformers_ambiguous", aemo_units.ambiguous, "AEMO unit groups with several grid substations holding the pair, left unmatched"),

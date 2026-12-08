@@ -1147,6 +1147,18 @@ to misplaced; Mornington, Rangebank, Newport and Tallawarra do not move. The mul
 remaining misfits are, which sit on single corridors (South Morang, the southern Sydney ring) and want topology or rating data, not a fitted scale.
 Report: [reactance-fit.md](grid-validation/reactance-fit.md).
 
+### Transformers AEMO files under no substation
+
+The corridor that does move is South Morang 330/220 kV. AEMO lists its H1, H2 and H3 transformers with `SUBSTATIONID` `N/A`, so the build never saw them
+and inferred five units from the line ratings. 23 transmission transformers (both windings 110 kV or more) are filed that way. The build now gives
+them the substation their description names: the substation of the other units sharing the name prefix ("S Morang" is SMTS), a substation id equal to
+the prefix ("ELTS"), or the one substation description that matches. 13 recover (South Morang ×3, Elaine ×3, Cranbourne, Moorabool, Heywood M3,
+Tomago, Beaconsfield West, Marulan, Mudgeeraba); Holroyd, Rookwood Road, Yuleba North, Eurobah and Larapinta have no AEMO substation and stay
+inferred. South Morang 330/220 kV goes from five units to three, Heywood 500/275 kV from two to three, Moorabool 500/220 kV from one to two. The South
+Morang transformer constraint rises from R² 0.922 to 0.949 and Moorabool to Geelong from 0.935 to 0.950; layer 5 has 423 of 437 connection points
+consistent (79.1 GW), 11 ambiguous and 3 misplaced (Somerton, Cherry Tree and the Morwell 66 kV group's misfit now point at South Morang 220 kV or
+resolve).
+
 ## Current state and open gaps
 
 ```mermaid

@@ -416,6 +416,35 @@ _ag_query(con, sql) = DataFrame(DuckDB.execute(con, sql))
         @test all(!isempty, committed.note) && all(d -> Date(d) >= Date(2000), committed.in_service_from)
     end
 
+    @testset "transformers filed under N/A" begin
+        subs = _G.DataFrame(
+            SUBSTATIONID = ["SMTS", "ELTS", "KILO"], DESCRIPTION = ["South Morang 330kV", "Elliot Tee", "Kilo Lima 220kV"],
+            REGIONID = ["VIC1", "NSW1", "VIC1"],
+        )
+        row(sub, id, v, d) = (SUBSTATIONID = sub, EQUIPMENTTYPE = "TRANS", EQUIPMENTID = id, VOLTAGE = v, DESCRIPTION = d)
+        equipment = _G.DataFrame(
+            [
+                row("SMTS", "H3", "330_220", "S Morang H3 330/220kV XFMR"),
+                row("N/A", "N/A", "330_220", "S Morang H1 330/220kV XFMR"),
+                row("N/A", "H3", "330_220", "S Morang H3 330/220kV XFMR"),
+                row("N/A", "R1", "220_132", "ELTS R1 220/132kV XFMR"),
+                row("N/A", "N/A", "330_132", "Nowhere 2 330/132kV XFMR"),
+                row("N/A", "N/A", "330_132", "PorcupRgWF 330/132kV XFMR"),
+            ]
+        )
+        fixed, n = _G._aemo_recover_transformer_substations(equipment, subs)
+        # Rule 1: a prefix shared with a unit that has one substation; an N/A unit id takes the unit token and a
+        # repeated id at the substation takes the description. Rule 2: the prefix is a substation id.
+        @test fixed.SUBSTATIONID[2:4] == ["SMTS", "SMTS", "ELTS"]
+        @test fixed.EQUIPMENTID[2:4] == ["H1", "S Morang H3 330/220kV XFMR", "R1"]
+        # No match: left as N/A.
+        @test fixed.SUBSTATIONID[5:6] == ["N/A", "N/A"] && n == 3
+        @test _G._aemo_transformer_name("S Morang H1 330/220kV XFMR") == ("S Morang", "H1")
+        # The recovered units now count as units of their substation.
+        units = _G._aemo_transformers(fixed, _G.DataFrame(RATINGLEVEL = String[], EQUIPMENTTYPE = String[], RATINGVALUE = String[], SUBSTATIONID = String[], EQUIPMENTID = String[]))
+        @test only(units[units.SUBSTATIONID .== "SMTS", :units]) == 3
+    end
+
     @testset "normally open transformers" begin
         open_csv = joinpath(dir, "transformer_open.csv")
         # Alpha's 330/132 kV transformer (T1) opens; an unknown substation is skipped.
