@@ -62,9 +62,9 @@ The inputs every FCAS market of one device reads over its intervals, per-unit of
 - `energy_gen::Vector{Float64}`, `energy_load::Vector{Float64}`: the energy limits of each interval, from
   [`_fcas_energy_limits`](@ref).
 """
-struct _FCASWindow{P <: Dates.Period}
+struct _FCASWindow
     stamps::Vector{DateTime}
-    resolution::P
+    resolution::Dates.Millisecond
     base::Float64
     fast_start::Vector{Bool}
     uigf::Vector{Float64}
@@ -226,7 +226,7 @@ function _fcas_window(device, stamps::Vector{DateTime}, resolution::Dates.Period
     energy = _fcas_energy_limits(device, stamps, base, uigf)
     status = _values_on_grid(device, telemetry.agc_status, stamps)
     return _FCASWindow(
-        stamps, resolution, base, _fcas_fast_start_flags(device, stamps),
+        stamps, Dates.Millisecond(resolution), base, _fcas_fast_start_flags(device, stamps),
         something(uigf, fill(NaN, length(stamps))),
         [isnan(v) ? -1 : round(Int, v) for v in status],
         energy.gen, energy.load,

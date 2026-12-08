@@ -98,6 +98,7 @@ _psi_to_is_interval(interval) = PSI._to_is_interval(interval)
 _psi_set_parameter_at!(arr, jm, val, i, t) = PSI._set_parameter_at!(arr, jm, val, i, t)
 _psi_set_multiplier_at!(arr, val, i) = PSI._set_multiplier_at!(arr, val, i)
 _psi_set_param_value_at!(arr, val, i, t) = PSI._set_param_value_at!(arr, val, i, t)
+_psi_unwrap_for_param(param, val, axes) = PSI._unwrap_for_param(param, val, axes)
 _psi_update_parameter_values!(array, param, attributes, target, model, input) =
     PSI._update_parameter_values!(array, param, attributes, target, model, input)
 

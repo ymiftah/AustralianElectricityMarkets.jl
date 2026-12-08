@@ -53,6 +53,7 @@ include("types/tie_break.jl")
 include("types/interconnector_losses.jl")
 include("types/mnsp.jl")
 include("types/mnsp_limits.jl")
+include("psi_compat.jl")
 
 include("formulations/slacks.jl")
 include("formulations/parameter_targets.jl")
@@ -69,7 +70,6 @@ include("formulations/tie_break.jl")
 include("formulations/interconnector_losses.jl")
 include("formulations/mnsp.jl")
 include("formulations/mnsp_limits.jl")
-include("psi_compat.jl")
 include("formulations/fcas.jl")
 include("checks/fcas.jl")
 include("checks/nemde_inputs.jl")
@@ -102,6 +102,7 @@ export read_solved_interval, read_solved_prices, read_solved_fcas_prices, read_c
 export compare_intervals, comparison_summary, read_interconnector_loss_gaps
 
 # PSI container, variable, parameter, constraint, slack, initial-condition, and feedforward types.
+public purge_container_state!
 public FastStartCommitmentFeedforward, FastStartCommitmentTargetParameter
 public EnergyOfferBandVariable, EnergyBandWidthParameter, EnergyLimitTimeSeriesParameter
 public FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter

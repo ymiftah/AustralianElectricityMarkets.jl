@@ -1,3 +1,14 @@
+IS.@scoped_enum(FCASBidDirection, NONE = 0, INCREMENTAL = 1, DECREMENTAL = 2, BOTH = 3)
+
+
+@doc """
+    FCASBidDirection
+
+Which sides of an FCAS bid a device carries: `NONE`, `INCREMENTAL` (generation side),
+`DECREMENTAL` (load side) or `BOTH`. Returned by [`fcas_bid_direction`](@ref).
+""" FCASBidDirection
+
+
 """
     FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail)
 

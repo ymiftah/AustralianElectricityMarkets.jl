@@ -12,14 +12,24 @@ function _offer_curves(present, prices, avail, load::Bool)
     reference = findfirst(present)
     curves = Vector{PiecewiseStepData}(undef, length(present))
     shared, shared_row = Float64[], 0
+    zero_bp = zeros(Float64, n + 1)
+    shared_bp, shared_bp_row = zero_bp, 0
     for k in eachindex(present)
         row = present[k] ? k : reference
         if shared_row == 0 || !_same_prices(prices, row, shared_row)
             shared, shared_row = Float64[prices[i][row] for i in order], row
         end
-        breakpoints = zeros(n + 1)
-        for (j, i) in enumerate(order)
-            breakpoints[j + 1] = breakpoints[j] + (present[k] ? avail[i][k] : 0.0)
+        breakpoints = if !present[k]
+            zero_bp
+        elseif shared_bp_row != 0 && _same_prices(avail, k, shared_bp_row)
+            shared_bp
+        else
+            bp = zeros(Float64, n + 1)
+            for (j, i) in enumerate(order)
+                bp[j + 1] = bp[j] + avail[i][k]
+            end
+            shared_bp, shared_bp_row = bp, k
+            bp
         end
         curves[k] = PiecewiseStepData(breakpoints, shared)
     end
@@ -55,12 +65,12 @@ end
 
 # Attaches `values` as the series `name` on `device`, or removes a stale series of that name when
 # `values` is `nothing`. Returns the key of the series, or `nothing`.
-function _bid_field!(sys, device, name::AbstractString, values, start_date, resolution)
+function _bid_field!(sys, device, name::AbstractString, values, timestamps, resolution)
     if isnothing(values)
         remove_single_series!(sys, device, name)
         return nothing
     end
-    return replace_single_series!(sys, device, single_series(name, start_date, values, resolution))
+    return replace_single_series!(sys, device, single_series(name, timestamps, values, resolution))
 end
 
 
@@ -363,8 +373,8 @@ function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, 
             for series_name in ("$(prefix)_variable_cost", "$(prefix)_initial_input")
                 remove_single_series!(sys, device, series_name)
             end
-            cost_series = single_series("$(prefix)_variable_cost", start_date, curves, resolution)
-            initial_series = single_series("$(prefix)_initial_input", start_date, initial, resolution)
+            cost_series = single_series("$(prefix)_variable_cost", grid, curves, resolution)
+            initial_series = single_series("$(prefix)_initial_input", grid, initial, resolution)
             if gen
                 set_incremental_variable_cost!(sys, device, cost_series, UnitSystem.NATURAL_UNITS)
                 set_incremental_initial_input!(sys, device, initial_series)
@@ -381,7 +391,6 @@ end
 # Stores the bids of `offers`, the [`read_offers`](@ref) rows of `date_range`, as [`set_market_bids!`](@ref)
 # does.
 function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MARKETS, resolution::Dates.Period = DISPATCH_INTERVAL)
-    start_date = first(date_range)
     grid = _dispatch_grid(date_range, resolution)
     devices = collect(Device, _bidding_devices(sys))
     device_by_name = Dict{String, Device}(get_name(d) => d for d in devices)
@@ -402,7 +411,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
         service in fcas_types || continue
         device = device_by_name[key.DUID]
         direction = BidDirection(key.DIRECTION)
-        _write_fcas_bid!(sys, device, service, direction, _bid_on_grid(rows, grid), start_date, resolution)
+        _write_fcas_bid!(sys, device, service, direction, _bid_on_grid(rows, grid), grid, resolution)
         # A non-scheduled one-sided unit offering FCAS on its energy side is available for FCAS only.
         sides = energy_offer_sides(device)
         if is_non_scheduled(device) && is_commissioned(device) && length(sides) == 1 &&
@@ -420,7 +429,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     gen_bid_loads = String[]
     for device in devices
         is_non_scheduled(device) && continue
-        _bid_device_energy!(sys, device, groups, grid, start_date, resolution) && continue
+        _bid_device_energy!(sys, device, groups, grid, grid, resolution) && continue
         bids_gen = device isa ControllableLoad && !isnothing(energy_rows(get_name(device), BidDirection.GEN))
         push!(bids_gen ? gen_bid_loads : unbid, get_name(device))
     end
@@ -429,7 +438,7 @@ function _set_market_bids!(sys, offers::DataFrame, date_range; markets = NEM_MAR
     for device in devices
         is_non_scheduled(device) && get_available(device) || continue
         side = _bid_direction(only(energy_offer_sides(device)))
-        _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), start_date, resolution)
+        _bid_field!(sys, device, bid_series_name(BidType.ENERGY, :max_avail, side), zeros(length(grid)), grid, resolution)
     end
 
     isempty(gen_bid_loads) || @warn "set_market_bids!: $(length(gen_bid_loads)) scheduled load(s) bid GEN, not LOAD (wholesale demand response); setting to unavailable: $(join(gen_bid_loads, ", ")). Repopulate DUDETAILSUMMARY with populate(...; force_new = true) so DISPATCHSUBTYPE builds them as generators."

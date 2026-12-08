@@ -549,68 +549,7 @@ function _device_regulation_target(container::PSI.OptimizationContainer, device:
 end
 
 
-function PSI.construct_service!(
-        container::PSI.OptimizationContainer,
-        sys::PSY.System,
-        ::PSI.ArgumentConstructStage,
-        model::PSI.ServiceModel{FCASService, FCASMarket},
-        devices_template::Dict{Symbol, PSI.DeviceModel},
-        incompatible_device_types::Set{<:DataType},
-        network_model::PSI.NetworkModel,
-    )
-    _add_area_balance_slacks!(container, sys, network_model)
-    unsupported = filter(!in((FCASJointCapacityConstraint, FCASUnitConstraint)), PSI.get_duals(model))
-    isempty(unsupported) || throw(
-        ArgumentError(
-            "FCASMarket records duals for FCASJointCapacityConstraint and " *
-                "FCASUnitConstraint only (its joint ramping rows); got $(unsupported).",
-        ),
-    )
-    name = PSI.get_service_name(model)
-    svc = PSY.get_component(FCASService, sys, name)
-    PSY.get_available(svc) || return
-    devices = PSI.get_contributing_devices(model)
-    isempty(devices) && return
-    bid_type = get_bid_type(svc)
-    is_regulation = bid_type in FCAS_REGULATION_MARKETS
-    time_steps = PSI.get_time_steps(container)
-    jm = PSI.get_jump_model(container)
-
-    directions = Dict(PSY.get_name(d) => _fcas_direction(d, bid_type) for d in devices)
-    _check_fcas_effective_series(container, devices, bid_type, directions)
-    _add_fcas_offer_parameters!(container, sys, devices_template, devices, bid_type, directions)
-    target = is_regulation ? PSI.add_expression_container!(
-            container, FCASUnitRegulationTarget(), FCASService, PSY.get_name.(devices), time_steps; meta = name,
-        ) : nothing
-
-    groups = _fcas_offer_groups(name, devices, directions)
-    _build_scratch(container).fcas_offer_groups[String(name)] = groups
-    for group in groups
-        names = [PSY.get_name(d) for (d, _) in group.offers]
-        var = PSI.add_variable_container!(container, group.variable, FCASService, names, time_steps; meta = group.meta)
-        lhs = [
-            PSI.lazy_container_addition!(
-                container, FCASJointCapacityLHS(), FCASService, names, time_steps; meta = "$(group.meta)_$side",
-            ) for side in ("upper", "lower")
-        ]
-        label = "$(nameof(typeof(group.variable)))_FCASService_$(group.meta)"
-        for (device, decremental) in group.offers
-            dname = PSY.get_name(device)
-            bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
-            for t in time_steps
-                var[dname, t] = JuMP.@variable(jm, base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
-                _set_fcas_capacity_bound!(model, var[dname, t], bound)
-                for expr in lhs
-                    _add_fcas_energy_terms!(container, expr[dname, t], device, is_regulation, decremental, dname, t)
-                end
-                isnothing(target) || JuMP.add_to_expression!(target[dname, t], var[dname, t])
-            end
-        end
-        _add_fcas_band_variables!(container, group, svc)
-    end
-    return
-end
-
+# --- Offer groups and band variables/constraints/costs ---
 
 # The capacity-variable meta of one side of a `PSY.Storage` device's two-sided regulation offer.
 _fcas_side_meta(name::AbstractString, decremental::Bool) = decremental ? "$(name)_load" : "$(name)_gen"
@@ -730,12 +669,20 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
     con = PSI.add_constraints_container!(
         container, FCASUnitConstraint(), FCASService, names, time_steps; meta = _fcas_unit_meta("offer_band", group.meta),
     )
+    ctxs = Dict{Tuple{DataType, Bool}, Any}()
     for (device, decremental) in group.offers
         dname = PSY.get_name(device)
-        widths_key = PSI.ParameterKey(FCASBandWidthParameter, typeof(device), _fcas_offer_meta(bid_type, decremental))
+        D = typeof(device)
+        ctx, label_indices = get!(ctxs, (D, decremental)) do
+            widths_key = PSI.ParameterKey(FCASBandWidthParameter, D, _fcas_offer_meta(bid_type, decremental))
+            c = _upper_bound_target_context(container, widths_key)
+            return c, Int[c.label_lookup[label] for label in labels]
+        end
+        param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, dname)]
+        mult_row = ctx.mult_lookup[dname]
         for t in time_steps
-            for label in labels
-                _add_upper_bound_target!(container, widths_key, dname, label, t, bands[dname, label, t], 1.0)
+            for (label, additional_index) in zip(labels, label_indices)
+                _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, bands[dname, label, t], 1.0)
             end
             con[dname, t] = JuMP.@constraint(jm, sum(bands[dname, label, t] for label in labels) == capacity[dname, t])
         end
@@ -779,6 +726,123 @@ function _add_fcas_band_costs!(container::PSI.OptimizationContainer, group, svc:
 end
 
 
+# Adds the regulation targets (`RaiseReg` upper, `LowerReg` lower, swapped for a load) into contingency
+# joint-capacity LHS expressions.
+function _add_fcas_contingency_regulation_terms!(
+        container::PSI.OptimizationContainer, groups, name::AbstractString, time_steps,
+    )
+    upper_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(name)_upper")
+    lower_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(name)_lower")
+    for group in groups, (device, _) in group.offers
+        dname = PSY.get_name(device)
+        upper_service = fcas_upper_regulation_service(device)
+        lower_service = other_regulation(upper_service)
+        upper_reg = _device_regulation_target(container, device, upper_service)
+        lower_reg = _device_regulation_target(container, device, lower_service)
+        for t in time_steps
+            isnothing(upper_reg) || JuMP.add_to_expression!(upper_lhs[dname, t], 1.0, upper_reg[dname, t])
+            isnothing(lower_reg) || JuMP.add_to_expression!(lower_lhs[dname, t], -1.0, lower_reg[dname, t])
+        end
+    end
+    return
+end
+
+
+# Adds AEMO §6.4 BDU regulation ramping rows for two-sided `PSY.Storage` offers.
+function _add_fcas_bdu_ramping_constraints!(
+        container::PSI.OptimizationContainer, model::PSI.ServiceModel, jm::JuMP.Model,
+        groups, bid_type::BidType, name::AbstractString, time_steps,
+    )
+    both_devices = [d for group in groups if group.meta == _fcas_side_meta(name, false) for (d, _) in group.offers]
+    isempty(both_devices) && return
+    both_names = PSY.get_name.(both_devices)
+    target = PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, name)
+    con_ramp = PSI.add_constraints_container!(
+        container, FCASUnitConstraint(), FCASService, both_names, time_steps; meta = _fcas_unit_meta("bdu_ramping", name),
+    )
+    slack_ramp = _add_fcas_slack!(
+        container, model, "bdu_ramping", name, both_names, time_steps, FCAS_BDU_RAMPING_CVP_FACTOR;
+        label = "FCASBDURampingSlack_$name",
+    )
+    for device in both_devices
+        dname = PSY.get_name(device)
+        ramping, multiplier = _fcas_parameter_refs(container, FCASRampingLimitParameter, device, string(bid_type))
+        for t in time_steps
+            con_ramp[dname, t] = JuMP.@constraint(
+                jm, target[dname, t] - _fcas_slack_term(slack_ramp, dname, t) <=
+                    multiplier[dname, "bdu_ramping", t] * ramping["bdu_ramping", t],
+            )
+        end
+    end
+    return
+end
+
+
+# --- construct_service!: argument + model stages ---
+
+function PSI.construct_service!(
+        container::PSI.OptimizationContainer,
+        sys::PSY.System,
+        ::PSI.ArgumentConstructStage,
+        model::PSI.ServiceModel{FCASService, FCASMarket},
+        devices_template::Dict{Symbol, PSI.DeviceModel},
+        incompatible_device_types::Set{<:DataType},
+        network_model::PSI.NetworkModel,
+    )
+    _add_area_balance_slacks!(container, sys, network_model)
+    unsupported = filter(!in((FCASJointCapacityConstraint, FCASUnitConstraint)), PSI.get_duals(model))
+    isempty(unsupported) || throw(
+        ArgumentError(
+            "FCASMarket records duals for FCASJointCapacityConstraint and " *
+                "FCASUnitConstraint only (its joint ramping rows); got $(unsupported).",
+        ),
+    )
+    name = PSI.get_service_name(model)
+    svc = PSY.get_component(FCASService, sys, name)
+    PSY.get_available(svc) || return
+    devices = PSI.get_contributing_devices(model)
+    isempty(devices) && return
+    bid_type = get_bid_type(svc)
+    is_regulation = bid_type in FCAS_REGULATION_MARKETS
+    time_steps = PSI.get_time_steps(container)
+    jm = PSI.get_jump_model(container)
+
+    directions = Dict(PSY.get_name(d) => _fcas_direction(d, bid_type) for d in devices)
+    _check_fcas_effective_series(container, devices, bid_type, directions)
+    _add_fcas_offer_parameters!(container, sys, devices_template, devices, bid_type, directions)
+    target = is_regulation ? PSI.add_expression_container!(
+            container, FCASUnitRegulationTarget(), FCASService, PSY.get_name.(devices), time_steps; meta = name,
+        ) : nothing
+
+    groups = _fcas_offer_groups(name, devices, directions)
+    _build_stage_state(container).fcas_offer_groups[String(name)] = groups
+    for group in groups
+        names = [PSY.get_name(d) for (d, _) in group.offers]
+        var = PSI.add_variable_container!(container, group.variable, FCASService, names, time_steps; meta = group.meta)
+        lhs = [
+            PSI.lazy_container_addition!(
+                container, FCASJointCapacityLHS(), FCASService, names, time_steps; meta = "$(group.meta)_$side",
+            ) for side in ("upper", "lower")
+        ]
+        label = "$(nameof(typeof(group.variable)))_FCASService_$(group.meta)"
+        for (device, decremental) in group.offers
+            dname = PSY.get_name(device)
+            bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
+            for t in time_steps
+                var[dname, t] = JuMP.@variable(jm, base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
+                _set_fcas_capacity_bound!(model, var[dname, t], bound)
+                for expr in lhs
+                    _add_fcas_energy_terms!(container, expr[dname, t], device, is_regulation, decremental, dname, t)
+                end
+                isnothing(target) || JuMP.add_to_expression!(target[dname, t], var[dname, t])
+            end
+        end
+        _add_fcas_band_variables!(container, group, svc)
+    end
+    return
+end
+
+
 function PSI.construct_service!(
         container::PSI.OptimizationContainer,
         sys::PSY.System,
@@ -798,24 +862,9 @@ function PSI.construct_service!(
     time_steps = PSI.get_time_steps(container)
     jm = PSI.get_jump_model(container)
 
-    groups = _build_scratch(container).fcas_offer_groups[String(name)]
+    groups = _build_stage_state(container).fcas_offer_groups[String(name)]
 
-    # Contingency services carry the regulation targets: `RaiseReg` upper, `LowerReg` lower, swapped for a load.
-    if !is_regulation
-        upper_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(name)_upper")
-        lower_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(name)_lower")
-        for group in groups, (device, _) in group.offers
-            dname = PSY.get_name(device)
-            upper_service = fcas_upper_regulation_service(device)
-            lower_service = other_regulation(upper_service)
-            upper_reg = _device_regulation_target(container, device, upper_service)
-            lower_reg = _device_regulation_target(container, device, lower_service)
-            for t in time_steps
-                isnothing(upper_reg) || JuMP.add_to_expression!(upper_lhs[dname, t], 1.0, upper_reg[dname, t])
-                isnothing(lower_reg) || JuMP.add_to_expression!(lower_lhs[dname, t], -1.0, lower_reg[dname, t])
-            end
-        end
-    end
+    is_regulation || _add_fcas_contingency_regulation_terms!(container, groups, name, time_steps)
 
     for group in groups
         capacity = PSI.get_variable(container, group.variable, FCASService, group.meta)
@@ -824,28 +873,7 @@ function PSI.construct_service!(
         _add_fcas_band_constraints!(container, group, bid_type)
     end
 
-    both_devices = [d for group in groups if group.meta == _fcas_side_meta(name, false) for (d, _) in group.offers]
-    if !isempty(both_devices)
-        both_names = PSY.get_name.(both_devices)
-        target = PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, name)
-        con_ramp = PSI.add_constraints_container!(
-            container, FCASUnitConstraint(), FCASService, both_names, time_steps; meta = _fcas_unit_meta("bdu_ramping", name),
-        )
-        slack_ramp = _add_fcas_slack!(
-            container, model, "bdu_ramping", name, both_names, time_steps, FCAS_BDU_RAMPING_CVP_FACTOR;
-            label = "FCASBDURampingSlack_$name",
-        )
-        for device in both_devices
-            dname = PSY.get_name(device)
-            ramping, multiplier = _fcas_parameter_refs(container, FCASRampingLimitParameter, device, string(bid_type))
-            for t in time_steps
-                con_ramp[dname, t] = JuMP.@constraint(
-                    jm, target[dname, t] - _fcas_slack_term(slack_ramp, dname, t) <=
-                        multiplier[dname, "bdu_ramping", t] * ramping["bdu_ramping", t],
-                )
-            end
-        end
-    end
+    _add_fcas_bdu_ramping_constraints!(container, model, jm, groups, bid_type, name, time_steps)
 
     if is_regulation
         _add_fcas_joint_ramping_constraints!(container, model, jm, devices, bid_type, name, time_steps)

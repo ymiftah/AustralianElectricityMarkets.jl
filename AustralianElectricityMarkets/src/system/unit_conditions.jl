@@ -127,7 +127,6 @@ end
 function _write_unit_conditions!(sys, rows, grid)
     nan(column) = Float64.(coalesce.(column, NaN))
     enablement(lo, hi) = ismissing(lo) || ismissing(hi) ? (NaN, NaN) : (Float64(lo), Float64(hi))
-    start = first(grid)
     for unit in groupby(rows, :DUID)
         (; device, pinned, semi) = first(unit)
         series_keys = Dict{String, IS.StaticTimeSeriesKey}()
@@ -144,14 +143,14 @@ function _write_unit_conditions!(sys, rows, grid)
         ]
         semi && push!(scalars, NEM_TELEMETRY_SERIES.uigf => Float64.(coalesce.(unit.UIGF, 0.0)))
         for (name, values) in scalars
-            series_keys[name] = replace_single_series!(sys, device, single_series(name, start, values, DISPATCH_INTERVAL))
+            series_keys[name] = replace_single_series!(sys, device, single_series(name, grid, values, DISPATCH_INTERVAL))
         end
         pairs = (
             NEM_TELEMETRY_SERIES.raise_reg_enablement => enablement.(unit.RAISEREGENABLEMENTMIN, unit.RAISEREGENABLEMENTMAX),
             NEM_TELEMETRY_SERIES.lower_reg_enablement => enablement.(unit.LOWERREGENABLEMENTMIN, unit.LOWERREGENABLEMENTMAX),
         )
         for (name, values) in pairs
-            series_keys[name] = replace_single_series!(sys, device, single_series(name, start, values, DISPATCH_INTERVAL))
+            series_keys[name] = replace_single_series!(sys, device, single_series(name, grid, values, DISPATCH_INTERVAL))
         end
         _set_unit_data!(sys, device, semi, series_keys)
     end

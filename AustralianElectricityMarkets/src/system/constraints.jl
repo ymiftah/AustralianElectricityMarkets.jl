@@ -505,18 +505,24 @@ function _report_constraint_build(build::_ConstraintBuild, db, date_range, n_ver
 end
 
 
-# Writes the staged constraints and their series to `sys`.
-function _write_constraints!(sys, staged, start_date, resolution)
-    for entry in staged
-        _add_nem_service!(sys, entry.gc, entry.contributing_devices)
-        entry.gc.rhs = add_time_series!(
-            sys, entry.gc,
-            single_series(NEM_CONSTRAINT_SERIES.rhs, start_date, entry.rhs_series, resolution),
-        )
-        entry.gc.invoked = add_time_series!(
-            sys, entry.gc,
-            single_series(NEM_CONSTRAINT_SERIES.invoked, start_date, entry.invoked_series, resolution),
-        )
+# Writes the staged constraints and their series to `sys`, hoisting runchecks across the batch.
+function _write_constraints!(sys, staged, timestamps, resolution)
+    runchecks = PSY.get_runchecks(sys)
+    _set_runchecks_quietly!(sys, false)
+    try
+        for entry in staged
+            PSY.add_service!(sys, entry.gc, entry.contributing_devices)
+            entry.gc.rhs = add_time_series!(
+                sys, entry.gc,
+                single_series(NEM_CONSTRAINT_SERIES.rhs, timestamps, entry.rhs_series, resolution),
+            )
+            entry.gc.invoked = add_time_series!(
+                sys, entry.gc,
+                single_series(NEM_CONSTRAINT_SERIES.invoked, timestamps, entry.invoked_series, resolution),
+            )
+        end
+    finally
+        _set_runchecks_quietly!(sys, runchecks)
     end
     return
 end
@@ -599,6 +605,6 @@ function _add_nem_constraints!(sys, db, date_range; intervention::Integer = 0, f
             dropped_terms = dropped,
         ),
     )
-    _write_constraints!(sys, build.staged, first(date_range), step(date_range))
+    _write_constraints!(sys, build.staged, grid, step(date_range))
     return build.added, Dict{String, Symbol}(r.constraint => Symbol(r.reason) for r in build.skipped)
 end

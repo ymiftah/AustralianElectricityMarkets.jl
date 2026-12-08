@@ -64,9 +64,9 @@ function _fcas_contributing_devices(lookup::_ConstraintComponentLookup, svc::FCA
     return get(lookup.fcas_contributors, PSY.get_name(svc), PSY.Device[])
 end
 
-# The build's lookup, kept in the build scratch so every constraint of the build shares it.
+# The build's lookup, kept in the build stage state so every constraint of the build shares it.
 function _constraint_lookup(container::PSI.OptimizationContainer, sys::PSY.System)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     lookup = scratch.component_lookup
     !isnothing(lookup) && lookup.system === sys && return lookup
     lookup = _ConstraintComponentLookup(sys)
@@ -275,7 +275,7 @@ constraints reference but `sys` lacks (those terms contribute zero), and how man
 Later calls in the same build are silent.
 """
 function _warn_absent_fcas_services(container::PSI.OptimizationContainer, lookup::_ConstraintComponentLookup, sys::PSY.System)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     scratch.absent_fcas_warned && return
     scratch.absent_fcas_warned = true
     union_names = Set{String}()
@@ -431,11 +431,22 @@ function PSI.add_constraints!(
         JuMP.MOI.Interval(0.0, 0.0)
     end
     invoked_key = PSI.ParameterKey(GenericConstraintInvocationParameter, GenericConstraint)
+    inv_param_container, inv_param_row, inv_mult_row = _target_rows(container, invoked_key, name, first(time_steps))
+    inv_param_data = PSI.get_parameter_array_data(inv_param_container)::Matrix{Float64}
+    inv_mult_data = PSI.get_multiplier_array_data(inv_param_container)::Matrix{Float64}
+    inv_targets = _targets(GenericConstraintInvocationParameter, container, invoked_key)
     for t in time_steps
         rhs = rhs_refs[t] * rhs_mult[name, t] / base_power
-        con[name, t] = JuMP.@constraint(jm, expr[name, t] - rhs in bounds)
-        active = JuMP.MOI.get(jm, JuMP.MOI.ConstraintSet(), con[name, t])
-        _add_bound_target!(container, invoked_key, name, t, con[name, t], (active.lower, active.upper))
+        @inbounds inv_val = inv_param_data[inv_param_row, t] * inv_mult_data[inv_mult_row, t]
+        is_active = Int8(inv_val != 0.0)
+        initial_bounds = is_active == 0 ? JuMP.MOI.Interval(-Inf, Inf) : bounds
+        # Account for the constant term JuMP shifts into MOI.Interval (e.g. Float64 RHS in single-solve builds).
+        c = JuMP.constant(expr[name, t]) - (rhs isa Real ? Float64(rhs) : JuMP.constant(rhs))
+        con[name, t] = JuMP.@constraint(jm, expr[name, t] - rhs in initial_bounds)
+        push!(
+            inv_targets,
+            _BoundTarget(con[name, t], bounds.lower - c, bounds.upper - c, inv_param_row, inv_mult_row, t, is_active),
+        )
     end
     return
 end
@@ -483,7 +494,7 @@ function _stash_constraint_parameters!(
     time_steps = PSI.get_time_steps(container)
     rhs_uuid, rhs_row = _stash_series_row(container, jm, gc, model, NEMConstraintRHSParameter, ts_type, interval, time_steps)
     invoked_uuid, invoked_row = _stash_series_row(container, jm, gc, model, GenericConstraintInvocationParameter, ts_type, interval, time_steps)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     if scratch.constraints_built
         scratch.constraints_built = false
         scratch.constraint_parameters = _ConstraintParameterRow[]
@@ -600,7 +611,7 @@ function PSI.construct_service!(
         incompatible_device_types::Set{<:DataType},
         network_model::PSI.NetworkModel,
     )
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     if !scratch.constraints_built
         scratch.constraints_built = true
         _add_generic_constraint_containers!(container, sys, scratch.constraint_parameters, model)

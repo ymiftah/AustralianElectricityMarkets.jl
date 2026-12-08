@@ -27,19 +27,40 @@ const _FastStartSeriesCache = Dict{
     },
 }
 
-# The fast-start units of one device type in a fast-start run, with the normalized right-hand sides their
-# standard ramp rows were built with, indexed `[unit, t]`.
+# The fast-start units of one device type in a fast-start run, with pre-resolved ConstraintRef matrices,
+# standard ramp RHSs, dirty-tracking `last_*` matrices, and AEM's series cache.
 struct _FastStartRows{T}
     run::String
     devices::Vector{T}
+    names::Vector{String}
     ramp_up::Matrix{Float64}
     ramp_down::Matrix{Float64}
-    # Whole-series reads of the units' fast-start inputs, kept across the steps of the build (see `cached_window`).
+    con_up::Matrix{JuMP.ConstraintRef}
+    con_dn::Matrix{JuMP.ConstraintRef}
+    last_up::Matrix{Float64}
+    last_dn::Matrix{Float64}
+    lower::Union{Nothing, Matrix{JuMP.ConstraintRef}}
+    upper::Union{Nothing, Matrix{JuMP.ConstraintRef}}
+    ramp_up_con::Union{Nothing, Matrix{JuMP.ConstraintRef}}
+    last_lower::Union{Nothing, Matrix{Float64}}
+    last_upper::Union{Nothing, Matrix{Float64}}
+    last_ramp_up::Union{Nothing, Matrix{Float64}}
     cache::_FastStartSeriesCache
 end
 
 function _fast_start_rows(container::PSI.OptimizationContainer, ::Type{T}) where {T}
-    return get(_build_scratch(container).fast_start_rows, T, nothing)
+    return get(_runtime_state(container).fast_start_rows, T, nothing)
+end
+
+@inline function _set_rhs_if_changed!(
+        cons::Matrix{JuMP.ConstraintRef}, last::Matrix{Float64}, i::Int, t::Int, value::Float64,
+    )
+    @inbounds begin
+        value == last[i, t] && return
+        JuMP.set_normalized_rhs(cons[i, t], value)
+        last[i, t] = value
+    end
+    return
 end
 
 
@@ -60,13 +81,38 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
     isempty(fast) && return
     names = PSY.get_name.(fast)
     time_steps = PSI.get_time_steps(container)
-    standard(meta) = begin
-        rows = PSI.get_constraint(container, PSI.RampConstraint(), T, meta)
-        return Float64[JuMP.normalized_rhs(rows[name, t]) for name in names, t in time_steps]
+    con_up_arr = PSI.get_constraint(container, PSI.RampConstraint(), T, "up")
+    con_dn_arr = PSI.get_constraint(container, PSI.RampConstraint(), T, "dn")
+    con_up = JuMP.ConstraintRef[con_up_arr[name, t] for name in names, t in time_steps]
+    con_dn = JuMP.ConstraintRef[con_dn_arr[name, t] for name in names, t in time_steps]
+    ramp_up = Float64[JuMP.normalized_rhs(c) for c in con_up]
+    ramp_down = Float64[JuMP.normalized_rhs(c) for c in con_dn]
+    dispatch = run == "dispatch"
+    if dispatch
+        _add_fast_start_profile_rows!(container, T, names, time_steps)
+        lower_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|lower")
+        upper_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|upper")
+        ramp_up_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|ramp_up")
+        lower = JuMP.ConstraintRef[lower_arr[name, t] for name in names, t in time_steps]
+        upper = JuMP.ConstraintRef[upper_arr[name, t] for name in names, t in time_steps]
+        ramp_up_con = JuMP.ConstraintRef[ramp_up_arr[name, t] for name in names, t in time_steps]
+        last_lower = fill(NaN, length(names), length(time_steps))
+        last_upper = fill(NaN, length(names), length(time_steps))
+        last_ramp_up = fill(NaN, length(names), length(time_steps))
+    else
+        lower = nothing
+        upper = nothing
+        ramp_up_con = nothing
+        last_lower = nothing
+        last_upper = nothing
+        last_ramp_up = nothing
     end
-    run == "dispatch" && _add_fast_start_profile_rows!(container, T, names, time_steps)
-    _build_scratch(container).fast_start_rows[T] = _FastStartRows{T}(
-        run, fast, standard("up"), standard("dn"), _FastStartSeriesCache(),
+    _runtime_state(container).fast_start_rows[T] = _FastStartRows{T}(
+        run, fast, names, ramp_up, ramp_down, con_up, con_dn,
+        fill(NaN, length(names), length(time_steps)),
+        fill(NaN, length(names), length(time_steps)),
+        lower, upper, ramp_up_con, last_lower, last_upper, last_ramp_up,
+        _FastStartSeriesCache(),
     )
     _set_fast_start_rows!(container, T, PSI.get_initial_time(container))
     return
@@ -103,10 +149,25 @@ function _commitment_targets(container::PSI.OptimizationContainer, ::Type{T}) wh
                     "(FastStartCommitmentTargetParameter); the feedforward is missing",
             ),
         )
-        return (name, t) -> 0.0
+        return nothing
     end
-    values = PSI.get_parameter_array(container, FastStartCommitmentTargetParameter(), T)
-    return (name, t) -> Float64(values[name, t])
+    return PSI.get_parameter_array(container, FastStartCommitmentTargetParameter(), T)
+end
+
+# The effective ramp-up rate of `device` at step `t` of the window from `start_time`, system-base per-unit per minute.
+function _ramp_up_rate(device, start_time::DateTime, t::Integer, cache)
+    series = NEM_SERIES.ramp_up_rate
+    values = AustralianElectricityMarkets.cached_window(
+        () -> (
+            PSY.get_time_series_timestamps(PSY.SingleTimeSeries, device, series),
+            PSY.get_time_series_values(PSY.SingleTimeSeries, device, series; ignore_scaling_factors = true),
+        ),
+        cache, (PSY.get_name(device), series), start_time, t,
+        () -> PSY.get_time_series_values(
+            PSY.SingleTimeSeries, device, series; start_time, len = t, ignore_scaling_factors = true,
+        ),
+    )
+    return Float64(values[t])
 end
 
 
@@ -125,64 +186,46 @@ function _set_fast_start_rows!(container::PSI.OptimizationContainer, ::Type{T}, 
     isnothing(rows) && return
     rows = rows::_FastStartRows{T}
     time_steps = PSI.get_time_steps(container)
+    len = length(time_steps)
     base = PSI.get_base_power(container)
     minutes = 60 * interval_hours(PSI.get_resolution(container))
-    con_up = PSI.get_constraint(container, PSI.RampConstraint(), T, "up")
-    con_dn = PSI.get_constraint(container, PSI.RampConstraint(), T, "dn")
     dispatch = rows.run == "dispatch"
-    if dispatch
-        lower = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|lower")
-        upper = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|upper")
-        ramp_up = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|ramp_up")
-        target = _commitment_targets(container, T)
-    end
-    for (i, device) in enumerate(rows.devices)
-        name = PSY.get_name(device)
-        inputs = fast_start_unit_inputs(device, start_time, length(time_steps); cache = rows.cache)
-        for t in time_steps
+    target_arr = dispatch ? _commitment_targets(container, T) : nothing
+    for i in eachindex(rows.devices)
+        device = rows.devices[i]
+        name = rows.names[i]
+        inputs = fast_start_unit_inputs(device, start_time, len; cache = rows.cache)
+        for t in 1:len
             unit = inputs[t]
             ramp = if !dispatch
                 # The exemption reads the starting mode only; the initial output is not used.
                 fast_start_ramp_exempt(NEMUnitState(NaN, unit.start_mode, unit.time_in_mode), unit.fast_start) ? :none : :standard
             elseif !unit.fast_start
-                JuMP.set_normalized_rhs(lower[name, t], _rhs(-Inf, base))
-                JuMP.set_normalized_rhs(upper[name, t], _rhs(Inf, base))
-                JuMP.set_normalized_rhs(ramp_up[name, t], _rhs(Inf, base))
+                _set_rhs_if_changed!(rows.lower::Matrix{JuMP.ConstraintRef}, rows.last_lower::Matrix{Float64}, i, t, _rhs(-Inf, base))
+                _set_rhs_if_changed!(rows.upper::Matrix{JuMP.ConstraintRef}, rows.last_upper::Matrix{Float64}, i, t, _rhs(Inf, base))
+                _set_rhs_if_changed!(rows.ramp_up_con::Matrix{JuMP.ConstraintRef}, rows.last_ramp_up::Matrix{Float64}, i, t, _rhs(Inf, base))
                 :standard
             else
+                target_val = isnothing(target_arr) ? 0.0 : Float64(target_arr[name, t])
                 end_state = fast_start_end_state(
-                    unit.start_mode, unit.time_in_mode, unit.profile, target(name, t) * base; interval_minutes = minutes,
+                    unit.start_mode, unit.time_in_mode, unit.profile, target_val * base; interval_minutes = minutes,
                 )
                 envelope = fast_start_envelope(end_state, unit.profile, unit.minimum_load)
-                JuMP.set_normalized_rhs(lower[name, t], _rhs(envelope.lower / base, base))
-                JuMP.set_normalized_rhs(upper[name, t], _rhs(envelope.upper / base, base))
+                _set_rhs_if_changed!(rows.lower::Matrix{JuMP.ConstraintRef}, rows.last_lower::Matrix{Float64}, i, t, _rhs(envelope.lower / base, base))
+                _set_rhs_if_changed!(rows.upper::Matrix{JuMP.ConstraintRef}, rows.last_upper::Matrix{Float64}, i, t, _rhs(envelope.upper / base, base))
                 limit = envelope.ramp == :from_minimum_load ?
-                    fast_start_ramp_up_limit(envelope, NaN, _ramp_up_rate(device, start_time, t, rows.cache) * base; interval_minutes = minutes) :
+                    fast_start_ramp_up_limit(
+                        envelope, NaN, _ramp_up_rate(device, start_time, t, rows.cache) * base; interval_minutes = minutes,
+                    ) :
                     Inf
-                JuMP.set_normalized_rhs(ramp_up[name, t], _rhs(limit / base, base))
+                _set_rhs_if_changed!(rows.ramp_up_con::Matrix{JuMP.ConstraintRef}, rows.last_ramp_up::Matrix{Float64}, i, t, _rhs(limit / base, base))
                 envelope.ramp
             end
-            JuMP.set_normalized_rhs(con_up[name, t], _rhs(ramp == :standard ? rows.ramp_up[i, t] : Inf, base))
-            JuMP.set_normalized_rhs(con_dn[name, t], _rhs(ramp == :none ? Inf : rows.ramp_down[i, t], base))
+            _set_rhs_if_changed!(rows.con_up, rows.last_up, i, t, _rhs(ramp == :standard ? rows.ramp_up[i, t] : Inf, base))
+            _set_rhs_if_changed!(rows.con_dn, rows.last_dn, i, t, _rhs(ramp == :none ? Inf : rows.ramp_down[i, t], base))
         end
     end
     return
-end
-
-# The effective ramp-up rate of `device` at step `t` of the window from `start_time`, system-base per-unit per minute.
-function _ramp_up_rate(device, start_time::DateTime, t::Integer, cache)
-    series = NEM_SERIES.ramp_up_rate
-    values = AustralianElectricityMarkets.cached_window(
-        () -> (
-            PSY.get_time_series_timestamps(PSY.SingleTimeSeries, device, series),
-            PSY.get_time_series_values(PSY.SingleTimeSeries, device, series; ignore_scaling_factors = true),
-        ),
-        cache, (PSY.get_name(device), series), start_time, t,
-        () -> PSY.get_time_series_values(
-            PSY.SingleTimeSeries, device, series; start_time, len = t, ignore_scaling_factors = true,
-        ),
-    )
-    return Float64(values[t])
 end
 
 
@@ -218,7 +261,7 @@ function PSI.update_parameters!(model::PSI.DecisionModel{<:AbstractNEMDispatchPr
     container = PSI.get_optimization_container(model)
     isnothing(_fast_start_run(container)) && return
     t = PSI.get_current_time(model)
-    for T in keys(_build_scratch(container).fast_start_rows)
+    for T in keys(_runtime_state(container).fast_start_rows)
         _set_fast_start_rows!(container, T, t)
     end
     return

@@ -133,7 +133,7 @@ function PSI.calc_additional_axes(
         devices::Union{Vector{PSY.AreaInterchange}, IS.FlattenIteratorWrapper{PSY.AreaInterchange}},
         ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
     )
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     isnothing(scratch.mnsp_band_labels) && (scratch.mnsp_band_labels = _mnsp_band_labels(devices))
     return (scratch.mnsp_band_labels,)
 end
@@ -188,7 +188,7 @@ carrying MNSP offers.
 """
 function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices, device_model, loss_models)
     mnsp = filter(_has_mnsp_offers, collect(devices))
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     scratch.mnsp_names = Set(PSY.get_name.(mnsp))
     isempty(mnsp) && return
     foreach(_require_mnsp_fixed_loads, mnsp)
@@ -269,7 +269,7 @@ end
 
 # The devices of `devices` whose offers `_add_mnsp_link_variables!` of this build modelled.
 function _modeled_mnsp(container::PSI.OptimizationContainer, devices)
-    names = _build_scratch(container).mnsp_names
+    names = _build_stage_state(container).mnsp_names
     return [d for d in devices if PSY.get_name(d) in names]
 end
 
@@ -321,6 +321,9 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, time_steps; meta = "loss_split",
     )
 
+    width_ctxs = Dict(dir => _upper_bound_target_context(container, width_keys[dir]) for dir in MNSP_DIRECTIONS)
+    width_label_indices = Dict(dir => Int[width_ctxs[dir].label_lookup[label] for label in labels] for dir in MNSP_DIRECTIONS)
+
     for d in mnsp
         name = PSY.get_name(d)
         loss_model = loss_models[name]
@@ -328,14 +331,21 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
         bound = Dict(dir => _mnsp_link_bound(loss_model, dir) for dir in MNSP_DIRECTIONS)
         avails = Dict(dir => PSI.get_parameter_column_refs(max_avail[dir], name) for dir in MNSP_DIRECTIONS)
         avail_mult = Dict(dir => PSI.get_multiplier_array(max_avail[dir]) for dir in MNSP_DIRECTIONS)
+        width_rows = Dict(
+            dir => (
+                width_ctxs[dir].param_lookup[_psi_get_ts_uuid(width_ctxs[dir].attributes, name)],
+                width_ctxs[dir].mult_lookup[name],
+            ) for dir in MNSP_DIRECTIONS
+        )
         for t in time_steps
             forward_on = direction_var[name, t]
             for dir in MNSP_DIRECTIONS
                 q = link_var[name, dir, t]
                 bands = band_var[dir]
-                wkey = width_keys[dir]
-                for label in labels
-                    _add_upper_bound_target!(container, wkey, name, label, t, bands[name, label, t], inv_base)
+                wctx = width_ctxs[dir]
+                param_row, mult_row = width_rows[dir]
+                for (label, additional_index) in zip(labels, width_label_indices[dir])
+                    _register_upper_bound_target!(wctx, param_row, mult_row, additional_index, t, bands[name, label, t], inv_base)
                 end
                 offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir")[name, t]
                 avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir")[name, t]

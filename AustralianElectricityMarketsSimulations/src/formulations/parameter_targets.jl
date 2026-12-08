@@ -1,12 +1,12 @@
-# Targets per container and parameter key, held in `_BuildScratch`.
+# Targets per container and parameter key, held in `_RuntimeContainerState`.
 function _targets(::Type{<:NEMConstraintCoefficientParameter}, container::PSI.OptimizationContainer, key::PSI.ParameterKey)
-    return get!(() -> _CoefficientTarget[], _build_scratch(container).coefficient_targets, key)
+    return get!(() -> _CoefficientTarget[], _runtime_state(container).coefficient_targets, key)
 end
 function _targets(::Type{<:NEMConstraintBoundParameter}, container::PSI.OptimizationContainer, key::PSI.ParameterKey)
-    return get!(() -> _BoundTarget[], _build_scratch(container).bound_targets, key)
+    return get!(() -> _BoundTarget[], _runtime_state(container).bound_targets, key)
 end
 function _targets(::Type{<:NEMVariableUpperBoundParameter}, container::PSI.OptimizationContainer, key::PSI.ParameterKey)
-    return get!(() -> _UpperBoundTarget[], _build_scratch(container).upper_bound_targets, key)
+    return get!(() -> _UpperBoundTarget[], _runtime_state(container).upper_bound_targets, key)
 end
 
 function _clear_targets!(container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}) where {T <: NEMFloatTimeSeriesParameter, U}
@@ -99,6 +99,48 @@ function _add_bound_target!(
     return
 end
 
+# Hoists per-key lookups once before registering upper-bound targets across a device's bands and time steps.
+function _upper_bound_target_context(
+        container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U},
+    ) where {T <: NEMVariableUpperBoundParameter, U}
+    param_container = PSI.get_parameter(container, key)
+    param_array = PSI.get_parameter_array(param_container)
+    (param_array isa JuMP.Containers.DenseAxisArray && ndims(param_array) == 3) ||
+        error("$T requires a dense 3D parameter array")
+    rebuild = PSI.get_rebuild_model(PSI.get_settings(container))
+    targets = rebuild ? nothing : _targets(T, container, key)
+    return (
+        attributes = PSI.get_attributes(param_container),
+        param_lookup = param_array.lookup[1],
+        label_lookup = param_array.lookup[2],
+        mult_lookup = PSI.get_multiplier_array(param_container).lookup[1],
+        param_data = PSI.get_parameter_array_data(param_container)::Array{Float64, 3},
+        mult_data = PSI.get_multiplier_array_data(param_container)::Array{Float64, 3},
+        n_steps = size(param_array, 3),
+        targets = targets,
+    )
+end
+
+function _register_upper_bound_target!(
+        ctx, param_row::Int, mult_row::Int, additional_index::Int, t::Int,
+        variable::JuMP.VariableRef, scale::Float64,
+    )
+    1 <= t <= ctx.n_steps || error("Time step $t is outside the time steps of variable upper-bound parameter")
+    if isnothing(ctx.targets)
+        # Under `rebuild_model = true`, PSI updates `param_data` before rebuilding the JuMP model each step,
+        # so registering a target would retain stale `VariableRef`s across rebuilds.
+        @inbounds bound = scale *
+            ctx.param_data[param_row, additional_index, t] *
+            ctx.mult_data[mult_row, additional_index, t]
+        JuMP.set_upper_bound(variable, bound)
+        return
+    end
+    target = _UpperBoundTarget(variable, scale, param_row, mult_row, additional_index, t, NaN)
+    push!(ctx.targets, target)
+    _apply_target!(ctx.param_data, ctx.mult_data, target)
+    return
+end
+
 """
     _add_upper_bound_target!(container, key, name, label, t, variable, scale)
 
@@ -112,11 +154,11 @@ function _add_upper_bound_target!(
         container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, label::String, t::Int,
         variable::JuMP.VariableRef, scale::Float64,
     ) where {T <: NEMVariableUpperBoundParameter, U}
-    param_container, param_row, multiplier_row = _target_rows(container, key, name, t; expected_dims = 3)
-    additional_index = PSI.get_parameter_array(param_container).lookup[2][label]
-    target = _UpperBoundTarget(variable, scale, param_row, multiplier_row, additional_index, t, NaN)
-    push!(_targets(T, container, key), target)
-    _apply_target!(PSI.get_parameter_array_data(param_container), PSI.get_multiplier_array_data(param_container), target)
+    ctx = _upper_bound_target_context(container, key)
+    param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)]
+    mult_row = ctx.mult_lookup[name]
+    additional_index = ctx.label_lookup[label]
+    _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, variable, scale)
     return
 end
 

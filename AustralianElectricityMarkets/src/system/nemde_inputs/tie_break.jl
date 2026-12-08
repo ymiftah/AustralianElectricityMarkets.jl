@@ -153,6 +153,7 @@ function _set_tie_break!(sys::PSY.System, grid = _nemde_grid(sys))
         groupby([:side, :region, :stamp])
         combine([:price, :device, :name, :band, :width] => _tie_break_scales => AsTable)
     end
+    stamps = collect(grid)
     position(stamp) = (stamp - first(grid)) ÷ step(grid) + 1
     for group in groupby(tied, [:side, :name, :band])
         # The scale is zero at the intervals where the band is not in a tied group.
@@ -160,7 +161,7 @@ function _set_tie_break!(sys::PSY.System, grid = _nemde_grid(sys))
         values[position.(group.stamp)] .= group.scale
         (; side, device, band) = first(group)
         name = tie_break_series_name(band, side == OfferSide.LOAD)
-        PSY.add_time_series!(sys, device, single_series(name, first(grid), values, step(grid)))
+        PSY.add_time_series!(sys, device, single_series(name, stamps, values, step(grid)))
     end
     devices = [d for d in PSY.get_available_components(PSY.StaticInjection, sys) if _has_energy_offer(d)]
     isempty(devices) || _add_nem_service!(sys, EnergyTieBreak(; name = TIE_BREAK_SERVICE_NAME), devices)

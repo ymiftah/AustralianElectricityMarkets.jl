@@ -77,28 +77,34 @@ function nem_system(
         sys, db, date_range, units, offers, in_range_conditions;
         intervention, resolution,
     )
-    _set_market_bids!(sys, offers, date_range; resolution)
-    _set_unit_conditions!(sys, conditions, date_range)
-    fixed_loads = @chain offers begin
-        subset(:BIDTYPE => ByRow(==(BidType.ENERGY)), :FIXEDLOAD => ByRow(x -> !ismissing(x) && x > 0))
-        select(:INTERVAL_DATETIME, :DUID, :DIRECTION, :FIXEDLOAD)
+    # Batch all fresh single-time-series writes in one SQLite/HDF5 transaction; keep
+    # `_set_nemde_forecasts!` outside because `transform_single_time_series!` opens its own.
+    PSY.begin_time_series_update(sys) do
+        _set_market_bids!(sys, offers, date_range; resolution)
+        _set_unit_conditions!(sys, conditions, date_range)
+        fixed_loads = @chain offers begin
+            subset(:BIDTYPE => ByRow(==(BidType.ENERGY)), :FIXEDLOAD => ByRow(x -> !ismissing(x) && x > 0))
+            select(:INTERVAL_DATETIME, :DUID, :DIRECTION, :FIXEDLOAD)
+        end
+        _add_nem_constraints!(sys, db, date_range; intervention, fixed_loads)
+        _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
+        isempty(unmodelled) || throw(
+            ArgumentError(
+                "interconnectors without a loss model would run lossless: $(join(sort!(collect(keys(unmodelled))), ", ")); " *
+                    "check their LOSSMODEL breakpoints, then repopulate with populate(...; force_new = true)",
+            ),
+        )
+
+        # 5. Time series
+        set_demand!(sys, demand, date_range; resolution)
+        attach_mnsp_offers!(sys, db, date_range; intervention)
+        interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
+
+        # 6. Derive the NEMDE single time series
+        _set_nemde_single_time_series!(sys)
     end
-    _add_nem_constraints!(sys, db, date_range; intervention, fixed_loads)
-    _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
-    isempty(unmodelled) || throw(
-        ArgumentError(
-            "interconnectors without a loss model would run lossless: $(join(sort!(collect(keys(unmodelled))), ", ")); " *
-                "check their LOSSMODEL breakpoints, then repopulate with populate(...; force_new = true)",
-        ),
-    )
-
-    # 5. Time series
-    set_demand!(sys, demand, date_range; resolution)
-    attach_mnsp_offers!(sys, db, date_range; intervention)
-    interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
-
-    # 6. Derive the NEMDE inputs, then validate the built inputs
-    _set_nemde_inputs!(sys)
+    _set_nemde_forecasts!(sys)
+    _set_nemde_availability!(sys)
     _check_nemde_inputs(sys)
     return sys
 end

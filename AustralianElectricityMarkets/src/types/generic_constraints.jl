@@ -328,10 +328,12 @@ get_source(value::GenericConstraint) = value.source
 get_effective_date(value::GenericConstraint) = value.effective_date
 
 
+IS.get_internal(value::GenericConstraint) = value.internal
+
+
 """
     get_version_no(value::GenericConstraint) -> Union{Int, Nothing}
 
 `GENCONDATA.VERSIONNO`, or `nothing` if absent.
 """
-IS.get_internal(value::GenericConstraint) = value.internal
 get_version_no(value::GenericConstraint) = value.version_no

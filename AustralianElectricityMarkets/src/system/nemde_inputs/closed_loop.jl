@@ -98,16 +98,17 @@ The state-independent inputs of one device's state-dependent NEMDE inputs over t
 prepared per family on first use. Build with [`closed_loop_inputs`](@ref) and evaluate with
 [`closed_loop_input`](@ref).
 """
-mutable struct ClosedLoopInputs{D <: PSY.Device, P <: Dates.Period}
+mutable struct ClosedLoopInputs{D <: PSY.Device}
     device::D
+    uuid::Base.UUID
     base::Float64
     stamps::Vector{DateTime}
-    resolution::P
+    resolution::Dates.Millisecond
     index::Dict{DateTime, Int}
     observed::Union{Nothing, Vector{NEMUnitState}}
     ramp::Union{Nothing, _ClosedLoopRamp}
     fixed_load::Union{Nothing, _ClosedLoopFixedLoad}
-    fcas_window::Union{Nothing, _FCASWindow{P}}
+    fcas_window::Union{Nothing, _FCASWindow}
     fcas::Dict{BidType, Union{Nothing, _FCASMarket}}
 end
 
@@ -133,8 +134,9 @@ function closed_loop_inputs(device::D, base::Real) where {D <: PSY.Device}
     resolution = IS.get_resolution(ts)
     stamps = PSY.get_time_series_timestamps(PSY.SingleTimeSeries, device, IS.get_name(key))
     index = Dict(t => i for (i, t) in enumerate(stamps))
-    return ClosedLoopInputs{D, typeof(resolution)}(
-        device, Float64(base), stamps, resolution, index, nothing, nothing, nothing, nothing,
+    return ClosedLoopInputs{D}(
+        device, IS.get_uuid(device), Float64(base), stamps, Dates.Millisecond(resolution), index,
+        nothing, nothing, nothing, nothing,
         Dict{BidType, Union{Nothing, _FCASMarket}}(),
     )
 end

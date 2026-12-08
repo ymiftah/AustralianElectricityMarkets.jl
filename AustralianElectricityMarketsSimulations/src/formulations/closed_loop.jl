@@ -204,16 +204,16 @@ const _FCASStepValues = Union{
 
 mutable struct _ClosedLoopStepCache
     time::DateTime
-    fcas::Dict{Tuple{AustralianElectricityMarkets.ClosedLoopInputs, BidType}, _FCASStepValues}
+    fcas::Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}
 end
 
 # Per-container stores: a rebuilt model starts with empty stores.
 function _closed_loop_cache!(model, t::DateTime)
-    scratch = _build_scratch(PSI.get_optimization_container(model))
-    cache = scratch.closed_loop_cache
+    runtime = _runtime_state(PSI.get_optimization_container(model))
+    cache = runtime.closed_loop_cache
     if isnothing(cache)
-        cache = _ClosedLoopStepCache(t, Dict{Tuple{AustralianElectricityMarkets.ClosedLoopInputs, BidType}, _FCASStepValues}())
-        scratch.closed_loop_cache = cache
+        cache = _ClosedLoopStepCache(t, Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}())
+        runtime.closed_loop_cache = cache
     end
     if cache.time != t
         empty!(cache.fcas)
@@ -223,25 +223,35 @@ function _closed_loop_cache!(model, t::DateTime)
 end
 
 # Each device's prepared closed-loop inputs, read once per build of the model.
-function _closed_loop_inputs!(model, device, base::Float64)
-    store = _build_scratch(PSI.get_optimization_container(model)).closed_loop_inputs
-    return get!(() -> AustralianElectricityMarkets.closed_loop_inputs(device, base), store, (typeof(device), PSY.get_name(device)))
+function _closed_loop_inputs!(model, device::D, base::Float64) where {D <: PSY.Device}
+    store = _runtime_state(PSI.get_optimization_container(model)).closed_loop_inputs
+    inputs = get!(() -> AustralianElectricityMarkets.closed_loop_inputs(device, base), store, (D, PSY.get_name(device)))
+    return inputs::AustralianElectricityMarkets.ClosedLoopInputs{D}
 end
+
+# Value type written by closed-loop parameter type `P`.
+_closed_loop_value_type(::Type{<:Union{FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter, FCASLowerSlopeParameter}}) =
+    NTuple{15, Float64}
+_closed_loop_value_type(::Type{FCASRampingLimitParameter}) = NTuple{2, Float64}
+_closed_loop_value_type(::Type{<:PSI.TimeSeriesParameter}) = Float64
 
 # A device overwritten by a state-dependent parameter: its name, parameter column and closed-loop inputs, `leader`
 # the entry of the first device sharing its column (`0` for the first), and `last`, the value of the step.
-mutable struct _StateEntry
+mutable struct _StateEntry{D <: PSY.Device, V}
     const name::String
     const column::Int
-    const inputs::AustralianElectricityMarkets.ClosedLoopInputs
+    const inputs::AustralianElectricityMarkets.ClosedLoopInputs{D}
     const leader::Int
-    last::Union{Nothing, Float64, NTuple{2, Float64}, NTuple{15, Float64}}
+    last::Union{Nothing, V}
 end
 
 # The value of `family` for one device at `t`, from the step cache for an FCAS market; `nothing` when the device has none.
-function _step_value(cache::_ClosedLoopStepCache, inputs, family, t::DateTime, output, name::String, base::Float64)
+function _step_value(
+        cache::_ClosedLoopStepCache, inputs::AustralianElectricityMarkets.ClosedLoopInputs,
+        family, t::DateTime, output, name::String, base::Float64,
+    )
     if family.kind == :fcas_offer || family.kind == :fcas_ramping
-        values = get!(cache.fcas, (inputs, family.bid_type)) do
+        values = get!(cache.fcas, (inputs.uuid, family.bid_type)) do
             return AustralianElectricityMarkets.closed_loop_fcas_values(inputs, family.bid_type, t, output(name) * base)
         end
         return AustralianElectricityMarkets.closed_loop_fcas_select(values, family)
@@ -251,9 +261,10 @@ end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`,
 # paired with whether every component registered in `param_container` is overwritten.
-function _prepare_state_entries!(model, key, param_container, ::Type{T}, family, state) where {T}
-    store = _build_scratch(PSI.get_optimization_container(model)).closed_loop_entries
-    return get!(store, key) do
+function _prepare_state_entries!(model, key::PSI.ParameterKey{P, T}, param_container, ::Type{T}, family, state) where {P, T}
+    store = _runtime_state(PSI.get_optimization_container(model)).closed_loop_entries
+    V = _closed_loop_value_type(P)
+    result = get!(store, key) do
         container = PSI.get_optimization_container(model)
         t = PSI.get_current_time(model)
         base = PSI.get_base_power(container)
@@ -262,7 +273,7 @@ function _prepare_state_entries!(model, key, param_container, ::Type{T}, family,
         attributes = PSI.get_attributes(param_container)
         lookup = PSI.get_parameter_array(param_container).lookup[1]
         device_model = PSI.get_model(PSI.get_template(model), T)
-        entries = _StateEntry[]
+        entries = _StateEntry{T, V}[]
         first_of = Dict{Int, Int}()
         for device in PSI.get_available_components(device_model, PSI.get_system(model))
             name = PSY.get_name(device)
@@ -271,15 +282,18 @@ function _prepare_state_entries!(model, key, param_container, ::Type{T}, family,
             inputs = _closed_loop_inputs!(model, device, base)
             isnothing(_step_value(cache, inputs, family, t, output, name, base)) && continue
             column = lookup[uuid]
-            push!(entries, _StateEntry(name, column, inputs, get(first_of, column, 0), nothing))
+            push!(entries, _StateEntry{T, V}(name, column, inputs, get(first_of, column, 0), nothing))
             haskey(first_of, column) || (first_of[column] = length(entries))
         end
         all_covered = length(entries) == length(PSI.get_component_names(attributes))
         return (all_covered, entries)
     end
+    return result[1]::Bool, result[2]::Vector{_StateEntry{T, V}}
 end
 
-function _update_state_dependent_parameter!(model, param_container, param::P, ::Type{T}, family, series, state, entries) where {P, T}
+function _update_state_dependent_parameter!(
+        model, param_container, param::P, ::Type{T}, family, series, state, entries::Vector{_StateEntry{T, V}},
+    ) where {P, T, V}
     container = PSI.get_optimization_container(model)
     array = PSI.get_parameter_array(param_container)
     data = PSI.get_parameter_array_data(param_container)
@@ -289,7 +303,7 @@ function _update_state_dependent_parameter!(model, param_container, param::P, ::
     output = _solved_output(state, T)
     cache = _closed_loop_cache!(model, t)
     for entry in entries
-        value = _step_value(cache, entry.inputs, family, t, output, entry.name, base)
+        value = _step_value(cache, entry.inputs, family, t, output, entry.name, base)::V
         entry.last = value
         if entry.leader != 0
             leader = entries[entry.leader]
@@ -300,7 +314,7 @@ function _update_state_dependent_parameter!(model, param_container, param::P, ::
             )
             continue
         end
-        unwrapped = PSI._unwrap_for_param(param, value, axes_)
+        unwrapped = _psi_unwrap_for_param(param, value, axes_)
         all(isfinite, unwrapped) || throw(ArgumentError("closed-loop run: the $(series) value of \"$(entry.name)\" at $t is not finite."))
         _psi_set_param_value_at!(data, unwrapped, entry.column, 1)
     end

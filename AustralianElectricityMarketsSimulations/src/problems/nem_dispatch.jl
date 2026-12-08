@@ -116,7 +116,7 @@ function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchPro
     cap = _resolved_market_price_cap(t, get(ext, "market_price_cap_override", nothing))
     ext["market_price_cap"] = cap
     lookup = _ConstraintComponentLookup(sys)
-    _build_scratch(PSI.get_optimization_container(model)).component_lookup = lookup
+    _build_stage_state(PSI.get_optimization_container(model)).component_lookup = lookup
     _check_excluded_constraints(sys, template)
     check_template_against_sys(template, sys)
     check_fcas_services(template, sys; lookup)
@@ -126,6 +126,26 @@ function PSI.validate_template(model::PSI.DecisionModel{<:AbstractNEMDispatchPro
     check_fcas_requirement_factors(template, sys)
     check_dispatch_envelope(template, sys)
     PSI.validate_template_impl!(model)
+    return
+end
+
+
+"""
+    PSI.build_model!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
+
+Builds `model` via stock `PowerSimulations.build_model!` and drops transient build-stage scratch
+state afterwards so build-only component lookups and staged parameter rows are not retained across
+simulation steps.
+
+# Returns
+`nothing`.
+"""
+function PSI.build_model!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
+    try
+        invoke(PSI.build_model!, Tuple{PSI.DecisionModel{<:PSI.DefaultDecisionProblem}}, model)
+    finally
+        _clear_build_stage!(PSI.get_optimization_container(model))
+    end
     return
 end
 

@@ -521,7 +521,7 @@ function PSI.construct_device!(
     isempty(devices) && return
     if F === NEMInterconnectorLoss
         loss_models = _build_loss_models(devices, device_model)
-        _build_scratch(container).loss_models = loss_models
+        _build_stage_state(container).loss_models = loss_models
         _warn_narrow_breakpoints(_narrow_breakpoint_interconnectors(devices, loss_models))
     end
 
@@ -564,7 +564,7 @@ function PSI.construct_device!(
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
     if F === NEMInterconnectorLoss
-        loss_models = something(_build_scratch(container).loss_models)
+        loss_models = something(_build_stage_state(container).loss_models)
         _add_loss_constraints!(container, devices, loss_models)
         _add_mnsp_link_constraints!(container, devices, loss_models)
         _add_mnsp_operating_constraints!(container, devices)

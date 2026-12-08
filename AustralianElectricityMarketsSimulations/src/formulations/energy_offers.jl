@@ -126,7 +126,7 @@ function PSI.calc_additional_axes(
         container::PSI.OptimizationContainer, ::EnergyBandWidthParameter,
         devices::Union{Vector{D}, IS.FlattenIteratorWrapper{D}}, ::PSI.DeviceModel{D, <:AbstractNEMDispatch},
     ) where {D <: PSY.StaticInjection}
-    n = _build_scratch(container).energy_band_count
+    n = _build_stage_state(container).energy_band_count
     n > 0 || (n = _energy_band_count(devices))
     return (string.(1:n),)
 end
@@ -158,7 +158,7 @@ function _add_energy_offer_arguments!(
     time_steps = PSI.get_time_steps(container)
     jm = PSI.get_jump_model(container)
     inv_base = 1.0 / PSI.get_base_power(container)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     for side in _energy_offer_sides(T)
         selected = _energy_offer_devices(devices, side)
         isempty(selected) && continue
@@ -175,12 +175,18 @@ function _add_energy_offer_arguments!(
             scratch.energy_band_count = 0
         end
         widths_key = PSI.ParameterKey(EnergyBandWidthParameter, T, meta)
-        for name in names, t in time_steps, label in labels
-            var = JuMP.@variable(
-                jm, lower_bound = 0.0, base_name = "EnergyOfferBandVariable_$(meta)_{$name,$label,$t}",
-            )
-            bands[name, label, t] = var
-            _add_upper_bound_target!(container, widths_key, name, label, t, var, inv_base)
+        ctx = _upper_bound_target_context(container, widths_key)
+        label_indices = Int[ctx.label_lookup[label] for label in labels]
+        for name in names
+            param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)]
+            mult_row = ctx.mult_lookup[name]
+            for t in time_steps, (label, additional_index) in zip(labels, label_indices)
+                var = JuMP.@variable(
+                    jm, lower_bound = 0.0, base_name = "EnergyOfferBandVariable_$(meta)_{$name,$label,$t}",
+                )
+                bands[name, label, t] = var
+                _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, var, inv_base)
+            end
         end
     end
     return

@@ -10,17 +10,6 @@ function _require_fcas_float(row, field::Symbol)
 end
 
 
-IS.@scoped_enum(FCASBidDirection, NONE = 0, INCREMENTAL = 1, DECREMENTAL = 2, BOTH = 3)
-
-
-@doc """
-    FCASBidDirection
-
-Which sides of an FCAS bid a device carries: `NONE`, `INCREMENTAL` (generation side),
-`DECREMENTAL` (load side) or `BOTH`. Returned by [`fcas_bid_direction`](@ref).
-""" FCASBidDirection
-
-
 """
     fcas_bid_direction(device, bid_type) -> FCASBidDirection
 
