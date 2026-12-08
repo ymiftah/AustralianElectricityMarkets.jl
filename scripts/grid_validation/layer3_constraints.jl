@@ -15,6 +15,7 @@ using DataFrames
 using Dates
 using DuckDB
 using Printf
+using AustralianElectricityMarketsData: AustralianElectricityMarketsData as AEMData
 using Statistics
 import AustralianElectricityMarkets as AEM
 
@@ -134,10 +135,12 @@ function element(text)
     isnothing(ends) && !isnothing(inner) && (ends = endpoints(replace(inner.captures[1], r"\b[A-Z]\d{1,3}\b" => " ")))
     isnothing(ends) && return nothing
     v = match(r"(\d{2,3})\s*kV"i, text)
-    return (; kind = :line, ends, kv = isnothing(v) ? NaN : parse(Float64, v.captures[1]))
+    # NSW and Queensland name the circuit in brackets: "Molong to Orange North (94T)".
+    id = match(r"\(\s*([0-9][0-9A-Z/]{0,5}|[A-Z]{0,2}[0-9][0-9A-Z]{0,4})\s*\)", text)
+    return (; kind = :line, ends, kv = isnothing(v) ? NaN : parse(Float64, v.captures[1]), id = isnothing(id) ? nothing : String(id.captures[1]))
 end
 
-same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(b.ends) : a.name == b.name)
+same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(b.ends) || (!isnothing(a.id) && a.id == b.id) : a.name == b.name)
 
 """Monitored and tripped elements of a constraint description. The trip is nothing for Nil, `:parallel` for the
 other circuit or transformer, `:unknown` when it does not parse."""
@@ -175,7 +178,30 @@ function load_inputs()
     bus_id_of = Dict(zip(buses.bus_name, buses.bus_id))
     bus_of = Dict(r.DUID => bus_id_of[r.bus_name] for r in eachrow(placement) if r.method != "fallback")
     unit_rows = unique(units, :DUID)
-    return (; buses, substations, lines, transformers, dclinks, bus_of, units = unit_rows)
+    return (; buses, substations, lines, transformers, dclinks, bus_of, units = unit_rows, circuit_ends = aemo_circuit_ends(substations))
+end
+
+"""Grid substations at the two ends of each AEMO circuit, by (circuit id, region): the ends of `read_aemo_network`
+matched to grid substations by `match_aemo_substations`, for the ids naming one substation pair in the region."""
+function aemo_circuit_ends(grid_substations)
+    raw_dir = joinpath(dirname(GridValidation.grid_cache_path(CONFIG)), "raw")
+    network = AEMData.read_aemo_network(raw_dir)
+    isnothing(network) && return Dict{Tuple{String, String}, Tuple{Vector{String}, Vector{String}, Float64}}()
+    matches = AEMData.match_aemo_substations(network.substations, grid_substations)
+    candidates = Dict(zip(matches.SUBSTATIONID, matches.candidates))
+    pairs = Dict{Tuple{String, String}, Set{Tuple{String, String, Float64}}}()
+    for c in eachrow(network.circuits)
+        (ismissing(c.EQUIPMENTID) || ismissing(c.REGIONID)) && continue
+        push!(get!(pairs, (String(c.EQUIPMENTID), String(c.REGIONID)), Set{Tuple{String, String, Float64}}()), (c.from, c.to, c.kv))
+    end
+    ends = Dict{Tuple{String, String}, Tuple{Vector{String}, Vector{String}, Float64}}()
+    for (key, set) in pairs
+        length(set) == 1 || continue
+        a, b, kv = only(set)
+        ca, cb = get(candidates, a, String[]), get(candidates, b, String[])
+        isempty(ca) || isempty(cb) || (ends[key] = (ca, cb, kv))
+    end
+    return ends
 end
 
 """Bus indices of the substations whose name is within 0.1 of the best match to `name`: in `region` first, then in
@@ -307,25 +333,32 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
     via_cost(i) = startswith(buses.substation_id[i], "J") ? 0.0 : 10.0
     function resolve(el, region)
         if el.kind === :line
-            a, b = buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region)
-            # Keep the buses at the line's stated voltage, looking in every region when the region's best
-            # match has none ("Mudgee" for Mudgeeraba).
-            has_kv(x) = any(i -> buses.voltage_kv[i] == el.kv, x)
-            if !isnan(el.kv)
-                has_kv(a) || (a = buses_named(inputs, el.ends[1], region; anywhere_only = true))
-                has_kv(b) || (b = buses_named(inputs, el.ends[2], region; anywhere_only = true))
-            end
-            at_kv(x) = (y = filter(i -> buses.voltage_kv[i] == el.kv, x); isempty(y) ? x : y)
-            isnan(el.kv) || (a = at_kv(a); b = at_kv(b))
-            # A line's corridor stays at its voltage: no transformer, no other voltage level.
-            usable(e) = isnan(el.kv) || (buses.voltage_kv[br[e].f] == el.kv && buses.voltage_kv[br[e].t] == el.kv)
-            return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b; usable, via_cost, is_tee = i -> startswith(buses.substation_id[i], "J"))
+            e = resolve_line(el, buses_named(inputs, el.ends[1], region), buses_named(inputs, el.ends[2], region), region)
+            # A cut-in line keeps its id on one of the new sections, so the bracketed id only stands in for names that fail.
+            ids = isnothing(el.id) ? nothing : get(inputs.circuit_ends, (el.id, region), nothing)
+            (e != 0 || isnothing(ids)) && return e
+            on(subs) = [i for (i, s) in enumerate(buses.substation_id) if s in subs]
+            return resolve_line(isnan(el.kv) ? merge(el, (; kv = ids[3])) : el, on(Set(ids[1])), on(Set(ids[2])), region)
         end
         at = Set(buses_named(inputs, el.name, region))
         for (e, b) in enumerate(br)
             b.f in at && b.t in at && Set((buses.voltage_kv[b.f], buses.voltage_kv[b.t])) == Set(el.kv) && return e
         end
         return 0
+    end
+    function resolve_line(el, a, b, region)
+        # Keep the buses at the line's stated voltage, looking in every region when the region's best
+        # match has none ("Mudgee" for Mudgeeraba).
+        has_kv(x) = any(i -> buses.voltage_kv[i] == el.kv, x)
+        if !isnan(el.kv)
+            has_kv(a) || (a = buses_named(inputs, el.ends[1], region; anywhere_only = true))
+            has_kv(b) || (b = buses_named(inputs, el.ends[2], region; anywhere_only = true))
+        end
+        at_kv(x) = (y = filter(i -> buses.voltage_kv[i] == el.kv, x); isempty(y) ? x : y)
+        isnan(el.kv) || (a = at_kv(a); b = at_kv(b))
+        # A line's corridor stays at its voltage: no transformer, no other voltage level.
+        usable(e) = isnan(el.kv) || (buses.voltage_kv[br[e].f] == el.kv && buses.voltage_kv[br[e].t] == el.kv)
+        return isempty(a) || isempty(b) ? 0 : corridor(adj, br, a, b; usable, via_cost, is_tee = i -> startswith(buses.substation_id[i], "J"))
     end
     rows = NamedTuple[]
     points = NamedTuple[]

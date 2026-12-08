@@ -37,7 +37,7 @@ AEMO nodes that are not substations: tees, line pockets and power-station nodes,
 | --- | --- | --- | --- | --- | --- | --- |
 | QLD1 | 167 | 138 | 82.6 | 147 | 120 | 81.6 |
 | VIC1 | 85 | 78 | 91.8 | 70 | 64 | 91.4 |
-| NSW1 | 164 | 147 | 89.6 | 155 | 140 | 90.3 |
+| NSW1 | 164 | 148 | 90.2 | 155 | 141 | 91.0 |
 | SA1 | 164 | 101 | 61.6 | 150 | 97 | 64.7 |
 | TAS1 | 59 | 52 | 88.1 | 56 | 50 | 89.3 |
 | SNOWY1 | 1 | 0 | 0.0 |  |  |  |
@@ -123,7 +123,7 @@ that passes substations where other AEMO circuits end); `found` counts all of th
 | 330.0 | 87 | 64 | 62 | 0 | 2 | 64 | 96.9 | 100.0 | 96.9 |
 | 275.0 | 108 | 58 | 46 | 3 | 4 | 53 | 79.3 | 91.4 | 84.5 |
 | 220.0 | 96 | 85 | 71 | 4 | 8 | 83 | 83.5 | 97.6 | 88.2 |
-| 132.0 | 342 | 224 | 185 | 13 | 10 | 208 | 82.6 | 92.9 | 88.4 |
+| 132.0 | 342 | 225 | 188 | 13 | 10 | 211 | 83.6 | 93.8 | 89.3 |
 | 110.0 | 133 | 50 | 42 | 3 | 4 | 49 | 84.0 | 98.0 | 90.0 |
 | 66.0 | 130 | 44 | 37 | 2 | 0 | 39 | 84.1 | 88.6 | 88.6 |
 
@@ -146,7 +146,7 @@ Overall, by class:
 | class | corridors | ratio_median | circuits_equal_pct |
 | --- | --- | --- | --- |
 | held_out | 4 | 1.66 | 50.0 |
-| conflated | 217 | 1.0 | 92.17 |
+| conflated | 218 | 1.0 | 92.2 |
 | other | 27 | 1.0 | 59.26 |
 
 held_out corridors, by voltage:
@@ -165,7 +165,7 @@ conflated corridors, by voltage:
 | 330.0 | 48 | 1.0 | 1.0 | 1.0 | 97.92 |
 | 275.0 | 25 | 1.0 | 1.0 | 1.0 | 92.0 |
 | 220.0 | 54 | 1.0 | 1.0 | 1.0 | 77.78 |
-| 132.0 | 58 | 1.0 | 1.0 | 1.0 | 100.0 |
+| 132.0 | 59 | 1.0 | 1.0 | 1.0 | 100.0 |
 | 110.0 | 17 | 1.0 | 1.0 | 1.0 | 88.24 |
 | 66.0 | 3 | 1.0 | 1.0 | 1.0 | 100.0 |
 
@@ -196,10 +196,10 @@ other corridors, by voltage:
 
 | metric | value |
 | --- | --- |
-| aemo_corridors_conflated | 461.0 |
+| aemo_corridors_conflated | 464.0 |
 | aemo_corridors_held_out | 0.0 |
-| aemo_corridors_matched | 511.0 |
-| aemo_lines_conflated | 658.0 |
+| aemo_corridors_matched | 514.0 |
+| aemo_lines_conflated | 662.0 |
 | aemo_lines_contested | 21.0 |
 | aemo_lines_kept | 13.0 |
 | aemo_lines_through | 30.0 |

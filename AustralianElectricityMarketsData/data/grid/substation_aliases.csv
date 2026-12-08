@@ -8,3 +8,5 @@ MW_3,w601678933,AEMO "Mwps3 132kV" is OSM "Morgan / Whyalla Pumping Station 3" (
 MW_4,w601693459,AEMO "Mwps4 132kV" is OSM "Morgan / Whyalla Pumping Station 4" (abbreviation)
 PT_NOA,w188600746,AEMO "Point Noarlunga 66kV" is OSM "Port Noarlunga" (name variant)
 PT_STA,w602733888,AEMO "Point Stanvac 66kV" is OSM "Port Stanvac" (name variant)
+URANQNTY,w172230182,"AEMO ""Uranquinty 132kV"" is OSM ""Uranquity Switching Station"" (spelling); its grid lines run to Wagga 330 STS and Finley STS as AEMO's 9R1 and 99A do"
+ALBURY,w174831245,"AEMO ""Albury 132kV"" is OSM ""Union Rd ZS"": its grid lines run to Jindera STS and Corowa ZS and through a junction to Hume and A.N.M. as AEMO's 99B, 997/1, 995 and 99Z do"

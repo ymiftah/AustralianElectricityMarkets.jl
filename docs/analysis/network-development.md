@@ -1085,6 +1085,17 @@ in-service dates:
 Opening the Gladstone power station's own inferred 275/132 kV transformer instead was tried and changed nothing (0.61 to 0.60). Laverton North fits
 Geelong better than Altona 220 kV, but on three constraint families; AEMO lists Altona 220 kV with Keilor and Brooklyn lines only, as the grid has it.
 
+### Circuit numbers and two aliases
+
+NSW and Queensland descriptions carry AEMO's circuit number in brackets ("Molong to Orange North (94T)"), and `NETWORK_EQUIPMENTDETAIL` gives
+each number's two end substations. Layer 3 now falls back to that circuit, its ends matched to grid substations by `match_aemo_substations`, when the
+names fail. It does not override names that resolve: a line cut in at a new substation keeps its number on one section (circuit 01 now runs Canberra to
+Stockdill, 62 Walla Walla to Jindera), which would move N>>NIL_01_62 from R² 0.995 to 0.42. Two reviewed aliases in `substation_aliases.csv` join AEMO
+substations that OSM names differently: Uranquinty 132 kV is OSM's "Uranquity Switching Station", and Albury 132 kV is "Union Rd ZS" (both with the lines
+AEMO lists). The conflation then matches 514 AEMO corridors instead of 511; layer 3's constraints with R² at least 0.8 go from 273 to 280 of 444 and
+layer 5 keeps 297 instead of 290, with the same classes. Still absent from OSM: Maragle and Ravine (Snowy 2.0), Uungala, Culcairn 330 kV, Narrandera
+132 kV, Metz Tee and Boggabri East.
+
 ### Result
 
 | Measure | Step 14 (June) | Year, variants counted once | With the switching states |
