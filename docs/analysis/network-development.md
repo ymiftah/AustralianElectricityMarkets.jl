@@ -1096,6 +1096,12 @@ AEMO lists). The conflation then matches 514 AEMO corridors instead of 511; laye
 layer 5 keeps 297 instead of 290, with the same classes. Still absent from OSM: Maragle and Ravine (Snowy 2.0), Uungala, Culcairn 330 kV, Narrandera
 132 kV, Metz Tee and Boggabri East.
 
+Tallawarra is not misplaced: every Illawarra 132 kV bus behind Dapto's 330/132 kV transformers fits equally (relative error 0.37), and Dapto 330 kV
+itself only to 0.22. On Marulan to Dapto (8) and Marulan to Avon (16) constraints AEMO gives Tallawarra the factors of Kangaroo Valley (-1.0 on
+N>>NIL_8_3W against the model's -0.61), with the same Dapto lines (8, 10, 11, 18) in AEMO's list and the grid. Opening Tallawarra to Spring Hill
+changes nothing, and scaling Dapto to Kangaroo Valley's reactance by 0.3 moves the error from 0.379 to 0.373 only: the misfit spreads over the southern
+Sydney 330 kV ring and is a case for fitting corridor reactances, not for a placement override.
+
 ### Result
 
 | Measure | Step 14 (June) | Year, variants counted once | With the switching states |
