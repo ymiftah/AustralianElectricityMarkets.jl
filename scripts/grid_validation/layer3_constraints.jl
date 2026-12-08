@@ -175,7 +175,16 @@ function parse_description(d)
         parsed_alternatives = filter(!isnothing, element.(alternatives))
         isempty(parsed_alternatives) ? :unknown : first(parsed_alternatives)
     end
-    return (; monitored, trip, outage)
+    # Circuits out: "8820 and 8864 (Western Downs to Braemar)" counts two, "both" all of them.
+    outage_circuits = if isnothing(om)
+        0
+    elseif occursin(r"\bboth\b"i, om.captures[1])
+        99
+    else
+        first_alternative = first(split(om.captures[1], r"\s+or\s+"i))
+        1 + length(collect(eachmatch(r"\b\d{2,4}[A-Z]?\s*(?:and|\+|&)\s*(?=\d)"i, first_alternative)))
+    end
+    return (; monitored, trip, outage, outage_circuits)
 end
 
 "Grid inputs: buses, branches tables, substation names, and units on buses with region and connection point."
@@ -404,11 +413,11 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
             o = resolve(parsed.outage, region)
             o == 0 && (row(c, "outage element not found"; m, k); continue)
             o == m && br[m].circuits == 1 && (row(c, "outage is the monitored element"; m, k); continue)
-            push!(removed, o => 1)
+            push!(removed, o => parsed.outage_circuits)
         end
         if k != 0
             j = findfirst(p -> first(p) == k, removed)
-            isnothing(j) ? push!(removed, k => 1) : (removed[j] = k => 2)
+            isnothing(j) ? push!(removed, k => 1) : (removed[j] = k => last(removed[j]) + 1)
         end
         if !isempty(removed)
             ks = first.(removed)

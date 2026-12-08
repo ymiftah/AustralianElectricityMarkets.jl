@@ -1157,7 +1157,13 @@ Tomago, Beaconsfield West, Marulan, Mudgeeraba); Holroyd, Rookwood Road, Yuleba 
 inferred. South Morang 330/220 kV goes from five units to three, Heywood 500/275 kV from two to three, Moorabool 500/220 kV from one to two. The South
 Morang transformer constraint rises from R² 0.922 to 0.949 and Moorabool to Geelong from 0.935 to 0.950; layer 5 has 423 of 437 connection points
 consistent (79.1 GW), 11 ambiguous and 3 misplaced (Newport, Mornington and Rangebank, unchanged). The five Morwell 66 kV connection points (Latrobe Valley BESS,
-Bald Hills, Bairnsdale, Phillip Island BESS) become consistent, and Somerton and Cherry Tree now fit best at South Morang 220 kV.
+Bald Hills, Bairnsdale, Phillip Island BESS) become consistent, and Somerton and Cherry Tree now fit best at South Morang 220 kV. Correcting Holroyd,
+Rookwood Road and Yuleba North to AEMO's unit counts by hand moves nothing, so they stay inferred.
+
+An outage naming several circuits now removes them all: "Out= 8820 and 8864 (Western Downs to Braemar)" took one of the two circuits, which left
+Western Downs a second exit, where AEMO's factors (1.0 for every Western Downs unit on Coopers Gap to Halys) show it radial through Coopers Gap.
+Coopers Gap's relative error falls from 0.51 to 0.36. The remaining misfit is `Q>WDHA_CGHA_BRTX2`, where AEMO also gives the Western Downs units the
+same factor as Coopers Gap with Western Downs to Braemar in service, a simplification of AEMO's equation rather than of the network.
 
 ## Current state and open gaps
 
