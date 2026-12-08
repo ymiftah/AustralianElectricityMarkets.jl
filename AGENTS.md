@@ -72,7 +72,7 @@ julia --project=AustralianElectricityMarketsSimulations/test \
   `public`, not exported. A sibling never imports a `_`-prefixed name: make it `public` first.
 - `date_range` is positional in readers and setters, and a keyword in `nem_system` and
   `nem_network`. `as_of` and `resolution` are always keywords; `resolution` defaults to `Minute(5)`.
-- Names exported from Cache or the Readers/RegionModel submodules are re-exported at the top level
+- Names exported from Cache or the Readers submodule are re-exported at the top level
   with `@doc (@doc Sub.f) f`.
 - DataFrame work uses `@chain`. Parquet access goes through DuckDB.jl: `read_hive` returns a SQL
   source fragment you query with `DuckDB.execute`.

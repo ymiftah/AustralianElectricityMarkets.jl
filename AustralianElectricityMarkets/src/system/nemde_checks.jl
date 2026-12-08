@@ -64,7 +64,8 @@ registered-unit terms matching `in_scope`.
 `nothing`. Throws `ArgumentError` on the first failing check.
 """
 function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString = "nem_system", in_scope = _ -> true)
-    missing_stamps = get_missing_constraint_intervals(sys)
+    report = get_build_report(sys)
+    missing_stamps = report.missing_constraint_intervals
     if !isempty(missing_stamps)
         # A long gap lists its first five stamps and counts the rest.
         shown = first(missing_stamps, min(length(missing_stamps), 5))
@@ -77,7 +78,7 @@ function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString =
             ),
         )
     end
-    defaulted = filter(in_scope, get_defaulted_constraint_weights(sys))
+    defaulted = filter(in_scope, report.defaulted_constraint_weights)
     isempty(defaulted) || throw(
         ArgumentError(
             "$caller: $(length(defaulted)) invoked constraint(s) were built with the default 1.0 because of a " *
@@ -86,7 +87,7 @@ function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString =
         ),
     )
     # A vacuous constraint (zero left-hand side, satisfiable) cannot bind; every other skip is an error.
-    skipped = subset(get_skipped_constraints(sys), :reason => ByRow(!=(:vacuous_unknown_duid)))
+    skipped = subset(report.skipped_constraints, :reason => ByRow(!=("vacuous_unknown_duid")))
     isempty(skipped.constraint) || throw(
         ArgumentError(
             "$caller: incomplete constraint inputs: $(nrow(skipped)) invoked GENCONID version(s) could not be built: " *
@@ -96,7 +97,7 @@ function check_nemde_constraint_report(sys::PSY.System; caller::AbstractString =
         ),
     )
     # A dropped term of a unit not registered over the range (retired or not yet registered) contributes zero.
-    dropped = subset(get_dropped_terms(sys), [:registered, :constraint] => ByRow((registered, constraint) -> registered && in_scope(constraint)))
+    dropped = subset(report.dropped_terms, [:registered, :constraint] => ByRow((registered, constraint) -> registered && in_scope(constraint)))
     isempty(dropped.constraint) || throw(
         ArgumentError(
             "$caller: incomplete constraint terms: " *

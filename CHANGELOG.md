@@ -54,6 +54,12 @@ against 0.1.3.
   declared `public` rather than exported. So are the constraint violation penalty factors
   (`*_CVP_FACTOR`), the NEMDE input series names (`NEM_*_SERIES`, `*_series_name`), and the
   scalar derivation kernels. Qualify them, e.g. `AustralianElectricityMarkets.ENERGY_UIGF_CVP_FACTOR`.
+- The internal PowerSimulations variable, parameter, constraint, slack, initial-condition and
+  feedforward types of `AustralianElectricityMarketsSimulations` are declared `public` rather than
+  exported, leaving the user workflow exported. Qualify them when needed, e.g.
+  `AustralianElectricityMarketsSimulations.NEMConstraintLimit`.
+- The `RegionModel` submodule of `AustralianElectricityMarkets` is dissolved; `nem_network` and
+  `nem_system` now live directly in `AustralianElectricityMarkets`.
 
 ### Added
 
@@ -111,8 +117,6 @@ against 0.1.3.
 - `check_fcas_requirement_factors` refuses, before a build, an FCAS requirement constraint whose
   regional FCAS term has a factor other than 1, which NEMDE does not allow and
   `read_solved_fcas_prices` does not weight.
-- `OfferBandWidthConstraint` registers the band-width bounds of energy, FCAS and MNSP offers in PSI
-  constraint containers, so PSI duals, conflict reports and numerical-bounds checks see them.
 - `Base.close(::AEMDB)` closes the DuckDB connection of an `AEMDB` (Cache package).
 - Tests for models built with `rebuild_model = true`, wholesale demand response units, and the
   state a closed-loop fast-start run carries between intervals.
@@ -146,8 +150,30 @@ against 0.1.3.
   (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
   `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
   `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
+- Energy, FCAS and MNSP offer band widths are enforced as direct variable upper bounds updated via
+  `NEMVariableUpperBoundParameter` instead of explicit `OfferBandWidthConstraint` linear rows, and
+  band/binary helper variables skip result-store serialization (`should_write_resulting_value = false`).
+- Two-run fast-start commitment transfer uses a dedicated `FastStartCommitmentFeedforward` and
+  `FastStartCommitmentTargetParameter` (`VariableValueParameter`), removing the unused
+  `FastStartModeTimeSeriesParameter` columns.
+- System-base per-unit energy/FCAS variables and parameters (`EnergyOfferBandVariable`,
+  `FCASCapacityVariable`, `FCASSideCapacityVariable`, `FCASOfferBandVariable`,
+  `InitialPowerTimeSeriesParameter`, `FCASOfferLimitParameter`, `FCASBandWidthParameter`,
+  `FCASRampingLimitParameter`) now convert results to natural units (MW) automatically.
+- Optimized DuckDB readers (pushing `INTERVENTION = 0` filters and `QUALIFY` predicates, local
+  directory partition discovery, explicit column projections, reusing `DISPATCHLOAD` and offer reads
+  during `nem_system`), system construction, result readers, closed-loop parameter updates, and
+  legacy archive ingestion.
 
 ### Fixed
+
+- `NetworkModel(; use_slacks = false)` now suppresses AEMSim's own `AreaBalanceSlack` variables.
+- Mixed-configuration `GenericConstraint` models in one container now create slack and dual
+  containers across all stashed constraints rather than only the first model.
+- `check_fcas_requirement_factors` now handles unexpanded type-level `GenericConstraint` templates.
+- Closed-loop initial conditions (`NEMInitialPower`, `NEMInitialFlow`) now support
+  `rebuild_model = true` (scalar `Float64` values) alongside non-rebuild recurrent solves.
+- `AustralianElectricityMarketsData._write_d_lines` now closes its ZIP entry stream on error.
 
 - The ISP OPEX fill of `RegionalNetworkConfiguration` generators overwrote every unit of a
   `(kind, isp_technology)` group with the group median instead of filling only the missing

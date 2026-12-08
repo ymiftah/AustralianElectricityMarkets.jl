@@ -9,6 +9,8 @@ export scheduled_days, trading_steps, batch_steps, may_start_day, parse_options,
     read_status, write_csv, supervise, run_schedule, sample_intervals, read_intervals_file,
     intervals_by_day, selected_intervals
 
+include(joinpath(@__DIR__, "common_stdlib.jl"))
+
 # The package files whose sources are hashed and snapshotted: a commit alone does not identify a dirty checkout.
 function package_source_files(root)
     files = String[]
@@ -59,9 +61,6 @@ end
 function may_start_day(elapsed_s::Real, budget_s::Real)
     return elapsed_s < budget_s
 end
-
-# The trading day of an interval ending at `t`.
-_trading_day(t::DateTime) = Date(t - Hour(4) - Minute(5))
 
 """
     batch_steps(options, day::Date) -> StepRange{DateTime}
@@ -265,39 +264,6 @@ function read_status(folder)
     path = joinpath(folder, "status.toml")
     status = isfile(path) ? TOML.parsefile(path) : Dict{String, Any}()
     return (; trading_day = get(status, "trading_day", ""), phase = get(status, "phase", "loading"))
-end
-
-function _csv_cell(value)
-    ismissing(value) && return ""
-    text = string(value)
-    return occursin(r"[,\"\n\r]", text) ? "\"" * replace(text, "\"" => "\"\"") * "\"" : text
-end
-
-"""
-    write_csv(path, columns, rows; append = false)
-
-Writes `rows` (tuples or `NamedTuple`s of cells) under the header `columns`. `missing` is written as an
-empty cell; cells with a comma, quote or newline are quoted. For a DataFrame `df`, pass `names(df)` and
-`zip(eachcol(df)...)`.
-
-# Arguments
-- `path`: the CSV file.
-- `columns`, `rows`: the header names and an iterable of rows, each iterating its cells in column order.
-- `append`: append to an existing file, writing the header only when the file is new.
-
-# Returns
-`nothing`.
-"""
-function write_csv(path, columns, rows; append = false)
-    header = !append || !isfile(path)
-    open(path, append ? "a" : "w") do io
-        header && println(io, join(_csv_cell.(columns), ','))
-        for row in rows
-            println(io, join((_csv_cell(cell) for cell in row), ','))
-        end
-        flush(io)
-    end
-    return
 end
 
 

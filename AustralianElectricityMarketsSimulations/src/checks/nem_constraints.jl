@@ -28,18 +28,24 @@ end
 
 # An FCAS term needs its device's service modelled; an absent, unavailable or deviceless service
 # contributes zero at build, so it is not a failure.
-function _fcas_failures(
-        sys::_ConstraintComponentLookup, device::PSY.Device, bid_type::BidType, fcas_modeled::Set{String}, modeled_types::Vector{DataType},
+function _collect_fcas_failures!(
+        failures::_TermFailures, sys::_ConstraintComponentLookup, device::PSY.Device,
+        bid_type::BidType, fcas_modeled::Set{String}, modeled_types::Vector{DataType},
     )
+    bid_type == BidType.ENERGY && return
     name = fcas_service_name(device, bid_type)
-    svc = bid_type == BidType.ENERGY ? nothing : _constraint_component(FCASService, sys, name)
-    (isnothing(svc) || !PSY.get_available(svc) || name in fcas_modeled) && return _TermFailures()
-    devices = filter(PSY.get_available, PSY.get_contributing_devices(_constraint_system(sys), svc))
-    isempty(devices) && return _TermFailures()
+    svc = _constraint_component(FCASService, sys, name)
+    (isnothing(svc) || !PSY.get_available(svc) || name in fcas_modeled) && return
+    devices = filter(PSY.get_available, _fcas_contributing_devices(sys, svc))
+    isempty(devices) && return
     if !any(d -> _type_modeled(d, modeled_types), devices)
-        return _TermFailures([(:unmodeled_device_type, typeof(d)) for d in devices])
+        for d in devices
+            push!(failures, (:unmodeled_device_type, typeof(d)))
+        end
+    else
+        push!(failures, (:unmodeled_fcas_service, nothing))
     end
-    return _TermFailures([(:unmodeled_fcas_service, nothing)])
+    return
 end
 
 
@@ -53,22 +59,27 @@ function _type_modeled(device::PSY.Device, modeled_types::Vector{DataType})
 end
 
 
-function _term_failures(
-        sys::_ConstraintComponentLookup, term::UnitTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
+function _collect_term_failures!(
+        failures::_TermFailures, sys::_ConstraintComponentLookup, term::UnitTerm,
+        modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
     )
     device = _constraint_component(PSY.Device, sys, get_duid(term))
-    isnothing(device) &&
-        return _TermFailures([(:missing_component, nothing)])
-    _type_modeled(device, modeled_types) ||
-        return _TermFailures([(:unmodeled_device_type, typeof(device))])
-    return _fcas_failures(sys, device, get_bid_type(term), fcas_modeled, modeled_types)
+    if isnothing(device)
+        push!(failures, (:missing_component, nothing))
+    elseif !_type_modeled(device, modeled_types)
+        push!(failures, (:unmodeled_device_type, typeof(device)))
+    else
+        _collect_fcas_failures!(failures, sys, device, get_bid_type(term), fcas_modeled, modeled_types)
+    end
+    return
 end
 
 
-function _term_failures(
-        sys::_ConstraintComponentLookup, term::RegionTerm, modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
+function _collect_term_failures!(
+        failures::_TermFailures, sys::_ConstraintComponentLookup, term::RegionTerm,
+        modeled_types::Vector{DataType}, ::Bool, fcas_modeled::Set{String},
     )
-    failures = _TermFailures()
+    bid_type = get_bid_type(term)
     for dname in get_devices(term)
         device = _constraint_component(PSY.Device, sys, dname)
         if isnothing(device)
@@ -76,26 +87,29 @@ function _term_failures(
         elseif !_type_modeled(device, modeled_types)
             push!(failures, (:unmodeled_device_type, typeof(device)))
         else
-            append!(failures, _fcas_failures(sys, device, get_bid_type(term), fcas_modeled, modeled_types))
+            _collect_fcas_failures!(failures, sys, device, bid_type, fcas_modeled, modeled_types)
         end
     end
-    return failures
+    return
 end
 
 
-function _term_failures(
-        sys::_ConstraintComponentLookup, term::InterconnectorTerm, ::Vector{DataType}, interconnector_modeled::Bool, ::Set{String},
+function _collect_term_failures!(
+        failures::_TermFailures, sys::_ConstraintComponentLookup, term::InterconnectorTerm,
+        ::Vector{DataType}, interconnector_modeled::Bool, ::Set{String},
     )
     device = _constraint_component(PSY.AreaInterchange, sys, get_interconnector(term))
-    isnothing(device) &&
-        return _TermFailures([(:missing_component, nothing)])
-    interconnector_modeled && return _TermFailures()
-    return _TermFailures([(:unmodeled_device_type, PSY.AreaInterchange)])
+    if isnothing(device)
+        push!(failures, (:missing_component, nothing))
+    elseif !interconnector_modeled
+        push!(failures, (:unmodeled_device_type, PSY.AreaInterchange))
+    end
+    return
 end
 
 
 """
-    _constraint_diagnosis(sys, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[]) -> Union{Nothing, Tuple{Symbol, Int, Bool}}
+    _constraint_diagnosis(sys, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[], failures = _TermFailures()) -> Union{Nothing, Tuple{Symbol, Int, Bool}}
 
 Returns `(reason, count, blocking)` for the first non-tolerated term failure of `gc` (or the first
 tolerated failure if all are tolerated), or `nothing` when every term is buildable. A failure is
@@ -106,10 +120,11 @@ function _constraint_diagnosis(
         sys::_ConstraintComponentLookup, gc::GenericConstraint, modeled_types::Vector{DataType},
         interconnector_modeled::Bool, fcas_modeled::Set{String};
         tolerated_reasons = Set{Symbol}(), tolerated_types = DataType[],
+        failures::_TermFailures = _TermFailures(),
     )
-    failures = _TermFailures()
+    empty!(failures)
     for term in get_terms(gc)
-        append!(failures, _term_failures(sys, term, modeled_types, interconnector_modeled, fcas_modeled))
+        _collect_term_failures!(failures, sys, term, modeled_types, interconnector_modeled, fcas_modeled)
     end
     isempty(failures) && return nothing
     tolerated(f) = f[1] == :unmodeled_device_type ?
@@ -170,9 +185,11 @@ function _diagnose_constraints(
     tolerated_reasons = _left_out_reasons(template)
     tolerated_types = _left_out_types(template)
     rows = @NamedTuple{constraint::String, reason::Symbol, n_missing::Int, blocking::Bool}[]
+    failures = _TermFailures()
     for gc in sort(collect(constraints); by = PSY.get_name)
         diagnosis = _constraint_diagnosis(
-            lookup, gc, modeled_types, interconnector_modeled, fcas_modeled; tolerated_reasons, tolerated_types,
+            lookup, gc, modeled_types, interconnector_modeled, fcas_modeled;
+            tolerated_reasons, tolerated_types, failures,
         )
         isnothing(diagnosis) && continue
         reason, n_failed, blocking = diagnosis

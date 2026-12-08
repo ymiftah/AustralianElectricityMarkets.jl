@@ -82,7 +82,7 @@ function populate_cache(year, tables = nothing)
     return
 end
 
-_trading_day(t::DateTime) = Date(t - Hour(4) - Minute(5))
+include(joinpath(@__DIR__, "common_stdlib.jl"))
 
 # Stratified draw along the system-demand load duration curve: the intervals of `year` ranked by total
 # demand (all regions, INTERVENTION = 0) are cut into `n` equal-count strata, one random interval per stratum.
@@ -113,19 +113,8 @@ function ldc_sample(options)
     return ldc, sort(ldc[picks, :], :interval)
 end
 
-# A CSV field, quoted when it holds a comma, quote or newline.
-function _csv_field(x)
-    ismissing(x) && return ""
-    text = string(x)
-    any(in((',', '"', '\n')), text) || return text
-    return "\"" * replace(text, "\"" => "\"\"") * "\""
-end
-
 function write_table(path, df)
-    open(path, "w") do io
-        println(io, join(_csv_field.(names(df)), ','))
-        foreach(r -> println(io, join((_csv_field(x) for x in r), ',')), eachrow(df))
-    end
+    write_csv(path, names(df), eachrow(df))
     return path
 end
 

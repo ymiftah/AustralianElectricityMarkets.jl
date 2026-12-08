@@ -8,7 +8,7 @@ generic constraints, interconnector losses, MNSP offers, and interconnector mete
 # Returns
 A `Vector{Symbol}` of NEMWEB table names.
 """
-function AustralianElectricityMarkets.table_requirements(::NEMDEConfiguration)
+function table_requirements(::NEMDEConfiguration)
     return [
         table_requirements(RegionalNetworkConfiguration())...,
         :DISPATCHPRICE,
@@ -52,7 +52,7 @@ their registration; missing required inputs throw an `ArgumentError`.
 # Returns
 A populated `PSY.System`.
 """
-function AustralianElectricityMarkets.nem_system(
+function nem_system(
         db, ::NEMDEConfiguration; date_range::StepRange{DateTime}, intervention::Integer = 0,
         interval_flow_limits::Bool = false, time_series_in_memory::Bool = true,
         time_series_directory::Union{Nothing, AbstractString} = nothing,
@@ -72,29 +72,40 @@ function AustralianElectricityMarkets.nem_system(
     offers = read_offers(db, date_range)
     # One interval before date_range for initial fast-start state; slice for in-range coverage checks.
     conditions = read_unit_conditions(db, (first(date_range) - resolution):resolution:last(date_range); intervention)
+    in_range_conditions = subset(conditions, :SETTLEMENTDATE => ByRow(>=(first(date_range))); view = true)
     demand = _nemde_energy_bids_with_coverage(
-        sys, db, date_range, units, offers, subset(conditions, :SETTLEMENTDATE => ByRow(>=(first(date_range))); view = true);
+        sys, db, date_range, units, offers, in_range_conditions;
         intervention, resolution,
     )
-    AustralianElectricityMarkets._set_market_bids!(sys, offers, date_range; resolution)
-    AustralianElectricityMarkets._set_unit_conditions!(sys, conditions, date_range)
-    add_nem_constraints!(sys, db, date_range; intervention)
-    _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
-    isempty(unmodelled) || throw(
-        ArgumentError(
-            "interconnectors without a loss model would run lossless: $(join(sort!(collect(keys(unmodelled))), ", ")); " *
-                "check their LOSSMODEL breakpoints, then repopulate with populate(...; force_new = true)",
-        ),
-    )
+    # Batch all fresh single-time-series writes in one SQLite/HDF5 transaction; keep
+    # `_set_nemde_forecasts!` outside because `transform_single_time_series!` opens its own.
+    PSY.begin_time_series_update(sys) do
+        _set_market_bids!(sys, offers, date_range; resolution)
+        _set_unit_conditions!(sys, conditions, date_range)
+        fixed_loads = @chain offers begin
+            subset(:BIDTYPE => ByRow(==(BidType.ENERGY)), :FIXEDLOAD => ByRow(x -> !ismissing(x) && x > 0))
+            select(:INTERVAL_DATETIME, :DUID, :DIRECTION, :FIXEDLOAD)
+        end
+        _add_nem_constraints!(sys, db, date_range; intervention, fixed_loads)
+        _, unmodelled = attach_interconnector_losses!(sys, db; as_of = first(date_range))
+        isempty(unmodelled) || throw(
+            ArgumentError(
+                "interconnectors without a loss model would run lossless: $(join(sort!(collect(keys(unmodelled))), ", ")); " *
+                    "check their LOSSMODEL breakpoints, then repopulate with populate(...; force_new = true)",
+            ),
+        )
 
-    # 5. Time series
-    set_demand!(sys, demand, date_range; resolution)
-    attach_mnsp_offers!(sys, db, date_range; intervention)
-    interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
+        # 5. Time series
+        set_demand!(sys, demand, date_range; resolution)
+        attach_mnsp_offers!(sys, db, date_range; intervention)
+        interval_flow_limits && attach_interconnector_flow_limits!(sys, db, date_range; intervention)
 
-    # 6. Derive the NEMDE inputs, then validate the built inputs
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
-    AustralianElectricityMarkets._check_nemde_inputs(sys)
+        # 6. Derive the NEMDE single time series
+        _set_nemde_single_time_series!(sys)
+    end
+    _set_nemde_forecasts!(sys)
+    _set_nemde_availability!(sys)
+    _check_nemde_inputs(sys)
     return sys
 end
 
@@ -113,8 +124,8 @@ function _check_nemde_range(date_range::StepRange{DateTime})
     trading_day(first(intervals)) == trading_day(last(intervals)) || throw(
         ArgumentError("NEMDEConfiguration: the dispatch intervals of $date_range span more than one trading day."),
     )
-    AustralianElectricityMarkets._financial_year_start(first(intervals)) ==
-        AustralianElectricityMarkets._financial_year_start(last(intervals)) || throw(
+    _financial_year_start(first(intervals)) ==
+        _financial_year_start(last(intervals)) || throw(
         ArgumentError("NEMDEConfiguration: the dispatch intervals of $date_range span more than one financial year."),
     )
     return
@@ -127,9 +138,9 @@ function _check_required_tables_cached(db)
     fcas_requirements = (:DISPATCH_FCAS_REQ, :DISPATCH_FCAS_REQ_CONSTRAINT)
     for table in table_requirements(NEMDEConfiguration())
         table in fcas_requirements && continue
-        AustralianElectricityMarkets._require_cached(db, table)
+        _require_cached(db, table)
     end
-    any(table -> AustralianElectricityMarkets._table_is_cached(db, table), fcas_requirements) || throw(
+    any(table -> _table_is_cached(db, table), fcas_requirements) || throw(
         ArgumentError("NEMDEConfiguration needs DISPATCH_FCAS_REQ or DISPATCH_FCAS_REQ_CONSTRAINT cached."),
     )
     return
@@ -168,7 +179,7 @@ The regional demand `DataFrame` over `date_range`.
 """
 function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention::Integer = 0, resolution = DISPATCH_INTERVAL)
     bids = subset(offers, :BIDTYPE => ByRow(==(BidType.ENERGY)); view = true)
-    demand = read_demand(db, date_range; resolution, intervention)
+    demand = Readers._read_demand(db, date_range; resolution, intervention, conditions = dispatch)
     _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
     return demand
 end
@@ -215,7 +226,7 @@ function _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, da
         )
     end
     for name in sort!(collect(keys(required))), direction in required[name]
-        expected = filter(t -> AustralianElectricityMarkets._is_registered(registrations[name], t), grid)
+        expected = filter(t -> _is_registered(registrations[name], t), grid)
         missing_intervals = setdiff(expected, get(coverage, (name, direction), Set{DateTime}()))
         isempty(missing_intervals) || throw(
             ArgumentError(

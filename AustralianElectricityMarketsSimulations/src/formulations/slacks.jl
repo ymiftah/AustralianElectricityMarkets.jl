@@ -1,14 +1,19 @@
-# Slack variables whose results read back in MW rather than system-base per-unit.
-const _NATURAL_UNIT_SLACKS = Union{
+# System-base per-unit quantities whose results read back in natural units (MW).
+const _NATURAL_UNIT_QUANTITIES = Union{
     NEMUnitSlack, MNSPSlack,
     GenericConstraintSlackUp, GenericConstraintSlackDown,
     InterconnectorFlowSlack,
     FCASSlack,
     AreaBalanceSlack,
+    InterconnectorLossVariable, InterconnectorLossSegmentVariable,
+    MNSPLinkFlowVariable, MNSPLinkLossVariable, MNSPLinkBandVariable,
+    EnergyOfferBandVariable, FCASCapacityVariable, FCASSideCapacityVariable, FCASOfferBandVariable,
+    EnergyLimitTimeSeriesParameter, FixedLoadTimeSeriesParameter, InitialPowerTimeSeriesParameter,
+    FCASOfferLimitParameter, FCASBandWidthParameter, FCASRampingLimitParameter,
 }
 
 
-function PSI.convert_result_to_natural_units(::Type{<:_NATURAL_UNIT_SLACKS})
+function PSI.convert_result_to_natural_units(::Type{<:_NATURAL_UNIT_QUANTITIES})
     return true
 end
 
@@ -90,7 +95,7 @@ function _add_area_balance_slacks!(container::PSI.OptimizationContainer, sys::PS
     ext = PSI.get_ext(PSI.get_settings(container))
     # PSI has no setter; the template's own value is recorded at the first build, so later builds decide from it.
     template_slacks = get!(() -> PSI.get_use_slacks(network_model), ext, "psi_balance_slacks")
-    own_slacks = get(ext, "area_balance_slacks", true)
+    own_slacks = template_slacks && get(ext, "area_balance_slacks", true)
     network_model.use_slacks = template_slacks && !own_slacks
     own_slacks || return
     PSI.has_container_key(container, AreaBalanceSlack, PSY.Area, AREA_BALANCE_DEFICIT) && return

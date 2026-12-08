@@ -78,7 +78,11 @@ starting at `start_date`.
 A `SingleTimeSeries`.
 """
 function single_series(name::AbstractString, start_date, values, resolution; kwargs...)
-    timestamps = [start_date + (k - 1) * resolution for k in 1:length(values)]
+    timestamps = collect(range(start_date; step = resolution, length = length(values)))
+    return SingleTimeSeries(; name = name, data = TimeArray(timestamps, values), resolution = resolution, kwargs...)
+end
+
+function single_series(name::AbstractString, timestamps::AbstractVector, values, resolution; kwargs...)
     return SingleTimeSeries(; name = name, data = TimeArray(timestamps, values), resolution = resolution, kwargs...)
 end
 

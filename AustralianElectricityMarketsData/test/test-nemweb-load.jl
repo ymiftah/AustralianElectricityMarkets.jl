@@ -1,8 +1,9 @@
 using AustralianElectricityMarketsData: HiveConfiguration
 using AustralianElectricityMarketsData:
-    DataSource, get_table, MissingDataError, TransientDownloadError, TABLE_SPECS, ARCHIVE_MONTH_PARTITION,
+    DataSource, get_table, MissingDataError, TransientDownloadError, ARCHIVE_MONTH_PARTITION,
     _extract_d_lines, _csv_to_parquet, new_duckdb_connection, _get_archive, NEMWEB_URL, NEMWEB_URL_ALT,
     _month_filter_bounds, _csv_field, _download_and_cache
+using AustralianElectricityMarketsData.AustralianElectricityMarketsCache: TABLE_SPECS
 using DataFrames, Dates, Logging, ZipFile, DuckDB, DBInterface, HTTP, Test
 
 # A minimal NEMWEB CSV (plain, not zipped) at a temp path. I and D records carry AEMO's fixed

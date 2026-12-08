@@ -113,25 +113,29 @@ function _write_d_lines(
     available_cols = String[]
     filter_idx = nothing
     io = zip_openentry(reader, entries[idx])
-    for line in eachline(io)
-        if startswith(line, "D,")
-            if !isnothing(filter_idx)
-                # The first 19 characters drop any fractional seconds, so the boundary instant stays in the earlier month.
-                field = _csv_field(line, 4 + filter_idx)
-                stamp = SubString(field, 1, min(19, ncodeunits(field)))
-                (lo < stamp <= hi) || continue
-            end
-            println(out, line)
-        elseif isempty(available_cols) && startswith(line, "I,")
-            # I: I, namespace, report, version, col1, col2, ...
-            available_cols = String.(strip.(split(line, ",")[5:end]))
-            if !isnothing(month_filter_column)
-                filter_idx = findfirst(==(month_filter_column), available_cols)
-                isnothing(filter_idx) && throw(
-                    ArgumentError("month filter column $month_filter_column not in the columns of $zip_path: $available_cols")
-                )
+    try
+        for line in eachline(io)
+            if startswith(line, "D,")
+                if !isnothing(filter_idx)
+                    # The first 19 characters drop any fractional seconds, so the boundary instant stays in the earlier month.
+                    field = _csv_field(line, 4 + filter_idx)
+                    stamp = SubString(field, 1, min(19, ncodeunits(field)))
+                    (lo < stamp <= hi) || continue
+                end
+                println(out, line)
+            elseif isempty(available_cols) && startswith(line, "I,")
+                # I: I, namespace, report, version, col1, col2, ...
+                available_cols = String.(strip.(split(line, ",")[5:end]))
+                if !isnothing(month_filter_column)
+                    filter_idx = findfirst(==(month_filter_column), available_cols)
+                    isnothing(filter_idx) && throw(
+                        ArgumentError("month filter column $month_filter_column not in the columns of $zip_path: $available_cols")
+                    )
+                end
             end
         end
+    finally
+        close(io)
     end
     isempty(available_cols) && throw(MissingDataError("No I (header) record found in $zip_path"))
     return available_cols
