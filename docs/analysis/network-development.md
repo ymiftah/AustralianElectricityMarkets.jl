@@ -1156,8 +1156,8 @@ the prefix ("ELTS"), or the one substation description that matches. 13 recover 
 Tomago, Beaconsfield West, Marulan, Mudgeeraba); Holroyd, Rookwood Road, Yuleba North, Eurobah and Larapinta have no AEMO substation and stay
 inferred. South Morang 330/220 kV goes from five units to three, Heywood 500/275 kV from two to three, Moorabool 500/220 kV from one to two. The South
 Morang transformer constraint rises from R² 0.922 to 0.949 and Moorabool to Geelong from 0.935 to 0.950; layer 5 has 423 of 437 connection points
-consistent (79.1 GW), 11 ambiguous and 3 misplaced (Somerton, Cherry Tree and the Morwell 66 kV group's misfit now point at South Morang 220 kV or
-resolve).
+consistent (79.1 GW), 11 ambiguous and 3 misplaced (Newport, Mornington and Rangebank, unchanged). The five Morwell 66 kV connection points (Latrobe Valley BESS,
+Bald Hills, Bairnsdale, Phillip Island BESS) become consistent, and Somerton and Cherry Tree now fit best at South Morang 220 kV.
 
 ## Current state and open gaps
 
