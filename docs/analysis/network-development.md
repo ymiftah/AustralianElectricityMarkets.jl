@@ -1103,13 +1103,16 @@ Most units sit in outage constraints instead ("Out = Bayswater to Regentville (3
 system-normal ones. Layer 3 now reads the outage element and removes it with the tripped one, by the compensation of the trip generalised to two branches
 (`s_m' = s_m + P_mK (I - diag(α) P_KK)⁻¹ diag(α) S_K`, α the share of each branch's circuits out). Layer 5 samples the 2,312 system-normal and outage
 thermal constraints dispatched in the year: 1,400 resolve, 1,207 are kept (R² at least 0.8, five placed units), against 297. It evaluates 435 connection
-points instead of 403: 416 consistent (78.5 GW), 16 ambiguous, 3 misplaced and 2 unplaced. Layer 3's own system-normal report is unchanged. The
-outage clause loses 135 constraints to parsing and 99 to elements not found, the next text to read.
+points instead of 403: 416 consistent (78.5 GW), 16 ambiguous, 3 misplaced and 2 unplaced. Layer 3's own system-normal report is unchanged. Reading
+outage alternatives ("96L or 96R": the first), "O/S", MWP codes and numbered transformers ("#4 TX") then resolves 1,466 (1,261 kept); circuit
+breakers, buses and protection schemes as outages stay unparsed.
 
 The new flags: Summerfield BESS (SA) fell back to the region's main bus, as neither OSM nor the OpenElectricity snapshot holds it; it connects at
 ElectraNet's new Tepko 275 kV substation, 17 km of line from Tungkillo (Project Summer), and `unit_bus_overrides.csv` now places both units on Tungkillo
 275 kV, where they are consistent (418 of 437 then); Mornington and Rangebank BESS sit just over the line (relative error 0.26 on
-five families); Newport (0.70 on five) fits Brunswick 66 kV better than its 220 kV junction. Tallawarra now has 85 families and is at 0.27, still best at
+five families), not from placement: at Cranbourne 220 kV the model overstates their South Morang transformer factors (0.56 against AEMO's 0.42 on
+V>>NIL_SMTX_SMTX_R2) and understates Rowville to Tyabb (0.77 against 1.0), so the best fit drifts to eastern Melbourne 66 kV buses 28 km away. It is the
+South Morang transformer misfit of layer 3 again; Newport (0.70 on five) fits Brunswick 66 kV better than its 220 kV junction. Tallawarra now has 85 families and is at 0.27, still best at
 Dapto 330 kV.
 
 Tallawarra is not misplaced: every Illawarra 132 kV bus behind Dapto's 330/132 kV transformers fits equally (relative error 0.37), and Dapto 330 kV
