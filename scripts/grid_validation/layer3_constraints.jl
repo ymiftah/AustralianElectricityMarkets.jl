@@ -14,6 +14,7 @@ using AustralianElectricityMarkets
 using DataFrames
 using Dates
 using DuckDB
+using LinearAlgebra: Diagonal, I, det
 using Printf
 using AustralianElectricityMarketsData: AustralianElectricityMarketsData as AEMData
 using Statistics
@@ -33,8 +34,10 @@ const RRN = Dict(
 )
 
 """System-normal thermal constraints of `months`, with their latest description: the `limit` binding most often,
-or with `dispatched` every one their dispatch invoked, ordered by binding count and then by intervals invoked."""
-function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false, months = [MONTH])
+or with `dispatched` every one their dispatch invoked, ordered by binding count and then by intervals invoked.
+With `outages`, constraints whose description starts "Out = <element>" are admitted too."""
+function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false, months = [MONTH], outages = false)
+    pattern = outages ? raw"^\s*Out\s*=" : raw"^\s*Out\s*=\s*Nil"
     paths = join(["'$HIVE/DISPATCHCONSTRAINT/archive_month=$(Dates.format(m, "yyyy-mm-dd"))/*.parquet'" for m in months], ", ")
     having = dispatched ? "" : "HAVING count(*) FILTER (WHERE CAST(MARGINALVALUE AS DOUBLE) <> 0) > 0"
     return DataFrame(
@@ -48,7 +51,7 @@ function binding_constraints(mms; limit = N_CONSTRAINTS, dispatched = false, mon
                 SELECT GENCONID, arg_max(DESCRIPTION, EFFECTIVEDATE) descr, arg_max(LIMITTYPE, EFFECTIVEDATE) lt
                 FROM read_parquet('$HIVE/GENCONDATA/archive_month=*/*.parquet') GROUP BY 1)
             SELECT b.CONSTRAINTID genconid, b.n binding, g.descr FROM b JOIN g ON b.CONSTRAINTID = g.GENCONID
-            WHERE g.lt = 'Thermal' AND regexp_matches(g.descr, '^\\s*Out\\s*=\\s*Nil', 'i')
+            WHERE g.lt = 'Thermal' AND regexp_matches(g.descr, '$pattern', 'i')
             ORDER BY n DESC, invoked DESC LIMIT $limit"""
         )
     )
@@ -143,7 +146,8 @@ end
 same_element(a, b) = a.kind == b.kind && (a.kind === :line ? Set(a.ends) == Set(b.ends) || (!isnothing(a.id) && a.id == b.id) : a.name == b.name)
 
 """Monitored and tripped elements of a constraint description. The trip is nothing for Nil, `:parallel` for the
-other circuit or transformer, `:unknown` when it does not parse."""
+other circuit or transformer, `:unknown` when it does not parse. The outage (the "Out = ..." clause) is nothing for
+Nil or a description without one, else the element or `:unknown`."""
 function parse_description(d)
     m = match(r"avoid\s+(?:O/L|overload(?:ing)?)\s+(?:on\s+)?(.*?)\s+(?:on|for)\s+(?:the\s+)?(?:trip|loss)\s+of\s+(.*?)(?:[,;]|$)"i, d)
     # "avoid overloading A-B for no contingencies": system normal.
@@ -162,7 +166,13 @@ function parse_description(d)
         something(element(trip_text), :unknown)
     end
     trip isa NamedTuple && same_element(trip, monitored) && (trip = :parallel)
-    return (; monitored, trip)
+    om = match(r"^\s*Out\s*=\s*(.*?)\s*(?:[,;]|\bavoid\b)"i, d)
+    outage = if isnothing(om) || occursin(r"^nil\b"i, om.captures[1])
+        nothing
+    else
+        something(element(om.captures[1]), :unknown)
+    end
+    return (; monitored, trip, outage)
 end
 
 "Grid inputs: buses, branches tables, substation names, and units on buses with region and connection point."
@@ -368,6 +378,7 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
         parsed = parse_description(c.descr)
         isnothing(parsed) && (row(c, "unparsed"); continue)
         parsed.trip === :unknown && (row(c, "trip not parsed"); continue)
+        parsed.outage === :unknown && (row(c, "outage not parsed"); continue)
         region = get(REGION_OF_PREFIX, first(c.genconid), nothing)
         isnothing(region) && (row(c, "region not in the constraint id"); continue)
         m = resolve(parsed.monitored, region)
@@ -384,14 +395,29 @@ function evaluate(inputs, constraints, factors, v::Variant; sensitivities = noth
         end
         # A trip resolving to the monitored branch is its parallel circuit, inside the same grid branch.
         k == m && (k = 0)
+        # Branches out of service with the circuits removed from each (the outage first, then the trip).
+        removed = Pair{Int, Int}[]
+        if parsed.outage isa NamedTuple
+            o = resolve(parsed.outage, region)
+            o == 0 && (row(c, "outage element not found"; m, k); continue)
+            o == m && br[m].circuits == 1 && (row(c, "outage is the monitored element"; m, k); continue)
+            push!(removed, o => 1)
+        end
         if k != 0
-            zk = first(transfer(solvers, n, br[k].f, br[k].t))
-            ptdf_mk = (zm[br[k].f] - zm[br[k].t]) / br[m].x
-            ptdf_kk = (zk[br[k].f] - zk[br[k].t]) / br[k].x
-            # The trip takes out one circuit of the grid branch: a partial outage of a fraction `α` of it.
-            α = 1 / br[k].circuits
-            abs(1 - α * ptdf_kk) < 1.0e-6 && (row(c, "trip islands the network"; m, k); continue)
-            sens = sens .+ (α * ptdf_mk / (1 - α * ptdf_kk)) .* (zk ./ br[k].x)
+            j = findfirst(p -> first(p) == k, removed)
+            isnothing(j) ? push!(removed, k => 1) : (removed[j] = k => 2)
+        end
+        if !isempty(removed)
+            ks = first.(removed)
+            α = [min(last(p) / br[first(p)].circuits, 1.0) for p in removed]
+            zs = [first(transfer(solvers, n, br[q].f, br[q].t)) for q in ks]
+            pmk = [(zm[br[q].f] - zm[br[q].t]) / br[m].x for q in ks]
+            pkk = [(zs[b][br[ks[a]].f] - zs[b][br[ks[a]].t]) / br[ks[a]].x for a in eachindex(ks), b in eachindex(ks)]
+            sk = reduce(hcat, [z ./ br[q].x for (z, q) in zip(zs, ks)])'
+            # Partial outages: s_m' = s_m + P_mK (I - diag(α) P_KK)⁻¹ diag(α) S_K, with S_K the rows z_k / x_k.
+            mat = I - Diagonal(α) * pkk
+            abs(det(mat)) < 1.0e-6 && (row(c, "contingency islands the network"; m, k); continue)
+            sens = sens .+ vec(pmk' * (mat \ (α .* sk)))
         end
         model, actual, cps = Float64[], Float64[], String[]
         for f in eachrow(filter(:genconid => ==(c.genconid), factors))

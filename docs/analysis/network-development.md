@@ -1096,6 +1096,20 @@ AEMO lists). The conflation then matches 514 AEMO corridors instead of 511; laye
 layer 5 keeps 297 instead of 290, with the same classes. Still absent from OSM: Maragle and Ravine (Snowy 2.0), Uungala, Culcairn 330 kV, Narrandera
 132 kV, Metz Tee and Boggabri East.
 
+### Outage constraints
+
+More months add almost no evidence: the system-normal constraints NEMDE dispatched in the twelve months to 2026-06 number 512, against 510 in nine.
+Most units sit in outage constraints instead ("Out = Bayswater to Regentville (31), avoid O/L ..."): Rangebank BESS has factors in 427 of them and 4
+system-normal ones. Layer 3 now reads the outage element and removes it with the tripped one, by the compensation of the trip generalised to two branches
+(`s_m' = s_m + P_mK (I - diag(α) P_KK)⁻¹ diag(α) S_K`, α the share of each branch's circuits out). Layer 5 samples the 2,312 system-normal and outage
+thermal constraints dispatched in the year: 1,400 resolve, 1,207 are kept (R² at least 0.8, five placed units), against 297. It evaluates 435 connection
+points instead of 403: 416 consistent (78.5 GW), 16 ambiguous, 3 misplaced and 2 unplaced. Layer 3's own system-normal report is unchanged. The
+outage clause loses 135 constraints to parsing and 99 to elements not found, the next text to read.
+
+The new flags: Summerfield BESS (SA) falls back to the region's main bus; Mornington and Rangebank BESS sit just over the line (relative error 0.26 on
+five families); Newport (0.70 on five) fits Brunswick 66 kV better than its 220 kV junction. Tallawarra now has 85 families and is at 0.27, still best at
+Dapto 330 kV.
+
 Tallawarra is not misplaced: every Illawarra 132 kV bus behind Dapto's 330/132 kV transformers fits equally (relative error 0.37), and Dapto 330 kV
 itself only to 0.22. On Marulan to Dapto (8) and Marulan to Avon (16) constraints AEMO gives Tallawarra the factors of Kangaroo Valley (-1.0 on
 N>>NIL_8_3W against the model's -0.61), with the same Dapto lines (8, 10, 11, 18) in AEMO's list and the grid. Opening Tallawarra to Spring Hill
