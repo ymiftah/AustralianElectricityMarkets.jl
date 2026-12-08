@@ -1135,6 +1135,18 @@ corridor, Guthega to Munyang, which AEMO lists and the grid now holds open. The 
 Somerton, Mornington and Rangebank on one family each. With ample evidence: Tallawarra (Dapto 330 kV fits better than its 132 kV yard), Beryl Solar
 Farm, The Bluff and Kingaroy Solar Farm, whose factors look like a 275 kV connection though OSM ties Kingaroy into a 66 kV mesh from Tarong.
 
+### Corridor reactances
+
+`scripts/grid_validation/fit_reactances.jl` fits one reactance multiplier per corridor group (lines by region and voltage, those below 220 kV by
+region, transformers by region; 19 groups) to the 1,466 constraints the outage sample resolves, by coordinate search over 0.5 to 2, on 80% of the
+constraint families, holding out the rest. Mean 1 - R² falls from 0.0788 to 0.0740 on training and from 0.0736 to 0.0699 on the held-out families: the
+gain carries over, but it is small (constraints at R² 0.8 or more: 247 to 248 of 276 held out). Five of the nine multipliers moved sit at the edge of
+the search (QLD 275 kV lines 0.5, SA 275 kV lines and transformers 2, Tasmania 220 kV 2, Victoria below 220 kV 2), which no textbook error explains
+across a whole region. Layer 5 gains six consistent connection points (Brendale BESS, and the Morwell 66 kV group from 0.25 to 0.22) and loses Kingaroy
+to misplaced; Mornington, Rangebank, Newport and Tallawarra do not move. The multipliers stay out of the build: regional scaling is not where the
+remaining misfits are, which sit on single corridors (South Morang, the southern Sydney ring) and want topology or rating data, not a fitted scale.
+Report: [reactance-fit.md](grid-validation/reactance-fit.md).
+
 ## Current state and open gaps
 
 ```mermaid
