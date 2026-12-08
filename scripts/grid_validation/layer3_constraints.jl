@@ -116,7 +116,7 @@ function endpoints(text)
     return (String(a), String(b))
 end
 
-const _TX = r"([A-Za-z][A-Za-z .'-]*?)\s+(\d{2,3})\s*/\s*(\d{2,3})\s*kV\s*(?:[A-Z]\s+)?(?:TX|transformer)"i
+const _TX = r"([A-Za-z][A-Za-z .'-]*?)\s+(\d{2,3})\s*/\s*(\d{2,3})\s*kV\s*(?:[A-Z]\s+|#\s*\d+\s*|No\.?\s*\d+\s*)?(?:TX|transformer)"i
 const _FILLER = r"\b(?:one|the|of|other|either|a|an|remaining)\b"i
 
 "A transformer `(name, kv)` named in `text`, or nothing."
@@ -170,7 +170,10 @@ function parse_description(d)
     outage = if isnothing(om) || occursin(r"^nil\b"i, om.captures[1])
         nothing
     else
-        something(element(om.captures[1]), :unknown)
+        # "A to B (96L) or C to B (96R)": the first alternative that parses; "O/S" marks the outage itself.
+        alternatives = split(replace(om.captures[1], r"\bO/S\b"i => " "), r"\s+or\s+"i)
+        parsed_alternatives = filter(!isnothing, element.(alternatives))
+        isempty(parsed_alternatives) ? :unknown : first(parsed_alternatives)
     end
     return (; monitored, trip, outage)
 end
@@ -220,7 +223,7 @@ substation matches (a wind or solar farm's switchyard, or the tee it connects at
 placed units of the best-matching station."""
 function buses_named(inputs, name, region; anywhere_only = false)
     subs = inputs.substations
-    name = replace(name, r"\bMt\b\.?"i => "Mount")
+    name = replace(name, r"\bMt\b\.?"i => "Mount", r"\bMWP\s*(\d)\b"i => s"Morgan Whyalla Pumping Station \1")
     for query in unique([name, strip(replace(name, r"\b(?:North|South|East|West|Tee)\b"i => ""))]), anywhere in (anywhere_only ? (true,) : (false, true))
         isempty(query) && continue
         tokens = Set(AEM._name_tokens(query))
