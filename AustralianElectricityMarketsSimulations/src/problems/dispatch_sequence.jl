@@ -5,7 +5,7 @@ Builds the `PSI.SimulationModels` and `PSI.SimulationSequence` for a NEM dispatc
 `template` on `sys`. When `fast_start = true` and `sys` has an available non-battery
 [`AbstractNEMDispatch`](@ref) unit with a fast-start profile (`has_fast_start_profile`), it pairs
 a commitment model (`commitment_name`) and a dispatch model (`name`) via a
-`PSI.FixValueFeedforward`; otherwise it builds a single model named `name`.
+[`FastStartCommitmentFeedforward`](@ref); otherwise it builds a single model named `name`.
 
 # Arguments
 - `M`: [`NEMDispatchProblem`](@ref) or [`NEMClosedLoopDispatchProblem`](@ref).
@@ -52,10 +52,7 @@ function nem_dispatch_sequence(
     models = PSI.SimulationModels(; decision_models = [commitment, dispatch])
     feedforwards = Dict(
         string(name) => [
-            PSI.FixValueFeedforward(;
-                component_type = T, source = PSI.ActivePowerVariable,
-                affected_values = [FastStartCommitmentTargetParameter],
-            )
+            FastStartCommitmentFeedforward(; component_type = T, source = PSI.ActivePowerVariable)
                 for T in types
         ],
     )

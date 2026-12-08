@@ -576,14 +576,8 @@ function serve(folder)
         PSI.TimerOutputs.reset_timer!(PSI.BUILD_PROBLEMS_TIMER)
         PSI.TimerOutputs.reset_timer!(PSI.RUN_SIMULATION_TIMER)
         GC.gc()
-        # WeakKeyDict entries are purged only on access, so touching each drops the finished day's model and system.
-        for dict in (
-                AustralianElectricityMarketsSimulations._COEFFICIENT_TARGETS,
-                AustralianElectricityMarketsSimulations._BOUND_TARGETS,
-                AustralianElectricityMarketsSimulations._BUILD_SCRATCH,
-            )
-            length(dict)
-        end
+        # WeakKeyDict entries are purged only on access, so purging drops the finished day's model and system.
+        AustralianElectricityMarketsSimulations.purge_container_state!()
         GC.gc()
         write_csv(
             joinpath(folder, "worker_memory.csv"), ("trading_day", "pid", "gc_live_mib", "rss_mib"),

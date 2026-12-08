@@ -13,7 +13,7 @@ using Dates
 using DuckDB
 using Statistics: mean
 using AustralianElectricityMarketsCache
-import AustralianElectricityMarketsCache: parse_hive_root
+import AustralianElectricityMarketsCache: islocal, parse_hive_root
 import ..AustralianElectricityMarkets: BidType, FCAS_BID_TYPES, NEM_MARKETS
 
 export read_hive, read_units, read_demand, read_fixed_loads, read_bids, read_offers, read_loss_factors

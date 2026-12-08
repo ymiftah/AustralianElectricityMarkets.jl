@@ -14,6 +14,7 @@ const Cache = AustralianElectricityMarketsCache
     @test source.path == joinpath(root, "DISPATCHPRICE")
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3")) == "s3://bucket/prefix"
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "bucket/prefix", filesystem = "gs")) == "gs://bucket/prefix"
+    @test Cache.parse_hive_root(HiveConfiguration(hive_location = "~/hive")) == joinpath(homedir(), "hive")
 end
 
 @testset "close releases the DuckDB connection" begin
@@ -49,8 +50,8 @@ end
     mkpath(joinpath(root, "DISPATCHPRICE", "not_a_partition"))
     @test Cache.cached_months(source) == [Date(2024, 1, 1), Date(2024, 3, 1)]
     @test Cache.cached_date_range(source) == (Date(2024, 1, 1), Date(2024, 3, 31))
-    @test Cache._partition_has_data(source, joinpath(source.path, "archive_month=2024-03-01"))
-    @test !Cache._partition_has_data(source, joinpath(source.path, "archive_month=2024-05-01"))
+    @test Cache._partition_has_data(joinpath(source.path, "archive_month=2024-03-01"))
+    @test !Cache._partition_has_data(joinpath(source.path, "archive_month=2024-05-01"))
 end
 
 @testset "partitions: one glob query lists months, parsed from the paths" begin

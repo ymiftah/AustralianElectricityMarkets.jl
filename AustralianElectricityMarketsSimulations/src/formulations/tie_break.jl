@@ -90,14 +90,15 @@ end
 # Throws unless every price-tied band carries its scale series and every contributor of `service`
 # carrying a scale series is modelled, or excluded by its device model's `"filter_function"`.
 function _check_tie_break_series(
-        container::PSI.OptimizationContainer, sys::PSY.System, groups, service::EnergyTieBreak, devices_template,
+        container::PSI.OptimizationContainer, sys::PSY.System, groups, tied_by_key, service::EnergyTieBreak, devices_template,
     )
     ts_type = PSI.get_default_time_series_type(container)
     missing_series = Set{String}()
     modeled = Set{Tuple{DataType, String}}()
-    for ((decremental, _, _), bands) in groups
+    for (k, bands) in groups
+        decremental = k[1]
         foreach(b -> push!(modeled, (b.type, b.name)), bands)
-        for group in tie_groups(bands), i in group
+        for group in tied_by_key[k], i in group
             b = bands[i]
             PSY.has_time_series(PSY.get_component(b.type, sys, b.name), ts_type, tie_break_series_name(b.band, decremental)) &&
                 continue
@@ -201,14 +202,16 @@ function PSI.construct_service!(
     service = PSY.get_component(EnergyTieBreak, sys, name)
     PSY.get_available(service) || return
     groups = _tie_break_bands(container, sys)
-    _check_tie_break_series(container, sys, groups, service, devices_template)
+    tied_by_key = Dict(k => tie_groups(bands) for (k, bands) in groups)
+    _check_tie_break_series(container, sys, groups, tied_by_key, service, devices_template)
 
     rows = Tuple{String, Int, Int, Bool, _TieBand, _TieBand}[]
-    for (decremental, region, t) in sort!(collect(keys(groups)))
-        bands = groups[(decremental, region, t)]
+    for k in sort!(collect(keys(groups)))
+        decremental, region, t = k
+        bands = groups[k]
         label = _tie_break_label(region, decremental)
         pair = 0
-        for group in tie_groups(bands)
+        for group in tied_by_key[k]
             foreach(i -> _add_tie_break_parameter!(container, devices_template, bands[i].type, sys, decremental, bands[i].band), group)
             for i in 1:(length(group) - 1), j in (i + 1):length(group)
                 a, b = bands[group[i]], bands[group[j]]

@@ -21,18 +21,60 @@ function read_hive(
 end
 
 
+const _ARCHIVE_MONTH_LABEL_PATTERN = r"^archive_month=(\d{4}-\d{2})"
+
+
+# All cached `(file, yyyy-mm)` pairs of `table_name` whose `archive_month` label is in `wanted`.
+# On a local cache, reads only the matching partition directories instead of globbing the whole archive.
+function _hive_partition_files(db::AEMDB, table_name::Symbol, wanted::Set{String})
+    hive_root = parse_hive_root(db.config)
+    matches = Tuple{String, String}[]
+    if islocal(db.config)
+        table_dir = joinpath(hive_root, String(table_name))
+        isdir(table_dir) || return matches
+        for entry in readdir(table_dir)
+            m = match(_ARCHIVE_MONTH_LABEL_PATTERN, entry)
+            (isnothing(m) || !(m.captures[1] in wanted)) && continue
+            part_dir = joinpath(table_dir, entry)
+            isdir(part_dir) || continue
+            label = m.captures[1]
+            for file in readdir(part_dir)
+                endswith(file, ".parquet") && push!(matches, (joinpath(part_dir, file), label))
+            end
+        end
+        return matches
+    end
+    for file in _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
+        m = match(_ARCHIVE_MONTH_LABEL_PATTERN, basename(dirname(file)))
+        (isnothing(m) || !(m.captures[1] in wanted)) && continue
+        push!(matches, (String(file), m.captures[1]))
+    end
+    return matches
+end
+
+
+# Formats a non-empty list of parquet paths as a DuckDB `read_parquet([...])` fragment.
+function _read_parquet_list(files::Vector{String})
+    list = join(("'$f'" for f in sort!(files)), ", ")
+    return "read_parquet([$list], hive_partitioning=true, union_by_name=true)"
+end
+
+
+function _missing_partition_error(table_name::Symbol, months, labels)
+    return ArgumentError(
+        "$table_name has no cached partition for $(join(labels, ", ")): run " *
+            "`populate(db, :$table_name, $(first(months)), $(Dates.lastdayofmonth(last(months))))` first.",
+    )
+end
+
+
 # The cached parquet files of `table_name` whose `archive_month` is read by `read_hive(db, table_name, date_range)`,
 # with the months and their `yyyy-mm` labels.
 function _hive_range_files(db::AEMDB, table_name::Symbol, date_range)
-    hive_root = parse_hive_root(db.config)
     months = Dates.firstdayofmonth(Date(first(date_range)) - Day(1)):Month(1):Dates.firstdayofmonth(Date(last(date_range)) + Day(1))
     labels = [Dates.format(m, "yyyy-mm") for m in months]
-    wanted = Set(labels)
-    files = String[
-        f for f in DataFrame(DuckDB.execute(db.db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')")).file
-            if (m = match(r"^archive_month=(\d{4}-\d{2})", basename(dirname(f)))) !== nothing && m.captures[1] in wanted
-    ]
-    return files, months, labels
+    matches = _hive_partition_files(db, table_name, Set(labels))
+    return String[first(p) for p in matches], months, labels
 end
 
 
@@ -57,16 +99,8 @@ A `String` SQL fragment.
 """
 function read_hive(db::AEMDB, table_name::Symbol, date_range)
     files, months, labels = _hive_range_files(db, table_name, date_range)
-    if isempty(files)
-        throw(
-            ArgumentError(
-                "$table_name has no cached partition for $(join(labels, ", ")): run " *
-                    "`populate(db, :$table_name, $(first(months)), $(Dates.lastdayofmonth(last(months))))` first.",
-            ),
-        )
-    end
-    list = join(("'$f'" for f in sort!(files)), ", ")
-    return "read_parquet([$list], hive_partitioning=true, union_by_name=true)"
+    isempty(files) && throw(_missing_partition_error(table_name, months, labels))
+    return _read_parquet_list(files)
 end
 
 
@@ -89,25 +123,10 @@ uncached months and the `populate` call when none of them is cached.
 A `String` SQL fragment.
 """
 function _read_hive_snapshot(db::AEMDB, table_name::Symbol, from, through)
-    hive_root = parse_hive_root(db.config)
     months = Dates.firstdayofmonth(Date(from)):Month(1):Dates.firstdayofmonth(Date(through))
     labels = [Dates.format(m, "yyyy-mm") for m in months]
-    # The `yyyy-mm` label of each cached file's partition directory, kept when it is in the window.
-    by_file = Dict{String, String}()
-    for file in _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
-        m = match(r"^archive_month=(\d{4}-\d{2})", basename(dirname(file)))
-        (isnothing(m) || !(m.captures[1] in labels)) && continue
-        by_file[file] = m.captures[1]
-    end
-    if isempty(by_file)
-        throw(
-            ArgumentError(
-                "$table_name has no cached partition for $(join(labels, ", ")): run " *
-                    "`populate(db, :$table_name, $(first(months)), $(Dates.lastdayofmonth(last(months))))` first.",
-            ),
-        )
-    end
-    newest = maximum(values(by_file))
-    list = join(("'$f'" for f in sort!([f for (f, label) in by_file if label == newest])), ", ")
-    return "read_parquet([$list], hive_partitioning=true, union_by_name=true)"
+    matches = _hive_partition_files(db, table_name, Set(labels))
+    isempty(matches) && throw(_missing_partition_error(table_name, months, labels))
+    newest = maximum(last, matches)
+    return _read_parquet_list(String[f for (f, label) in matches if label == newest])
 end

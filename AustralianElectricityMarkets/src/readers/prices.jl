@@ -16,16 +16,16 @@ A `DataFrame` with `SETTLEMENTDATE`, `REGIONID`, `RRP`, `ROP` and `APCFLAG`, sor
 `SETTLEMENTDATE` and `REGIONID`.
 """
 function read_prices(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHPRICE, date_range)
     return _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, REGIONID, RRP, ROP, APCFLAG, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, REGIONID,
                TRY_CAST(RRP AS DOUBLE) AS RRP,
@@ -35,7 +35,7 @@ function read_prices(db, date_range; intervention::Integer = 0)
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, REGIONID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, REGIONID
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
 end
 
@@ -65,7 +65,7 @@ A `DataFrame` with `SETTLEMENTDATE`, `REGIONID`, `RRP`, `ROP`, `APCFLAG` and `BI
 FCAS market in `FCAS_BID_TYPES`, sorted by `SETTLEMENTDATE`, `REGIONID` and `BIDTYPE`.
 """
 function read_fcas_prices(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHPRICE, date_range)
     prices = _query(
         db,
@@ -73,8 +73,7 @@ function read_fcas_prices(db, date_range; intervention::Integer = 0)
         WITH run AS (
             SELECT * FROM (SELECT * FROM $source UNION ALL BY NAME SELECT * FROM $_FCAS_PRICE_COLUMNS)
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         ),
         wide AS (
             SELECT * EXCLUDE (RRP, ROP, APCFLAG) FROM run
@@ -102,7 +101,7 @@ function read_fcas_prices(db, date_range; intervention::Integer = 0)
         )
         ORDER BY SETTLEMENTDATE, REGIONID, BIDTYPE
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
     return transform!(prices, :BIDTYPE => ByRow(BidType) => :BIDTYPE)
 end

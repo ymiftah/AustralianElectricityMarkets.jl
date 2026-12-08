@@ -30,32 +30,32 @@ function read_published_interval(db, settlement_date::DateTime; intervention::In
 end
 
 function read_published_interval(db, steps::StepRange{DateTime}; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     interval = (first(steps), last(steps) + Minute(5))
     dispatch = _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $(read_hive(db, :DISPATCHLOAD, interval))
+            SELECT SETTLEMENTDATE, DUID, TOTALCLEARED, archive_month
+            FROM $(read_hive(db, :DISPATCHLOAD, interval))
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, DUID, TRY_CAST(TOTALCLEARED AS DOUBLE) AS TOTALCLEARED
         FROM run
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, DUID
         """,
-        [interval..., intervention],
+        [interval...],
     )
     interconnectors = _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $(read_hive(db, :DISPATCHINTERCONNECTORRES, interval))
+            SELECT SETTLEMENTDATE, INTERCONNECTORID, MWFLOW, MWLOSSES, archive_month
+            FROM $(read_hive(db, :DISPATCHINTERCONNECTORRES, interval))
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, INTERCONNECTORID,
                TRY_CAST(MWFLOW AS DOUBLE) AS MWFLOW,
@@ -64,7 +64,7 @@ function read_published_interval(db, steps::StepRange{DateTime}; intervention::I
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, INTERCONNECTORID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, INTERCONNECTORID
         """,
-        [interval..., intervention],
+        [interval...],
     )
     # Prices stay on the pricing run (run 0) whatever the intervention run.
     prices = select(read_prices(db, interval), :SETTLEMENTDATE, :REGIONID, :RRP, :ROP)

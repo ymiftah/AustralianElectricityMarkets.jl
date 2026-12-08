@@ -177,12 +177,14 @@ starting mode and capped time in mode) for each NEM dispatch device of `sys` wit
 # Returns
 `nothing`.
 """
-function _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys))
+function _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys); observed_cache = nothing)
+    stamps = collect(grid)
+    res = step(grid)
     _foreach_nem_dispatch_device(sys) do device
         has_fast_start_profile(device) || return
         observed = get_observed_state(device)
         observed.initial_mw isa IS.StaticTimeSeriesKey || return
-        states = observed_unit_states(device, grid)
+        states = _cached_observed_states(device, grid, observed_cache)
         flags = [is_fast_start(p) ? 1.0 : 0.0 for p in _fast_start_profile_window(device, grid)]
         series = (
             NEM_FAST_START_SERIES.flag => flags,
@@ -190,7 +192,7 @@ function _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys))
             NEM_FAST_START_SERIES.time_in_mode => [s.time_in_mode for s in states],
         )
         for (series_name, values) in series
-            replace_single_series!(sys, device, single_series(series_name, first(grid), values, step(grid)))
+            replace_single_series!(sys, device, single_series(series_name, stamps, values, res))
         end
         return
     end

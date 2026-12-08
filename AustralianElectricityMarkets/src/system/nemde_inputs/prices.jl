@@ -16,17 +16,19 @@ An `NTuple{10, Float64}`.
 """
 function _day_band_prices(curves::Vector{PSY.PiecewiseStepData}, label::AbstractString)
     isempty(curves) && throw(ArgumentError("$label has no offer curve in the dispatch range"))
-    prices = unique(
-        map(curves) do curve
-            y = PSY.get_y_coords(curve)
-            length(y) <= 10 || throw(ArgumentError("$label has $(length(y)) bands, more than the ten NEMDE allows"))
-            return ntuple(i -> i <= length(y) ? Float64(y[i]) : 0.0, 10)
-        end,
-    )
-    length(prices) == 1 || throw(
-        ArgumentError("band prices of $label vary within the dispatch range; a NEMDE system covers one trading day"),
-    )
-    return only(prices)
+    y1 = PSY.get_y_coords(first(curves))
+    length(y1) <= 10 || throw(ArgumentError("$label has $(length(y1)) bands, more than the ten NEMDE allows"))
+    first_prices = ntuple(i -> i <= length(y1) ? Float64(y1[i]) : 0.0, 10)
+    for i in 2:length(curves)
+        y = PSY.get_y_coords(curves[i])
+        y === y1 && continue
+        length(y) <= 10 || throw(ArgumentError("$label has $(length(y)) bands, more than the ten NEMDE allows"))
+        p = ntuple(j -> j <= length(y) ? Float64(y[j]) : 0.0, 10)
+        p == first_prices || throw(
+            ArgumentError("band prices of $label vary within the dispatch range; a NEMDE system covers one trading day"),
+        )
+    end
+    return first_prices
 end
 
 

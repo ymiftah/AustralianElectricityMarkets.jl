@@ -39,23 +39,34 @@ struct _ConstraintComponentLookup
     components::Dict{Tuple{DataType, String}, Union{Nothing, PSY.Component}}
     devices::Dict{String, PSY.Device}
     ambiguous::Set{String}
+    fcas_contributors::Dict{String, Vector{PSY.Device}}
 end
 
 function _ConstraintComponentLookup(sys::PSY.System)
     devices = Dict{String, PSY.Device}()
     ambiguous = Set{String}()
+    fcas_contributors = Dict{String, Vector{PSY.Device}}()
     for device in PSY.get_components(PSY.Device, sys)
         name = PSY.get_name(device)
         haskey(devices, name) ? push!(ambiguous, name) : (devices[name] = device)
+        PSY.supports_services(device) || continue
+        for svc in PSY.get_services(device)
+            svc isa FCASService || continue
+            push!(get!(fcas_contributors, PSY.get_name(svc), PSY.Device[]), device)
+        end
     end
     return _ConstraintComponentLookup(
-        sys, Dict{Tuple{DataType, String}, Union{Nothing, PSY.Component}}(), devices, ambiguous,
+        sys, Dict{Tuple{DataType, String}, Union{Nothing, PSY.Component}}(), devices, ambiguous, fcas_contributors,
     )
 end
 
-# The build's lookup, kept in the build scratch so every constraint of the build shares it.
+function _fcas_contributing_devices(lookup::_ConstraintComponentLookup, svc::FCASService)
+    return get(lookup.fcas_contributors, PSY.get_name(svc), PSY.Device[])
+end
+
+# The build's lookup, kept in the build stage state so every constraint of the build shares it.
 function _constraint_lookup(container::PSI.OptimizationContainer, sys::PSY.System)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     lookup = scratch.component_lookup
     !isnothing(lookup) && lookup.system === sys && return lookup
     lookup = _ConstraintComponentLookup(sys)
@@ -236,7 +247,7 @@ function _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type::Bid
     regulation = bid_type in FCAS_REGULATION_MARKETS
     key_type = regulation ? FCASUnitRegulationTarget : FCASCapacityVariable
     if !PSI.has_container_key(container, key_type, FCASService, svc_name)
-        any(PSY.get_available, PSY.get_contributing_devices(_constraint_system(sys), svc)) || return
+        any(PSY.get_available, _fcas_contributing_devices(sys, svc)) || return
         throw(
             ArgumentError(
                 "GenericConstraint \"$(PSY.get_name(gc))\": term on \"$dname\" references FCASService " *
@@ -248,7 +259,7 @@ function _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type::Bid
     fcas = regulation ?
         PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, svc_name) :
         PSI.get_variable(container, FCASCapacityVariable(), FCASService, svc_name)
-    dname in axes(fcas, 1) || return
+    haskey(fcas.lookup[1].data, dname) || return
     for t in PSI.get_time_steps(container)
         JuMP.add_to_expression!(expr[PSY.get_name(gc), t], factor, fcas[dname, t])
     end
@@ -264,7 +275,7 @@ constraints reference but `sys` lacks (those terms contribute zero), and how man
 Later calls in the same build are silent.
 """
 function _warn_absent_fcas_services(container::PSI.OptimizationContainer, lookup::_ConstraintComponentLookup, sys::PSY.System)
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     scratch.absent_fcas_warned && return
     scratch.absent_fcas_warned = true
     union_names = Set{String}()
@@ -289,7 +300,7 @@ function _absent_fcas_services(lookup::_ConstraintComponentLookup, gc::GenericCo
     for term in get_terms(gc)
         term isa Union{UnitTerm, RegionTerm} || continue
         get_bid_type(term) == BidType.ENERGY && continue
-        names = term isa UnitTerm ? [get_duid(term)] : get_devices(term)
+        names = term isa UnitTerm ? (get_duid(term),) : get_devices(term)
         for dname in names
             device = _constraint_component(PSY.Device, lookup, dname)
             isnothing(device) && continue
@@ -312,30 +323,26 @@ function _add_device_terms!(container, expr, sys, gc, device, bid_type::BidType,
 end
 
 
-function PSI.add_to_expression!(
+function _add_constraint_term!(
         container::PSI.OptimizationContainer,
-        ::Type{NEMConstraintLHS},
-        ::Type{UnitTerm},
+        expr,
         gc::GenericConstraint,
         term::UnitTerm,
         sys::_ConstraintComponentLookup,
     )
-    expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     device = _checked_device(container, sys, gc, term)
     _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
     return
 end
 
 
-function PSI.add_to_expression!(
+function _add_constraint_term!(
         container::PSI.OptimizationContainer,
-        ::Type{NEMConstraintLHS},
-        ::Type{RegionTerm},
+        expr,
         gc::GenericConstraint,
         term::RegionTerm,
         sys::_ConstraintComponentLookup,
     )
-    expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     for device in _checked_devices(container, sys, gc, term)
         _add_device_terms!(container, expr, sys, gc, device, get_bid_type(term), get_factor(term))
     end
@@ -343,16 +350,14 @@ function PSI.add_to_expression!(
 end
 
 
-function PSI.add_to_expression!(
+function _add_constraint_term!(
         container::PSI.OptimizationContainer,
-        ::Type{NEMConstraintLHS},
-        ::Type{InterconnectorTerm},
+        expr,
         gc::GenericConstraint,
         term::InterconnectorTerm,
         sys::_ConstraintComponentLookup,
     )
     name = PSY.get_name(gc)
-    expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     device = _checked_interconnector(container, sys, gc, term)
     PSY.get_available(device) || return  # no flow variable: contributes zero
     var = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
@@ -426,11 +431,22 @@ function PSI.add_constraints!(
         JuMP.MOI.Interval(0.0, 0.0)
     end
     invoked_key = PSI.ParameterKey(GenericConstraintInvocationParameter, GenericConstraint)
+    inv_param_container, inv_param_row, inv_mult_row = _target_rows(container, invoked_key, name, first(time_steps))
+    inv_param_data = PSI.get_parameter_array_data(inv_param_container)::Matrix{Float64}
+    inv_mult_data = PSI.get_multiplier_array_data(inv_param_container)::Matrix{Float64}
+    inv_targets = _targets(GenericConstraintInvocationParameter, container, invoked_key)
     for t in time_steps
         rhs = rhs_refs[t] * rhs_mult[name, t] / base_power
-        con[name, t] = JuMP.@constraint(jm, expr[name, t] - rhs in bounds)
-        active = JuMP.MOI.get(jm, JuMP.MOI.ConstraintSet(), con[name, t])
-        _add_bound_target!(container, invoked_key, name, t, con[name, t], (active.lower, active.upper))
+        @inbounds inv_val = inv_param_data[inv_param_row, t] * inv_mult_data[inv_mult_row, t]
+        is_active = Int8(inv_val != 0.0)
+        initial_bounds = is_active == 0 ? JuMP.MOI.Interval(-Inf, Inf) : bounds
+        # Account for the constant term JuMP shifts into MOI.Interval (e.g. Float64 RHS in single-solve builds).
+        c = JuMP.constant(expr[name, t]) - (rhs isa Real ? Float64(rhs) : JuMP.constant(rhs))
+        con[name, t] = JuMP.@constraint(jm, expr[name, t] - rhs in initial_bounds)
+        push!(
+            inv_targets,
+            _BoundTarget(con[name, t], bounds.lower - c, bounds.upper - c, inv_param_row, inv_mult_row, t, is_active),
+        )
     end
     return
 end
@@ -438,12 +454,32 @@ end
 
 # --- Shared containers: one per role for every generic constraint of the model ---
 
-# One constraint's parameter inputs, held from the argument stage until the shared containers exist: per
-# parameter type the series UUID and the (1 x time) row of values (`Float64`, or the `JuMP` parameter variables,
-# which are created here so they keep the position a per-constraint container gave them).
-const _ConstraintParameterRow = @NamedTuple{name::String, series::Dict{DataType, @NamedTuple{uuid::String, row::Matrix}}}
+# One constraint's parameter inputs, held from the argument stage until the shared containers exist:
+# per parameter type the series UUID and the row of values (`Float64` or `JuMP.VariableRef`, created here
+# so they keep the position a per-constraint container gave them), plus per-model slack and dual flags.
+struct _ConstraintParameterRow
+    name::String
+    rhs_uuid::String
+    rhs_row::Union{Vector{Float64}, Vector{JuMP.VariableRef}}
+    invoked_uuid::String
+    invoked_row::Vector{Float64}
+    use_slacks::Bool
+    duals::Vector{DataType}
+end
 
 const _CONSTRAINT_PARAMETER_TYPES = (NEMConstraintRHSParameter, GenericConstraintInvocationParameter)
+
+function _stash_series_row(container, jm, gc, model, ::Type{T}, ts_type, interval, time_steps) where {T}
+    ts_name = _psi_get_time_series_name(T(), gc, model)
+    uuid = string(IS.get_time_series_uuid(ts_type, gc, ts_name; interval = _psi_to_is_interval(interval)))
+    values = PSI.get_time_series_initial_values!(container, ts_type, gc, ts_name; interval = interval)
+    elT = _parameter_eltype(container, T)
+    row_mat = Matrix{elT}(undef, 1, length(time_steps))
+    for t in time_steps
+        _psi_set_parameter_at!(row_mat, jm, values[t], 1, t)
+    end
+    return uuid, vec(row_mat)
+end
 
 function _stash_constraint_parameters!(
         container::PSI.OptimizationContainer, gc::GenericConstraint,
@@ -456,23 +492,20 @@ function _stash_constraint_parameters!(
     interval = PSI.get_interval(PSI.get_settings(container))
     jm = PSI.get_jump_model(container)
     time_steps = PSI.get_time_steps(container)
-    series = Dict{DataType, @NamedTuple{uuid::String, row::Matrix}}()
-    for T in _CONSTRAINT_PARAMETER_TYPES
-        ts_name = PSI._get_time_series_name(T(), gc, model)
-        uuid = string(IS.get_time_series_uuid(ts_type, gc, ts_name; interval = PSI._to_is_interval(interval)))
-        values = PSI.get_time_series_initial_values!(container, ts_type, gc, ts_name; interval = interval)
-        row = Matrix{_parameter_eltype(container, T)}(undef, 1, length(time_steps))
-        for t in time_steps
-            PSI._set_parameter_at!(row, jm, values[t], 1, t)
-        end
-        series[T] = (; uuid, row)
-    end
-    scratch = _build_scratch(container)
+    rhs_uuid, rhs_row = _stash_series_row(container, jm, gc, model, NEMConstraintRHSParameter, ts_type, interval, time_steps)
+    invoked_uuid, invoked_row = _stash_series_row(container, jm, gc, model, GenericConstraintInvocationParameter, ts_type, interval, time_steps)
+    scratch = _build_stage_state(container)
     if scratch.constraints_built
         scratch.constraints_built = false
         scratch.constraint_parameters = _ConstraintParameterRow[]
     end
-    push!(scratch.constraint_parameters, (; name = PSY.get_name(gc), series))
+    push!(
+        scratch.constraint_parameters,
+        _ConstraintParameterRow(
+            PSY.get_name(gc), rhs_uuid, rhs_row, invoked_uuid, invoked_row,
+            PSI.get_use_slacks(model), DataType[d for d in PSI.get_duals(model)],
+        ),
+    )
     return
 end
 
@@ -484,9 +517,10 @@ function _add_constraint_parameters!(
         model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit},
     ) where {T <: PSI.TimeSeriesParameter}
     ts_type = PSI.get_default_time_series_type(container)
-    ts_name = PSI._get_time_series_name(T(), gc, model)
+    ts_name = _psi_get_time_series_name(T(), gc, model)
+    is_rhs = T === NEMConstraintRHSParameter
     names = String[r.name for r in stash]
-    uuids = unique(String[r.series[T].uuid for r in stash])
+    uuids = unique(String[is_rhs ? r.rhs_uuid : r.invoked_uuid for r in stash])
     param_container = PSI.add_param_container!(
         container, T(), GenericConstraint, ts_type, ts_name, uuids, names, (), PSI.get_time_steps(container),
     )
@@ -496,10 +530,11 @@ function _add_constraint_parameters!(
     row_of = Dict(uuid => i for (i, uuid) in enumerate(uuids))
     multiplier = Float64(PSI.get_multiplier_value(T(), gc, PSI.get_formulation(model)()))
     for (i, r) in enumerate(stash)
-        series = r.series[T]
-        parent_param[row_of[series.uuid], :] = series.row[1, :]
-        PSI._set_multiplier_at!(parent_mult, multiplier, i)
-        PSI.add_component_name!(PSI.get_attributes(param_container), r.name, series.uuid)
+        uuid = is_rhs ? r.rhs_uuid : r.invoked_uuid
+        row = is_rhs ? r.rhs_row : r.invoked_row
+        parent_param[row_of[uuid], :] = row
+        _psi_set_multiplier_at!(parent_mult, multiplier, i)
+        PSI.add_component_name!(PSI.get_attributes(param_container), r.name, uuid)
     end
     return
 end
@@ -525,17 +560,21 @@ function _add_generic_constraint_containers!(
     end
     PSI.lazy_container_addition!(container, NEMConstraintLHS(), GenericConstraint, names, time_steps)
     PSI.add_constraints_container!(container, NEMConstraintLimit(), GenericConstraint, names, time_steps)
-    if PSI.get_use_slacks(model)
+    slacked_gcs = GenericConstraint[gc for (gc, r) in zip(gcs, stash) if r.use_slacks]
+    if !isempty(slacked_gcs)
         for (var_type, side) in (
                 (GenericConstraintSlackUp, ConstraintSense.LE), (GenericConstraintSlackDown, ConstraintSense.GE),
             )
-            slack_names = _slack_names(gcs, side)
+            slack_names = _slack_names(slacked_gcs, side)
             isempty(slack_names) || PSI.add_variable_container!(container, var_type(), GenericConstraint, slack_names, time_steps)
         end
     end
-    # Not `PSI.add_constraint_dual!(container, sys, model)`: `add_dual_container!` directly is
-    # exactly what that method's scalar-`D<:PSY.Service` branch does internally.
-    for constraint_type in PSI.get_duals(model)
+    # Union of requested duals across all stashed generic-constraint models.
+    dual_types = DataType[]
+    for r in stash, d in r.duals
+        d in dual_types || push!(dual_types, d)
+    end
+    for constraint_type in dual_types
         PSI.add_dual_container!(container, constraint_type, GenericConstraint, names, time_steps)
     end
     return
@@ -572,15 +611,16 @@ function PSI.construct_service!(
         incompatible_device_types::Set{<:DataType},
         network_model::PSI.NetworkModel,
     )
-    scratch = _build_scratch(container)
+    scratch = _build_stage_state(container)
     if !scratch.constraints_built
         scratch.constraints_built = true
         _add_generic_constraint_containers!(container, sys, scratch.constraint_parameters, model)
     end
     gc = PSY.get_component(GenericConstraint, sys, PSI.get_service_name(model))
     lookup = _constraint_lookup(container, sys)
+    expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     for term in get_terms(gc)
-        PSI.add_to_expression!(container, NEMConstraintLHS, typeof(term), gc, term, lookup)
+        _add_constraint_term!(container, expr, gc, term, lookup)
     end
     _warn_absent_fcas_services(container, lookup, sys)
     # Before add_constraints! reads NEMConstraintLHS: a slack must already be merged in for the
@@ -607,7 +647,7 @@ function _update_constraint_parameters!(
     for name in PSI.get_component_names(attributes)
         gc = PSY.get_component(GenericConstraint, sys, name)
         isnothing(gc) && error("GenericConstraint \"$name\" is no longer in the system; cannot update parameter $key")
-        PSI._update_parameter_values!(array, T(), attributes, gc, model, input)
+        _psi_update_parameter_values!(array, T(), attributes, gc, model, input)
     end
     _apply_targets!(container, key)
     return

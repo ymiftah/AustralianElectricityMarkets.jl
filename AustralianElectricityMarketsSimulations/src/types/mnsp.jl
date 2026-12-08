@@ -51,8 +51,6 @@ interconnector's total loss, and only the active direction is nonzero.
 """
 struct MNSPLinkLossVariable <: PSI.VariableType end
 
-PSI.convert_result_to_natural_units(::Type{MNSPLinkLossVariable}) = true
-
 
 """
     MNSPLinkBandVariable
@@ -64,8 +62,6 @@ not offer at an interval has zero width.
 """
 struct MNSPLinkBandVariable <: PSI.VariableType end
 
-PSI.convert_result_to_natural_units(::Type{MNSPLinkBandVariable}) = true
-
 
 """
     MNSPBandWidthParameter
@@ -74,7 +70,7 @@ Time-series parameter of an MNSP link's offered band widths, in MW, read from it
 `"link_<direction>_offer"` series with a band axis; bands beyond an interval's offer have width
 `0.0`. Meta `"forward"` or `"reverse"` names the link.
 """
-struct MNSPBandWidthParameter <: PSI.TimeSeriesParameter end
+struct MNSPBandWidthParameter <: NEMVariableUpperBoundParameter end
 
 
 """

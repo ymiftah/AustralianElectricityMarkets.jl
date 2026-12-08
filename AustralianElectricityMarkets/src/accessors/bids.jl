@@ -86,3 +86,30 @@ function bid_value(component, bid, ::Val{:trapezium}, start_time, len::Integer)
     raw = _bid_window_values(NTuple{4, Float64}, component, value, start_time, len)
     return FCASTrapeziumPoints[FCASTrapeziumPoints(t) for t in raw]
 end
+
+
+"""
+    fcas_offer_key(component, service::BidType, side::OfferSide) -> Union{Nothing, IS.StaticTimeSeriesKey}
+
+The key of the offer curve series of `component`'s FCAS bid for `service` on `side`, the `offer_curves`
+field of its [`NEMFCASBid`](@ref), or `nothing` when `component` bids no such FCAS bid or has no
+`FCASService` for `service`. Throws `ArgumentError` when that field is static rather than series-backed.
+
+# Returns
+`Union{Nothing, IS.StaticTimeSeriesKey}`.
+"""
+function fcas_offer_key(component, service::BidType, side::OfferSide)
+    cost = nem_offer_cost(component)
+    isnothing(cost) && return nothing
+    isempty(_fcas_services(component, service)) && return nothing
+    bids = get_fcas_bids(cost)
+    i = findfirst(b -> b.service == service && _fcas_bid_side(component, b) == side, bids)
+    isnothing(i) && return nothing
+    offer = bids[i].offer_curves
+    offer isa IS.StaticTimeSeriesKey || throw(
+        ArgumentError(
+            "\"$(get_name(component))\" has a static `offer_curves` field for $(string(service)); FCAS offers need a series-backed bid.",
+        ),
+    )
+    return offer
+end

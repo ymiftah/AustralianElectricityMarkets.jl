@@ -14,16 +14,16 @@ A `DataFrame` with one row per `(SETTLEMENTDATE, GENCONID)` containing `RHS`,
 `GENCONID_EFFECTIVEDATE`, and `GENCONID_VERSIONNO`.
 """
 function read_invoked_constraints(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHCONSTRAINT, date_range)
     return _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, CONSTRAINTID, RHS, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, CONSTRAINTID AS GENCONID,
                TRY_CAST(RHS AS DOUBLE) AS RHS,
@@ -32,7 +32,7 @@ function read_invoked_constraints(db, date_range; intervention::Integer = 0)
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, CONSTRAINTID ORDER BY archive_month DESC) = 1
         ORDER BY SETTLEMENTDATE, GENCONID
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
 end
 
@@ -61,9 +61,13 @@ function read_constraint_definitions(db, gencon_versions)
             db,
             """
             WITH gencon AS (
-                SELECT *
+                SELECT GENCONID, EFFECTIVEDATE, VERSIONNO, CONSTRAINTTYPE,
+                       GENERICCONSTRAINTWEIGHT, CONSTRAINTVALUE, DESCRIPTION, LIMITTYPE, SOURCE
                 FROM $table
                 WHERE EFFECTIVEDATE <= $(_effective_date_bound(wanted))
+                  AND (GENCONID, EFFECTIVEDATE, VERSIONNO) IN (
+                      SELECT GENCONID, GENCONID_EFFECTIVEDATE, GENCONID_VERSIONNO FROM wanted_gencon_versions
+                  )
                 QUALIFY row_number() OVER (
                     PARTITION BY GENCONID, EFFECTIVEDATE, VERSIONNO ORDER BY archive_month DESC
                 ) = 1

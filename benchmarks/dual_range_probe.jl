@@ -88,16 +88,7 @@ function solve_lp!(jm)
     return JuMP.objective_value(jm)
 end
 
-# Fixes every binary or integer variable at its rounded optimum and drops integrality, as PSI's dual pass does.
-function fix_integers!(jm)
-    ints = [v for v in JuMP.all_variables(jm) if JuMP.is_binary(v) || JuMP.is_integer(v)]
-    vals = round.(JuMP.value.(ints))
-    for (v, val) in zip(ints, vals)
-        JuMP.is_binary(v) ? JuMP.unset_binary(v) : JuMP.unset_integer(v)
-        JuMP.fix(v, val; force = true)
-    end
-    return
-end
+include(joinpath(@__DIR__, "diagnosis", "common.jl"))
 
 # The rows whose summed dual is the price of `market` in `region`: the area balance for energy, or every built
 # generic constraint carrying that FCAS requirement.
@@ -105,7 +96,7 @@ function price_rows(container, sys, market, region)
     if market == "ENERGY"
         return [PSI.get_constraint(container, PSI.CopperPlateBalanceConstraint(), PSY.Area)[region, 1]]
     end
-    con = PSI.get_constraint(container, NEMConstraintLimit(), GenericConstraint)
+    con = PSI.get_constraint(container, AustralianElectricityMarketsSimulations.NEMConstraintLimit(), GenericConstraint)
     built = Set(axes(con)[1])
     rows = JuMP.ConstraintRef[]
     for gc in PSY.get_components(GenericConstraint, sys)
@@ -127,62 +118,65 @@ function probe_interval(db, t, targets)
         NEMDispatchProblem, template_nemde(), sys; optimizer, initial_time = t, name = DECISION,
     )
     folder = mktempdir()
-    simulation = PSI.Simulation(; name = "probe", steps = 1, models, sequence, simulation_folder = folder, initial_time = t)
-    PSI.build!(simulation; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT || error("build failed")
-    PSI.execute!(simulation; enable_progress_bar = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED ||
-        error("execute failed")
-    results = PSI.get_decision_problem_results(PSI.SimulationResults(simulation), DECISION)
-    solved = read_solved_interval(results, sys)
+    try
+        simulation = PSI.Simulation(; name = "probe", steps = 1, models, sequence, simulation_folder = folder, initial_time = t)
+        PSI.build!(simulation; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT || error("build failed")
+        PSI.execute!(simulation; enable_progress_bar = false) == PSI.RunStatus.SUCCESSFULLY_FINALIZED ||
+            error("execute failed")
+        results = PSI.get_decision_problem_results(PSI.SimulationResults(simulation), DECISION)
+        solved = read_solved_interval(results, sys)
 
-    container = PSI.get_optimization_container(dispatch)
-    jm = PSI.get_jump_model(container)
-    JuMP.optimize!(jm)
-    JuMP.termination_status(jm) == MOI.OPTIMAL || error("MILP re-solve ended with $(JuMP.termination_status(jm))")
-    fix_integers!(jm)
-    z0 = solve_lp!(jm)
-    base = PSY.get_base_power(sys)
-    scale = base * interval_hours(DISPATCH_INTERVAL)
-    # Read before any perturbation, so every target sees the duals of the same fixed LP.
-    rows_of = [price_rows(container, sys, r.market, r.region) for r in eachrow(targets)]
-    fixed_duals = [isempty(rows) ? NaN : sum(JuMP.dual, rows) / scale for rows in rows_of]
+        container = PSI.get_optimization_container(dispatch)
+        jm = PSI.get_jump_model(container)
+        JuMP.optimize!(jm)
+        JuMP.termination_status(jm) == MOI.OPTIMAL || error("MILP re-solve ended with $(JuMP.termination_status(jm))")
+        fix_integers!(jm)
+        z0 = solve_lp!(jm)
+        base = PSY.get_base_power(sys)
+        scale = base * interval_hours(DISPATCH_INTERVAL)
+        # Read before any perturbation, so every target sees the duals of the same fixed LP.
+        rows_of = [price_rows(container, sys, r.market, r.region) for r in eachrow(targets)]
+        fixed_duals = [isempty(rows) ? NaN : sum(JuMP.dual, rows) / scale for rows in rows_of]
 
-    out = DataFrame()
-    for (i, r) in enumerate(eachrow(targets))
-        rows = rows_of[i]
-        rerun = if r.market == "ENERGY"
-            only(solved.prices.ROP[solved.prices.REGIONID .== r.region])
-        else
-            sel = (solved.fcas_prices.REGIONID .== r.region) .& (string.(solved.fcas_prices.BIDTYPE) .== r.market)
-            any(sel) ? only(solved.fcas_prices.ROP[sel]) : NaN
+        out = DataFrame()
+        for (i, r) in enumerate(eachrow(targets))
+            rows = rows_of[i]
+            rerun = if r.market == "ENERGY"
+                only(solved.prices.ROP[solved.prices.REGIONID .== r.region])
+            else
+                sel = (solved.fcas_prices.REGIONID .== r.region) .& (string.(solved.fcas_prices.BIDTYPE) .== r.market)
+                any(sel) ? only(solved.fcas_prices.ROP[sel]) : NaN
+            end
+            saved = [current_rhs(jm, c) for c in rows]
+            prices = Dict{String, Float64}()
+            for h in H_MW, (side, sgn) in (("up", 1), ("down", -1))
+                key = "p_$(side)_$(h)"
+                isempty(rows) && (prices[key] = NaN; continue)
+                d = sgn * h / base
+                foreach(c -> shift!(jm, c, d), rows)
+                solve_lp!(jm)
+                prices[key] = sum(JuMP.dual, rows) / scale
+                foreach((c, rhs) -> restore_rhs!(jm, c, rhs), rows, saved)
+            end
+            # Re-solve the restored LP so that the next target reads the duals at the operating point.
+            isempty(rows) || (z_back = solve_lp!(jm))
+            isempty(rows) || isapprox(z_back, z0; rtol = 1.0e-9, atol = 1.0e-6) ||
+                @warn "Restored LP objective $z_back differs from $z0"
+            lo, hi = prices["p_down_$(first(H_MW))"], prices["p_up_$(first(H_MW))"]
+            matches = all(isfinite, (lo, hi, rerun)) && lo - MATCH_TOL <= rerun <= hi + MATCH_TOL
+            isempty(rows) || matches ||
+                @warn "Re-run price $rerun of $(r.market) in $(r.region) at $t is outside the fixed LP's dual range [$lo, $hi]"
+            row = (;
+                interval = r.interval, market = r.market, region = r.region, n_rows = length(rows),
+                published = r.published, solved_benchmark = r.solved, solved_rerun = rerun, fixed_lp_dual = fixed_duals[i],
+                fixed_lp_matches = matches, git_commit = GIT_COMMIT,
+            )
+            push!(out, merge(row, NamedTuple(Symbol(k) => prices[k] for k in price_columns())))
         end
-        saved = [current_rhs(jm, c) for c in rows]
-        prices = Dict{String, Float64}()
-        for h in H_MW, (side, sgn) in (("up", 1), ("down", -1))
-            key = "p_$(side)_$(h)"
-            isempty(rows) && (prices[key] = NaN; continue)
-            d = sgn * h / base
-            foreach(c -> shift!(jm, c, d), rows)
-            solve_lp!(jm)
-            prices[key] = sum(JuMP.dual, rows) / scale
-            foreach((c, rhs) -> restore_rhs!(jm, c, rhs), rows, saved)
-        end
-        # Re-solve the restored LP so that the next target reads the duals at the operating point.
-        isempty(rows) || (z_back = solve_lp!(jm))
-        isempty(rows) || isapprox(z_back, z0; rtol = 1.0e-9, atol = 1.0e-6) ||
-            @warn "Restored LP objective $z_back differs from $z0"
-        lo, hi = prices["p_down_$(first(H_MW))"], prices["p_up_$(first(H_MW))"]
-        matches = all(isfinite, (lo, hi, rerun)) && lo - MATCH_TOL <= rerun <= hi + MATCH_TOL
-        isempty(rows) || matches ||
-            @warn "Re-run price $rerun of $(r.market) in $(r.region) at $t is outside the fixed LP's dual range [$lo, $hi]"
-        row = (;
-            interval = r.interval, market = r.market, region = r.region, n_rows = length(rows),
-            published = r.published, solved_benchmark = r.solved, solved_rerun = rerun, fixed_lp_dual = fixed_duals[i],
-            fixed_lp_matches = matches, git_commit = GIT_COMMIT,
-        )
-        push!(out, merge(row, NamedTuple(Symbol(k) => prices[k] for k in price_columns())))
+        return out
+    finally
+        rm(folder; recursive = true, force = true)
     end
-    rm(folder; recursive = true, force = true)
-    return out
 end
 
 function main(args = ARGS)
@@ -194,34 +188,32 @@ function main(args = ARGS)
     end
     hive = length(args) >= 3 ? args[3] : joinpath(homedir(), ".nemdb_cache")
     db = aem_connect(HiveConfiguration(hive_location = hive))
-    for (i, g) in enumerate(groupby(targets, :interval; sort = true))
-        t = first(g.interval)
-        # A failed probe writes `n_rows == -1` (the fourth column), which does not count as done.
-        done = isfile(out_path) && any(l -> startswith(l, string(t)) && split(l, ',')[4] != "-1", readlines(out_path))
-        done && continue
-        t0 = time()
-        frame = try
-            probe_interval(db, t, g)
-        catch err
-            err isa InterruptException && rethrow()
-            @error "Probe of $t failed" exception = (err, catch_backtrace())
-            frame = DataFrame(;
-                interval = g.interval, market = g.market, region = g.region, n_rows = -1, published = g.published,
-                solved_benchmark = g.solved, solved_rerun = NaN, fixed_lp_dual = NaN, fixed_lp_matches = false,
-                git_commit = GIT_COMMIT,
-            )
-            foreach(c -> frame[!, c] .= NaN, price_columns())
-            frame
-        end
-        join(names(frame), ',') == HEADER || error("Probe of $t produced columns other than the header")
-        new = !isfile(out_path) || filesize(out_path) == 0
-        open(out_path, "a") do io
-            new && println(io, HEADER)
-            for r in eachrow(frame)
-                println(io, join((string(x) for x in r), ','))
+    try
+        for (i, g) in enumerate(groupby(targets, :interval; sort = true))
+            t = first(g.interval)
+            # A failed probe writes `n_rows == -1` (the fourth column), which does not count as done.
+            done = isfile(out_path) && any(l -> startswith(l, string(t)) && split(l, ',')[4] != "-1", readlines(out_path))
+            done && continue
+            t0 = time()
+            frame = try
+                probe_interval(db, t, g)
+            catch err
+                err isa InterruptException && rethrow()
+                @error "Probe of $t failed" exception = (err, catch_backtrace())
+                frame = DataFrame(;
+                    interval = g.interval, market = g.market, region = g.region, n_rows = -1, published = g.published,
+                    solved_benchmark = g.solved, solved_rerun = NaN, fixed_lp_dual = NaN, fixed_lp_matches = false,
+                    git_commit = GIT_COMMIT,
+                )
+                foreach(c -> frame[!, c] .= NaN, price_columns())
+                frame
             end
+            join(names(frame), ',') == HEADER || error("Probe of $t produced columns other than the header")
+            write_dataframe_csv(out_path, frame; append = true)
+            @info "Probed $t ($i of $(length(unique(targets.interval)))) in $(round(time() - t0; digits = 1)) s"
         end
-        @info "Probed $t ($i of $(length(unique(targets.interval)))) in $(round(time() - t0; digits = 1)) s"
+    finally
+        close(db)
     end
     return
 end

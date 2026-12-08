@@ -328,6 +328,9 @@ get_source(value::GenericConstraint) = value.source
 get_effective_date(value::GenericConstraint) = value.effective_date
 
 
+IS.get_internal(value::GenericConstraint) = value.internal
+
+
 """
     get_version_no(value::GenericConstraint) -> Union{Int, Nothing}
 
