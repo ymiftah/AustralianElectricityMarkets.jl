@@ -19,6 +19,18 @@ const PHASE_COLUMNS = ("timestamp_utc", "elapsed_s", "trading_day", "phase", "pi
 const MEMORY_COLUMNS = ("trading_day", "pid", "gc_live_mib", "rss_mib", "peak_rss_mib")
 const WORKER_COLUMNS = ("pid", "started_utc", "package_load_s")
 
+# Whether macOS Low Power Mode is on, which roughly halves the processor speed: "true", "false", or "unknown"
+# off macOS or when `pmset` fails.
+function low_power_mode()
+    Sys.isapple() || return "unknown"
+    try
+        setting = match(r"lowpowermode\s+(\d)", readchomp(`pmset -g`))
+        return isnothing(setting) ? "unknown" : string(setting.captures[1] == "1")
+    catch
+        return "unknown"
+    end
+end
+
 # The number of performance cores: the macOS performance level, half the hardware threads elsewhere.
 function performance_cores()
     if Sys.isapple()
@@ -347,6 +359,9 @@ function supervise(options)
     workers = parse(Int, options["workers"])
     workers <= performance_cores() ||
         @warn "--workers $workers exceeds the $(performance_cores()) performance cores: the workers share cores, so the recorded run times are inflated"
+    low_power = low_power_mode()
+    low_power == "true" &&
+        @warn "macOS Low Power Mode is on (the default on battery): the recorded run times are about twice those on mains power"
     # The sample is drawn before the run folder exists, so a rejected sample leaves nothing behind.
     sample = isempty(options["sample"]) ? nothing : two_curve_sample(
             options["hive"], Date(options["first"]), Date(options["last"]);
@@ -359,7 +374,8 @@ function supervise(options)
     config = merge(
         options, Dict(
             "started_ns" => string(started_ns), "started_utc" => string(now(UTC)),
-            "julia_version" => string(VERSION), "mip_rel_gap" => "1e-9", "mip_abs_gap" => "1e-10"
+            "julia_version" => string(VERSION), "mip_rel_gap" => "1e-9", "mip_abs_gap" => "1e-10",
+            "low_power_mode" => low_power,
         )
     )
     config["git_revision"] = try

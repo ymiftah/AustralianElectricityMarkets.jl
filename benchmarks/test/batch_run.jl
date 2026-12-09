@@ -190,6 +190,7 @@ end
     @test_throws ArgumentError parse_options(["--output", "run", "--day", "15 April"])
     @test_throws ArgumentError parse_options(["--output", "run", "--day", "2025-04-15", "--sample", "10"])
     @test BatchRunSupport.performance_cores() >= 1
+    @test BatchRunSupport.low_power_mode() in ("true", "false", "unknown")
     mktempdir() do dir
         @sync for i in 1:20
             @async write_status(dir, "phase_$i"; trading_day = "2026-01-01")

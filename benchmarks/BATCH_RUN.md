@@ -303,7 +303,7 @@ flushed as they are written; successfully exported days survive later failures.
 
 | File | Contents |
 | --- | --- |
-| `run.toml` | Options, Julia version, Git revision, start time and solver gaps |
+| `run.toml` | Options, Julia version, Git revision, start time, solver gaps and `low_power_mode`: whether macOS Low Power Mode was on at launch, which about doubles run times and is the macOS default on battery (the supervisor warns) |
 | `scheduled_days.csv` | Full shuffled order, with each day's first and last interval and its interval count |
 | `selected_intervals.csv` | With `--sample` or `--intervals-file`: the selected intervals, header `interval` |
 | `status.toml` | Current trading day and phase; completion/failure counts at the end |
