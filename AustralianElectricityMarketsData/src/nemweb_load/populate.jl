@@ -35,7 +35,7 @@ skipped; any other failure is rethrown.
 # Returns
 - `Nothing`.
 """
-function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _get_archive)
+function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _get_archive, conn = nothing)
     partition_dir = joinpath(source.path, "$ARCHIVE_MONTH_PARTITION=$(Date(year, month, 1))")
 
     try
@@ -54,16 +54,17 @@ function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _g
             # Clearing only here keeps the existing partition if the download or extraction fails.
             _clear_local_partition(source, partition_dir)
             @info "Writing Hive-partitioned parquet" path = source.path
-            conn = new_duckdb_connection(get_filesystem(source))
+            own_conn = isnothing(conn)
+            active_conn = own_conn ? new_duckdb_connection(get_filesystem(source)) : conn
             try
                 _csv_to_parquet(
-                    conn, d_only_path, available_cols, source.table_columns, source.path,
+                    active_conn, d_only_path, available_cols, source.table_columns, source.path,
                     source.partitions, source.table_sort_by, year, month;
                     islocal = islocal(source), month_filter_column = source.month_filter_column,
                     row_filter = source.row_filter,
                 )
             finally
-                DBInterface.close!(conn)
+                own_conn && DBInterface.close!(active_conn)
             end
         finally
             # Delete the csv file
@@ -109,13 +110,18 @@ function populate(
     months = Dates.firstdayofmonth(start):Month(1):Dates.firstdayofmonth(stop)
     # One partition listing replaces a per-month existence check (a connection each on a remote filesystem).
     cached = force_new ? Date[] : cached_months(source)
+    pending = [d for d in months if !(d in cached)]
     for date in months
-        year, month = Dates.year(date), Dates.month(date)
-        if date in cached
-            @info "Data already exists, skipping" table = source.table_name year month
-        else
-            _add_data(source, year, month; fetch_archive)
+        date in cached && @info "Data already exists, skipping" table = source.table_name year = Dates.year(date) month = Dates.month(date)
+    end
+    isempty(pending) && return
+    conn = new_duckdb_connection(get_filesystem(source))
+    try
+        for date in pending
+            _add_data(source, Dates.year(date), Dates.month(date); fetch_archive, conn)
         end
+    finally
+        DBInterface.close!(conn)
     end
     return
 end

@@ -21,43 +21,59 @@ end
 function _interconnector_loss_rows(sys::PSY.System, flow_df::DataFrame, loss_df::DataFrame)
     stamps = sort(unique(flow_df.DateTime))
     base_power = PSY.get_base_power(sys)
-    flows = Dict((r.name, r.DateTime) => r.value for r in eachrow(flow_df))
-    losses = Dict((r.name, r.DateTime) => r.value for r in eachrow(loss_df))
-    rows = DataFrame(
-        interconnector = String[], DateTime = DateTime[], flow_mw = Float64[],
-        solved_loss_mw = Float64[], curve_loss_mw = Float64[], gap_mw = Float64[],
-    )
+    flows = Dict((r.name, r.DateTime) => Float64(r.value) for r in eachrow(flow_df))
+    losses = Dict((r.name, r.DateTime) => Float64(r.value) for r in eachrow(loss_df))
+    ic_col = String[]
+    dt_col = DateTime[]
+    flow_col = Float64[]
+    solved_col = Float64[]
+    curve_col = Float64[]
+    gap_col = Float64[]
     weights = DataFrame(interconnector = String[], from_region = String[], to_region = String[], share = Float64[])
-    isempty(stamps) && return rows, weights
-    for d in PSY.get_components(PSY.AreaInterchange, sys)
-        name = PSY.get_name(d)
-        models = PSY.get_supplemental_attributes(InterconnectorLossModel, d)::Vector{InterconnectorLossModel}
-        length(models) == 1 || continue
-        model = only(models)
-        push!(weights, (name, model.from_region, model.to_region, model.from_region_loss_share))
-        at_zero = loss_curve_vertex_values(model, Dict{String, Float64}())
-        # The coefficient series spans every interval from the first stamp to the last, including skipped ones.
-        series = PSY.get_time_series(PSY.SingleTimeSeries, d, NEM_SERIES.loss_demand_coefficient)
-        step = IS.get_resolution(series)
-        coefficients = PSY.get_time_series_values(
-            PSY.SingleTimeSeries, d, NEM_SERIES.loss_demand_coefficient;
-            start_time = first(stamps), len = _interval_offset(last(stamps), first(stamps), step),
-        )
-        for stamp in stamps
-            haskey(flows, (name, stamp)) || continue
-            t = _interval_offset(stamp, first(stamps), step)
-            flow_mw = flows[(name, stamp)]
-            flow_pu = flow_mw / base_power
-            # The loss curve is linear between breakpoints, so interpolate its vertex values at the flow.
-            vertex_losses = at_zero .+ coefficients[t] .* model.breakpoints
-            segment = clamp(searchsortedlast(model.breakpoints, flow_pu), 1, length(model.breakpoints) - 1)
-            lo, hi = model.breakpoints[segment:(segment + 1)]
-            loss_lo, loss_hi = vertex_losses[segment], vertex_losses[segment + 1]
-            curve_pu = loss_lo + (flow_pu - lo) * (loss_hi - loss_lo) / (hi - lo)
-            curve_mw = curve_pu * base_power
-            push!(rows, (name, stamp, flow_mw, losses[(name, stamp)], curve_mw, losses[(name, stamp)] - curve_mw))
+    if !isempty(stamps)
+        first_stamp = first(stamps)
+        last_stamp = last(stamps)
+        for d in PSY.get_components(PSY.AreaInterchange, sys)
+            name = PSY.get_name(d)
+            models = PSY.get_supplemental_attributes(InterconnectorLossModel, d)::Vector{InterconnectorLossModel}
+            length(models) == 1 || continue
+            model = only(models)
+            push!(weights, (name, model.from_region, model.to_region, model.from_region_loss_share))
+            at_zero = loss_curve_vertex_values(model, Dict{String, Float64}())
+            bps = model.breakpoints
+            # The coefficient series spans every interval from the first stamp to the last, including skipped ones.
+            series = PSY.get_time_series(PSY.SingleTimeSeries, d, NEM_SERIES.loss_demand_coefficient)
+            step = IS.get_resolution(series)
+            coefficients = PSY.get_time_series_values(
+                PSY.SingleTimeSeries, d, NEM_SERIES.loss_demand_coefficient;
+                start_time = first_stamp, len = _interval_offset(last_stamp, first_stamp, step),
+            )
+            for stamp in stamps
+                flow_mw = get(flows, (name, stamp), NaN)
+                isnan(flow_mw) && continue
+                t = _interval_offset(stamp, first_stamp, step)
+                c = coefficients[t]
+                flow_pu = flow_mw / base_power
+                # The loss curve is linear between breakpoints, so interpolate its vertex values at the flow.
+                segment = clamp(searchsortedlast(bps, flow_pu), 1, length(bps) - 1)
+                lo, hi = bps[segment], bps[segment + 1]
+                loss_lo = at_zero[segment] + c * lo
+                loss_hi = at_zero[segment + 1] + c * hi
+                curve_mw = (loss_lo + (flow_pu - lo) * (loss_hi - loss_lo) / (hi - lo)) * base_power
+                solved_mw = losses[(name, stamp)]
+                push!(ic_col, name)
+                push!(dt_col, stamp)
+                push!(flow_col, flow_mw)
+                push!(solved_col, solved_mw)
+                push!(curve_col, curve_mw)
+                push!(gap_col, solved_mw - curve_mw)
+            end
         end
     end
+    rows = DataFrame(
+        interconnector = ic_col, DateTime = dt_col, flow_mw = flow_col,
+        solved_loss_mw = solved_col, curve_loss_mw = curve_col, gap_mw = gap_col,
+    )
     return rows, weights
 end
 

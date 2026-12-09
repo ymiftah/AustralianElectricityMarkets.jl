@@ -1,4 +1,4 @@
-<!-- frozen source=dbc3ab830e7490d085221ce37d3fbdc3c16f7b3ce88622a16b9e76817fc67d57 -->
+<!-- frozen source=8bc312e28c4e474c018c1ffea9cf02eb9a4b4021a3548d666ebb452972f1abd4 -->
 ```@meta
 EditURL = "../../literate/howto/economic_dispatch.jl"
 ```
@@ -9,43 +9,33 @@ using AustralianElectricityMarketsData: populate
 using PowerSystems
 using PowerSimulations
 using HydroPowerSimulations
-using Chain
-using DataFrames
-using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 ````
 
-# Economic dispatch
+# [Economic dispatch](@id regional-economic-dispatch)
 
-`PowerSimulations.jl` provides different utilities to simulate an electricity system.
+In this tutorial we build and solve a basic economic dispatch problem for the NEM using
+`PowerSimulations.jl`. Every generator in the market is dispatched at the lowest
+operational cost (drawn from AEMO's ISP assumptions) to meet regional demand over a
+24-hour horizon at 30-minute resolution.
 
-The following section demonstrates the definition of an economic dispatch problem, where
-all units in the NEM need to be dispatched at the lowest cost to meet the aggregate
-demand at each region.
+To start simple, we use a **copper-plate** network model that ignores transmission limits
+and losses across regions. The following tutorials layer in real market features one step
+at a time: 10-band market bids, inter-regional transfer limits, and battery storage.
 
-## Setup the system
+## Set up the system
 
-Initialise a connection to manage the market data via duckdb.
-
-!!! note "Get the data first!"
-    You will first need to download the data from the monthly archive, saving them locally
-    in parquet files.
-
-```julia
-populate(
-    db, Date(2025, 1, 2), Date(2025, 1, 3);
-    tables = table_requirements(RegionalNetworkConfiguration()),
-)
-```
-
-Only the data requirements for a `RegionalNetworkConfiguration` are downloaded.
+First, open a connection to the local DuckDB cache. If you have not yet cached the tables
+listed by `table_requirements(RegionalNetworkConfiguration())` for `2025-01-02` to
+`2025-01-03`, download them first (see [Gather and manage market data](@ref gather-data)).
 
 ````julia
 db = aem_connect();
 ````
 
-Instantiate the system. `date_range` selects the units registered during that day.
+Build the five-region `PowerSystems.System`. Passing `date_range` selects the units
+registered during that trading day.
 
 ````julia
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
@@ -127,7 +117,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -143,7 +133,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -151,28 +141,17 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
 
 ```
 
-Set the horizon to consider for the simulation.
+Next, define the simulation window (a 24-hour horizon at 30-minute resolution) and attach
+deterministic time series for regional demand and generator availability. Then convert
+those single time series into forecast windows so `PowerSimulations.jl` can read them.
 
 ````julia
 date_range = Date(2025, 1, 2):Date(2025, 1, 3)
 interval = Minute(30)
 horizon = Hour(24)
-````
 
-````
-24 hours
-````
-
-Set deterministic time series for demand and the availability of each unit.
-
-````julia
 set_demand!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-````
-
-Derive forecasts from the deterministic time series.
-
-````julia
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 ````
@@ -253,7 +232,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -269,7 +248,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -427,7 +406,17 @@ transform_single_time_series!(sys, horizon, interval);
 
 ```
 
-## Setup the problem
+## Set up and solve the problem
+
+A `ProblemTemplate` pairs each component type in `sys` with a mathematical formulation.
+Here we use stock `PowerSimulations.jl` formulations for thermal, renewable, hydro and
+load components, paired with `CopperPlatePowerModel`.
+
+!!! note "Copper-plate assumption"
+    `CopperPlatePowerModel` assumes power can flow freely across the entire NEM without
+    transmission limits or losses. Given the distances involved (over 4,000 km from North
+    Queensland to Tasmania) and finite interconnector limits, this is a deliberate
+    simplification that gives a lower bound on total dispatch cost.
 
 ````julia
 begin
@@ -457,10 +446,6 @@ end
     <tr class = "dataRow">
       <td style = "text-align: left;">Slacks</td>
       <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Slack cost</td>
-      <td style = "text-align: left;">1.0e6</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">PTDF</td>
@@ -534,38 +519,14 @@ end
 
 ```
 
-!!! warning "Copper Plate Assumption"
-    A **Copper Plate** formulation assumes that power can flow freely across the entire
-    network without any losses or transmission constraints. In the real NEM, the vast
-    geographical distances (over 4,000 km from North QLD to TAS) and limited interconnector
-    capacities mean that this is a significant simplification. It is useful for a first
-    approximation of the lowest possible system cost.
-
-The Economic Dispatch problem will be solved with open source solver HiGHS.
+Build the `DecisionModel` with the open-source HiGHS solver, solve it, and extract the
+`OptimizationProblemResults`.
 
 ````julia
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.2)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-````
-
-````
-InfrastructureSystems.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT = 0
-````
-
-Solve the problem.
-
-````julia
 solve!(problem)
-````
-
-````
-InfrastructureSystems.Simulation.RunStatusModule.RunStatus.SUCCESSFULLY_FINALIZED = 0
-````
-
-Observe the results.
-
-````julia
 res = OptimizationProblemResults(problem)
 ````
 
@@ -582,43 +543,43 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FuelConsumptionExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerBalance__System</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
+      <td style = "text-align: left;">FuelConsumptionExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerBalance__System</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
     </tr>
   </tbody>
 </table>
@@ -663,95 +624,44 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerVariable__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
     </tr>
   </tbody>
 </table>
 
 ```
 
-Let's observe how the units are dispatched.
+## Inspect the dispatch
+
+We can read each generator technology's active power schedule from `res` with
+`read_variable` and aggregate by fuel source to see how each region meets its demand:
 
 ````julia
-begin
-    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
-    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
-    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
-    gens_long = vcat(renewables, thermal, hydro)
-    select!(gens_long, :DateTime, :name => :DUID, :value)
-
-    by_fuel = @chain select(
-        read_units(db, date_range),
-        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID]
-    ) begin
-        rightjoin(gens_long, on = :DUID)
-        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime])
-        combine(:value => sum => :value)
-        subset(:value => ByRow(>(0.0)))
-        dropmissing!
-        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value)
-    end
-
-    loads = @chain res begin
-        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad")
-        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID)
-        subset!(:REGIONID => ByRow(!=("SNOWY1")))
-        insertcols!(:Source => "Region demand")
-        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value)
-    end
-
-    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense))
-    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines)
-    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
-end
+renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
+thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
+hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
 ````
-![](economic_dispatch-22.png)
+![](economic_dispatch-14.png)
 
-Let's observe the dispatch of a few thermal generators.
+Under pure cost minimisation with ISP costs, zero-marginal-cost wind and solar are
+dispatched first whenever they are available, with coal, gas and hydro filling the
+remainder. Let's look at individual dispatch trajectories for five active thermal units:
 
-````julia
-function filter_non_all_zero(df, group_by)
-    gdf = groupby(df, group_by)
-    is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-    subset!(is_all_zero, :all_zero => x -> .!x)
-    return innerjoin(df, is_all_zero, on = group_by)
-end
+![](economic_dispatch-16.png)
 
-begin
-    thermals_non_zero = filter_non_all_zero(thermal, :name)
-    sample = first(unique(thermals_non_zero.name), 5)
-    sample = subset!(thermals_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-````
-![](economic_dispatch-24.png)
+Five active renewable units:
 
-Let's observe the dispatch of a few renewable generators.
+![](economic_dispatch-18.png)
 
-````julia
-begin
-    renewables_non_zero = filter_non_all_zero(renewables, :name)
-    sample = first(unique(renewables_non_zero.name), 5)
-    sample = subset!(renewables_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-````
-![](economic_dispatch-26.png)
+And five active hydro units:
 
-Let's observe the dispatch of a few hydro generators.
+![](economic_dispatch-20.png)
 
-````julia
-begin
-    hydro_non_zero = filter_non_all_zero(hydro, :name)
-    sample = first(unique(hydro_non_zero.name), 5)
-    sample = subset!(hydro_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-````
-![](economic_dispatch-28.png)
+In [the next tutorial](@ref regional-market-bids), we replace these ISP operational costs
+with actual 10-band NEM energy bids and see how bidding behaviour changes the dispatch.

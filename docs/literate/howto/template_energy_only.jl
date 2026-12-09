@@ -9,48 +9,25 @@ end;
 
 # # [Energy-only template](@id template-energy-only)
 #
-# This page runs the intervals of [Running NEMDE dispatch](@ref run-nemde) with the same run
-# interface. Only the preset-specific parts are new here.
+# Runs the intervals and cache setup from [Running NEMDE dispatch](@ref run-nemde) with
+# `template_energy_only()` and `fast_start = false`.
 #
-# The energy-only preset keeps the dispatch participants, their bid stacks and their ramp limits,
-# with the demand of each region. It has no interchanges, FCAS, generic constraints or tie-break,
-# so each region clears its own bid stack against its own demand. Ramp limits are always kept.
-# Tie-break is modelled only by the full `template_nemde()`.
+# `template_energy_only()` keeps dispatch participants, energy bid stacks, ramp limits, and
+# regional demand; it omits interchanges, FCAS, generic constraints, and tie-break, so each
+# region clears independently.
 #
-# ## The data
-#
-# The run reads the local cache and downloads nothing. Uncomment the loop below to cache January 2025.
+# ## Setup and run
 
 db = aem_connect();
-## for table in table_requirements(NEMDEConfiguration())
-##     populate(db, table, Date(2025, 1, 1), Date(2025, 1, 3))
-## end
-
-# We run three intervals of the morning of 2 January 2025, the same as the full run.
-
 steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-
-# ## The run `System`
-#
-# The `System` is the NEMDE build of the full run. The preset uses only its bids and demand.
-
 horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
 sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
-
-# ## The template and the decision model
-#
-# `template_energy_only()` is one call to the keyword builder of `template_nemde`. The presets are
-# run with `fast_start = false`, because fast start is an option of the sequence, not of the template.
 
 template = template_energy_only();
 (; models, sequence) = nem_dispatch_sequence(
     NEMDispatchProblem, template, sys;
     fast_start = false, optimizer = nemde_optimizer(; output_flag = false), initial_time = first(steps),
 );
-
-# ## Simulate
-#
-# As in the full run, the `PSI.Simulation` steps the model through the intervals.
 
 simulation = PSI.Simulation(;
     name = "energy_only", steps = length(steps), models, sequence,

@@ -248,7 +248,7 @@ end
     AEM = AustralianElectricityMarkets
     hive = _NEMDE_HIVE
     db = aem_connect(HiveConfiguration(hive_location = hive))
-    sys, _, _ = AustralianElectricityMarkets.RegionModel._nem_network(db; date_range = MOCK_DATE_RANGE)
+    sys, _, _ = AustralianElectricityMarkets._nem_network(db; date_range = MOCK_DATE_RANGE)
     generators = collect(get_components(Generator, sys))
     @test all(g -> _zero_cost_term(get_operation_cost(g)), generators)
     others = [
@@ -369,7 +369,7 @@ end
 
     @testset "the as-of network keeps units in force at the first stamp" begin
         # The regional build itself needs a region with generators left, so the unit table is checked directly.
-        network, units, _ = AustralianElectricityMarkets.RegionModel._nem_network(connect(late_hive); date_range = mock_range_at(DateTime(2025, 1, 1, 0, 5)))
+        network, units, _ = AustralianElectricityMarkets._nem_network(connect(late_hive); date_range = mock_range_at(DateTime(2025, 1, 1, 0, 5)))
         @test !("BW02" in units.DUID)
         @test isnothing(get_component(Generator, network, "BW02"))
     end

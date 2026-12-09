@@ -30,7 +30,7 @@ AGC ramp rate.
 # Returns
 `nothing`. Throws `ArgumentError` listing every offending device otherwise.
 """
-function check_fcas_services(template::PSI.ProblemTemplate, sys::PSY.System)
+function check_fcas_services(template::PSI.ProblemTemplate, sys::PSY.System; lookup = _ConstraintComponentLookup(sys))
     device_models = collect(values(PSI.get_device_models(template)))
     fcas_market_services = _modeled_fcas_services(template, sys)
     problems = String[]
@@ -40,7 +40,7 @@ function check_fcas_services(template::PSI.ProblemTemplate, sys::PSY.System)
         svc_name = PSY.get_name(svc)
         svc_name in fcas_market_services || continue
         bid_type = get_bid_type(svc)
-        for device in PSY.get_contributing_devices(sys, svc)
+        for device in _fcas_contributing_devices(lookup, svc)
             PSY.get_available(device) || continue
             dname = PSY.get_name(device)
             push!(get!(services_by_market, (dname, bid_type), String[]), svc_name)
@@ -106,18 +106,30 @@ factors of 1, and [`read_solved_fcas_prices`](@ref) sums the duals of these cons
 `nothing`. Throws `ArgumentError` listing every offending term otherwise.
 """
 function check_fcas_requirement_factors(template::PSI.ProblemTemplate, sys::PSY.System)
-    modeled = Set(
-        PSI.get_service_name(m) for m in values(PSI.get_service_models(template)) if PSI.get_component_type(m) == GenericConstraint
-    )
+    named = Set{String}()
+    has_type_level = false
+    for ((name, _), model) in PSI.get_service_models(template)
+        PSI.get_component_type(model) == GenericConstraint || continue
+        if isempty(name)
+            has_type_level = true
+        else
+            push!(named, name)
+        end
+    end
+    scope = has_type_level ? _constraint_scope(template) : :all
+    excluded = has_type_level ? _excluded_constraints(template) : Dict{String, Symbol}()
     problems = String[]
     for gc in PSY.get_components(GenericConstraint, sys)
-        PSY.get_available(gc) && PSY.get_name(gc) in modeled || continue
+        PSY.get_available(gc) || continue
+        name = PSY.get_name(gc)
+        modeled = name in named || (has_type_level && _in_constraint_scope(gc, scope) && !haskey(excluded, name))
+        modeled || continue
         required = Set((get_region(r), get_service(r)) for r in get_fcas_requirements(gc))
         for term in get_terms(gc)
             term isa RegionTerm && (get_region(term), get_bid_type(term)) in required || continue
             get_factor(term) == 1.0 || push!(
                 problems,
-                "GenericConstraint \"$(PSY.get_name(gc))\": the $(get_region(term)) $(get_bid_type(term)) term has factor $(get_factor(term)).",
+                "GenericConstraint \"$name\": the $(get_region(term)) $(get_bid_type(term)) term has factor $(get_factor(term)).",
             )
         end
     end

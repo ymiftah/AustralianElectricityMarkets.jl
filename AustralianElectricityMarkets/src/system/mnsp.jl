@@ -36,7 +36,7 @@ function attach_mnsp_offers!(sys, db, date_range; intervention::Integer = 0)
     offer_groups = groupby(offers, :LINKID)
     flow_groups = groupby(flows, :INTERCONNECTORID)
     for link in eachrow(links)
-        _write_mnsp_link!(sys, link, offer_groups[(link.LINKID,)], flow_groups, start_date)
+        _write_mnsp_link!(sys, link, offer_groups[(link.LINKID,)], flow_groups, intervals)
     end
     return required.INTERCONNECTORID
 end
@@ -212,7 +212,7 @@ end
 
 # Replaces the supplemental attributes and series of one MNSP `link` (a row of `_mnsp_links`) on its device from
 # its offer `rows`; the forward link also writes the observed starting flow from `flow_groups`.
-function _write_mnsp_link!(sys, link, rows, flow_groups, start_date)
+function _write_mnsp_link!(sys, link, rows, flow_groups, timestamps)
     device = link.device
     direction = link.direction
     _remove_link_attributes!(sys, device, direction)
@@ -222,12 +222,12 @@ function _write_mnsp_link!(sys, link, rows, flow_groups, start_date)
         end
         initial = flow_groups[(link.INTERCONNECTORID,)].METEREDMWFLOW
         flow_key = replace_single_series!(
-            sys, device, single_series(NEM_MNSP_SERIES.initial_flow, start_date, Float64.(initial), DISPATCH_INTERVAL),
+            sys, device, single_series(NEM_MNSP_SERIES.initial_flow, timestamps, Float64.(initial), DISPATCH_INTERVAL),
         )
         add_supplemental_attribute!(sys, device, NEMMNSPObservedState(; initial_flow = flow_key))
     end
     series(kind, values) = replace_single_series!(
-        sys, device, single_series(_mnsp_link_series_name(direction, kind), start_date, values, DISPATCH_INTERVAL),
+        sys, device, single_series(_mnsp_link_series_name(direction, kind), timestamps, values, DISPATCH_INTERVAL),
     )
     offer_key = series(:offer, [_mnsp_offer_curve(row) for row in eachrow(rows)])
     max_avail_key = series(:max_avail, Float64.(rows.MAXAVAIL))

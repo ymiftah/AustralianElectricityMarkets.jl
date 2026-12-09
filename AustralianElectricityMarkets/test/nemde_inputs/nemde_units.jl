@@ -12,7 +12,7 @@ const RU_NETWORK = first(nem_network(RU_DB; date_range = MOCK_DATE_RANGE))
 const RU_STAGED = let sys = deepcopy(RU_NETWORK)
     set_market_bids!(sys, RU_DB, RU_RANGE)
     set_unit_conditions!(sys, RU_DB, RU_RANGE)
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     sys
 end
 
@@ -31,8 +31,8 @@ end
     @test first(values_of(er01, AustralianElectricityMarkets.bid_series_name(BidType.ENERGY, :max_avail, AustralianElectricityMarkets.BidDirection.GEN))) ≈ 1.01 * get_base_power(sys)
     @test PowerSystems.get_y_coords(first(values_of(bw01, "energy_offer_decremental"))) == prices_descending
     @test first(values_of(bw01, AustralianElectricityMarkets.bid_series_name(BidType.ENERGY, :max_avail, AustralianElectricityMarkets.BidDirection.LOAD))) ≈ 1.01 * get_base_power(sys)
-    @test PowerSystems.get_y_coords(first(values_of(bw01, AustralianElectricityMarkets._fcas_offer_series_name(bw01, BidType.RAISEREG, false)))) == prices_ascending
-    @test PowerSystems.get_y_coords(first(values_of(asload1, AustralianElectricityMarkets._fcas_offer_series_name(asload1, BidType.RAISE6SEC, true)))) == prices_descending
+    @test PowerSystems.get_y_coords(first(values_of(bw01, PowerSystems.IS.get_name(fcas_offer_key(bw01, BidType.RAISEREG, OfferSide.GEN))))) == prices_ascending
+    @test PowerSystems.get_y_coords(first(values_of(asload1, PowerSystems.IS.get_name(fcas_offer_key(asload1, BidType.RAISE6SEC, OfferSide.LOAD))))) == prices_descending
 end
 
 @testset "a unit registered mid-chunk offers no FCAS where its padded stamps are" begin

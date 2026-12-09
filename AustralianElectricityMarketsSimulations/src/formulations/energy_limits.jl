@@ -1,7 +1,3 @@
-function PSI.convert_result_to_natural_units(::Type{EnergyLimitTimeSeriesParameter})
-    return true
-end
-
 const _ENERGY_LIMIT_SPECS = Dict(
     "energy_limit|max_avail" => (param = EnergyLimitTimeSeriesParameter, param_meta = "max_avail", row_meta = "max_avail", lower = false),
     "energy_limit|uigf" => (param = EnergyLimitTimeSeriesParameter, param_meta = "uigf", row_meta = "uigf", lower = false),

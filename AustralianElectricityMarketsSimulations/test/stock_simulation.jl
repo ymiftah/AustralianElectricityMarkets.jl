@@ -357,7 +357,7 @@ function stock_fcas_capacities(results, t)
         PSI.IS.Optimization.get_entry_type(key) in (FCASCapacityVariable, FCASSideCapacityVariable) || continue
         df = results isa PSI.SimulationProblemResults ? only(values(PSI.read_realized_variables(results, [key]))) : PSI.read_variable(results, key)
         for row in eachrow(filter(:DateTime => ==(t), df))
-            out["$(key.meta) $(row.name)"] = row.value * 100.0
+            out["$(key.meta) $(row.name)"] = row.value
         end
     end
     return out
@@ -501,10 +501,10 @@ end
 
 # Realized values of a simulation parameter (`field` for a field axis) or variable for `name`, in step
 # order, times `scale` (100 MW base for MW quantities).
-function stock_realized(results, key, name; field = nothing, scale = 100.0, parameter = true)
+function stock_realized(results, key, name; field = nothing, parameter = true)
     frames = parameter ? PSI.read_realized_parameters(results, [key]) : PSI.read_realized_variables(results, [key])
     df = filter(r -> r.name == name && (isnothing(field) || r.name2 == field), only(values(frames)))
-    return sort(df, :DateTime).value .* scale
+    return sort(df, :DateTime).value
 end
 
 # Checks `build()` run as a two-step simulation against `expected[k]` in each step.
@@ -580,7 +580,7 @@ end
         ),
     ]
     sim, _ = stock_fcas_case(bdu_stranded_system, expected)
-    gen_slope = stock_realized(sim.results, "FCASLowerSlopeParameter__EnergyReservoirStorage__RAISEREG", TOY_BATTERY; scale = 1.0)
+    gen_slope = stock_realized(sim.results, "FCASLowerSlopeParameter__EnergyReservoirStorage__RAISEREG", TOY_BATTERY)
     @test gen_slope ≈ [1.0, 0.625] atol = TOY_TOLERANCE
     limits = "FCASOfferLimitParameter__EnergyReservoirStorage__RAISEREG_decremental"
     @test stock_realized(sim.results, limits, TOY_BATTERY; field = "max_avail") ≈ [10.0, 0.0] atol = TOY_TOLERANCE
@@ -602,7 +602,7 @@ end
     ]
     sim, sys = stock_fcas_case(build, expected)
     # The stored generic constraint slack is already in MW.
-    slack = stock_realized(sim.results, "GenericConstraintSlackDown__GenericConstraint", "F_REG"; parameter = false, scale = 1.0)
+    slack = stock_realized(sim.results, "GenericConstraintSlackDown__GenericConstraint", "F_REG"; parameter = false)
     @test slack ≈ [0.0, 15.0] atol = TOY_TOLERANCE
     v = read_constraint_violations(sim.results, sys)
     row = only(eachrow(v))
@@ -701,7 +701,7 @@ end
     for (name, values) in expected
         meta = first(only(filter(pair -> last(pair) == name, AEMS._MNSP_OPERATING_SERIES)))
         key = "MNSPOperatingParameter__AreaInterchange__$meta"
-        @test stock_realized(sim.results, key, PSY.get_name(ic); scale = 1.0) ≈ values atol = TOY_TOLERANCE
+        @test stock_realized(sim.results, key, PSY.get_name(ic)) ≈ values atol = TOY_TOLERANCE
     end
     container = PSI.get_optimization_container(sim.model)
     objective = PSI.JuMP.objective_function(PSI.get_jump_model(container))

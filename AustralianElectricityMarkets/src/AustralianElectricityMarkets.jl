@@ -9,10 +9,10 @@ of a range of dispatch intervals with [`NEMDEConfiguration`](@ref). Start with [
 module AustralianElectricityMarkets
 
 using PowerSystems
-import DuckDB
 using Dates
 using DataFrames
 using Chain
+using Statistics
 using AustralianElectricityMarketsCache
 import TimeSeries: TimeArray
 import PowerSystems as PSY
@@ -51,7 +51,7 @@ export nem_dispatch_devices, NEM_DISPATCH_DEVICE_TYPES, is_non_scheduled, is_non
 
 # NEMDE pipeline stages that `nem_system` runs; public for a custom assembly, not part of the user workflow.
 public attach_mnsp_offers!, set_unit_conditions!, add_nem_constraints!, attach_interconnector_flow_limits!,
-    attach_interconnector_losses!, set_build_report!, check_nemde_availability
+    attach_interconnector_losses!, set_build_report!, set_nemde_inputs!, check_nemde_availability
 # The shipped mock cache that the precompile workloads of this package and its siblings run on.
 public PRECOMPILE_HIVE
 # Market-rule constants: constraint violation penalty factors, the market price cap and the dispatch interval.
@@ -96,6 +96,7 @@ include("derivations/energy.jl")
 include("derivations/state.jl")
 include("derivations/ramps.jl")
 include("derivations/tie_break.jl")
+include("derivations/fcas.jl")
 
 include("readers/Readers.jl")
 using .Readers
@@ -114,7 +115,6 @@ include("derivations/fast_start.jl")
 include("types/network_data.jl")
 include("types/build_report.jl")
 include("accessors/device_flags.jl")
-include("accessors/fcas.jl")
 include("accessors/constraints.jl")
 include("accessors/bids.jl")
 include("accessors/field_docs.jl")
@@ -124,20 +124,19 @@ include("system/bids.jl")
 include("system/unit_conditions.jl")
 include("system/regional_availability.jl")
 include("system/fcas.jl")
-include("derivations/fcas.jl")
 include("system/mnsp.jl")
 include("system/constraints.jl")
 include("system/interconnectors.jl")
 include("system/penalties.jl")
-include("system/RegionModel.jl")
+include("system/components.jl")
+include("system/network.jl")
+include("system/regional.jl")
+include("system/nemde.jl")
 include("system/nemde_checks.jl")
 include("system/nemde_inputs.jl")
 
-using .RegionModel: nem_network
-
 @doc (@doc AustralianElectricityMarketsCache.HiveConfiguration) HiveConfiguration
 @doc (@doc AustralianElectricityMarketsCache.aem_connect) aem_connect
-@doc (@doc RegionModel.nem_network) nem_network
 
 include("precompile.jl")
 

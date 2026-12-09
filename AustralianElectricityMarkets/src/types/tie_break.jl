@@ -36,6 +36,7 @@ PSY.get_ext(value::EnergyTieBreak) = value.ext
 
 PSY.set_ext!(value::EnergyTieBreak, val) = value.ext = val
 
+IS.get_internal(value::EnergyTieBreak) = value.internal
 PSY.supports_time_series(::EnergyTieBreak) = false
 
 

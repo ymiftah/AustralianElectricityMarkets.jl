@@ -980,7 +980,7 @@ function solve_fcas_requirement(sys, service_names, gc_names; use_slacks = false
 end
 
 fcas_enabled_mw(results, sys, service_name) =
-    PSI.read_variable(results, "FCASCapacityVariable__FCASService__$service_name").value .* PSY.get_base_power(sys)
+    PSI.read_variable(results, "FCASCapacityVariable__FCASService__$service_name").value
 
 @testset "a UnitTerm/RegionTerm on a contingency or regulation service forces it and prices the region via the dual" begin
     unit(bt) = UnitTerm(TOY_CHEAP, bt, 1.0)
@@ -1053,6 +1053,10 @@ end
     end
     @test isnothing(check_fcas_requirement_factors(factor_toy(1.0)...))
     template, sys = factor_toy(2.0)
+    # Unexpanded type-level template (like `template_nemde()`) is also checked directly.
+    unexpanded = fcas_toy_template(sys, ["1_RAISEREG"])
+    PSI.set_service_model!(unexpanded, PSI.ServiceModel(GenericConstraint, LinearFactorLimit; duals = [NEMConstraintLimit]))
+    @test_throws r"(?s)(?=.*F_FACTOR)(?=.*factor 2\.0)" check_fcas_requirement_factors(unexpanded, sys)
     # The run's pre-flight refuses it before a build.
     model = PSI.DecisionModel(NEMDispatchProblem, template, sys; optimizer = HiGHS.Optimizer, initial_time = TOY_START)
     @test_throws r"(?s)(?=.*F_FACTOR)(?=.*factor 2\.0)" PSI.validate_template(model)
@@ -1068,7 +1072,7 @@ end
     results = PSI.OptimizationProblemResults(model)
     gen = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_gen")
     load = PSI.read_variable(results, "FCASSideCapacityVariable__FCASService__$(service_name)_load")
-    @test only(gen.value + load.value) * PSY.get_base_power(sys) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
+    @test only(gen.value + load.value) ≈ 11.0 atol = FCAS_TOY_TOLERANCE
     @test read_solved_fcas_prices(results, sys; resolution = TOY_RESOLUTION).ROP ≈ [15.0] atol = 1.0e-4
 end
 

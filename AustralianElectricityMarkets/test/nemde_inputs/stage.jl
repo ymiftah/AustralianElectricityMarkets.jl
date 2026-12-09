@@ -53,6 +53,6 @@ end
     PowerSystems.add_component!(sys, load)
     stamps = DateTime(2025, 1, 1):Hour(1):DateTime(2025, 1, 1, 3)
     PowerSystems.add_time_series!(sys, load, PowerSystems.SingleTimeSeries("max_active_power", PowerSystems.TimeSeries.TimeArray(collect(stamps), ones(4))))
-    err = (@test_throws ArgumentError AustralianElectricityMarkets._set_nemde_inputs!(sys)).value
+    err = (@test_throws ArgumentError AustralianElectricityMarkets.set_nemde_inputs!(sys)).value
     @test occursin("dispatch intervals", err.msg) && occursin("1 hour", err.msg)
 end

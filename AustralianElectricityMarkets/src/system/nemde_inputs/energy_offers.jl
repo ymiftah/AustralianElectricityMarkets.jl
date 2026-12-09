@@ -14,6 +14,8 @@ static rather than series-backed.
 `nothing`.
 """
 function _set_referred_energy_offers!(sys::PSY.System, grid = _nemde_grid(sys))
+    stamps = collect(grid)
+    res = step(grid)
     for device in _bidding_devices(sys)
         cost = nem_offer_cost(device)
         isnothing(cost) && continue
@@ -22,8 +24,21 @@ function _set_referred_energy_offers!(sys::PSY.System, grid = _nemde_grid(sys))
             isnothing(bid) && continue
             curves = _values_on_grid(device, bid.offer_curves, grid; field = :offer_curves)
             factor = Float64(_loss_factor(device, side))
-            referred = [PSY.PiecewiseStepData(PSY.get_x_coords(c), referred_price.(PSY.get_y_coords(c), factor)) for c in curves]
-            PSY.add_time_series!(sys, device, single_series(energy_offer_series_name(side), first(grid), referred, step(grid)))
+            # Preserve y-coord vector sharing across identical price stacks in a trading day.
+            referred = Vector{PSY.PiecewiseStepData}(undef, length(curves))
+            last_raw_y = nothing
+            last_ref_y = Float64[]
+            for (i, c) in enumerate(curves)
+                raw_y = PSY.get_y_coords(c)
+                ref_y = if !isnothing(last_raw_y) && (raw_y === last_raw_y || raw_y == last_raw_y)
+                    last_ref_y
+                else
+                    last_raw_y = raw_y
+                    last_ref_y = referred_price.(raw_y, factor)
+                end
+                referred[i] = PSY.PiecewiseStepData(PSY.get_x_coords(c), ref_y)
+            end
+            PSY.add_time_series!(sys, device, single_series(energy_offer_series_name(side), stamps, referred, res))
         end
     end
     return

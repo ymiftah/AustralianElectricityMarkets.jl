@@ -9,9 +9,10 @@ repository root in the `benchmarks` workspace environment.
 ## The batch runner
 
 `benchmarks/batch_run.jl` runs intervals against the published NEMDE outcome. A supervisor
-process schedules trading days and runs each in a fresh worker process, which builds the
-`System` with `nem_system`, the models with `nem_dispatch_sequence` and writes the comparisons
-as CSV files under the run folder. `--output` names the run folder, which must not exist.
+process schedules trading days and feeds them to one persistent worker process
+(`--worker-loop`, restarted only on crash), which builds each day's `System` with
+`nem_system`, builds the models with `nem_dispatch_sequence`, and writes comparisons as CSV
+files under the run folder. `--output` names the run folder, which must not exist.
 
 ```sh
 julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
@@ -48,7 +49,7 @@ energy price tail and the largest errors.
 
 ```sh
 julia --project=benchmarks benchmarks/simulation_statistics.jl \
-    RUN [RUN...] [--output FOLDER] [--hive FOLDER]
+    RUN [RUN...] [--output FOLDER] [--cache-windows N] [--hive FOLDER]
 ```
 
 The report goes to `<first run>/simulation_statistics/` unless `--output` is given. With
@@ -70,8 +71,10 @@ julia --project=benchmarks benchmarks/simulation_statistics.jl \
     "$HOME/aem_validation/nempy-2024h2"
 ```
 
-The report's `energy_price` section gives the signed error `ROP_solved - ROP_published`. nempy's
-published energy price error over these intervals, in \$/MWh against the published ROP:
+The report's `## Energy price tail` section (`price_tail` in `statistics.json`) gives the
+signed error `ROP_solved - ROP_published`; `energy_price` under pooled errors reports
+absolute-error percentiles alongside `MAE` and `Bias`. nempy's published energy price error
+over these intervals, in \$/MWh against the published ROP:
 
 | Mean | Median | p5 | p95 |
 | --- | --- | --- | --- |

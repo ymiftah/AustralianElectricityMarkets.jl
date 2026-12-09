@@ -112,9 +112,6 @@ function PSI.add_constraints!(
     ) where {T <: PSY.Storage, D <: AbstractNEMDispatch}
     out = PSI.get_variable(container, PSI.ActivePowerOutVariable(), T)
     in_ = PSI.get_variable(container, PSI.ActivePowerInVariable(), T)
-    _add_nem_ramp_constraints!(
-        container, T, devices, (name, t) -> out[name, t] - in_[name, t],
-        names -> _ramp_base_accessor(container, T, names),
-    )
+    _add_nem_ramp_constraints!(container, T, devices, (name, t) -> out[name, t] - in_[name, t])
     return
 end

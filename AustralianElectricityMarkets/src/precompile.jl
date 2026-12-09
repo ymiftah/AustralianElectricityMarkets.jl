@@ -30,7 +30,7 @@ function _precompile_workload()
             ),
         )
     finally
-        DuckDB.close(db.db)
+        close(db)
     end
     return
 end

@@ -19,7 +19,7 @@ A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `INITIALMW`, `RAMPUPRATE`, `RAMPDOW
 range.
 """
 function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolution::Dates.Period = Minute(5))
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     start_date, end_date = first(date_range), last(date_range)
     # A row ceiled into the range has its raw stamp in [start - resolution, end).
     source = read_hive(db, :DISPATCHLOAD, (start_date - resolution, end_date))
@@ -28,10 +28,10 @@ function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolut
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, DUID, INITIALMW, RAMPUPRATE, RAMPDOWNRATE, AVAILABILITY, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         ),
         limits AS (
             SELECT SETTLEMENTDATE, DUID,
@@ -55,7 +55,7 @@ function read_dispatch_limits(db, date_range; intervention::Integer = 0, resolut
         WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
         ORDER BY DUID, SETTLEMENTDATE
         """,
-        [start_date - resolution, end_date, intervention, start_date, end_date],
+        [start_date - resolution, end_date, start_date, end_date],
     )
 end
 
@@ -83,7 +83,7 @@ uigf = read_uigf(db, Date(2025, 1, 1):Date(2025, 1, 2); resolution = Minute(30))
 ```
 """
 function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     start_date, end_date = DateTime(first(date_range)), DateTime(last(date_range))
     # A row ceiled into the range has its raw stamp in [start - resolution, end).
     source = read_hive(db, :DISPATCHLOAD, (start_date - resolution, end_date))
@@ -93,10 +93,10 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, DUID, UIGF, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         ),
         semi_scheduled AS (
             SELECT SETTLEMENTDATE, DUID, TRY_CAST(UIGF AS DOUBLE) AS UIGF
@@ -119,7 +119,7 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
         WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
         ORDER BY DUID, SETTLEMENTDATE
         """,
-        [start_date - resolution, end_date, intervention, start_date, end_date],
+        [start_date - resolution, end_date, start_date, end_date],
     )
 end
 
@@ -143,16 +143,19 @@ A `DataFrame` sorted by `DUID` and `SETTLEMENTDATE` with `INITIALMW`, `TOTALCLEA
 `ArgumentError` when `DISPATCHLOAD` has no cached partition for the range.
 """
 function read_unit_conditions(db, date_range; intervention::Integer = 0)
-    _check_intervention(intervention)
+    run_filter = _intervention_filter(intervention)
     source = read_hive(db, :DISPATCHLOAD, date_range)
     return _query(
         db,
         """
         WITH run AS (
-            SELECT * FROM $source
+            SELECT SETTLEMENTDATE, DUID, INITIALMW, TOTALCLEARED, AVAILABILITY,
+                   RAMPUPRATE, RAMPDOWNRATE, UIGF, DISPATCHMODE, DISPATCHMODETIME, AGCSTATUS,
+                   RAISEREGENABLEMENTMIN, RAISEREGENABLEMENTMAX, LOWERREGENABLEMENTMIN, LOWERREGENABLEMENTMAX,
+                   RAISEREGAVAILABILITY, LOWERREGAVAILABILITY, archive_month
+            FROM $source
             WHERE SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
-            QUALIFY COALESCE(INTERVENTION, 0) = CASE WHEN ? = 0 THEN 0
-                ELSE max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE) END
+            $run_filter
         )
         SELECT SETTLEMENTDATE, DUID,
                TRY_CAST(INITIALMW AS DOUBLE) AS INITIALMW,
@@ -174,6 +177,6 @@ function read_unit_conditions(db, date_range; intervention::Integer = 0)
         QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ORDER BY DUID, SETTLEMENTDATE
         """,
-        [first(date_range), last(date_range), intervention],
+        [first(date_range), last(date_range)],
     )
 end

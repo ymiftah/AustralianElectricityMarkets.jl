@@ -6,9 +6,12 @@ using DuckDB
 using PowerSystems
 using Test
 
-# The tests also exercise the public, unexported names of AustralianElectricityMarkets.
+# The tests also exercise the public, unexported names of AEM and AEMSim.
 for name in names(AustralianElectricityMarkets)
     Base.isexported(AustralianElectricityMarkets, name) || @eval using AustralianElectricityMarkets: $name
+end
+for name in names(AustralianElectricityMarketsSimulations)
+    Base.isexported(AustralianElectricityMarketsSimulations, name) || @eval using AustralianElectricityMarketsSimulations: $name
 end
 
 const AEMS = AustralianElectricityMarketsSimulations

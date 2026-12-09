@@ -52,28 +52,33 @@ function PSI._unwrap_for_param(::FCASLowerSlopeParameter, v::NTuple{15, Float64}
     return v[5]
 end
 function PSI._unwrap_for_param(::FCASBandWidthParameter, v::NTuple{15, Float64}, _)
-    return collect(v[6:15])
+    return Float64[v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13], v[14], v[15]]
 end
 function PSI._unwrap_for_param(::FCASRampingLimitParameter, v::NTuple{2, Float64}, _)
-    return [v[1], v[2]]
+    return Float64[v[1], v[2]]
 end
 
 # An offer curve's band widths in MW, padded with zero-width bands to the band axis.
-function PSI._unwrap_for_param(::MNSPBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
-    widths = diff(PSY.get_x_coords(curve))
-    n = length(only(expected_axs))
-    length(widths) <= n || throw(ArgumentError("MNSP offer has $(length(widths)) bands, more than the band axis' $n."))
-    return vcat(widths, zeros(n - length(widths)))
-end
-
-# An offer curve's band widths in MW, padded with zero-width bands to the band axis.
-function PSI._unwrap_for_param(::EnergyBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
+function _unwrap_band_widths(curve::IS.PiecewiseStepData, expected_axs, kind::AbstractString; require_zero_origin::Bool = false)
     x = PSY.get_x_coords(curve)
-    iszero(first(x)) || throw(ArgumentError("energy offer curves must start at 0 MW, got $(first(x))."))
-    widths = diff(x)
+    require_zero_origin && !iszero(first(x)) &&
+        throw(ArgumentError("$kind offer curves must start at 0 MW, got $(first(x))."))
+    m = length(x) - 1
     n = length(only(expected_axs))
-    length(widths) <= n || throw(ArgumentError("energy offer has $(length(widths)) bands, more than the band axis' $n."))
-    return vcat(widths, zeros(n - length(widths)))
+    m <= n || throw(ArgumentError("$kind offer has $m bands, more than the band axis' $n."))
+    widths = zeros(Float64, n)
+    @inbounds for i in 1:m
+        widths[i] = x[i + 1] - x[i]
+    end
+    return widths
+end
+
+function PSI._unwrap_for_param(::MNSPBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
+    return _unwrap_band_widths(curve, expected_axs, "MNSP")
+end
+
+function PSI._unwrap_for_param(::EnergyBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
+    return _unwrap_band_widths(curve, expected_axs, "energy"; require_zero_origin = true)
 end
 
 
@@ -84,18 +89,21 @@ function _invariant_objective(container::PSI.OptimizationContainer)
 end
 
 
-# The shared generic constraint containers (`formulations/generic_constraints.jl`) call these private PSI
-# internals: `_get_time_series_name`, `_to_is_interval`, `_set_parameter_at!`, `_set_multiplier_at!` and
-# `_update_parameter_values!`. The float parameter containers call `_add_param_container!` (below), `_get_ts_uuid`,
-# `ParameterContainer` and `_assign_container!` (`formulations/parameter_targets.jl`).
+# --- Wrappers around private PowerSimulations internals ---
+# Every call into a private `PSI._*` helper goes through these wrappers so a PowerSimulations upgrade
+# has a single audit surface.
+_psi_get_ts_uuid(attributes, name::String) = PSI._get_ts_uuid(attributes, name)
+_psi_get_time_series_name(param, component, model) = PSI._get_time_series_name(param, component, model)
+_psi_to_is_interval(interval) = PSI._to_is_interval(interval)
+_psi_set_parameter_at!(arr, jm, val, i, t) = PSI._set_parameter_at!(arr, jm, val, i, t)
+_psi_set_multiplier_at!(arr, val, i) = PSI._set_multiplier_at!(arr, val, i)
+_psi_set_param_value_at!(arr, val, i, t) = PSI._set_param_value_at!(arr, val, i, t)
+_psi_unwrap_for_param(param, val, axes) = PSI._unwrap_for_param(param, val, axes)
+_psi_update_parameter_values!(array, param, attributes, target, model, input) =
+    PSI._update_parameter_values!(array, param, attributes, target, model, input)
 
-# The fast-start runs (`formulations/fast_start.jl`) call the private `_update_parameter_values!` to read the
-# commitment run's targets into the dispatch run's `FixValueParameter`, and override `update_parameter_values!` for
-# that parameter, whose stock update asserts that it fixes a variable. They also extend the interface method
-# `get_parameter_multiplier` for the `FixValueParameter` of a NEM dispatch device.
-
-# Float64 storage for the constraint-coefficient and constraint-bound parameters in every build mode. PSI's own
-# method takes `T <: TimeSeriesParameter` and stores JuMP parameter variables for recurrent solves; this one is more specific.
+# Float64 storage for the constraint-coefficient, constraint-bound, and variable-upper-bound parameters in every build
+# mode. PSI's own method takes `T <: TimeSeriesParameter` and stores JuMP parameter variables for recurrent solves.
 function PSI._add_param_container!(
         container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, attribute::PSI.TimeSeriesAttributes{V},
         param_axs, multiplier_axs, additional_axs, time_steps::UnitRange{Int}; sparse = false,
@@ -107,6 +115,22 @@ function PSI._add_param_container!(
     PSI._assign_container!(PSI.get_parameters(container), key, param_container)
     _clear_targets!(container, key)
     return param_container
+end
+
+# Float64 storage for the fast-start commitment target feedforward parameter (no JuMP parameter variables),
+# mirroring PSI's `FixValueParameter` overload of `add_param_container!`.
+function PSI.add_param_container!(
+        container::PSI.OptimizationContainer,
+        ::FastStartCommitmentTargetParameter,
+        ::Type{U},
+        source_key::V,
+        axs...;
+        sparse = false,
+        meta = IS.Optimization.CONTAINER_KEY_EMPTY_META,
+    ) where {U <: PSY.Component, V <: PSI.OptimizationContainerKey}
+    param_key = PSI.ParameterKey(FastStartCommitmentTargetParameter, U, meta)
+    attributes = PSI.VariableValueAttributes(source_key)
+    return PSI._add_param_container!(container, param_key, attributes, Float64, axs...; sparse = sparse)
 end
 
 

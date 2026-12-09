@@ -7,10 +7,10 @@ Downloads AEMO's NEMWEB MMSDM archives and populates the Hive-partitioned parque
 module AustralianElectricityMarketsData
 
 using HTTP, ZipArchives, Dates, Mmap
-using DuckDB, DBInterface
+using DBInterface
 using AustralianElectricityMarketsCache
 import AustralianElectricityMarketsCache: DataSource, get_filesystem, islocal,
-    local_tmp_dir, new_duckdb_connection, cached_months, TABLE_SPECS
+    local_tmp_dir, new_duckdb_connection, cached_months
 
 export populate, populate_legacy_archive, get_table, list_available_tables
 export ARCHIVE_MONTH_PARTITION

@@ -72,6 +72,8 @@ filled at one timestep. Indexed `(interconnector name, segment label, t)` for la
 """
 struct InterconnectorLossSegmentFullVariable <: PSI.VariableType end
 
+PSI.should_write_resulting_value(::Type{InterconnectorLossSegmentFullVariable}) = false
+
 
 """
     LossDemandCoefficientParameter

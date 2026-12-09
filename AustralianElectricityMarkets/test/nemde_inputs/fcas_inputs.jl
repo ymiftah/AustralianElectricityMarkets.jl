@@ -84,7 +84,7 @@ end
             _fi_add_fcas_offer!(sys, load, stamps, service, fill(trap, horizon), fill([(20.0, 10.0)], horizon); decremental = true)
         end
         set_unit_conditions!(sys, rates_db, date_range)
-        AustralianElectricityMarkets._set_nemde_inputs!(sys)
+        AustralianElectricityMarkets.set_nemde_inputs!(sys)
         return with_units_base(sys, "NATURAL_UNITS") do
             Dict(s => get_max_avail.(_scaled_trapeziums(load, s, start_date, horizon; decremental = true)) for s in (BidType.RAISEREG, BidType.LOWERREG))
         end
@@ -112,7 +112,7 @@ end
         # 60 MW/h is a 5 MW AGC ramping capability over 5 minutes.
         ramp = [t == first(full_grid) ? NaN : 60.0 for t in full_grid]
         replace_series_and_forecast!(sys, device, single_series(AustralianElectricityMarkets.NEM_TELEMETRY_SERIES.ramp_up_limit, full_grid, ramp))
-        AustralianElectricityMarkets._set_nemde_inputs!(sys)
+        AustralianElectricityMarkets.set_nemde_inputs!(sys)
         raw, scaled = with_units_base(sys, "NATURAL_UNITS") do
             (_raw_trapeziums(device, BidType.RAISEREG, start_date, horizon), _scaled_trapeziums(device, BidType.RAISEREG, start_date, horizon))
         end
@@ -126,7 +126,7 @@ end
     sys = deepcopy(sys_base)
     set_market_bids!(sys, db, date_range; resolution = resolution)
     set_unit_conditions!(sys, db, date_range)
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
 
     @testset "the scaled FCAS trapezium matches the bid series on load-side and bidirectional bids" begin
         AEM = AustralianElectricityMarkets
@@ -238,7 +238,7 @@ end
     set_available!(get_component(ThermalStandard, sys, "ER02"), false)
     set_available!(get_component(HydroDispatch, sys, "BW02"), false)
     set_unit_conditions!(sys, db, date_range)
-    AEM._set_nemde_inputs!(sys)
+    AEM.set_nemde_inputs!(sys)
 
     @testset "a storage device reads its MAXAVAIL on each side" begin
         for bat in get_components(EnergyReservoirStorage, sys)

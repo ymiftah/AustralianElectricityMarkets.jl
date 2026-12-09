@@ -20,7 +20,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
 println(sys)
 ```
 """
-function AustralianElectricityMarkets.nem_system(db, ::RegionalNetworkConfiguration; date_range, kwargs...)
+function nem_system(db, ::RegionalNetworkConfiguration; date_range, kwargs...)
     sys, _, gen_df = _nem_network(db; date_range, kwargs...)
     return _set_isp_generation_costs!(sys, gen_df)
 end
@@ -35,7 +35,7 @@ regional inputs.
 # Returns
 A `Vector{Symbol}` of NEMWEB table names.
 """
-AustralianElectricityMarkets.table_requirements(::RegionalNetworkConfiguration) = [
+table_requirements(::RegionalNetworkConfiguration) = [
     :INTERCONNECTOR,
     :INTERCONNECTORCONSTRAINT,
     :DISPATCHREGIONSUM,

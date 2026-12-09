@@ -85,7 +85,7 @@ end
             ),
         ],
     )
-    @test_throws r"static `offer_curves` field" AEM._set_nemde_inputs!(sys)
+    @test_throws r"static `offer_curves` field" AEM.set_nemde_inputs!(sys)
 end
 
 @testset "two FCAS bids of one service on one side are rejected when the NEMDE inputs are written" begin
@@ -113,5 +113,5 @@ end
             ),
         )
     end
-    @test_throws r"has two .*RAISE6SEC.* bids on the .*GEN.* side" AEM._set_nemde_inputs!(sys)
+    @test_throws r"has two .*RAISE6SEC.* bids on the .*GEN.* side" AEM.set_nemde_inputs!(sys)
 end

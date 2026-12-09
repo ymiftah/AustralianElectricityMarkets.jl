@@ -40,9 +40,6 @@ PSI.get_multiplier_value(::InitialPowerTimeSeriesParameter, d::PSY.StaticInjecti
 
 PSI.get_multiplier_value(::EnergyLimitTimeSeriesParameter, d::PSY.StaticInjection, ::AbstractNEMDispatch) = 1 / PSY.get_system_base_power(d)
 
-
-PSI.objective_function_multiplier(::PSI.ActivePowerVariable, ::AbstractNEMDispatch) = PSI.OBJECTIVE_FUNCTION_POSITIVE
-
 #! format: on
 
 """
@@ -94,41 +91,32 @@ Returns whether `device` has the registration, observed initial MW, ramp-rate, a
 `true` when all required metadata and time series are attached, `false` otherwise.
 """
 function _has_nem_dispatch_limits(device)
-    if !(device isa PSY.Storage)
+    is_storage = device isa PSY.Storage
+    if !is_storage
         has_registration(device) || return false
     end
     observed = _unit_observed(device)
     telemetry = _unit_telemetry(device)
     (isnothing(observed) || isnothing(telemetry)) && return false
     observed.initial_mw isa IS.StaticTimeSeriesKey || return false
-    PSY.has_time_series(
-        device,
-        PSY.SingleTimeSeries,
-        PSY.get_name(observed.initial_mw),
-    ) || return false
-    names = PSI.get_default_time_series_names(typeof(device), NEMDispatch)
-    if haskey(names, RampRateTimeSeriesParameter)
-        for (_, series) in _RAMP_RATE_SERIES
-            PSY.has_time_series(device, PSY.SingleTimeSeries, series) || return false
-        end
+    PSY.has_time_series(device, PSY.SingleTimeSeries, PSY.get_name(observed.initial_mw)) || return false
+    PSY.has_time_series(device, PSY.SingleTimeSeries, NEM_STATE_INPUT_SERIES.initial_mw) || return false
+    for (_, series) in _RAMP_RATE_SERIES
+        PSY.has_time_series(device, PSY.SingleTimeSeries, series) || return false
     end
-    for param in _AVAILABILITY_PARAMETERS
-        haskey(names, param) || continue
+    avail_params = is_storage ?
+        (PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter) :
+        (EnergyLimitTimeSeriesParameter,)
+    for param in avail_params
         PSY.has_time_series(device, PSY.SingleTimeSeries, _availability_series_name(device, param)) || return false
     end
-    uigf_required = haskey(names, EnergyLimitTimeSeriesParameter) && is_semi_scheduled(device)
-    if uigf_required
+    if !is_storage && is_semi_scheduled(device)
         telemetry.uigf isa IS.StaticTimeSeriesKey || return false
         PSY.has_time_series(device, PSY.SingleTimeSeries, NEM_TELEMETRY_SERIES.uigf) || return false
     end
     return true
 end
 
-
-# The energy availability parameters; PowerSimulations.jl reads each from one series name per device type.
-const _AVAILABILITY_PARAMETERS = (
-    EnergyLimitTimeSeriesParameter, PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter,
-)
 
 # The energy bid side `param` reads for a device type, as `energy_offer_sides` gives it: per direction for storage.
 _availability_side(::Type{<:PSY.Device}, _) = OfferSide.GEN
@@ -270,6 +258,7 @@ function PSI.construct_device!(
     _add_initial_power!(container, devices, model)
     _add_fixed_load_arguments!(container, devices, model)
     _add_energy_offer_slack_variables!(container, devices)
+    _add_energy_offer_arguments!(container, devices, model)
     _add_dispatch_balance_terms!(container, devices, model, network_model)
     PSI.add_feedforward_arguments!(container, model, devices)
     return
@@ -323,18 +312,15 @@ function PSI.add_constraints!(
         ::PSI.NetworkModel{<:PM.AbstractPowerModel},
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
     power = PSI.get_variable(container, PSI.ActivePowerVariable(), T)
-    _add_nem_ramp_constraints!(
-        container, T, devices, (name, t) -> power[name, t],
-        names -> _ramp_base_accessor(container, T, names),
-    )
+    _add_nem_ramp_constraints!(container, T, devices, (name, t) -> power[name, t])
     return
 end
 
 
 """
-    _add_nem_ramp_constraints!(container, T, devices, net_at, base_accessor)
+    _add_nem_ramp_constraints!(container, T, devices, net_at)
 
-Holds each device's dispatch `net_at(name, t)` within its per-interval ramp rates of its base.
+Holds each device's dispatch `net_at(name, t)` within its per-interval ramp rates of its initial MW.
 Rates are read from the `"ramp_up_rate"` and `"ramp_down_rate"` parameters in system-base per-unit
 per minute and multiplied by the interval length in minutes. Each `PSI.RampConstraint` row carries a
 [`NEMUnitSlack`](@ref) of the `unit_ramp|up` or `unit_ramp|down` variant, priced at [`UNIT_RAMP_CVP_FACTOR`](@ref)
@@ -345,12 +331,11 @@ times the Market Price Cap.
 - `T`: the component type of `devices`.
 - `devices`: the devices whose rows are added.
 - `net_at`: `(name, t) ->` the device's dispatch expression at interval `t`.
-- `base_accessor`: `names ->` a `(name, t) ->` accessor of the base each row measures against.
 
 # Returns
 `nothing`.
 """
-function _add_nem_ramp_constraints!(container::PSI.OptimizationContainer, ::Type{T}, devices, net_at, base_accessor) where {T}
+function _add_nem_ramp_constraints!(container::PSI.OptimizationContainer, ::Type{T}, devices, net_at) where {T}
     time_steps = PSI.get_time_steps(container)
     jump_model = PSI.get_jump_model(container)
     minutes = 60 * interval_hours(PSI.get_resolution(container))
@@ -374,7 +359,7 @@ function _add_nem_ramp_constraints!(container::PSI.OptimizationContainer, ::Type
     slack_up = _add_ramp_slack!(container, "unit_ramp|up", T, names, time_steps)
     slack_dn = _add_ramp_slack!(container, "unit_ramp|down", T, names, time_steps)
 
-    base_at = base_accessor(names)
+    base_at = _ramp_base_accessor(container, T, names)
     for name in names, t in time_steps
         base = base_at(name, t)
         net = net_at(name, t)
@@ -473,7 +458,6 @@ function PSI.objective_function!(
         model::PSI.DeviceModel{T, D},
         ::Type{<:PM.AbstractPowerModel},
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
-    _check_energy_offer_sides(devices)
     foreach(side -> _add_energy_offer_bands!(container, devices, model, side), _energy_offer_sides(T))
     _add_energy_limit_slack_costs!(container, devices)
     _add_fixed_load_costs!(container, devices, T)
@@ -532,9 +516,7 @@ function set_nem_dispatch_models!(template, sys; tie_breaks::Bool = true)
     )
     foreach(T -> PSI.set_device_model!(template, T, NEMDispatch), types)
     if tie_breaks && !isnothing(PSY.get_component(EnergyTieBreak, sys, TIE_BREAK_SERVICE_NAME))
-        PSI.set_service_model!(
-            template, TIE_BREAK_SERVICE_NAME, PSI.ServiceModel(EnergyTieBreak, TieBreakMarket, TIE_BREAK_SERVICE_NAME),
-        )
+        PSI.set_service_model!(template, PSI.ServiceModel(EnergyTieBreak, TieBreakMarket))
     end
     return types
 end

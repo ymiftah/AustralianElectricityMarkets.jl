@@ -23,7 +23,7 @@
 end
 
 @testset "the run date-range rules" begin
-    check = AustralianElectricityMarkets.RegionModel._check_nemde_range
+    check = AustralianElectricityMarkets._check_nemde_range
     day(a, b) = a:Minute(5):(b + Minute(10))
 
     @test check(day(DateTime(2026, 6, 4, 4, 5), DateTime(2026, 6, 5, 4, 0))) === nothing      # trailing stamps cross 04:00
