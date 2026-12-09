@@ -4,6 +4,10 @@ using AustralianElectricityMarketsCache
 using AustralianElectricityMarketsSimulations
 using Documenter
 using DocumenterVitepress
+using JuMP
+using PowerSimulations
+using PowerSystems
+using TOML
 
 include(joinpath(@__DIR__, "frozen_pages.jl"))
 
@@ -34,15 +38,42 @@ makedocs(;
         repo = "https://github.com/ymiftah/AustralianElectricityMarkets.jl",
         devbranch = "main",
         devurl = "dev",
+        inventory_version = TOML.parsefile(joinpath(@__DIR__, "..", "AustralianElectricityMarkets", "Project.toml"))["version"],
         # md_output_path = ".",  # for local test
         # build_vitepress = false  # for local test
     ),
     pages = [
         "Home" => "index.md",
-        "Explanation" => [
-            "The National Electricity Market" => [
-                "Overview" => "examples/nem.md",
+        "Tutorials" => [
+            "NEMDE as a JuMP model" => "examples/nemde_jump.md",
+            "From JuMP to PowerSimulations.jl" => "examples/nemde_psi.md",
+            "Building it with AEM and AEMSim" => "examples/nemde_aem.md",
+            "Regional dispatch with PowerSimulations.jl" => [
+                "Economic dispatch" => "examples/economic_dispatch.md",
+                "Market bids" => "examples/market_bids.md",
+                "Interchanges" => "examples/interchanges.md",
+                "Clearing with batteries" => "examples/clearing-with-batteries.md",
             ],
+        ],
+        "How-to guides" => [
+            "Gather and manage market data" => "examples/gather_data.md",
+            "Build a regional system" => "examples/build_system.md",
+            "Run NEMDE dispatch" => "examples/run_nemde.md",
+            "Closed-loop and multi-day runs" => "howto/closed_loop_and_multiday.md",
+            "Inspect FCAS and generic constraints" => "howto/inspect_fcas_constraints.md",
+            "Validate inputs and diagnose discrepancies" => "howto/diagnostics_and_validation.md",
+            "NEMDE template presets" => [
+                "Energy-only template" => "examples/template_energy_only.md",
+                "Lossless interconnectors" => "examples/template_interconnected.md",
+                "Interconnector losses" => "examples/template_losses.md",
+                "FCAS markets" => "examples/template_fcas.md",
+                "Generic constraints" => "examples/template_constraints.md",
+            ],
+            "Batch runs and benchmark" => "batch_run.md",
+        ],
+        "Explanation" => [
+            "The National Electricity Market" => "examples/nem.md",
+            "Package architecture" => "explanation/architecture.md",
             "NEMDE formulation" => [
                 "Overview" => "examples/nemde_model.md",
                 "Energy bids and participants" => "examples/nemde_energy.md",
@@ -51,27 +82,16 @@ makedocs(;
                 "Fast-start dispatch" => "examples/nemde_fast_start.md",
                 "Violations, tie-breaking and prices" => "examples/nemde_prices.md",
             ],
-            "Introduction to PowerSimulations.jl" => [
-                "NEMDE as a JuMP model" => "examples/nemde_jump.md",
-                "From JuMP to PowerSimulations.jl" => "examples/nemde_psi.md",
-                "Building it with AEM and AEMSim" => "examples/nemde_aem.md",
-            ],
         ],
-        "How-to" => [
-            "Gather data" => "examples/gather_data.md",
-            "Build a regional system" => "examples/build_system.md",
-            "Economic dispatch" => "examples/economic_dispatch.md",
-            "Market bids" => "examples/market_bids.md",
-            "Interchanges" => "examples/interchanges.md",
-            "Clearing with batteries" => "examples/clearing-with-batteries.md",
-            "Run NEMDE dispatch" => "examples/run_nemde.md",
-            "NEMDE templates" => ["Energy-only template" => "examples/template_energy_only.md", "Lossless interconnectors" => "examples/template_interconnected.md", "Interconnector losses" => "examples/template_losses.md", "FCAS markets" => "examples/template_fcas.md", "Generic constraints" => "examples/template_constraints.md"],
-            "Batch runs and benchmark" => "batch_run.md",
+        "Reference" => [
+            "Cache and data population" => "reference/cache_and_data.md",
+            "Market and ISP readers" => "reference/readers.md",
+            "System construction and types" => "reference/system_and_types.md",
+            "NEMDE simulation and results" => "reference/simulations.md",
+            "PSI formulation and container types" => "reference/formulation_types.md",
+            "Public internals and market constants" => "reference/public_internals.md",
         ],
         "Roadmap" => "roadmap.md",
-        "Reference" => [
-            "API" => "95-reference.md",
-        ],
     ],
     checkdocs = :exports,
     # clean = false, # for local test

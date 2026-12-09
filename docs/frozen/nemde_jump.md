@@ -1,4 +1,4 @@
-<!-- frozen source=420346e1a070c78f958e4e0a990a40803c36e019c64b887da2a29e74b81eb943 -->
+<!-- frozen source=57323d282f92b4a907ceded51de989294d8fb5adabd99be7bfe0b9a1c5ec2a60 -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_jump.jl"
 ```
@@ -8,20 +8,19 @@ begin
     using JuMP
     using HiGHS
     using DataFrames
-    using CairoMakie
     using Markdown
     import PowerSystems as PSY
 end;
-
 ````
 
 # [NEMDE as a JuMP model](@id nemde-jump)
 
-The [formulation overview](@ref nemde-model) introduces the full model. This page turns
-a deliberately reduced subset into running code: a [JuMP](https://jump.dev) model of a small market, solved with
-[HiGHS](https://highs.dev). The market data is a `PowerSystems.jl` `System`, and the model reads its
-energy data through PSY's getters. The [next page](@ref nemde-psi) builds the energy part of this model
-with `PowerSimulations.jl` from the same `System`.
+The [formulation overview](@ref nemde-model) describes the full market model. Here we turn
+a small subset of it into running code: a [JuMP](https://jump.dev) model of a two-region
+toy market solved with [HiGHS](https://highs.dev). The market data lives in a
+`PowerSystems.jl` `System`, and the model reads its energy inputs through PSY getters. In
+[the next tutorial](@ref nemde-psi), we rebuild the energy-only part of this same model
+with `PowerSimulations.jl`.
 
 !!! note "Example scope"
     This teaching model omits scheduled consumption, batteries, regulation FCAS scaling,
@@ -77,60 +76,6 @@ DataFrame(
 the first place a forecast changes the bid stack. The merit order of each region, with the
 unusable part of the wind offer drawn faded:
 
-````julia
-region_colors = Dict(n => c for (n, c) in zip(unit_names, Makie.wong_colors()))
-
-function merit_order(sys, region_name)
-    steps = [(name = n, b = b) for n in units_in(sys, region_name) for b in offer_bids(sys, n)]
-    sort!(steps; by = s -> price(s.b))
-    return steps
-end
-
-function plot_merit_order!(ax, sys, market, region_name, region_colors; cleared = nothing, clearing_price = nothing)
-    left = 0.0
-    used = Dict(n => availability(find_unit(market, n)) for n in units_in(sys, region_name))
-    for s in merit_order(sys, region_name)
-        usable = min(quantity(s.b), used[s.name])
-        used[s.name] -= usable
-        height = max(price(s.b), 3.0)
-        color = region_colors[s.name]
-        poly!(
-            ax, Rect2f(left, 0.0, usable, height);
-            color = (color, 0.8), strokecolor = color, strokewidth = 1,
-        )
-        if usable < quantity(s.b)
-            poly!(
-                ax, Rect2f(left + usable, 0.0, quantity(s.b) - usable, height);
-                color = (color, 0.15), strokecolor = color, strokewidth = 1, linestyle = :dash,
-            )
-        end
-        left += quantity(s.b)
-    end
-    isnothing(cleared) || vlines!(ax, cleared; color = :white, linestyle = :dash)
-    isnothing(clearing_price) || hlines!(ax, clearing_price; color = :tomato, linestyle = :dot)
-    return nothing
-end
-
-function merit_order_legend!(fig, position, names, region_colors)
-    return Legend(
-        fig[position...],
-        [PolyElement(color = region_colors[n]) for n in names],
-        names;
-        orientation = :horizontal, tellheight = true,
-    )
-end
-
-let
-    fig = Figure(size = (900, 340))
-    for (i, r) in enumerate(regions)
-        ax = Axis(fig[1, i]; title = r, xlabel = "Cumulative offered MW", ylabel = "Offer price (\$/MWh)")
-        plot_merit_order!(ax, sys, market, r, region_colors)
-        ylims!(ax, 0, 260)
-    end
-    merit_order_legend!(fig, (2, 1:2), unit_names, region_colors)
-    fig
-end
-````
 ![](nemde_jump-8.png)
 
 ## Energy: bands, envelopes and regional balance
@@ -285,24 +230,6 @@ DataFrame(
 Each region's cleared quantity (demand plus exports plus its loss share) against its merit
 order and price:
 
-````julia
-function plot_clearing(result)
-    fig = Figure(size = (900, 380))
-    for (i, r) in enumerate(regions)
-        ax = Axis(
-            fig[1, i]; title = "$r (price \$$(round(result.price[r]; digits = 1))/MWh)",
-            xlabel = "Cumulative offered MW", ylabel = "Offer price (\$/MWh)",
-        )
-        cleared_mw = sum(result.dispatch[Symbol(n)] for n in units_in(sys, r))
-        plot_merit_order!(ax, sys, market, r, region_colors; cleared = cleared_mw, clearing_price = result.price[r])
-        ylims!(ax, 0, 260)
-    end
-    merit_order_legend!(fig, (2, 1:2), unit_names, region_colors)
-    Label(fig[0, :], "Dashed: MW cleared in the region; dotted: regional price"; tellwidth = false)
-    return fig
-end
-plot_clearing(energy_only)
-````
 ![](nemde_jump-22.png)
 
 ## FCAS: the trapezium
@@ -392,36 +319,6 @@ marginal FCAS offer: it also contains the energy the coal unit gives up.
 The coal unit's trapezium in the energy and FCAS plane: every `(energy, FCAS)` pair the unit may
 be dispatched at is in the shaded area; the markers are where the solves put it.
 
-````julia
-function plot_trapezium!(ax, t::Trapezium, points)
-    poly!(
-        ax, Point2f[
-            (t.enablement_min, 0), (t.low_breakpoint, t.max_avail),
-            (t.high_breakpoint, t.max_avail), (t.enablement_max, 0),
-        ];
-        color = (Makie.wong_colors()[1], 0.35), strokecolor = Makie.wong_colors()[1], strokewidth = 2,
-    )
-    for (label, energy, fcas, marker) in points
-        scatter!(ax, energy, fcas; markersize = 14, marker, label)
-    end
-    return nothing
-end
-
-let
-    fig = Figure(size = (900, 360))
-    for (i, n) in enumerate(fnames)
-        ax = Axis(fig[1, i]; title = "$n RAISE6SEC", xlabel = "Energy dispatch (MW)", ylabel = "RAISE6SEC (MW)")
-        plot_trapezium!(
-            ax, trapezium(market, n), [
-                ("energy only", energy_only.dispatch[Symbol(n)], 0.0, :diamond),
-                ("co-optimised", co_optimised.dispatch[Symbol(n)], co_optimised.raise[Symbol(n)], :circle),
-            ],
-        )
-        i == 1 && axislegend(ax; position = :lb)
-    end
-    fig
-end
-````
 ![](nemde_jump-31.png)
 
 Finally the network limit on the coal unit, just below where co-optimisation left it (383 MW).
@@ -486,29 +383,14 @@ maximum(abs, values(constrained.violation))
 
 The loss curve with its linearisation and the solved flows:
 
-````julia
-let
-    fig = Figure(size = (900, 320))
-    ax = Axis(fig[1, 1]; xlabel = "Flow NSW1 to VIC1 (MW)", ylabel = "Loss (MW)", title = "Interconnector loss")
-    flows = range(-max_flow, max_flow; length = 101)
-    lines!(ax, flows, loss_at.(Ref(ic), flows); label = "quadratic loss")
-    bp = ic.breakpoints
-    lines!(ax, bp, loss_at.(Ref(ic), bp) .- zero_flow_chord_loss(ic); linestyle = :dash, label = "linearisation")
-    for (label, r, marker) in (("energy only", energy_only, :diamond), ("with FCAS and limit", constrained, :circle))
-        scatter!(ax, r.flow, r.loss; markersize = 14, marker, label)
-    end
-    axislegend(ax; position = :ct)
-    fig
-end
-````
 ![](nemde_jump-39.png)
 
-This completes the dispatch model for the toy market: an offer-cost objective, unit envelopes,
-regional balance with a lossy interconnector, the FCAS trapezium and generic constraints with
-violation penalties. The [next page](@ref nemde-psi) solves the energy-only, lossless
-version using PowerSimulations.jl.
+This completes the JuMP dispatch model for the toy market: an offer-cost objective, unit
+envelopes, regional balance with a lossy interconnector, the FCAS trapezium, and generic
+constraints with violation penalties. In [the next tutorial](@ref nemde-psi), we rebuild the
+energy-only, lossless version using PowerSimulations.jl.
 
-Compare the dispatch and prices with the reference toy solution:
+Verify that dispatch and objective match the reference helper:
 
 ````julia
 reference = solve_toy_jump(sys, market)

@@ -4,13 +4,10 @@ const ISP_DATA_DIR = joinpath(@__DIR__, "..", "..", "data", "isp2025")
 """
     read_affine_heatrates()
 
-Read affine heat rate model parameters from AEMO's 2025 IASR / ISP data.
+Read affine heat rate parameters (`HeatRate = a * CapacityFactor + b`) from AEMO's 2025 IASR / ISP data.
 
-The affine heat rate model is of the form:
-
-`HeatRate = a * CapacityFactor + b`
-
-where `a` is the slope and `b` is the intercept.
+# Returns
+A `DataFrame` of per-unit slope (`a`) and intercept (`b`) parameters.
 """
 function read_affine_heatrates()
     file_source = joinpath(ISP_DATA_DIR, "affine_heat_rates.csv")

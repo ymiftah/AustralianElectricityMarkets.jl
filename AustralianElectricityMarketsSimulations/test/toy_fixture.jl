@@ -298,7 +298,7 @@ function nem_toy_system(
     end
     _extend_toy_series!(sys)
     # The NEMDE inputs first: the dispatch parameters and FCAS offers read the series they write.
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     tie_break_scales || _strip_toy_tie_breaks!(sys)
 
     # One window per `horizon`.

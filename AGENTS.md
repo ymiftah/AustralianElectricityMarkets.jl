@@ -63,8 +63,6 @@ julia --project=AustralianElectricityMarketsSimulations/test \
   `# Arguments` / `# Returns` / `# Fields` / `# Example`; cross-reference with `` [`name`](@ref) ``.
   Design rationale and history go in the pull request, not in docstrings.
 - Comments are one or two lines, reserved for the genuinely non-obvious.
-- Naming: NEMWEB tables and columns stay `SCREAMING_CASE`; the Julia API is `snake_case`; private
-  helpers are `_`-prefixed; mutating functions take `!`.
 - Mutation verbs: `set_...!` assigns or replaces, `add_...!` creates components or services,
   `attach_...!` associates supplemental attributes with existing components. State repeat-call
   behaviour in each public mutator's docstring.

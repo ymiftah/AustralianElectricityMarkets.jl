@@ -182,6 +182,6 @@ function nem_pscb_system()
     end
     # The stock case's hourly series are not NEMDE inputs, and the NEMDE stage transforms every series to five-minute windows.
     PowerSystems.clear_time_series!(sys)
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     return sys
 end

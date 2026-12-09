@@ -1,4 +1,4 @@
-<!-- frozen source=2ac57dc1d08f7a213005c61a129870181670658bc3387bc90b832761f68138bc -->
+<!-- frozen source=a78c0487ee12d330e0ba1bba03494ba0af89c20f6eea1c49838f4fe7cb7190a4 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_fcas.jl"
 ```
@@ -209,7 +209,9 @@ B^{\mathrm{hi}\prime}=E^{\max\prime}-\alpha^{\mathrm{hi}}F'.
 ```
 
 A term is left out where it does not apply: the AGC terms for contingency services, and
-the UIGF for scheduled units. An AGC limit or rate that is zero or missing is ignored. A
+the UIGF for scheduled units. A zero or missing AGC rate is ignored, and a zero AGC
+enablement limit is ignored for generators and loads; for batteries (`EnergyReservoirStorage`),
+a zero AGC enablement limit is applied because zero lies inside the net-injection range. A
 UIGF of zero is a real limit. The slopes ``\alpha`` are kept, so the breakpoints move with
 the limits. From here on, every trapezium parameter means its adjusted value. See
 [FCAS Model in NEMDE, §4, pp. 14-17](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf).
@@ -221,8 +223,8 @@ together. The sloping sides keep their slopes.*
 
 The standard input workflow attaches telemetered scaling inputs to available generators,
 batteries and interruptible loads. Missing AGC ramp inputs leave the corresponding joint
-ramping rows inactive. See the FCAS interval inspection guide, which is not yet published, for the
-construction and effective-offer preprocessing sequence.
+ramping rows inactive. See [Inspect FCAS and generic constraints](@ref inspect-fcas-constraints)
+to read and inspect scaling inputs and effective offers from the cache.
 
 ### [Can the unit be enabled at all?](@id fcas-cases-preconditions)
 
@@ -348,7 +350,7 @@ other services as enabled. For a contingency service on a generator it is
 ```
 
 This is the joint capacity constraint solved for the enablement. A side with a zero slope
-is left out of the minimum. Four numbers are easily confused: the amount **offered**, the
+is left out of the minimum. Four quantities are distinct: the amount **offered**, the
 amount after **scaling**, the **actual availability** at the dispatched point, and the
 amount **enabled**. Each is normally no greater than the one before it. See
 [FCAS Model in NEMDE, §7, pp. 29-33](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf).
@@ -404,8 +406,8 @@ Moving the energy target up by 10 MW used two thirds of the ramp rate, and each 
 regulation costs half a MW of contingency raise. Whether the optimisation accepts those
 trades depends on the prices of energy and of each service.
 
-To read a real interval's offers, requirements and prices from the cache, see the FCAS
-interval inspection guide, which is not yet published.
+See [Inspect FCAS and generic constraints](@ref inspect-fcas-constraints) to read a real
+interval's offers, requirements and prices from the cache.
 
 ## [References](@id fcas-references)
 

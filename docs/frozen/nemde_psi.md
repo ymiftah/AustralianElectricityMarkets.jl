@@ -1,4 +1,4 @@
-<!-- frozen source=0daab7406fac2a195d437394f5ba2eaa904bdd9f080b16ed054659671747571b -->
+<!-- frozen source=ffddd3e75d9175054a6bc902bb8641d8212f2a80cfd042b53acc408632675605 -->
 ```@meta
 EditURL = "../../literate/tutorials/nemde_psi.jl"
 ```
@@ -11,7 +11,6 @@ begin
     using HiGHS
     using DataFrames
     using Dates
-    using CairoMakie
     using InteractiveUtils
 
     import PowerSystems as PSY
@@ -22,10 +21,10 @@ end;
 
 # [From JuMP to PowerSimulations.jl](@id nemde-psi)
 
-In the [previous section](@ref nemde-jump), we wrote the dispatch of a toy market as one JuMP model.
-[PowerSimulations.jl](https://nrel-sienna.github.io/PowerSimulations.jl/stable/) (PSI) is the
-framework this repository builds its NEMDE replica on. This page introduces its concepts by
-rebuilding the energy-only part of the toy market.
+In [the previous tutorial](@ref nemde-jump), we wrote the dispatch of a toy market as one
+JuMP model. [PowerSimulations.jl](https://nrel-sienna.github.io/PowerSimulations.jl/stable/)
+(PSI) is the framework this repository builds its NEMDE replica on. Here we introduce its
+layers by rebuilding the energy-only part of that toy market step by step.
 
 PSI splits a model into three layers of abstraction:
 
@@ -263,10 +262,11 @@ That is the job of the next two layers.
 
 ## Mapping the abstractions
 
-Before going into PSI.jl, let's first build the intuition behind the abstractions it develops.
-Let's look again at the complete JuMP model from the previous section, reordering some of the
-function calls. It still includes the FCAS service, the interconnector losses and the generic
-constraints, which the PSI model of this page leaves out; the grouping is what matters here.
+Before diving into PSI's methods, we can build intuition for its abstractions by reordering
+the complete JuMP model from [the previous tutorial](@ref nemde-jump) by construction stage
+(variables, component constraints, shared constraints, objective). It still includes FCAS,
+interconnector losses, and generic constraints, which the stock PSI model below leaves out;
+the grouping is what carries over.
 
 ````julia
 function build_model(sys, market)
@@ -402,10 +402,6 @@ template
       <td style = "text-align: left;">false</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">Slack cost</td>
-      <td style = "text-align: left;">1.0e6</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">PTDF</td>
       <td style = "text-align: left;">false</td>
     </tr>
@@ -493,132 +489,12 @@ model_psi = PSI.DecisionModel(
 
 ## Building: how PSI writes the JuMP model
 
-`build!` runs the construction phases below in a fixed order, handing the same container to
-each. Devices, services and branches are each visited twice. The **argument stage** adds
-variables, parameters and expressions. The **model stage** adds the constraints and costs on
-them. The split lets every component contribute to a shared expression, such as a region's
-balance, before any constraint is written on it.
-
-Let's see how this translates into PSI directly.
-
-```julia
-function build_impl!(model::DecisionModel{<:DecisionProblem})
-    build_pre_step!(model)
-    @info "Instantiating Network Model"
-    instantiate_network_model!(model)
-    handle_initial_conditions!(model)
-    build_model!(model)
-    serialize_metadata!(get_optimization_container(model), get_output_dir(model))
-    log_values(get_settings(model))
-    return
-end
-
-# Paraphrasing in the below sections to focus in the main bits
-# PowerSimulations.jl/src/core/optimization_container.jl
-function build_impl!(
-    container::OptimizationContainer,
-    template::ProblemTemplate,
-    sys::PSY.System,
-)
-    transmission = get_network_formulation(template)
-    transmission_model = get_network_model(template)
-    hvdc_model = get_hvdc_network_model(template)
-
-    # Expression containers spanning devices/branches/units
-    # Contributing components will add their contribution to the expression
-    initialize_system_expressions!(
-        container,
-        get_network_model(template),
-        transmission_model.subnetworks,
-        get_branch_models(template),
-        sys,
-        transmission_model.network_reduction.bus_reduction_map
-    )
-
-    ...
-
-    # Order is required
-    for device_model in values(template.devices)
-        # Attach device specific variables and expressions
-        construct_device!(
-            container,
-            sys,
-            ArgumentConstructStage(),
-            device_model,
-            transmission_model,
-        )
-    end
-
-    # Attach service specific variables and expressions
-    construct_services!(
-        container,
-        sys,
-        ArgumentConstructStage(),
-        get_service_models(template),
-        get_device_models(template),
-        transmission_model,
-    )
-
-    for branch_model in values(template.branches)
-        # Attach branch specific variables and expressions
-        construct_device!(
-            container,
-            sys,
-            ArgumentConstructStage(),
-            branch_model,
-            transmission_model,
-        )
-    end
-
-    # Now we attach the constraints
-
-    for device_model in values(template.devices)
-        # Device specific constraints + expression contributions
-        construct_device!(
-            container,
-            sys,
-            ModelConstructStage(),
-            device_model,
-            transmission_model,
-        )
-    end
-
-    # This function should be called after construct_device ModelConstructStage
-    construct_network!(container, sys, transmission_model, template)
-    construct_hvdc_network!(container, sys, transmission_model, hvdc_model, template)
-
-    for branch_model in values(template.branches)
-        # branch specific constraints + expression contributions
-        construct_device!(
-            container,
-            sys,
-            ModelConstructStage(),
-            branch_model,
-            transmission_model,
-        )
-    end
-
-    # Service specific constraints + expression contributions
-    construct_services!(
-        container,
-        sys,
-        ModelConstructStage(),
-        get_service_models(template),
-        get_device_models(template),
-        transmission_model,
-    )
-
-
-    # Objective function
-    update_objective_function!(container)
-
-    ...
-
-    check_optimization_container(container)
-    return
-end
-
-```
+`build!` runs the construction phases below in a fixed order, handing the same
+`OptimizationContainer` to each (`initialize_system_expressions!`, then `ArgumentConstructStage`
+for devices, services and branches, then `ModelConstructStage` for devices, `construct_network!`,
+branches and services, and finally `update_objective_function!`). Splitting arguments from
+constraints lets every component add its terms to shared expressions, such as `ActivePowerBalance`,
+before any constraint is written on them.
 
 | # | Phase | Hook | Adds |
 | --- | --- | --- | --- |
@@ -632,10 +508,10 @@ end
 | 7 | Services | `construct_services!`, `ModelConstructStage` | service constraints |
 | 8 | Objective | `update_objective_function!` | the sum of every registered cost term |
 
-![](nemde_psi-20.png)
+![](nemde_psi-16.png)
 
-Each phase is shown below next to the lines of [the JuMP model](@ref nemde-jump) it replaces. Highlighted lines are the
-ones the phase generates.
+Each phase is shown below next to the lines of [the JuMP model](@ref nemde-jump) it replaces.
+Highlighted lines mark the code generated by the active phase on this page.
 
 ### Phase 0 and 1: variables and the balance terms
 
@@ -648,7 +524,7 @@ balance row, so a new device type needs no change to it.
 ```julia
 @variable(model, 0 <= cleared[u in units(market), j in 1:n_bids(u)] <= quantity(bid(u, j)))  # [!code highlight]
 @expression(model, dispatch[u in units(market)], sum(cleared[u, j] for j in 1:n_bids(u)))  # [!code highlight]
-generation(r) = sum(dispatch[u] for u in units_in(market, r))  # [!code focus]
+generation(r) = sum(dispatch[u] for u in units_in(market, r))  # [!code highlight]
 ```
 
 The argument-stage method is a list of calls, each adding one kind of object to the container.
@@ -660,12 +536,11 @@ function PSI.construct_device!(
         model::PSI.DeviceModel{T, D}, network_model,
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
     devices = PSI.get_available_components(model, sys)
-    PSI.add_variables!(container, PSI.ActivePowerVariable, devices, D())  # [!code highlight]
-    PSI.add_parameters!(container, InitialPowerTimeSeriesParameter, devices, model)
-    PSI.add_cost_expressions!(container, devices, model)
-    PSI.add_to_expression!(  # [!code highlight]
-        container, PSI.ActivePowerBalance, PSI.ActivePowerVariable, devices, model, network_model,
-    )
+    _add_dispatch_power_variables!(container, devices, model)  # [!code highlight]
+    _add_ramp_rate_parameters!(container, devices, model)
+    _add_energy_limit_parameters!(container, devices, model)
+    _add_initial_power!(container, devices, model)
+    _add_dispatch_balance_terms!(container, devices, model, network_model)  # [!code highlight]
     return
 end
 ```
@@ -705,17 +580,18 @@ function PSI.construct_device!(
         model::PSI.DeviceModel{T, D}, network_model,
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
     devices = PSI.get_available_components(model, sys)
-    _add_energy_limit_rows!(container, EnergyLimitMaxAvailVariant(), PSI.ActivePowerVariable, devices, model, network_model)  # [!code highlight]
+    _add_energy_limit_rows!(container, "energy_limit|max_avail", PSI.ActivePowerVariable, devices, model, network_model)  # [!code highlight]
     PSI.add_constraints!(container, PSI.RampConstraint, PSI.ActivePowerVariable, devices, model, network_model)  # [!code highlight]
     PSI.objective_function!(container, devices, model, PSI.get_network_formulation(network_model))  # [!code highlight]
     return
 end
 ```
 
-The energy-limit rows are built by the formulation's helper `_add_energy_limit_rows!`, dispatched on
-the variant tag, and the fixed-load rows by `add_constraints!` on `NEMUnitConstraint`. The
-`PSI.RampConstraint` call is dispatched on the formulation, so a NEM formulation runs this
-repository's ramp rows while a stock formulation runs PSI's.
+The energy-limit rows are built by `_add_energy_limit_rows!`, keyed by metadata string
+(`"energy_limit|max_avail"` and `"energy_limit|uigf"`), and fixed-load rows by
+`add_constraints!` on `NEMUnitConstraint`. `PSI.objective_function!` adds the 10-band
+energy offers and slack penalties. `PSI.RampConstraint` dispatches on the formulation, so
+a NEM formulation writes this package's ramp rows while a stock formulation runs PSI's.
 
 ### Phase 5: the network
 
@@ -740,8 +616,9 @@ FCAS rows and the generic constraints play this role; in [the next page](@ref ne
 ```julia
 @constraint(model, flow_limit_up, flow <= ic.max_flow)  # [!code highlight]
 @constraint(model, flow_limit_down, flow >= -ic.max_flow)  # [!code highlight]
-@constraint(model, trapezium_upper[u in fcas_units(market)], dispatch[u] + upper_slope(trapezium(u)) * raise[u] <= trapezium(u).enablement_max)  # [!code focus]
-add_generic_constraint!(model, gc)  # [!code focus]
+# Phase 7: services (added on the next page)
+@constraint(model, trapezium_upper[u in fcas_units(market)], dispatch[u] + upper_slope(trapezium(u)) * raise[u] <= trapezium(u).enablement_max)
+add_generic_constraint!(model, gc)
 ```
 
 ### Phase 8: the objective
@@ -751,7 +628,8 @@ writing an objective. `update_objective_function!` sums them once, at the end:
 
 ```julia
 @objective(model, Min, offer_cost)  # [!code highlight]
-set_objective_function(model, objective_function(model) + fcas_cost)  # [!code focus]
+# Added with FCAS and generic constraints on the next page
+set_objective_function(model, objective_function(model) + fcas_cost)
 ```
 
 ````julia
