@@ -103,3 +103,10 @@ end
     @test s1 == s2
     @test hash(s1) == hash(s2)
 end
+
+@testset "energy_bid finds the bid of a side and is nothing without an offer" begin
+    cost = AEM.NEMOfferCost(; energy = [_static_energy_bid(AEM.BidDirection.GEN)])
+    @test AEM.energy_bid(cost, AEM.OfferSide.GEN) === only(AEM.get_energy_bids(cost))
+    @test isnothing(AEM.energy_bid(cost, AEM.OfferSide.LOAD))
+    @test isnothing(AEM.energy_bid(nothing, AEM.OfferSide.GEN))
+end

@@ -170,8 +170,7 @@ end
 
 # The energy `MAXAVAIL` of `device` on `side` over `stamps` per-unit, or `nothing` without an energy bid on that side.
 function _fcas_energy_max_avail(device, side::OfferSide, stamps::Vector{DateTime}, base::Float64)
-    cost = nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
+    bid = energy_bid(nem_offer_cost(device), side)
     isnothing(bid) && return nothing
     return _values_on_grid(device, bid.max_avail, stamps; field = :max_avail) ./ base
 end
