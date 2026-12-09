@@ -34,11 +34,12 @@ _no_phase(phase; kwargs...) = nothing
 
 const _MIB = 2^20
 
-# The first optimizer-statistics value of `column` for `model` in `simulation_results`, or 0 when there is no model.
-function _first_stat(simulation_results, model, column)
-    isnothing(model) && return 0.0
-    stats = PSI.read_optimizer_stats(PSI.get_decision_problem_results(simulation_results, string(PSI.get_name(model))))
-    return Float64(first(stats[!, column]))
+# PSI's measured solve time of each step of the fast-start `commitment` model, or zeros when there is no such model.
+function _commitment_solve_times(simulation_results, commitment, n::Integer)
+    isnothing(commitment) && return zeros(n)
+    stats = PSI.read_optimizer_stats(PSI.get_decision_problem_results(simulation_results, string(PSI.get_name(commitment))))
+    nrow(stats) == n || error("Commitment model: $(nrow(stats)) optimizer stat rows for $n steps.")
+    return Float64.(stats.timed_solve_time)
 end
 
 # Logs the skipped-constraint count by reason, for a build or solve that failed.
@@ -60,14 +61,15 @@ function _build_system(db, first_step, last_step, folder, time_series_in_memory)
     )
 end
 
-# The solver statistics of `results` as the `solver_stats.csv` table, one row per entry of `steps`.
-function _solver_stats_table(results, steps, k)
+# The solver statistics of `results` as the `solver_stats.csv` table, one row per entry of `steps`, with the
+# fast-start commitment run's solve time of each step beside the dispatch run's.
+function _solver_stats_table(results, steps, k, commitment_solve_time)
     stats = PSI.read_optimizer_stats(results)
     nrow(stats) == length(steps) || error("Chunk $k: $(nrow(stats)) optimizer stat rows for $(length(steps)) steps.")
     return DataFrame(
         SETTLEMENTDATE = collect(steps), chunk = fill(k, length(steps)),
         objective_value = stats.objective_value, solver_solve_time = stats.solver_solve_time,
-        timed_solve_time = stats.timed_solve_time,
+        timed_solve_time = stats.timed_solve_time, commitment_solve_time = commitment_solve_time,
         timed_calculate_dual_variables = stats.timed_calculate_dual_variables,
         termination_status = stats.termination_status,
     )
@@ -95,7 +97,7 @@ function _run_chunk(
 
     on_phase(:model_build)
     t1 = time()
-    (; models, sequence, dispatch) = nem_dispatch_sequence(
+    (; models, sequence, dispatch, commitment) = nem_dispatch_sequence(
         problem, template, sys; optimizer, initial_time = first(steps), name = _DECISION_NAME, fast_start,
     )
     skipped = template_skipped_constraints(sys, template)
@@ -123,7 +125,8 @@ function _run_chunk(
         _log_skipped_constraints(skipped)
         error("Range from $(first(steps)) failed to execute ($status); see the simulation logs.")
     end
-    results = PSI.get_decision_problem_results(PSI.SimulationResults(simulation), _DECISION_NAME)
+    simulation_results = PSI.SimulationResults(simulation)
+    results = PSI.get_decision_problem_results(simulation_results, _DECISION_NAME)
     _write_interval_timings!(simulation, dispatch, results)
 
     on_phase(:compare)
@@ -132,7 +135,9 @@ function _run_chunk(
     comparison = compare_intervals(read_published_interval(db, steps), solved)
     violations = read_constraint_violations(results, sys)
     ramp = _ramp_violations(violations)
-    solver_stats = _solver_stats_table(results, steps, k)
+    solver_stats = _solver_stats_table(
+        results, steps, k, _commitment_solve_times(simulation_results, commitment, length(steps)),
+    )
     compare_s = time() - t3
     return (;
         timings = (; system_build_s, simulation_build_s, execute_s, results_s = NaN, compare_s), comparison,
@@ -264,17 +269,17 @@ function _sampled_chunk(
             results = PSI.get_decision_problem_results(simulation_results, _DECISION_NAME)
             (;
                 solved = read_solved_interval(results, sys), violations = read_constraint_violations(results, sys),
-                stats = _solver_stats_table(results, [t], k), rows = _interval_timing_rows(simulation, dispatch, results),
-                commitment_solve_s = _first_stat(simulation_results, commitment, :timed_solve_time),
+                stats = _solver_stats_table(results, [t], k, _commitment_solve_times(simulation_results, commitment, 1)),
+                rows = _interval_timing_rows(simulation, dispatch, results),
             )
         end
         rm(output_dir; recursive = true)
-        (; solved, violations, stats, rows, commitment_solve_s) = read.value
+        (; solved, violations, stats, rows) = read.value
         append!(timing_rows, rows)
         steps = (built, ran, read)
         runtime = (;
             interval = t, simulation_build_s = built.time, execute_s = ran.time, results_s = read.time,
-            commitment_solve_s, dispatch_solve_s = only(stats.timed_solve_time),
+            commitment_solve_s = only(stats.commitment_solve_time), dispatch_solve_s = only(stats.timed_solve_time),
             dual_calculation_s = only(stats.timed_calculate_dual_variables),
             parameter_update_s = sum(row.wall_s for row in rows if row.phase == "parameter_update"; init = 0.0),
             allocated_mib = sum(step.bytes for step in steps) / _MIB, gc_s = sum(step.gctime for step in steps),
@@ -364,7 +369,7 @@ function save_day(folder, result)
         compare_s = sum(result.chunks.compare_s),
         solver_s = sum(result.solver_stats.solver_solve_time),
         timed_solve_s = sum(result.solver_stats.timed_solve_time),
-        commitment_solve_s = measured(:commitment_solve_s),
+        commitment_solve_s = sum(result.solver_stats.commitment_solve_time),
         dual_calculation_s = sum(result.solver_stats.timed_calculate_dual_variables),
         parameter_update_s = measured(:parameter_update_s), compile_s = measured(:compile_s),
         gc_s = measured(:gc_s), allocated_mib = measured(:allocated_mib), peak_rss_mib = Sys.maxrss() / _MIB,

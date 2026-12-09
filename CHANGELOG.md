@@ -106,7 +106,7 @@ against 0.1.3.
 - The batch runner's default `--sample` draws whole trading days across the demand and price load
   duration curves (`--sample-days`, default 20), then intervals from those days across the same
   curves. Each trading day is built as one `nem_system` and solved in one worker.
-- The batch runner takes `--workers N` to run trading days in parallel worker processes, and writes the
+- The batch runner takes `--day DATE` to run one whole trading day, `--workers N` to run trading days in parallel worker processes, and writes the
   statistics report when the run ends (`--report false` skips it). A sampled day writes
   `interval_runtimes.csv`, one row per interval with its build, execute, result-read, solve, allocation,
   compilation and resident-memory figures. The report opens with the match rates against AEMO, a

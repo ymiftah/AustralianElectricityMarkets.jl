@@ -15,6 +15,8 @@ function main(args = ARGS)
 
               --first DATE          First trading day, inclusive (2026-01-01)
               --last DATE           Last trading day, inclusive (2026-06-30)
+              --day DATE            Run this one whole trading day: 288 intervals from 04:05, one model build,
+                                    parameters updated in place between intervals
               --start DATETIME      First interval-ending time of a single range (off: whole days)
               --intervals N         Number of 5-minute intervals in that range (with --start)
               --sample-days N       Trading days that --sample draws its intervals from (20)

@@ -184,6 +184,11 @@ end
     @test_throws ArgumentError parse_options(["--output", "run", "--workers", "0"])
     @test_throws ArgumentError parse_options(["--output", "run", "--workers", "two"])
     @test_throws ArgumentError parse_options(["--output", "run", "--report", "maybe"])
+    one_day = parse_options(["--output", "run", "--day", "2025-04-15"])
+    @test one_day["first"] == one_day["last"] == "2025-04-15"
+    @test collect(batch_steps(one_day, Date(one_day["day"]))) == collect(trading_steps(Date(2025, 4, 15)))
+    @test_throws ArgumentError parse_options(["--output", "run", "--day", "15 April"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--day", "2025-04-15", "--sample", "10"])
     @test BatchRunSupport.performance_cores() >= 1
     mktempdir() do dir
         @sync for i in 1:20

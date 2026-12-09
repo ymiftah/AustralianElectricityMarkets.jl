@@ -181,8 +181,8 @@ end
 # Requires `--start` and `--intervals` together, and a range that stays within one trading day.
 function _validate_range(options)
     start_text, intervals_text = options["start"], options["intervals"]
-    modes = count(!isempty, (start_text, options["intervals-file"], options["sample"]))
-    modes <= 1 || throw(ArgumentError("--start/--intervals, --intervals-file and --sample are alternatives; give only one"))
+    modes = count(!isempty, (start_text, options["intervals-file"], options["sample"], options["day"]))
+    modes <= 1 || throw(ArgumentError("--day, --start/--intervals, --intervals-file and --sample are alternatives; give only one"))
     isempty(start_text) == isempty(intervals_text) ||
         throw(ArgumentError("--start and --intervals must be given together"))
     isempty(start_text) && return
@@ -209,7 +209,7 @@ function parse_options(args)
     options = Dict(
         "first" => "2026-01-01", "last" => "2026-06-30", "hours" => "10",
         "seed" => "20261026", "hive" => joinpath(homedir(), ".nemdb_cache"),
-        "output" => "", "intervals-file" => "", "sample" => "", "sample-days" => "20",
+        "output" => "", "intervals-file" => "", "sample" => "", "sample-days" => "20", "day" => "",
         "solver-threads" => "1", "cache-size-mib" => "64", "workers" => "1", "report" => "true",
         "time-series-in-memory" => "true", "closed-loop" => "false", "fast-start" => "true", "start" => "", "intervals" => "",
     )
@@ -218,6 +218,12 @@ function parse_options(args)
         key = startswith(args[i], "--") ? args[i][3:end] : ""
         haskey(options, key) || throw(ArgumentError("unknown option $(args[i]); use --help"))
         options[key] = args[i + 1]
+    end
+    if !isempty(options["day"])
+        day = tryparse(Date, options["day"])
+        isnothing(day) && throw(ArgumentError("--day must be an ISO date such as 2025-04-15, got $(options["day"])"))
+        # One whole trading day is the whole-day schedule of a one-day period.
+        options["first"] = options["last"] = string(day)
     end
     Date(options["first"]) <= Date(options["last"]) || throw(ArgumentError("first day must not follow last day"))
     hours = parse(Float64, options["hours"])

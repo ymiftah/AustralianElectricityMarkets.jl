@@ -167,6 +167,17 @@ julia -O1 --project=benchmarks \
     --output $HOME/aem_validation/range-2026-06-04-10
 ```
 
+### One whole trading day
+
+`--day DATE` runs the 288 intervals of one trading day, from 04:05 on that date. It is the whole-day run of a
+one-day period: one system and one model build, with each interval's inputs updated in place, which is how the
+package's own run interface is used. `--closed-loop true` applies to it.
+
+```sh
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+    --day 2025-04-15 --output "$HOME/aem_validation/day-2025-04-15"
+```
+
 ### Selected intervals (benchmark mode)
 
 `--intervals-file PATH` runs the intervals of a CSV (header `interval`, one interval-ending ISO timestamp
@@ -316,7 +327,7 @@ Timing columns in `days.csv`:
 | `results_s` | Sampled days: reading each interval's results back from its store. `NaN` on a whole-day run, where `compare_s` holds it |
 | `solver_s` | Sum of solver-reported solve times (`NaN` with HiGHS) |
 | `timed_solve_s` | Sum of PSI's measured solve times of the dispatch run |
-| `commitment_solve_s` | Sampled days: sum of PSI's measured solve times of the fast-start commitment run |
+| `commitment_solve_s` | Sum of PSI's measured solve times of the fast-start commitment run (0 without one) |
 | `dual_calculation_s` | Sum of PSI's dual-calculation times |
 | `parameter_update_s`, `compile_s`, `gc_s` | Sampled days: parameter updates, compilation and garbage collection, summed over the intervals |
 | `allocated_mib`, `peak_rss_mib` | Sampled days: allocation summed over the intervals. Both modes: the worker's peak resident set size when the day ended |
@@ -337,7 +348,8 @@ Each day folder contains:
 
 - `chunks.csv`: chunk boundaries, output folders and build/execute/compare times.
 - `solver_stats.csv`: per-interval objective, solver solve time, measured solve
-  time, dual-calculation time and termination status.
+  time of the dispatch run (`timed_solve_time`) and of the fast-start commitment run
+  (`commitment_solve_time`), dual-calculation time and termination status.
 - `comparison_prices.csv`: solved `ROP` against published `ROP` and `RRP`.
 - `comparison_dispatch.csv`: solved and published `TOTALCLEARED` by DUID.
 - `comparison_interconnectors.csv`: solved and published `MWFLOW` and `MWLOSSES`.
