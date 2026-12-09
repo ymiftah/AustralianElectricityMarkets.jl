@@ -303,9 +303,9 @@ function supervise(options)
         TOML.print(io, config)
     end
     sample = isempty(options["sample"]) ? nothing : two_curve_sample(
-        abspath(expanduser(options["hive"])), Date(options["first"]), Date(options["last"]);
-        days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]), seed = parse(Int, options["seed"]),
-    )
+            abspath(expanduser(options["hive"])), Date(options["first"]), Date(options["last"]);
+            days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]), seed = parse(Int, options["seed"]),
+        )
     selected = isnothing(sample) ? selected_intervals(options) : sample.stamps
     by_day = isnothing(selected) ? nothing : intervals_by_day(selected)
     days = if !isnothing(by_day)

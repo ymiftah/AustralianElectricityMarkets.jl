@@ -23,7 +23,7 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 | Whole days | `--first DATE --last DATE --hours H --seed S` | Trading days of the period in a seeded random order, until `--hours` of wall time have elapsed; the day in progress is finished |
 | One range | `--start DATETIME --intervals N` | `N` consecutive intervals from the interval ending at `--start`, within its trading day |
 | Interval list | `--intervals-file PATH` | The intervals of a CSV with the header `interval`, each solved on its own |
-| Random sample | `--sample N` | `N` distinct intervals drawn at random over `--first` to `--last` (seed `--seed`), each solved on its own |
+| Two-curve sample | `--sample N --sample-days D` | `N` intervals from `D` (default 20) whole trading days of `--first` to `--last`, both drawn across the demand and price load duration curves (seed `--seed`), each solved on its own |
 
 Two switches change the model:
 
