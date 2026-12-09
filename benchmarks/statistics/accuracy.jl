@@ -51,6 +51,30 @@ function error_distribution(errors)
     return out
 end
 
+"""
+    match_rates(pools) -> Vector{Row}
+
+The share of the pooled errors of each metric within each of `MATCH_TOLERANCES` of AEMO's published value.
+
+# Arguments
+- `pools`: the signed errors by metric.
+
+# Returns
+One `Row` per metric of `METRICS` present in `pools`: `metric`, `unit`, `n`, one `within_<tolerance>_pct` per
+tolerance, `mae` and `max`.
+"""
+function match_rates(pools)
+    rows = Row[]
+    for (metric, (_, _, _, unit)) in METRICS
+        errors = get(pools, metric, Float64[])
+        isempty(errors) && continue
+        n = length(errors)
+        shares = ["within_$(tolerance)_pct" => 100 * count(e -> abs(e) <= tolerance, errors) / n for tolerance in MATCH_TOLERANCES]
+        push!(rows, Row(["metric" => metric; "unit" => unit; "n" => n; shares; "mae" => sum(abs, errors) / n; "max" => maximum(abs, errors)]))
+    end
+    return rows
+end
+
 expected_times(day) = Set(string(DateTime(Date(day)) + Hour(4) + Minute(5) * (k + 1)) for k in 0:287)
 
 # The ISO AEST string of a timestamp, converting an offset or `Z` to UTC+10, or `nothing` when unparseable.
@@ -76,12 +100,17 @@ end
 Compares one day's solved and published values of `metric`: duplicate keys and rows outside the trading
 day are counted and excluded, missing values are never filled. `kept` leaves out the intervals in
 `flagged`, `by_entity` maps each entity to its errors, and `pairs` lists the paired
-`(interval, published, solved)` of the energy price metric. `rows` are the comparison rows when already read.
+`(interval, published, solved)` of the energy price metric. `rows` are the comparison rows when already read, and
+`expected_intervals` is the number of intervals the day was scheduled to run.
 
 # Returns
 The summary `Dict`, the errors, the kept errors, the per-entity errors and the energy price pairs.
 """
-function compare_day(folder, metric, warnings; flagged = Set{String}(), rows = read_csv(joinpath(folder, "comparison_$(metric_spec(metric)[1]).csv"), warnings))
+function compare_day(
+        folder, metric, warnings;
+        flagged = Set{String}(), rows = read_csv(joinpath(folder, "comparison_$(metric_spec(metric)[1]).csv"), warnings),
+        expected_intervals = 288,
+    )
     table, fieldname, dimensions, unit = metric_spec(metric)
     path = joinpath(folder, "comparison_$table.csv")
     valid = expected_times(basename(folder))
@@ -146,7 +175,7 @@ function compare_day(folder, metric, warnings; flagged = Set{String}(), rows = r
         "groups" => Dict{String, Any}(
             name => merge(
                 error_distribution(item[:errors]), Dict{String, Any}(
-                    "rows" => item[:rows], "missing" => item[:missing], "paired_intervals" => length(item[:times]), "expected_intervals" => 288,
+                    "rows" => item[:rows], "missing" => item[:missing], "paired_intervals" => length(item[:times]), "expected_intervals" => expected_intervals,
                 ),
             ) for (name, item) in groups
         ),

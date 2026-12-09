@@ -121,7 +121,7 @@ end
         elapsed = Ref(0.0)
         days = [Date(2026, 1, 1), Date(2026, 1, 2), Date(2026, 1, 3)]
         completed = Date[]
-        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[]) do day, folder
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[]) do day, folder, slot
             push!(completed, day)
             elapsed[] += 7.0
             write(joinpath(folder, "complete.txt"), "done")
@@ -135,7 +135,7 @@ end
     end
     mktempdir() do dir
         days = [Date(2026, 1, 1), Date(2026, 1, 2)]
-        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0) do day, folder
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0) do day, folder, slot
             day == first(days) && error("missing cached offers")
             write(joinpath(folder, "complete.txt"), "done")
             return (; intervals = 288)
@@ -143,6 +143,54 @@ end
         @test outcome == (; completed = 1, failed = 1, reason = "exhausted")
         @test occursin("missing cached offers", read(joinpath(dir, "2026-01-01", "error.txt"), String))
         @test isfile(joinpath(dir, "2026-01-02", "complete.txt"))
+    end
+end
+
+@testset "parallel slots share the schedule and the budget" begin
+    mktempdir() do dir
+        days = [Date(2026, 1, 1) + Day(i) for i in 0:4]
+        served = Tuple{Date, Int}[]
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0, workers = 2) do day, folder, slot
+            push!(served, (day, slot))
+            # Yield as a worker wait does, so the other slot takes the next day.
+            sleep(0.01)
+            day == days[2] && error("missing cached offers")
+            return (; intervals = 3)
+        end
+        @test outcome == (; completed = 4, failed = 1, reason = "exhausted")
+        @test sort(first.(served)) == days
+        @test Set(last.(served)) == Set(1:2)
+        @test length(readlines(joinpath(dir, "days.csv"))) == 5
+        @test length(readlines(joinpath(dir, "failures.csv"))) >= 2
+    end
+    mktempdir() do dir
+        elapsed = Ref(0.0)
+        days = [Date(2026, 1, 1) + Day(i) for i in 0:5]
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[], workers = 2) do day, folder, slot
+            sleep(0.01)
+            elapsed[] += 6.0
+            return (; intervals = 3)
+        end
+        # Both slots start a day at 0 s; the first to finish, at 6 s, starts a third, and the budget is spent after that.
+        @test outcome == (; completed = 3, failed = 0, reason = "budget")
+        @test !isdir(joinpath(dir, "2026-01-04"))
+    end
+end
+
+@testset "worker and report options; concurrent status writes" begin
+    options = parse_options(["--output", "run", "--workers", "3", "--report", "false"])
+    @test options["workers"] == "3" && options["report"] == "false"
+    @test parse_options(["--output", "run"])["workers"] == "1"
+    @test_throws ArgumentError parse_options(["--output", "run", "--workers", "0"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--workers", "two"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--report", "maybe"])
+    @test BatchRunSupport.performance_cores() >= 1
+    mktempdir() do dir
+        @sync for i in 1:20
+            @async write_status(dir, "phase_$i"; trading_day = "2026-01-01")
+        end
+        @test startswith(read_status(dir).phase, "phase_")
+        @test readdir(dir) == ["status.toml"]
     end
 end
 

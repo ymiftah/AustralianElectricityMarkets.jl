@@ -30,7 +30,16 @@ const _TimingRow = NamedTuple{
 }
 const _QUARTER_HOUR_MS = 900_000
 
-_no_phase(phase) = nothing
+_no_phase(phase; kwargs...) = nothing
+
+const _MIB = 2^20
+
+# The first optimizer-statistics value of `column` for `model` in `simulation_results`, or 0 when there is no model.
+function _first_stat(simulation_results, model, column)
+    isnothing(model) && return 0.0
+    stats = PSI.read_optimizer_stats(PSI.get_decision_problem_results(simulation_results, string(PSI.get_name(model))))
+    return Float64(first(stats[!, column]))
+end
 
 # Logs the skipped-constraint count by reason, for a build or solve that failed.
 function _log_skipped_constraints(skipped::DataFrame)
@@ -126,9 +135,9 @@ function _run_chunk(
     solver_stats = _solver_stats_table(results, steps, k)
     compare_s = time() - t3
     return (;
-        timings = (; system_build_s, simulation_build_s, execute_s, compare_s), comparison,
+        timings = (; system_build_s, simulation_build_s, execute_s, results_s = NaN, compare_s), comparison,
         skipped_constraints = insertcols(skipped, 1, :chunk => fill(k, nrow(skipped))),
-        constraint_violations = violations, ramp_violations = ramp, solver_stats,
+        constraint_violations = violations, ramp_violations = ramp, solver_stats, interval_runtimes = DataFrame(),
     )
 end
 
@@ -153,8 +162,9 @@ chunk.
 
 # Returns
 A `NamedTuple` of `chunks` (`chunk`, `start`, `stop`, `n_steps`, `folder`, `system_build_s`,
-`simulation_build_s`, `execute_s`, `compare_s`), `skipped_constraints`, `comparison`, `ramp_violations`,
-`constraint_violations` and `solver_stats`, stacked over the chunks.
+`simulation_build_s`, `execute_s`, `results_s`, `compare_s`), `skipped_constraints`, `comparison`,
+`ramp_violations`, `constraint_violations`, `solver_stats` and `interval_runtimes`, stacked over the chunks.
+`results_s` is `NaN` and `interval_runtimes` is empty here: only [`_dispatch_intervals`](@ref) measures them.
 """
 function _problem_day(
         db, steps::StepRange{DateTime}, folder::AbstractString;
@@ -188,8 +198,9 @@ has a fast-start unit), compared with the dispatch run's published outcome.
 - `on_phase`: optional callback receiving `:system_build`, `:execute` and `:compare` for each chunk.
 
 # Returns
-The `NamedTuple` of [`_problem_day`](@ref), where `chunks` counts the selected intervals in `n_steps`,
-`simulation_build_s` sums the per-interval model builds and `execute_s` the solves and result reads.
+The `NamedTuple` of [`_problem_day`](@ref), where `chunks` counts the selected intervals in `n_steps` and
+`simulation_build_s`, `execute_s` and `results_s` sum the per-interval model builds, executions and result reads.
+`interval_runtimes` has one row per interval.
 """
 function _dispatch_intervals(
         db, intervals::Vector{DateTime}, folder::AbstractString;
@@ -213,44 +224,68 @@ function _sampled_chunk(
     on_phase(:system_build)
     t0 = time()
     sys = _build_system(db, first(intervals), last(intervals), folder, time_series_in_memory)
+    # The skipped-constraint report depends on the system and template only.
+    skipped = template_skipped_constraints(sys, template)
     system_build_s = time() - t0
 
     on_phase(:execute)
-    skipped = Ref(DataFrame())
-    parts = map(enumerate(intervals)) do (i, t)
-        t1 = time()
-        (; models, sequence) = nem_dispatch_sequence(
-            NEMDispatchProblem, template, sys; optimizer, initial_time = t, name = _DECISION_NAME, fast_start,
-        )
-        # The skipped-constraint report depends on the system and template only, so the first model gives it.
-        i == 1 && (skipped[] = template_skipped_constraints(sys, template))
-        output_dir = mktempdir(folder)
-        simulation = PSI.Simulation(;
-            name = _SIMULATION_NAME, steps = 1, models, sequence, simulation_folder = output_dir, initial_time = t,
-        )
-        status = PSI.build!(simulation; store_systems_in_results = false)
-        build_s = time() - t1
-        if status != PSI.SimulationBuildStatus.BUILT
-            _log_skipped_constraints(skipped[])
-            error("Interval $t failed to build ($status); see the logs.")
+    # PSI resets its timers on every build and execute, so they are summed over the intervals here.
+    build_timer, execute_timer = PSI.TimerOutputs.TimerOutput(), PSI.TimerOutputs.TimerOutput()
+    timing_rows = _TimingRow[]
+    parts = map(intervals) do t
+        built = @timed begin
+            sequence = nem_dispatch_sequence(
+                NEMDispatchProblem, template, sys; optimizer, initial_time = t, name = _DECISION_NAME, fast_start,
+            )
+            output_dir = mktempdir(folder)
+            simulation = PSI.Simulation(;
+                name = _SIMULATION_NAME, steps = 1, sequence.models, sequence.sequence,
+                simulation_folder = output_dir, initial_time = t,
+            )
+            status = PSI.build!(simulation; store_systems_in_results = false)
+            (; simulation, output_dir, status, sequence.dispatch, sequence.commitment)
         end
-        t2 = time()
-        status = try
+        (; simulation, output_dir, dispatch, commitment) = built.value
+        merge!(build_timer, PSI.BUILD_PROBLEMS_TIMER)
+        if built.value.status != PSI.SimulationBuildStatus.BUILT
+            _log_skipped_constraints(skipped)
+            error("Interval $t failed to build ($(built.value.status)); see the logs.")
+        end
+        ran = @timed try
             PSI.execute!(simulation; enable_progress_bar = false)
         catch
-            _log_skipped_constraints(skipped[])
+            _log_skipped_constraints(skipped)
             rethrow()
         end
-        status == PSI.RunStatus.SUCCESSFULLY_FINALIZED || error("Interval $t failed to solve ($status).")
-        results = PSI.get_decision_problem_results(PSI.SimulationResults(simulation), _DECISION_NAME)
-        solved = read_solved_interval(results, sys)
-        violations = read_constraint_violations(results, sys)
-        stats = _solver_stats_table(results, [t], k)
+        merge!(execute_timer, PSI.RUN_SIMULATION_TIMER)
+        ran.value == PSI.RunStatus.SUCCESSFULLY_FINALIZED || error("Interval $t failed to solve ($(ran.value)).")
+        read = @timed begin
+            simulation_results = PSI.SimulationResults(simulation)
+            results = PSI.get_decision_problem_results(simulation_results, _DECISION_NAME)
+            (;
+                solved = read_solved_interval(results, sys), violations = read_constraint_violations(results, sys),
+                stats = _solver_stats_table(results, [t], k), rows = _interval_timing_rows(simulation, dispatch, results),
+                commitment_solve_s = _first_stat(simulation_results, commitment, :timed_solve_time),
+            )
+        end
         rm(output_dir; recursive = true)
-        return (; solved, violations, stats, build_s, solve_s = time() - t2)
+        (; solved, violations, stats, rows, commitment_solve_s) = read.value
+        append!(timing_rows, rows)
+        steps = (built, ran, read)
+        runtime = (;
+            interval = t, simulation_build_s = built.time, execute_s = ran.time, results_s = read.time,
+            commitment_solve_s, dispatch_solve_s = only(stats.timed_solve_time),
+            dual_calculation_s = only(stats.timed_calculate_dual_variables),
+            parameter_update_s = sum(row.wall_s for row in rows if row.phase == "parameter_update"; init = 0.0),
+            allocated_mib = sum(step.bytes for step in steps) / _MIB, gc_s = sum(step.gctime for step in steps),
+            compile_s = sum(step.compile_time for step in steps),
+            rss_mib = _rss_mib(), peak_rss_mib = Sys.maxrss() / _MIB,
+        )
+        return (; solved, violations, stats, runtime)
     end
+    write_csv(joinpath(folder, "interval_timings.csv"), _TIMING_COLUMNS, timing_rows)
 
-    on_phase(:compare)
+    on_phase(:compare; build_timer, execute_timer)
     t3 = time()
     selected = Set(intervals)
     published = read_published_interval(db, first(intervals):DISPATCH_INTERVAL:last(intervals))
@@ -261,15 +296,25 @@ function _sampled_chunk(
         table => reduce(vcat, [getproperty(part.solved, table) for part in parts]) for table in keys(first(parts).solved)
     )
     violations = reduce(vcat, [part.violations for part in parts])
+    comparison = compare_intervals(published, solved)
+    compare_s = time() - t3
+    # The system build and the comparison are shared by the day's intervals, so each carries an equal share.
+    n = length(intervals)
+    runtimes = DataFrame([part.runtime for part in parts])
+    insertcols!(runtimes, 2, :system_build_s => system_build_s / n)
+    insertcols!(runtimes, 6, :compare_s => compare_s / n)
+    transform!(
+        runtimes,
+        [:system_build_s, :simulation_build_s, :execute_s, :results_s, :compare_s] => ByRow(+) => :total_s,
+    )
     return (;
         timings = (;
-            system_build_s, simulation_build_s = sum(part.build_s for part in parts),
-            execute_s = sum(part.solve_s for part in parts), compare_s = time() - t3,
+            system_build_s, simulation_build_s = sum(runtimes.simulation_build_s),
+            execute_s = sum(runtimes.execute_s), results_s = sum(runtimes.results_s), compare_s,
         ),
-        comparison = compare_intervals(published, solved),
-        skipped_constraints = insertcols(skipped[], 1, :chunk => fill(k, nrow(skipped[]))),
+        comparison, skipped_constraints = insertcols(skipped, 1, :chunk => fill(k, nrow(skipped))),
         constraint_violations = violations, ramp_violations = _ramp_violations(violations),
-        solver_stats = reduce(vcat, [part.stats for part in parts]),
+        solver_stats = reduce(vcat, [part.stats for part in parts]), interval_runtimes = runtimes,
     )
 end
 
@@ -280,7 +325,7 @@ function _stack_chunks(outs, chunks, folders, n_steps)
         chunk = eachindex(chunks), start = first.(chunks), stop = last.(chunks), n_steps = n_steps,
         folder = folders,
     )
-    for field in (:system_build_s, :simulation_build_s, :execute_s, :compare_s)
+    for field in (:system_build_s, :simulation_build_s, :execute_s, :results_s, :compare_s)
         chunk_table[!, field] = [getproperty(out.timings, field) for out in outs]
     end
     comparison = NamedTuple(
@@ -290,7 +335,7 @@ function _stack_chunks(outs, chunks, folders, n_steps)
     return (;
         chunks = chunk_table, skipped_constraints = stacked(:skipped_constraints), comparison,
         ramp_violations = stacked(:ramp_violations), constraint_violations = stacked(:constraint_violations),
-        solver_stats = stacked(:solver_stats),
+        solver_stats = stacked(:solver_stats), interval_runtimes = stacked(:interval_runtimes),
     )
 end
 
@@ -307,14 +352,22 @@ function save_day(folder, result)
         _write_frame(joinpath(folder, "$field.csv"), result[field])
     end
     _write_frame(joinpath(folder, "summary.csv"), comparison_summary(result.comparison))
+    runtimes = result.interval_runtimes
+    isempty(runtimes) || _write_frame(joinpath(folder, "interval_runtimes.csv"), runtimes)
+    # Totals that only the per-interval rows of a sampled day measure; `NaN` on a whole-day run.
+    measured(column) = isempty(runtimes) ? NaN : sum(runtimes[!, column])
     return (;
         intervals = nrow(result.solver_stats), chunks = nrow(result.chunks),
         system_build_s = sum(result.chunks.system_build_s),
         model_build_s = sum(result.chunks.simulation_build_s),
-        execute_s = sum(result.chunks.execute_s), compare_s = sum(result.chunks.compare_s),
+        execute_s = sum(result.chunks.execute_s), results_s = sum(result.chunks.results_s),
+        compare_s = sum(result.chunks.compare_s),
         solver_s = sum(result.solver_stats.solver_solve_time),
         timed_solve_s = sum(result.solver_stats.timed_solve_time),
+        commitment_solve_s = measured(:commitment_solve_s),
         dual_calculation_s = sum(result.solver_stats.timed_calculate_dual_variables),
+        parameter_update_s = measured(:parameter_update_s), compile_s = measured(:compile_s),
+        gc_s = measured(:gc_s), allocated_mib = measured(:allocated_mib), peak_rss_mib = Sys.maxrss() / _MIB,
     )
 end
 
@@ -512,18 +565,25 @@ function main(folder, day::Date; worker = _worker_provenance(folder))
     optimizer = nemde_optimizer(; output_flag = false, threads = parse(Int, config["solver-threads"]))
     try
         chunk_index = 0
-        function on_phase(phase)
+        # A whole-day chunk builds once, so its build timer is final at `:execute`; a sampled chunk passes the
+        # timers it summed over its intervals at `:compare`.
+        function on_phase(phase; build_timer = PSI.BUILD_PROBLEMS_TIMER, execute_timer = PSI.RUN_SIMULATION_TIMER)
             phase == :system_build && (chunk_index += 1)
-            if phase in (:execute, :compare)
-                label = phase == :execute ? "build" : "execute"
-                timer = phase == :execute ? PSI.BUILD_PROBLEMS_TIMER : PSI.RUN_SIMULATION_TIMER
+            timers = if phase == :execute && !sampled
+                ("build" => build_timer,)
+            elseif phase == :compare
+                sampled ? ("build" => build_timer, "execute" => execute_timer) : ("execute" => execute_timer,)
+            else
+                ()
+            end
+            for (label, timer) in timers
                 open(joinpath(day_folder, "timers_$(label)_chunk_$(chunk_index).toml"), "w") do io
                     TOML.print(io, PSI.TimerOutputs.todict(timer))
                 end
             end
             write_status(folder, string(phase); trading_day = string(day))
-            event = (; timestamp_utc = string(now(UTC)), elapsed_s = elapsed(), trading_day = day, phase)
-            write_csv(joinpath(folder, "phases.csv"), keys(event), [values(event)]; append = true)
+            event = (; timestamp_utc = string(now(UTC)), elapsed_s = elapsed(), trading_day = day, phase, pid = getpid())
+            write_csv(joinpath(folder, "phases.csv"), BatchRunSupport.PHASE_COLUMNS, [values(event)]; append = true)
             println("$(event.timestamp_utc) $day $phase elapsed=$(round(event.elapsed_s; digits = 2))s")
             flush(stdout)
             return
@@ -559,8 +619,12 @@ end
 
 # Runs each trading day named on stdin, one per line, in this process until stdin closes. A failed day
 # is recorded in its folder and the next day runs.
-function serve(folder)
+function serve(folder; package_load_s = NaN)
     worker = _worker_provenance(folder)
+    write_csv(
+        joinpath(folder, "workers.csv"), BatchRunSupport.WORKER_COLUMNS,
+        [(worker.pid, worker.started_utc, package_load_s)]; append = true,
+    )
     for line in eachline(stdin)
         isempty(strip(line)) && continue
         day = Date(strip(line))
@@ -579,8 +643,8 @@ function serve(folder)
         AustralianElectricityMarketsSimulations.purge_container_state!()
         GC.gc()
         write_csv(
-            joinpath(folder, "worker_memory.csv"), ("trading_day", "pid", "gc_live_mib", "rss_mib"),
-            [(day, Libc.getpid(), Base.gc_live_bytes() / 2^20, _rss_mib())]; append = true,
+            joinpath(folder, "worker_memory.csv"), BatchRunSupport.MEMORY_COLUMNS,
+            [(day, getpid(), Base.gc_live_bytes() / _MIB, _rss_mib(), Sys.maxrss() / _MIB)]; append = true,
         )
     end
     return

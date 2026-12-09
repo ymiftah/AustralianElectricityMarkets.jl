@@ -144,6 +144,110 @@ function day_timing(folder, totals, cache_windows, warnings)
     !isnothing(unattributed) && unattributed < -0.1 && push!(warnings, "Negative execution residual; timer boundaries require review: $folder")
     wall = number(field(totals, "elapsed_s"))
     parts = [number(field(totals, f)) for f in ("system_build_s", "model_build_s", "execute_s", "compare_s")]
-    result["outside_build_execute_compare_s"] = !isnothing(wall) && all(!isnothing, parts) ? wall - sum(parts) : nothing
+    # A sampled day times its result reads apart from `execute_s`.
+    results = something(number(field(totals, "results_s")), 0.0)
+    result["outside_build_execute_compare_s"] = !isnothing(wall) && all(!isnothing, parts) ? wall - sum(parts) - results : nothing
     return result, written_interval_aests
+end
+
+"""
+    time_breakdown(days, package_load_s) -> Vector{Row}
+
+Where the wall time of the completed days went, summed over them. `phase` rows partition the day wall time;
+`within execute` rows partition the execute phase; `overlapping` rows (compilation, garbage collection) are
+already inside the phases. A worker loads its packages inside the first day it serves, so that load is a phase.
+
+# Arguments
+- `days`: the day items of [`analyze`](@ref).
+- `package_load_s`: the summed package load time of the workers, or `nothing` when not recorded.
+
+# Returns
+One `Row` per component: `component`, `kind`, `seconds`, `share_of_wall_pct` and `per_interval_s`. A component
+the runs did not measure is left out.
+"""
+function time_breakdown(days, package_load_s)
+    completed = [d for d in days if d["status"] == "completed"]
+    isempty(completed) && return Row[]
+    measured(key) = any(!isnothing(number(field(d["totals"], key))) for d in completed)
+    total(key) = sum(something(number(field(d["totals"], key)), 0.0) for d in completed; init = 0.0)
+    wall, intervals = total("elapsed_s"), total("intervals")
+    rows = Row[]
+    function add!(component, kind, seconds)
+        push!(
+            rows, Row(
+                [
+                    "component" => component, "kind" => kind, "seconds" => seconds,
+                    "share_of_wall_pct" => wall > 0 ? 100 * seconds / wall : nothing,
+                    "per_interval_s" => intervals > 0 ? seconds / intervals : nothing,
+                ]
+            ),
+        )
+        return seconds
+    end
+    phases = 0.0
+    for (component, key) in (
+            "System build" => "system_build_s", "Model build" => "model_build_s", "Execute" => "execute_s",
+            "Result reads" => "results_s", "Compare with AEMO" => "compare_s",
+        )
+        measured(key) && (phases += add!(component, "phase", total(key)))
+    end
+    # A worker starts inside the first day it serves, so its package load is part of that day's wall time.
+    isnothing(package_load_s) || (phases += add!("Worker package load", "phase", package_load_s))
+    add!("Worker start, export and scheduling", "phase", wall - phases)
+    # A whole-day run has no per-interval update total; its interval timings give it.
+    updates = if measured("parameter_update_s")
+        total("parameter_update_s")
+    else
+        sum(something(get(get(d["timing"]["series"], "parameter_update", Dict()), "total_s", nothing), 0.0) for d in completed; init = 0.0)
+    end
+    inside = add!("Dispatch solve", "within execute", total("timed_solve_s"))
+    measured("commitment_solve_s") && (inside += add!("Fast-start commitment solve", "within execute", total("commitment_solve_s")))
+    inside += add!("Dual calculation", "within execute", total("dual_calculation_s"))
+    inside += add!("Parameter updates", "within execute", updates)
+    add!("Other execute (state update, result write)", "within execute", total("execute_s") - inside)
+    measured("compile_s") && add!("Compilation", "overlapping", total("compile_s"))
+    measured("gc_s") && add!("Garbage collection", "overlapping", total("gc_s"))
+    add!("Day wall time", "total", wall)
+    return rows
+end
+
+"""
+    memory_summary(root, days, warnings) -> Vector{Row}
+
+The memory of each worker of the run in `root`, from `worker_memory.csv`: the peak resident set size of the
+process, and the largest resident set size and live GC memory left after a day's garbage collection.
+
+# Arguments
+- `root`: the run folder.
+- `days`: the day items of [`analyze`](@ref), whose totals give the allocation per interval of the run.
+- `warnings`: the `Vector{String}` that collects warnings.
+
+# Returns
+One `Row` per worker: `run`, `pid`, `days`, `peak_rss_mib`, `end_of_day_rss_mib`, `end_of_day_gc_live_mib` and the
+run's `allocated_mib_per_interval`. Values the run did not record are `nothing`.
+"""
+function memory_summary(root, days, warnings)
+    by_pid = Dict{String, Vector{Row}}()
+    for row in read_csv(joinpath(root, "worker_memory.csv"), warnings)
+        push!(get!(() -> Row[], by_pid, something(field(row, "pid"), "")), row)
+    end
+    function largest(rows, key)
+        values = [x for x in (number(field(r, key)) for r in rows) if !isnothing(x)]
+        return isempty(values) ? nothing : maximum(values)
+    end
+    completed = [d for d in days if d["run"] == root && d["status"] == "completed"]
+    allocated = [x for x in (number(field(d["totals"], "allocated_mib")) for d in completed) if !isnothing(x)]
+    intervals = sum(something(number(field(d["totals"], "intervals")), 0.0) for d in completed; init = 0.0)
+    per_interval = isempty(allocated) || intervals == 0 ? nothing : sum(allocated) / intervals
+    return [
+        Row(
+            [
+                "run" => root, "pid" => pid, "days" => length(by_pid[pid]),
+                "peak_rss_mib" => largest(by_pid[pid], "peak_rss_mib"),
+                "end_of_day_rss_mib" => largest(by_pid[pid], "rss_mib"),
+                "end_of_day_gc_live_mib" => largest(by_pid[pid], "gc_live_mib"),
+                "allocated_mib_per_interval" => per_interval,
+            ]
+        ) for pid in sort!(collect(keys(by_pid)))
+    ]
 end

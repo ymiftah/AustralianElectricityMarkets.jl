@@ -25,6 +25,10 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 | Interval list | `--intervals-file PATH` | The intervals of a CSV with the header `interval`, each solved on its own |
 | Two-curve sample | `--sample N --sample-days D` | `N` intervals from `D` (default 20) whole trading days of `--first` to `--last`, both drawn across the demand and price load duration curves (seed `--seed`), each solved on its own |
 
+`--workers N` runs `N` worker processes in parallel; keep the default of 1 when the run times are the
+result, since parallel workers slow each other down. The statistics report described below is written
+to `<output>/simulation_statistics` when the run ends, unless `--report false`.
+
 Two switches change the model:
 
 - `--closed-loop true` starts each interval after the first from the previous solve rather than

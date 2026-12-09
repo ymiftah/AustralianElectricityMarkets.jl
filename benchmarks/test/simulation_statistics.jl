@@ -211,6 +211,68 @@ end
         end
     end
 
+    @testset "headline tables: match rates, time breakdown and memory" begin
+        @test SS.match_rates(Dict("energy_price" => [0.0, 0.0005, -0.005, 0.5, 2.0])) == [
+            SS.Row(
+                [
+                    "metric" => "energy_price", "unit" => "\$/MWh", "n" => 5, "within_0.001_pct" => 40.0,
+                    "within_0.01_pct" => 60.0, "within_1.0_pct" => 80.0, "mae" => 2.5055 / 5, "max" => 2.0,
+                ]
+            ),
+        ]
+        mktempdir() do root
+            run = joinpath(root, "run")
+            day = joinpath(run, "2026-04-07")
+            mkpath(day)
+            write(joinpath(day, "provenance.toml"), "revision = \"abc\"\n")
+            fields = [
+                "trading_day", "status", "elapsed_s", "intervals", "system_build_s", "model_build_s", "execute_s", "results_s",
+                "compare_s", "timed_solve_s", "commitment_solve_s", "dual_calculation_s", "parameter_update_s", "compile_s",
+                "gc_s", "allocated_mib",
+            ]
+            ss_csv(joinpath(run, "days.csv"), fields, [["2026-04-07", "completed", 100, 4, 10, 20, 40, 8, 2, 12, 14, 4, 2, 6, 1, 8000]])
+            ss_csv(joinpath(run, "scheduled_days.csv"), ["order", "trading_day", "start", "stop", "n_intervals"], [[1, "2026-04-07", "a", "b", 4]])
+            ss_csv(joinpath(run, "workers.csv"), ["pid", "started_utc", "package_load_s"], [[7, "t", 5], [8, "t", 4]])
+            ss_csv(
+                joinpath(run, "worker_memory.csv"), ["trading_day", "pid", "gc_live_mib", "rss_mib", "peak_rss_mib"],
+                [["2026-04-07", 7, 150, 2000, 2600], ["2026-04-08", 7, 160, 2100, 2700], ["2026-04-07", 8, 140, 1900, NaN]],
+            )
+            ss_csv(
+                joinpath(run, "phases.csv"), ["timestamp_utc", "elapsed_s", "trading_day", "phase", "pid"],
+                [["t", 1, "2026-04-07", "system_build", 7], ["t", 2, "2026-04-08", "system_build", 8], ["t", 11, "2026-04-07", "execute", 7]],
+            )
+            ss_energy(day, [["2026-04-07T04:05:00", "NSW1", 10, 10.0005]])
+            result = SS.analyze([run])
+            breakdown = Dict(SS.field(r, "component") => r for r in result["time_breakdown"])
+            seconds(name) = SS.field(breakdown[name], "seconds")
+            @test seconds("Worker package load") == 9
+            # The phases partition the wall time: 10 + 20 + 40 + 8 + 2 + 9 of package load leave 11.
+            @test seconds("Worker start, export and scheduling") == 11
+            @test sum(SS.field(r, "seconds") for r in result["time_breakdown"] if SS.field(r, "kind") == "phase") == seconds("Day wall time") == 100
+            # The execute rows partition the execute phase: 12 + 14 + 4 + 2 leave 8.
+            @test seconds("Other execute (state update, result write)") == 8
+            @test SS.field(breakdown["Execute"], "share_of_wall_pct") == 40
+            @test SS.field(breakdown["Fast-start commitment solve"], "per_interval_s") == 3.5
+            @test seconds("Compilation") == 6
+            memory = result["memory"]
+            @test [SS.field(r, "pid") for r in memory] == ["7", "8"]
+            @test SS.field(memory[1], "peak_rss_mib") == 2700 && SS.field(memory[1], "end_of_day_rss_mib") == 2100
+            @test isnothing(SS.field(memory[2], "peak_rss_mib"))
+            @test SS.field(memory[1], "allocated_mib_per_interval") == 2000
+            # A phase span ends at the next phase of the same worker, not at the next row.
+            @test SS.field(result["days"][1]["phase_boundaries"][1], "observed_span_s") == 10
+            @test result["days"][1]["comparisons"]["energy_price"]["groups"]["NSW1"]["expected_intervals"] == 4
+            @test SS.field(only(result["match_rates"]), "within_0.001_pct") == 100
+            output = joinpath(root, "report")
+            SS.save_report(result, output)
+            report = read(joinpath(output, "report.md"), String)
+            for heading in ("## Accuracy against AEMO", "## Where the time goes", "## Memory")
+                @test occursin(heading, report)
+            end
+            @test all(f -> isfile(joinpath(output, f)), ("match_rates.csv", "time_breakdown.csv", "memory.csv"))
+        end
+    end
+
     @testset "category distributions pool FCAS by service, region and direction" begin
         mktempdir() do root
             run, day = ss_day(root)
