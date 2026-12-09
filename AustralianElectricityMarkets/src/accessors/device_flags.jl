@@ -1,4 +1,24 @@
 """
+    device_region(device) -> String
+
+The name of the region `Area` that the bus of `device` belongs to.
+
+# Arguments
+- `device`: a `PowerSystems.Device`.
+
+# Returns
+A `String`. Throws `ArgumentError` when the bus of `device` has no area.
+"""
+function device_region(device::PSY.Device)
+    area = PSY.get_area(PSY.get_bus(device))
+    isnothing(area) && throw(
+        ArgumentError("$(PSY.get_name(device)) is on a bus with no area; a NEM device needs a bus in a region Area."),
+    )
+    return PSY.get_name(area)
+end
+
+
+"""
     is_non_scheduled(device) -> Bool
 
 Whether `device` is a non-scheduled unit. Reads `schedule_type` from the device's

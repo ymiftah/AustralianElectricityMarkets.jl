@@ -248,7 +248,7 @@ end
 
 # The bid series of `device`'s FCAS bid for `bid_type` on the side of `decremental` over the window, without offer
 # curves unless `offer_curves`. Throws `ArgumentError` naming `device` when it has no bid on that side.
-function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
+function _fcas_bid_series(window::_FCASWindow, device::PSY.Device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
     side = offer_side(decremental)
     bid = fcas_side_bid(device, bid_type, side)
     isnothing(bid) && throw(

@@ -68,7 +68,7 @@ throws.
 # Returns
 The result of `f()`.
 """
-function _with_registered(f, db, df, name::AbstractString)
+function _with_registered(f, db::AEMDB, df, name::AbstractString)
     DuckDB.register_data_frame(db.db, df, name)
     try
         return f()

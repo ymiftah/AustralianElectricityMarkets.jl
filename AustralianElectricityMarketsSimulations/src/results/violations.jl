@@ -82,8 +82,8 @@ function _violation_direction(sys::PSY.System, ::Type{FCASSlack}, meta::Abstract
     head, row = split(meta, '|'; limit = 2)
     head == "joint_capacity" && return endswith(row, "_lower") ? "down" : "up"
     if head == "joint_ramping"
-        svc = PSY.get_component(FCASService, sys, String(row))
-        device = PSY.get_component(PSY.Device, sys, name)
+        svc = _required_component(FCASService, sys, row)
+        device = _required_component(PSY.Device, sys, name)
         return get_bid_type(svc) == fcas_upper_regulation_service(device) ? "up" : "down"
     end
     return default
@@ -92,7 +92,7 @@ end
 
 # The stamps at which `sys`'s generic constraint `name` is invoked.
 function _invoked_stamps(sys::PSY.System, name::AbstractString)
-    constraint = PSY.get_component(GenericConstraint, sys, name)
+    constraint = _required_component(GenericConstraint, sys, name)
     data = PSY.get_data(IS.get_time_series(constraint, _constraint_key(constraint, :invoked, NEM_CONSTRAINT_SERIES.invoked)))
     return Set(t for (t, v) in zip(PSY.TimeSeries.timestamp(data), PSY.TimeSeries.values(data)) if v != 0.0)
 end

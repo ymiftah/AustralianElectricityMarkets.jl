@@ -61,7 +61,7 @@ function _add_initial_flow!(container::PSI.OptimizationContainer, mnsp)
 end
 
 # The values of the `D` initial conditions of component type `T`, by component name, as `JuMP.AffExpr`.
-function _ic_values(container, ::Type{D}, ::Type{T}) where {D <: PSI.InitialConditionType, T}
+function _ic_values(container::PSI.OptimizationContainer, ::Type{D}, ::Type{T}) where {D <: PSI.InitialConditionType, T}
     PSI.has_container_key(container, D, T) || return Dict{String, JuMP.AffExpr}()
     ics = PSI.get_initial_condition(container, D(), T)
     return Dict{String, JuMP.AffExpr}(PSY.get_name(PSI.get_component(ic)) => convert(JuMP.AffExpr, PSI.get_value(ic)) for ic in ics)
@@ -265,7 +265,7 @@ end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`,
 # paired with whether every component registered in `param_container` is overwritten.
-function _prepare_state_entries!(model, key::PSI.ParameterKey{P, T}, param_container, ::Type{T}, family, state) where {P, T}
+function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, param_container, ::Type{T}, family, state) where {P, T}
     store = _runtime_state(PSI.get_optimization_container(model)).closed_loop_entries
     V = _closed_loop_value_type(P)
     result = get!(store, key) do

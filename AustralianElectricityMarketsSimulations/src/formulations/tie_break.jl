@@ -36,8 +36,8 @@ function _tie_break_bands(container::PSI.OptimizationContainer, sys::PSY.System)
             push!(get!(by_device, name, Tuple{Int, Int, JuMP.VariableRef}[]), (parse(Int, label), t, variables[name, label, t]))
         end
         for (name, cells) in by_device
-            device = PSY.get_component(T, sys, name)
-            region = PSY.get_name(PSY.get_area(PSY.get_bus(device)))
+            device = _required_component(T, sys, name)
+            region = device_region(device)
             curves = _tie_break_curves(container, device, decremental)
             for (band, t, var) in cells
                 prices = PSY.get_y_coords(curves[t])
@@ -90,7 +90,8 @@ end
 # Throws unless every price-tied band carries its scale series and every contributor of `service`
 # carrying a scale series is modelled, or excluded by its device model's `"filter_function"`.
 function _check_tie_break_series(
-        container::PSI.OptimizationContainer, sys::PSY.System, groups, tied_by_key, service::EnergyTieBreak, devices_template,
+        container::PSI.OptimizationContainer, sys::PSY.System, groups, tied_by_key, service::EnergyTieBreak,
+        devices_template::Dict{Symbol, PSI.DeviceModel},
     )
     ts_type = PSI.get_default_time_series_type(container)
     missing_series = Set{String}()
@@ -100,7 +101,7 @@ function _check_tie_break_series(
         foreach(b -> push!(modeled, (b.type, b.name)), bands)
         for group in tied_by_key[k], i in group
             b = bands[i]
-            PSY.has_time_series(PSY.get_component(b.type, sys, b.name), ts_type, tie_break_series_name(b.band, decremental)) &&
+            PSY.has_time_series(_required_component(b.type, sys, b.name), ts_type, tie_break_series_name(b.band, decremental)) &&
                 continue
             push!(missing_series, b.name)
         end
@@ -199,7 +200,7 @@ function PSI.construct_service!(
         ::PSI.NetworkModel,
     )
     name = PSI.get_service_name(model)
-    service = PSY.get_component(EnergyTieBreak, sys, name)
+    service = _required_component(EnergyTieBreak, sys, name)
     PSY.get_available(service) || return
     groups = _tie_break_bands(container, sys)
     tied_by_key = Dict(k => tie_groups(bands) for (k, bands) in groups)

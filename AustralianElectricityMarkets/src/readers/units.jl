@@ -4,7 +4,7 @@
 The DUIDs of `duids` that `DUDETAILSUMMARY` (the archive of `date_range`) registers at some dispatch interval
 of the half-open `date_range`, whose last interval is `last(date_range) - Minute(5)`.
 """
-function _registered_duids(db, duids, date_range)
+function _registered_duids(db::AEMDB, duids, date_range)
     isempty(duids) && return Set{String}()
     as_of, through = DateTime(first(date_range)), DateTime(last(date_range)) - Minute(5)
     summary = _read_hive_snapshot(db, :DUDETAILSUMMARY, as_of, through)

@@ -215,6 +215,8 @@ end
         )
         @test direction(sys, family, meta, device, slack_direction) == expected
     end
+    # A row naming a service the system lacks reports the missing component.
+    @test_throws ArgumentError("the system has no FCASService named \"ABSENT\"") direction(sys, FCASSlack, "joint_ramping|ABSENT", TOY_CHEAP, "up")
 end
 
 @testset "penalty ordering: the area balance (150) breaks before the unit ramp (1155)" begin

@@ -164,6 +164,10 @@ against 0.1.3.
   directory partition discovery, explicit column projections, reusing `DISPATCHLOAD` and offer reads
   during `nem_system`), system construction, result readers, closed-loop parameter updates, and
   legacy archive ingestion.
+- A device on a bus with no area, a named component missing from the system, and a NEM dispatch
+  model with no output directory now throw a descriptive `ArgumentError` instead of a `MethodError`
+  on `nothing`. `device_region(device)` is public and names the region `Area` of a device's bus.
+  Internal functions state the `System`, database and device types they take.
 
 ### Fixed
 
