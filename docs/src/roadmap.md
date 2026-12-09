@@ -1,27 +1,27 @@
 # Roadmap
 
-The Australian Electricity Market Operator makes available a wealth of market data and forecasts. This unique transparency and further the availability of public GIS data sources should allow to derive a relatively accurate model of the Eastern Australian power grid, making it a perfect test bed with real data.
+Planned, in-progress, and completed milestones for modelling the Australian National
+Electricity Market from public AEMO market data, ISP inputs, and open grid data.
 
-The following points are the planned next steps in the development of this package:
+## Near-term and in progress
 
-## Short-term
+- Run `AustralianElectricityMarketsSimulations` on stock registered `PowerSimulations.jl` (removing pinned forks) and register all four v0.2 packages (`Cache`, `Data`, `AustralianElectricityMarkets`, `Simulations`) in General.
+- Ingest 2026 ISP / IASR assumptions and build forward-looking generation portfolios.
+- Add an ISP sub-regional network configuration (inter-sub-regional limits and losses from IASR) and open-data grid models for AC/DC power flow studies.
+- Publish benchmark validation against historical NEMDE outcomes and nempy (JOSS manuscript).
 
-- [ ] Inclusion of all unit types in the system.
-- [ ] Review assumptions made for the operational costs.
-- [ ] Create a full network configuration with all lines (using GIS data) for AC/DC operation problems (work started in [nemdb](https://github.com/ymiftah/nemdb)).
-- [ ] Account for Commissioning / Decommissioning dates to model the system at different years.
-- [ ] Parse latest ISP assumptions for operation costs.
-- [x] Enforce the FCAS trapezium and joint capacity/ramping constraints (see [FCAS capability and co-optimisation](@ref nemde-fcas)) inside a `PowerSimulations.jl` dispatch problem, and interconnector constraints.
-- [x] Separate the data download and cache population into its own package, `AustralianElectricityMarketsData`.
-- [x] Run NEMDE dispatch on real intervals and compare with the published outcome (see [Running NEMDE dispatch](@ref run-nemde)).
-- [x] Closed-loop run, in which each interval starts from the previous solve (`NEMClosedLoopDispatchProblem`).
-- [x] Fast-start inflexibility profiles, dispatched in two runs per interval (see [Fast-start dispatch](@ref nemde-fast-start)).
-- [ ] Carry the fast-start end state from one interval to the next in a closed-loop run.
+## NEMDE fidelity backlog
 
-## Mid/Long-term
+- Carry fast-start end state from one interval to the next in closed-loop runs (`NEMClosedLoopDispatchProblem`).
+- Model over-constrained dispatch (OCD) pricing re-runs and administered price adjustments (`RRP` vs `ROP`).
+- Compute post-solve FCAS actual availability per unit and service.
+- Support optional dynamic right-hand-side evaluation for generic constraints.
 
-- [ ] Extend the parsing of ISP inputs.
-- [ ] Interface with [GenX](https://github.com/GenXProject/GenX.jl) for resource capacity expansion modelling.
-- [ ] Develop a general interface in a package `ElectricityMarkets.jl`.
-- [ ] Full documentation of the interface.
-- [ ] PoC of the interface with another region's electricity market.
+## Completed (v0.2)
+
+- Reorganise the repository into four peer monorepo packages (`AustralianElectricityMarketsCache`, `AustralianElectricityMarketsData`, `AustralianElectricityMarkets`, `AustralianElectricityMarketsSimulations`) sharing a Julia 1.12+ workspace.
+- Replace the Python `nemdb` dependency with native Julia NEMWEB archive downloads (`populate`, `populate_legacy_archive`) and DuckDB Parquet readers.
+- Model all NEM dispatchable unit types (scheduled, semi-scheduled, bidirectional batteries, scheduled loads, wholesale demand response, and FCAS-only non-scheduled units) with registration resolved over the requested `date_range`.
+- Enforce 10-band energy and FCAS bids, FCAS trapeziums and joint capacity/ramping constraints, generic constraints, piecewise-linear interconnector losses, MNSP offers, and energy tie-breaking in `AustralianElectricityMarketsSimulations`.
+- Model fast-start inflexibility profiles in two sequential runs per interval with starting-mode pre-processing resets ([Fast-start dispatch](@ref nemde-fast-start)).
+- Support both open-loop (`NEMDispatchProblem`) and closed-loop (`NEMClosedLoopDispatchProblem`) dispatch runs and comparison against published NEMDE outcomes ([Running NEMDE dispatch](@ref run-nemde)).

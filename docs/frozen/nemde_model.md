@@ -1,4 +1,4 @@
-<!-- frozen source=e421e8fae43dbddf72140a9b10f6903c7242c5d4b27c7e964fb8a918f2787444 -->
+<!-- frozen source=fd3e2d5da49c0b1084db087df008a972fd0127d7bf64d5a3978ddaa830038067 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -7,10 +7,7 @@ EditURL = "../../literate/formulation/nemde_model.jl"
 
 The National Electricity Market (NEM) is cleared by a single optimisation, the **NEM Dispatch
 Engine (NEMDE)**, run by the Australian Energy Market Operator (AEMO) every five minutes.
-These chapters explain that optimisation: what it decides, which constraints it respects,
-what it costs and how prices come out of it. They assume familiarity with electricity
-markets in general, but none with the NEM. For the market's institutions and history, see
-[The dispatch process](@ref nem-dispatch).
+For market institutions and history, see [The dispatch process](@ref nem-dispatch).
 
 ## What happens every five minutes
 
@@ -50,8 +47,6 @@ the price of one node, the regional reference node, adjusted by a fixed loss fac
 | Generic constraints and their right-hand sides | Violation of any constraint that cannot be met | Violation quantities |
 | Loss factors and loss equations | | |
 
-The published prices and targets for each unit are results of the optimisation.
-
 ## The optimisation in one view
 
 NEMDE minimises the cost of the offers it accepts, plus a penalty for every constraint it
@@ -78,7 +73,7 @@ The constraints are grouped into five chapters.
 | [Energy bids and participants](@ref nemde-energy) | Offer bands, loss-factor adjustment of prices, availability, ramp rates, batteries and the regional energy balance |
 | [FCAS capability and co-optimisation](@ref nemde-fcas) | The ten reserve services, how much is required, how much each unit can provide, and how reserves compete with energy for the same plant |
 | [Interconnectors and losses](@ref nemde-interconnectors) | Flows between regions, the losses they incur, and transfers offered by a market interconnector |
-| [Fast-start dispatch](@ref nemde-fast-start) | Unit commitment of `fast-start` units |
+| [Fast-start dispatch](@ref nemde-fast-start) | Unit commitment of fast-start units |
 | [Violations, tie-breaking and prices](@ref nemde-prices) | Generic constraints, violation penalties, equally priced offers, and how marginal values become published prices |
 
 ## [Notation](@id nemde-notation)
@@ -146,24 +141,42 @@ unless stated.
 | Non-scheduled unit | A unit that does not take part in dispatch. Its output is netted from demand |
 | UIGF | Unconstrained intermittent generation forecast. AEMO's forecast of the output a wind or solar farm could reach |
 
-## [Where this package differs](@id nemde-deviations)
+## [Assumptions and deviations from AEMO's NEMDE](@id nemde-deviations)
 
-These chapters describe AEMO's dispatch. The table lists where the NEM inputs read by
-`AustralianElectricityMarkets` and the NEM dispatch formulations and run workflow of
-`AustralianElectricityMarketsSimulations` depart from it; other PowerSimulations
-formulations can behave differently. The chapter notes give the details.
-Availability, UIGF and total offered energy are enforced with separate priced violations.
+AEMO's full production NEMDE formulation is not publicly available; these chapters describe
+what is explicitly documented in AEMO's procedures or inferred from its documentation and
+published data. Where the NEM inputs read by `AustralianElectricityMarkets` or the NEMDE
+formulations and run workflow of `AustralianElectricityMarketsSimulations` go beyond or
+against that documentation, a chapter note says so (stock `PowerSimulations.jl`
+formulations can behave differently). The notes are of two kinds.
+
+An **assumption** fills a gap in AEMO's documents. It was chosen so that the solved dispatch
+matches AEMO's published dispatch outputs, and it is not known to change them.
+
+| Area | Not documented by AEMO | Assumption | Chapter |
+| --- | --- | --- | --- |
+| Interconnector losses | Where the breakpoint losses are placed | They are shifted to zero at zero flow | [Interconnectors](@ref nemde-interconnectors) |
+| Interconnector losses | How segment order is enforced | Segments fill in order through binary variables, a mixed-integer programme, and prices are the marginal values of a re-solve with the integer decisions fixed | [Interconnectors](@ref nemde-interconnectors) |
+| Market interconnector | The rows that keep both directions from flowing at once | A binary allows one direction per interval | [Interconnectors](@ref nemde-interconnectors) |
+| Basslink | A well-defined from-region loss share | The share is fixed at 1.0 | [Interconnectors](@ref nemde-interconnectors) |
+| Generic constraints | The treatment of terms of units not registered over the range | They are dropped and contribute zero | [Prices](@ref nemde-prices) |
+| Tie-breaking | The unit of the tie-break slack | Slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
+
+A **deviation** is a known difference from AEMO's documented formulation, under which the
+results can differ from AEMO's.
 
 | Area | Deviation | Chapter |
 | --- | --- | --- |
-| Units outside dispatch | Wholesale demand response units are not dispatched | [Energy](@ref nemde-energy) |
 | FCAS joint ramping | A fast-start unit's exemption follows its starting mode in both fast-start runs | [FCAS](@ref nemde-fcas) |
 | FCAS actual availability | Not computed; the published values can be read for comparison | [FCAS](@ref nemde-fcas) |
-| Interconnector losses | Segments fill in order through integer variables, a mixed-integer programme; breakpoint losses are shifted to zero at zero flow; the outer breakpoints are hard flow limits | [Interconnectors](@ref nemde-interconnectors) |
-| Market interconnector | Availability, bands, ramp rate and fixed loading are elastic as in NEMDE; a binary allows one direction per interval; no converter losses or no-go zone for Basslink, whose from-region loss share is fixed at 1.0 | [Interconnectors](@ref nemde-interconnectors) |
-| Fast-start units | Two runs per interval as NEMDE does; NEMDE's pre-processing resets of the starting mode are not modelled, a closed-loop run keeps the observed starting modes, and batteries have no profile | [Fast-start](@ref nemde-fast-start) |
-| Generic constraints | Right-hand sides are AEMO's published values, not recomputed; terms of units not registered over the range are dropped and contribute zero | [Prices](@ref nemde-prices) |
-| Prices | Marginal values of a re-solve with the integer decisions fixed, comparable with the ROP, without AEMO's pricing adjustments | [Prices](@ref nemde-prices) |
+| Interconnector losses | The outer breakpoints are hard flow limits | [Interconnectors](@ref nemde-interconnectors) |
+| Basslink | No converter losses or no-go zone | [Interconnectors](@ref nemde-interconnectors) |
+| Fast-start units | A closed-loop run keeps the observed starting modes, and batteries have no profile | [Fast-start](@ref nemde-fast-start) |
+| Prices | Marginal values comparable with the ROP, without AEMO's pricing adjustments | [Prices](@ref nemde-prices) |
+
+Generic constraint right-hand sides are AEMO's published values and are not recomputed, so
+a run reproduces the limits that applied. Availability, UIGF and total offered energy are
+enforced with separate priced violations.
 
 ## [Official references](@id nemde-model-references)
 
@@ -202,5 +215,5 @@ nothing about when the row applies.
 | [Energy](@ref nemde-energy-data) | `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DUDETAILSUMMARY`, `DISPATCHLOAD`, `DISPATCHREGIONSUM` |
 | [FCAS](@ref fcas-types-mapping) | `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DUDETAILSUMMARY`, `DISPATCHLOAD`, `DISPATCHCONSTRAINT`, `GENCONDATA`, `SPDCONNECTIONPOINTCONSTRAINT`, `SPDREGIONCONSTRAINT`, `SPDINTERCONNECTORCONSTRAINT`, `DISPATCH_FCAS_REQ`, `DISPATCH_FCAS_REQ_CONSTRAINT`, `DISPATCHPRICE` |
 | [Interconnectors](@ref nemde-interconnectors-data) | `INTERCONNECTOR`, `INTERCONNECTORCONSTRAINT`, `LOSSFACTORMODEL`, `LOSSMODEL`, `DISPATCHINTERCONNECTORRES`, `DISPATCHREGIONSUM`, `MNSP_INTERCONNECTOR`, `MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD` |
-| [Fast-start](@ref nemde-fast-start-data) | `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DISPATCHLOAD` |
+| [Fast-start](@ref nemde-fast-start-data) | `BIDDAYOFFER`, `BIDDAYOFFER_D`, `BIDPEROFFER_D`, `DISPATCHLOAD` |
 | [Prices](@ref nemde-prices-data) | `DISPATCHCONSTRAINT`, `GENCONDATA`, the three `SPD*` tables, `DISPATCHPRICE`, `DISPATCHLOAD`, `MARKET_PRICE_THRESHOLDS` (not cached) |

@@ -1,4 +1,4 @@
-<!-- frozen source=b360cf9fcee38480ad554df7c7fdc1770cde65324f0351ea8002e21f593e09de -->
+<!-- frozen source=a8f7124e9d4602f1b788506ee34f45adf7ebdc90acdc37c1d5e50a1a26de3674 -->
 ```@meta
 EditURL = "../../literate/howto/market_bids.jl"
 ```
@@ -9,50 +9,32 @@ using AustralianElectricityMarketsData: populate
 using PowerSystems
 using PowerSimulations
 using HydroPowerSimulations
-using Chain
-using DataFrames
-using AlgebraOfGraphics, CairoMakie
 using Dates
 using HiGHS
 ````
 
-# Market Clearing
+# [Market bids](@id regional-market-bids)
 
-In the NEM, generators submit bids consisting of up to **10 price-quantity bands** for
-each 5-minute dispatch interval. Prices can range from the market floor (-\$1,000/MWh) to
-the market price cap (\$23,200/MWh for FY2026-27) - see [Prices, caps and
-floors](@ref nem-price-settings) in [The National Electricity Market](@ref) for the full
-set of reliability settings.
+In the [previous tutorial](@ref regional-economic-dispatch), generators were dispatched
+according to ISP operational cost assumptions. In the real NEM, participants instead submit
+energy offers consisting of up to **10 price-quantity bands** per 5-minute dispatch
+interval, with prices spanning from the market floor (-\$1,000/MWh) to the market price cap
+(see [Prices, caps and floors](@ref nem-price-settings) for current reliability settings).
 
-The following section demonstrates the definition of a market clearing problem, where
-all units in the NEM need to be dispatched according to their energy bids to meet the aggregate
-demand at each region. In this example, we still ignore network constraints to simplify the problem,
-and adopt a "Copper Plate" formulation.
+Here we replace ISP costs with historical market bids via [`set_market_bids!`](@ref) and
+solve a 24-hour market clearing problem at 5-minute resolution. We keep the copper-plate
+network model for now so we can isolate the effect of bidding behaviour before adding
+interconnector limits.
 
-## Setup the system
+## Set up the system
 
-Initialise a connection to manage the market data via duckdb.
-
-!!! note "Get the data first!"
-    You will first need to download the data from the monthly archive, saving them locally
-    in parquet files.
-
-```julia
-populate(
-    db, Date(2025, 1, 2), Date(2025, 1, 3);
-    tables = table_requirements(RegionalNetworkConfiguration()),
-)
-```
-
-Only the data requirements for a `RegionalNetworkConfiguration` are downloaded.
+Connect to the local cache (requires cached tables for
+`table_requirements(RegionalNetworkConfiguration())` over `2025-01-02` to `2025-01-03`;
+see [Gather and manage market data](@ref gather-data)) and build the regional system.
 
 ````julia
 db = aem_connect();
-````
 
-Instantiate the system. `date_range` selects the units registered during that day.
-
-````julia
 sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025, 1, 2):Minute(5):DateTime(2025, 1, 3))
 ````
 
@@ -132,7 +114,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -148,7 +130,7 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -156,7 +138,8 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range = DateTime(2025,
 
 ```
 
-Set the horizon to consider for the simulation.
+Switch to 5-minute dispatch intervals starting at 04:00 (the start of the NEM trading day)
+and attach demand, 10-band market bids, and availability before generating forecast windows.
 
 ````julia
 interval = Minute(5)
@@ -164,27 +147,10 @@ horizon = Hour(24)
 start_date = DateTime(2025, 1, 2, 4, 0)
 date_range = start_date:interval:(start_date + horizon)
 @show date_range
-````
 
-````
-Dates.DateTime("2025-01-02T04:00:00"):Dates.Minute(5):Dates.DateTime("2025-01-03T04:00:00")
-````
-
-Set deterministic time series for demand, availability and market bids.
-
-````julia
 set_demand!(sys, db, date_range; resolution = interval)
 set_market_bids!(sys, db, date_range; resolution = interval)
 set_regional_availability!(sys, db, date_range; resolution = interval)
-````
-
-````
-
-````
-
-Derive forecasts from the deterministic time series.
-
-````julia
 transform_single_time_series!(sys, horizon, interval);
 @show sys
 ````
@@ -265,7 +231,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">InterruptiblePowerLoad</td>
-      <td style = "text-align: left;">102</td>
+      <td style = "text-align: left;">84</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">Line</td>
@@ -281,7 +247,7 @@ transform_single_time_series!(sys, horizon, interval);
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">ThermalStandard</td>
-      <td style = "text-align: left;">202</td>
+      <td style = "text-align: left;">220</td>
     </tr>
   </tbody>
 </table>
@@ -460,7 +426,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">SingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">5 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">288</td>
     </tr>
     <tr class = "dataRow">
@@ -470,7 +436,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">SingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">5 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">288</td>
     </tr>
   </tbody>
@@ -681,7 +647,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">DeterministicSingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">5 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">1 day</td>
       <td style = "text-align: left;">5 minutes</td>
       <td style = "text-align: left;">1</td>
@@ -693,7 +659,7 @@ transform_single_time_series!(sys, horizon, interval);
       <td style = "text-align: left;">DeterministicSingleTimeSeries</td>
       <td style = "text-align: left;">2025-01-02T04:00:00</td>
       <td style = "text-align: left;">5 minutes</td>
-      <td style = "text-align: left;">129</td>
+      <td style = "text-align: left;">147</td>
       <td style = "text-align: left;">1 day</td>
       <td style = "text-align: left;">5 minutes</td>
       <td style = "text-align: left;">1</td>
@@ -703,7 +669,10 @@ transform_single_time_series!(sys, horizon, interval);
 
 ```
 
-## Define the problem
+## Set up and solve the problem
+
+We use `ThermalBasicUnitCommitment` for thermal generators alongside the same copper-plate
+network model as before, then solve with HiGHS.
 
 ````julia
 begin
@@ -716,125 +685,11 @@ begin
     set_network_model!(template, NetworkModel(CopperPlatePowerModel))
     template
 end
-````
 
-```@raw html
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "2" style = "font-size: x-large; font-weight: bold; text-align: center;">Network Model</td>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Network Model</td>
-      <td style = "text-align: left;">PowerSimulations.CopperPlatePowerModel</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Slacks</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Slack cost</td>
-      <td style = "text-align: left;">1.0e6</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PTDF</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">Duals</td>
-      <td style = "text-align: left;">None</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">HVDC Network Model</td>
-      <td style = "text-align: left;">None</td>
-    </tr>
-  </tbody>
-</table>
-
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "3" style = "font-size: x-large; font-weight: bold; text-align: center;">Device Models</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Device Type</th>
-      <th style = "font-weight: bold; text-align: left;">Formulation</th>
-      <th style = "font-weight: bold; text-align: left;">Slacks</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.ThermalStandard</td>
-      <td style = "text-align: left;">PowerSimulations.ThermalBasicUnitCommitment</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.PowerLoad</td>
-      <td style = "text-align: left;">PowerSimulations.StaticPowerLoad</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.HydroDispatch</td>
-      <td style = "text-align: left;">HydroPowerSimulations.HydroDispatchRunOfRiver</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.RenewableDispatch</td>
-      <td style = "text-align: left;">PowerSimulations.RenewableFullDispatch</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-  </tbody>
-</table>
-
-<table>
-  <thead>
-    <tr class = "title">
-      <td colspan = "3" style = "font-size: x-large; font-weight: bold; text-align: center;">Branch Models</td>
-    </tr>
-    <tr class = "columnLabelRow">
-      <th style = "font-weight: bold; text-align: left;">Branch Type</th>
-      <th style = "font-weight: bold; text-align: left;">Formulation</th>
-      <th style = "font-weight: bold; text-align: left;">Slacks</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">PowerSystems.Line</td>
-      <td style = "text-align: left;">PowerSimulations.StaticBranch</td>
-      <td style = "text-align: left;">false</td>
-    </tr>
-  </tbody>
-</table>
-
-```
-
-The dispatch problem will be solved with open source solver HiGHS.
-
-````julia
 solver = optimizer_with_attributes(HiGHS.Optimizer, "mip_rel_gap" => 0.05)
 problem = DecisionModel(template, sys; optimizer = solver, horizon = horizon)
 build!(problem; output_dir = mktempdir())
-````
-
-````
-InfrastructureSystems.Optimization.ModelBuildStatusModule.ModelBuildStatus.BUILT = 0
-````
-
-Solve the problem.
-
-````julia
 solve!(problem)
-````
-
-````
-InfrastructureSystems.Simulation.RunStatusModule.RunStatus.SUCCESSFULLY_FINALIZED = 0
-````
-
-Observe the results.
-
-````julia
 res = OptimizationProblemResults(problem)
 ````
 
@@ -851,40 +706,40 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">ProductionCostExpression__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerBalance__System</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">VOMCostExpression__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ShutDownCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">FuelCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">VOMCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerBalance__System</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">FixedCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StartUpCostExpression__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ProductionCostExpression__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">CurtailmentCostExpression__RenewableDispatch</td>
     </tr>
   </tbody>
 </table>
@@ -916,34 +771,34 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__RenewableDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalCostAtMinParameter__ThermalStandard</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
       <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__PowerLoad</td>
+      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__ThermalStandard</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearSlopeParameter__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
       <td style = "text-align: left;">IncrementalPiecewiseLinearBreakpointParameter__RenewableDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">ActivePowerTimeSeriesParameter__PowerLoad</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">IncrementalCostAtMinParameter__ThermalStandard</td>
     </tr>
   </tbody>
 </table>
@@ -956,120 +811,65 @@ res = OptimizationProblemResults(problem)
   </thead>
   <tbody>
     <tr class = "dataRow">
-      <td style = "text-align: left;">StopVariable__ThermalStandard</td>
+      <td style = "text-align: left;">ActivePowerVariable__RenewableDispatch</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
-    </tr>
-    <tr class = "dataRow">
-      <td style = "text-align: left;">StartVariable__ThermalStandard</td>
+      <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
       <td style = "text-align: left;">OnVariable__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__RenewableDispatch</td>
+      <td style = "text-align: left;">StartVariable__ThermalStandard</td>
     </tr>
     <tr class = "dataRow">
-      <td style = "text-align: left;">ActivePowerVariable__ThermalStandard</td>
+      <td style = "text-align: left;">ActivePowerVariable__HydroDispatch</td>
+    </tr>
+    <tr class = "dataRow">
+      <td style = "text-align: left;">StopVariable__ThermalStandard</td>
     </tr>
   </tbody>
 </table>
 
 ```
 
-Let's observe how the units are dispatched.
+## Inspect the dispatch
+
+Let's see how the regional fuel mix changes once generators are cleared on their bids:
+
+![](market_bids-10.png)
+
+Individual trajectories for five active thermal units:
+
+![](market_bids-12.png)
+
+And five active renewable units:
+
+![](market_bids-14.png)
+
+## Why solar is displaced under bids
+
+Notice that most solar farms are **not** dispatched during the day here, even though their
+availability (`max_active_power`) is strongly positive. Plotting `COLEASF1` confirms it
+had plenty of available solar capacity throughout the day:
 
 ````julia
-function filter_non_all_zero(df, group_by)
-    gdf = groupby(df, group_by)
-    is_all_zero = combine(gdf, :value => (x -> all(x == 0)) => :all_zero)
-    subset!(is_all_zero, :all_zero => x -> .!x)
-    return innerjoin(df, is_all_zero, on = group_by)
-end
-
-begin
-    renewables = read_variable(res, "ActivePowerVariable__RenewableDispatch")
-    thermal = read_variable(res, "ActivePowerVariable__ThermalStandard")
-    hydro = read_variable(res, "ActivePowerVariable__HydroDispatch")
-    gens_long = vcat(renewables, thermal, hydro)
-    select!(gens_long, :DateTime, :name => :DUID, :value)
-
-    by_fuel = @chain select(
-        read_units(db, date_range),
-        [:DUID, :STATIONID, :CO2E_ENERGY_SOURCE, :REGIONID]
-    ) begin
-        rightjoin(gens_long, on = :DUID)
-        groupby([:CO2E_ENERGY_SOURCE, :REGIONID, :DateTime])
-        combine(:value => sum => :value)
-        dropmissing!
-        select!(:DateTime, :REGIONID, :CO2E_ENERGY_SOURCE => :Source, :value)
-        filter_non_all_zero([:REGIONID, :Source])
-    end
-
-    loads = @chain res begin
-        read_parameter("ActivePowerTimeSeriesParameter__PowerLoad")
-        transform!(:name => ByRow(x -> split(x, " ")[1]) => :REGIONID)
-        subset!(:REGIONID => ByRow(!=("SNOWY1")))
-        insertcols!(:Source => "Region demand")
-        select!(:DateTime, :REGIONID, :Source, :value => ByRow(-) => :value)
-    end
-
-    demand = data(loads) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines, linestyle = (:dash, :dense))
-    generation = data(by_fuel) * mapping(:DateTime, :value, color = :Source, layout = :REGIONID) * visual(Lines)
-    draw(demand + generation; figure = (; size = (1000, 800)), legend = (; position = :bottom))
-end
+ren = get_component(RenewableDispatch, sys, "COLEASF1")
+ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
 ````
-![](market_bids-22.png)
+![](market_bids-16.png)
 
-Let's observe the dispatch of a few thermal generators.
+This did not happen in the [economic dispatch tutorial](@ref regional-economic-dispatch),
+where zero-cost renewables always cleared first. Three real-world bidding dynamics explain
+the difference:
 
-````julia
-begin
-    thermals_non_zero = filter_non_all_zero(thermal, :name)
-    sample = first(unique(thermals_non_zero.name), 5)
-    sample = subset!(thermals_non_zero, :name => ByRow(in(sample)))
-    spec = data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines)
-    draw(spec; figure = (; size = (500, 500)))
-end
-````
-![](market_bids-24.png)
+- **Negative bidding**: thermal generators (especially coal) face high shutdown and restart
+  costs. To stay online through midday solar peaks, they often bid their minimum stable
+  generation at deeply negative prices (down to -\$1,000/MWh).
+- **Contract positions**: generators hedged with financial contracts have an incentive to
+  ensure they are dispatched regardless of the spot price.
+- **Ten-band offer structure**: participants split capacity across ten price bands to
+  reflect physical and commercial constraints that simple marginal-cost curves omit.
 
-Let's observe the dispatch of a few renewable generators.
-
-````julia
-begin
-    renewables_non_zero = filter_non_all_zero(renewables, :name)
-    sample = first(unique(renewables_non_zero.name), 5)
-    sample = subset!(renewables_non_zero, :name => ByRow(in(sample)))
-    data(sample) * mapping(:DateTime, :value, color = :name) * visual(Lines) |> draw
-end
-````
-![](market_bids-26.png)
-
-Notice that most solar generators are actually **not** dispatched during the day here even
-though the solar output is definitely non-zero.
-
-````julia
-begin
-    ren = get_component(RenewableDispatch, sys, "COLEASF1")
-    ts = get_time_series_array(SingleTimeSeries, ren, "max_active_power") |> DataFrame
-    index, values = ts.timestamp, ts.A .* get_base_power(sys)
-    fig = Figure()
-    ax = Axis(fig[1, 1], xlabel = "timestamp", title = "Max active power [MW]", ylabel = "MW")
-    lines!(index, values; label = "COLEASF1")
-    axislegend(ax)
-    fig
-end
-````
-![](market_bids-28.png)
-
-This was not observed in the Economic dispatch example, and many factors can explain this behaviour:
-
-- **Negative Bidding**: In the NEM, many generators (especially coal) have high "cycling costs":
-  it is expensive for them to turn off and restart. To avoid this, they often bid at very low or
-  even negative prices, ensuring they are dispatched even when demand is low or renewables are abundant.
-- **Contractual Obligations**: Some generators may have hedged their risk with future contracts,
-  requiring them to generate regardless of the spot price.
-- **Strategic Behavior**: The 10-band bidding system allows for complex strategies that simple
-  cost-minimization models do not capture.
+Next, in [Interchanges](@ref regional-interchanges), we replace the copper-plate network
+with inter-regional transfer limits and observe price separation across states.

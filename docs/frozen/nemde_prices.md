@@ -1,14 +1,12 @@
-<!-- frozen source=6c0f6ec5d9bca04034de4ef2742c0fa527834af622c6a813cc2c9905fceb85d6 -->
+<!-- frozen source=a5130f498cfbfea66d4d06644a834c87b61c05ee189acf8ea54505d16a37c7a3 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
 
+
 # [Violations, tie-breaking and prices](@id nemde-prices)
 
-The earlier chapters describe what each participant can do. This chapter covers what ties
-them together: the network limits, what happens when the constraints cannot all be met,
-how NEMDE chooses between offers at the same price, and how prices are read from the
-solution. Symbols follow the [notation table](@ref nemde-notation).
+Symbols follow the [notation table](@ref nemde-notation).
 
 ## Generic constraints
 
@@ -45,17 +43,18 @@ constraint binds. In a ``\ge`` constraint, the same unit is pushed up. AEMO sets
 conventions in its
 [Constraint Formulation Guidelines, §§4-5](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/congestion-information/2025/constraint-formulation-guidelines.pdf).
 
-!!! note "Deviation in AustralianElectricityMarkets"
+!!! note "Published right-hand sides in AustralianElectricityMarkets"
     **AEMO:** computes each right-hand side from live system measurements.
     **AustralianElectricityMarkets:** uses the right-hand side AEMO published for the
     interval. It does not recompute it, so it reproduces the limits that applied and cannot
     answer what the limit would have been under different conditions.
 
-!!! note "Deviation in AustralianElectricityMarkets"
+!!! note "Assumption in AustralianElectricityMarkets"
     **AEMO:** evaluates each constraint using its applicable participant and interconnector
-    terms. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
-    `System` and records it in the build report. A dropped term of a unit that is not
-    registered over the run range (retired or not yet registered) contributes zero. A
+    terms. The published documents do not say how a term of a unit that is not registered is
+    treated. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
+    `System` and records it in the build report. It assumes that a dropped term of a unit
+    not registered over the run range (retired or not yet registered) contributes zero. A
     constraint whose only terms are dropped is skipped when it can never bind at its
     invoked intervals (reason `:vacuous_unknown_duid`). The run checks reject every other
     dropped term and skipped constraint, so the model is never built on a partial left-hand
@@ -112,6 +111,12 @@ before it asks a unit to ramp faster than it can (1155). Generic constraints car
 own factor, and most network limits rank below the regional energy balance. The schedule
 lists further items that are outside these chapters.
 
+![Constraint violation penalty factors on a logarithmic scale grouped by priority tier](nemde_prices-4.png)
+
+*CVP factors from AEMO's schedule on a logarithmic scale (multiples of the market price
+cap). When constraints conflict, lower factors yield first; factors above 1 outrank any
+energy offer.*
+
 ## Offers at the same price
 
 When two offer bands in a region have the same price, the cost is the same whichever one
@@ -126,7 +131,13 @@ tied pair NEMDE adds:
 
 The constraint asks that both bands be used to the same fraction. Its slacks carry the
 smallest factor in the schedule, item 53, so any other constraint overrides it. A band
-held back by a ramp limit or a network constraint simply breaks the tie.
+held back by a ramp limit or a network constraint breaks the tie.
+
+!!! note "Assumption in AustralianElectricityMarketsSimulations"
+    **AEMO:** item 53 lists a CVP factor of `0.000001` and does not state the unit of the
+    slack. **AustralianElectricityMarketsSimulations:** assumes the factor is itself a price, and
+    prices tie-breaking slacks at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without
+    multiplying by `MPC`.
 
 Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 dispatched in whatever proportion the solver arrives at.
@@ -134,6 +145,10 @@ dispatched in whatever proportion the solver arrives at.
 For example, two generators each offer a band at \$50/MWh, of 100 MW and 50 MW, and 90 MW
 is needed from them. Tie-breaking gives 60 MW and 30 MW, 60 per cent of each.
 
+![Comparison of arbitrary LP dispatch, NEMDE proportional tie-breaking and a constrained tie break for two equally priced bands](nemde_prices-6.png)
+
+*Three ways to clear 90 MW from two bands offered at \$50/MWh (100 MW and 50 MW). NEMDE
+tie-breaking clears 60 per cent of each band unless a tighter constraint caps one band.*
 
 ## From the solution to prices
 
@@ -148,7 +163,7 @@ P_r=\frac{\lambda_r}{h}.
 ```
 
 With no binding network constraint and no interaction with FCAS, this is the loss-adjusted
-price of the most expensive band in use, the textbook marginal offer. With a binding constraint it need not be the price of any
+price of the most expensive band in use. With a binding constraint it need not be the price of any
 single offer. Serving one more MW may mean raising one unit and lowering another to keep
 within the limit, and the price is the net cost of that combination.
 
@@ -205,6 +220,13 @@ G2 to G1, saving \$80 less \$30, or \$50 per MWh. Over a five-minute interval th
 Now suppose G2 has only 60 MW available. Supply falls 10 MW short. The cheapest violation
 decides the outcome. If the network constraint has a factor of 30, below the energy
 balance's 150, NEMDE exceeds the network limit by 10 MW and serves all demand.
+
+![Worked example showing constrained-off generation, constraint shadow price and CVP-ordered network violation versus load shedding](nemde_prices-8.png)
+
+*Worked example with 250 MW demand, G1 (200 MW at \$30/MWh) capped at 180 MW and G2 (at
+\$80/MWh). Left: G1 has 20 MW constrained off below the \$80/MWh price and the constraint
+shadow price is \$50/MWh. Right: when G2 has only 60 MW available, violating the network
+constraint (CVP 30) is cheaper than leaving 10 MW of demand unserved (CVP 150).*
 
 ## References
 

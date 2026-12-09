@@ -7,7 +7,7 @@ begin
     using HiGHS
     using DataFrames
     using Dates
-    using CairoMakie
+    using CairoMakie #hide
 end;
 
 import PowerSystems as PSY
@@ -21,16 +21,12 @@ include(joinpath(@__DIR__, "..", "..", "literate", "shared", "toy_jump.jl")); #h
 
 # # [Building it with AEM and AEMSim](@id nemde-aem)
 #
-# [The previous page](@ref nemde-psi) solves an energy-only market using PowerSimulations.jl (PSI).
-# This page includes FCAS, losses and generic constraints in the toy market of
-# [the JuMP model](@ref nemde-jump), using `AustralianElectricityMarkets` and
-# `AustralianElectricityMarketsSimulations`. It then compares dispatch, flows and prices
-# with the JuMP example.
-#
-# !!! note "References"
-#     The market rules behind each formulation are in AEMO's
-#     [*FCAS Model in NEMDE*](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf)
-#     and *Constraint Violation Penalty Factors*; see [References](@ref nemde-aem-references).
+# In [the previous tutorial](@ref nemde-psi), we solved an energy-only market with
+# PowerSimulations.jl (PSI). Now we add FCAS, interconnector losses, and generic constraints
+# to the toy market from [the JuMP model](@ref nemde-jump) using
+# `AustralianElectricityMarkets` and `AustralianElectricityMarketsSimulations`, then check
+# that dispatch, flows, and prices match the JuMP solution. Official AEMO sources are listed
+# in [References](@ref nemde-aem-references).
 
 # ## Step 1: the market as a `System`
 #
@@ -71,8 +67,8 @@ attach_loss_model!(sys, market);
 # ### Market data as time series
 #
 # Energy offers, availability, telemetered ramp rates and metered initial output specify the unit's
-# feasible dispatch for the interval. For NEMWEB data, `set_market_bids!` and `set_unit_conditions!`
-# attach these inputs.
+# feasible dispatch for the interval. For NEMWEB data, `set_market_bids!` and the public
+# stage `AustralianElectricityMarkets.set_unit_conditions!` attach these inputs.
 
 series(name, value) = single_series(name, T0, fill(value, length(STAMPS)), RESOLUTION) #hide
 series_key(device, name) = only(k for k in PSY.get_time_series_keys(device) if PSY.IS.get_name(k) == name) #hide
@@ -194,13 +190,12 @@ attach_generic_constraints!(sys, market);
 
 # ### The derived NEMDE inputs
 #
-# `nem_system` ends by deriving the inputs the run reads from the raw ones: the offers referred to
-# the regional reference node, the effective FCAS trapeziums, the loss demand coefficients, the
-# tie-break scales, the starting output of each unit, and the five-minute forecast windows. That
-# stage has no public entry point, because `nem_system` always runs it; the toy calls the internal
-# function directly on its hand-built `System`, which then runs the one interval `T0`.
+# `nem_system` ends by deriving the inputs the run reads from the raw ones: loss-adjusted
+# offers, effective FCAS trapeziums, loss demand coefficients, tie-break scales, observed
+# starting state, and five-minute forecast windows. For custom-assembled systems such as this
+# toy, call the public `AustralianElectricityMarkets.set_nemde_inputs!` stage directly:
 
-AEM._set_nemde_inputs!(sys)
+AEM.set_nemde_inputs!(sys)
 dispatch_intervals(sys)
 
 # The `System` now holds the whole market:
@@ -223,10 +218,12 @@ DataFrame(
 # ## Step 2: the template
 #
 # `template_nemde` builds the data-free problem template: `NEMDispatch` for each dispatch
-# device type, the regional balance with slacks, the interconnector losses, and one service model per
-# FCAS service and per generic constraint. `template_skipped_constraints` reports, without changing `sys`,
-# the constraints the run leaves out, and `PSI.validate_template` verifies the inputs and that the
-# template models every participant when the model is built.
+# device type, the regional balance with slacks, interconnector losses, and type-level
+# `ServiceModel` entries for `FCASService` (`FCASMarket`), `GenericConstraint`
+# (`NEMGenericConstraint`), and `EnergyTieBreak` (`TieBreakMarket`), which PSI expands per
+# component at build time. `template_skipped_constraints` reports, without changing `sys`,
+# the constraints left out, and `PSI.validate_template` verifies inputs and template coverage
+# on build.
 
 template = template_nemde()
 skipped = template_skipped_constraints(sys, template)
@@ -360,10 +357,11 @@ slack_total
 #    `read_published_interval` from the cache. [Running NEMDE dispatch](@ref run-nemde) runs
 #    these steps on real intervals.
 #
-# Validate the study inputs before solving. `check_fcas_services(template, sys)`
-# verifies that every FCAS service has a corresponding model in the template,
-# `read_interconnector_loss_gaps(results, sys)` after a solve verifies that each solved loss lies on
-# the loss curve at the solved flow: its `gap_mw` column is zero.
+# Validate inputs before solving. `check_fcas_services(template, sys)` checks that every
+# available `FCASService` modeled by `template` has buildable contributing devices, valid
+# bid directions, and observed `initial_mw` when AGC ramp rates are positive. After solving,
+# `read_interconnector_loss_gaps(results, sys)` verifies that solved losses lie on the loss
+# curve at the solved flows (`gap_mw == 0`).
 
 check_fcas_services(template, sys)
 read_interconnector_loss_gaps(results, sys)

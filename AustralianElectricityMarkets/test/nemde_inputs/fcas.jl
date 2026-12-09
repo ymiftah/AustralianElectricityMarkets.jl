@@ -228,7 +228,7 @@ end
     attach_demand!(sys, db, date_range; resolution = Minute(5))
     set_market_bids!(sys, db, date_range; resolution = Minute(5))
     attach_dispatch_limits!(sys, db, date_range)
-    AustralianElectricityMarkets._set_nemde_inputs!(sys)
+    AustralianElectricityMarkets.set_nemde_inputs!(sys)
     load = get_component(InterruptiblePowerLoad, sys, "ASLOAD1")
     effective = _fw_written(load, fcas_effective_series_name(BidType.RAISEREG, true))
     @test effective[1][1] ≈ 15.0 / get_base_power(sys)

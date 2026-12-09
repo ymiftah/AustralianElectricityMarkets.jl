@@ -9,17 +9,15 @@ end;
 
 # # [Running NEMDE dispatch](@id run-nemde)
 #
-# This page runs a few real dispatch intervals with `AustralianElectricityMarketsSimulations`
-# and compares the solved prices, dispatch and flows with what NEMDE published. It follows the
-# run interface end to end:
+# Runs three real dispatch intervals with `AustralianElectricityMarketsSimulations` and
+# compares solved prices, dispatch and flows with published NEMDE outcomes:
 #
 # ```text
 # nem_system -> template_nemde -> nem_dispatch_sequence -> PSI.Simulation -> build! -> execute!
 # ```
 #
-# The formulation it solves is described in the [NEMDE formulation](@ref nemde-model) chapters,
-# and [Building it with AEM and AEMSim](@ref nemde-aem) assembles the same pieces by hand on a
-# toy market.
+# See the [NEMDE formulation](@ref nemde-model) for the underlying equations and
+# [Building it with AEM and AEMSim](@ref nemde-aem) for a hand-assembled toy system.
 #
 # ## The data
 #
@@ -31,8 +29,7 @@ db = aem_connect();
 ##     populate(db, table, Date(2025, 1, 1), Date(2025, 1, 3))
 ## end
 
-# We run three intervals of the morning of 2 January 2025. Timestamps are interval-ending
-# `SETTLEMENTDATE`s in market time (AEST).
+# Three intervals on the morning of 2 January 2025 (interval-ending `SETTLEMENTDATE` in AEST):
 
 steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
 

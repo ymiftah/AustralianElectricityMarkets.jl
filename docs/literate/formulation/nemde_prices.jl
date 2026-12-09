@@ -1,9 +1,8 @@
+using CairoMakie #hide
+
 # # [Violations, tie-breaking and prices](@id nemde-prices)
 #
-# The earlier chapters describe what each participant can do. This chapter covers what ties
-# them together: the network limits, what happens when the constraints cannot all be met,
-# how NEMDE chooses between offers at the same price, and how prices are read from the
-# solution. Symbols follow the [notation table](@ref nemde-notation).
+# Symbols follow the [notation table](@ref nemde-notation).
 #
 # ## Generic constraints
 #
@@ -40,17 +39,18 @@
 # conventions in its
 # [Constraint Formulation Guidelines, §§4-5](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/congestion-information/2025/constraint-formulation-guidelines.pdf).
 #
-# !!! note "Deviation in AustralianElectricityMarkets"
+# !!! note "Published right-hand sides in AustralianElectricityMarkets"
 #     **AEMO:** computes each right-hand side from live system measurements.
 #     **AustralianElectricityMarkets:** uses the right-hand side AEMO published for the
 #     interval. It does not recompute it, so it reproduces the limits that applied and cannot
 #     answer what the limit would have been under different conditions.
 #
-# !!! note "Deviation in AustralianElectricityMarkets"
+# !!! note "Assumption in AustralianElectricityMarkets"
 #     **AEMO:** evaluates each constraint using its applicable participant and interconnector
-#     terms. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
-#     `System` and records it in the build report. A dropped term of a unit that is not
-#     registered over the run range (retired or not yet registered) contributes zero. A
+#     terms. The published documents do not say how a term of a unit that is not registered is
+#     treated. **AustralianElectricityMarkets:** drops a unit term whose unit is not in the
+#     `System` and records it in the build report. It assumes that a dropped term of a unit
+#     not registered over the run range (retired or not yet registered) contributes zero. A
 #     constraint whose only terms are dropped is skipped when it can never bind at its
 #     invoked intervals (reason `:vacuous_unknown_duid`). The run checks reject every other
 #     dropped term and skipped constraint, so the model is never built on a partial left-hand
@@ -106,6 +106,76 @@
 # before it asks a unit to ramp faster than it can (1155). Generic constraints carry their
 # own factor, and most network limits rank below the regional energy balance. The schedule
 # lists further items that are outside these chapters.
+
+let #hide
+    labels = [ #hide
+        "Tie-breaking (53)", #hide
+        "Typical network limit (illustrative)", #hide
+        "FCAS trapezium & joint capacity (24)", #hide
+        "Regional energy balance (22, 23)", #hide
+        "FCAS avail. & joint ramping (19 to 21)", #hide
+        "MNSP availability & losses (16, 17)", #hide
+        "Unit availability (14)", #hide
+        "Wind & solar forecast, UIGF (12)", #hide
+        "Fast-start profile (10)", #hide
+        "Cleared bands = target (8, 9)", #hide
+        "Interconnector flow limit (5)", #hide
+        "Unit & MNSP ramp rates (3, 4)", #hide
+    ] #hide
+    vals = [1.0e-6, 30.0, 70.0, 150.0, 155.0, 365.0, 370.0, 385.0, 1130.0, 1135.0, 1150.0, 1155.0] #hide
+    val_labels = ["1e-6", "30", "70", "150", "155", "365", "370", "385", "1130", "1135", "1150", "1155"] #hide
+    colors = [ #hide
+        :mediumpurple, #hide
+        :deepskyblue, :deepskyblue, #hide
+        :gold, #hide
+        :mediumseagreen, #hide
+        :darkorange, :darkorange, :darkorange, #hide
+        :tomato, :tomato, :tomato, :tomato, #hide
+    ] #hide
+    fig = Figure(size = (880, 470)) #hide
+    ax = Axis( #hide
+        fig[1, 1]; #hide
+        xlabel = "CVP factor (multiples of MPC, log scale)", #hide
+        title = "NEMDE constraint violation penalty (CVP) hierarchy", #hide
+        titlesize = 15, #hide
+        xscale = log10, #hide
+        yticks = (eachindex(labels), labels), #hide
+        xticks = ([1.0e-6, 1.0e-3, 1.0, 10.0, 100.0, 1000.0], ["1e-6", "1e-3", "1", "10", "100", "1000"]), #hide
+    ) #hide
+    vlines!(ax, [1.0]; color = (:gray, 0.55), linestyle = :dash, linewidth = 1.5) #hide
+    text!(ax, 1.35, 1.6; text = "Factor = 1\n(1 x MPC)", align = (:left, :bottom), fontsize = 9.5, color = :lightgray) #hide
+    for i in eachindex(vals) #hide
+        lines!(ax, [1.0e-7, vals[i]], [i, i]; color = colors[i], linewidth = 5) #hide
+        scatter!(ax, [vals[i]], [i]; color = colors[i], markersize = 11) #hide
+        text!(ax, vals[i] * 1.45, i; text = val_labels[i], align = (:left, :center), fontsize = 10.5, color = :white) #hide
+    end #hide
+    xlims!(ax, 1.0e-7, 2.5e4) #hide
+    ylims!(ax, 0.3, length(vals) + 0.7) #hide
+    tier_colors = [:mediumpurple, :deepskyblue, :gold, :mediumseagreen, :darkorange, :tomato] #hide
+    tier_labels = [ #hide
+        "Tie-breaking", #hide
+        "Network & FCAS trapezium", #hide
+        "Regional energy balance", #hide
+        "FCAS avail. & joint ramping", #hide
+        "Unit & MNSP availability", #hide
+        "Physical & structural limits", #hide
+    ] #hide
+    Legend( #hide
+        fig[2, 1], #hide
+        [PolyElement(color = c) for c in tier_colors], #hide
+        tier_labels; #hide
+        orientation = :horizontal, #hide
+        nbanks = 2, #hide
+        tellwidth = false, #hide
+        labelsize = 10.5, #hide
+    ) #hide
+    rowgap!(fig.layout, 8) #hide
+    fig #hide
+end #hide
+
+# *CVP factors from AEMO's schedule on a logarithmic scale (multiples of the market price
+# cap). When constraints conflict, lower factors yield first; factors above 1 outrank any
+# energy offer.*
 #
 # ## Offers at the same price
 #
@@ -121,14 +191,70 @@
 #
 # The constraint asks that both bands be used to the same fraction. Its slacks carry the
 # smallest factor in the schedule, item 53, so any other constraint overrides it. A band
-# held back by a ramp limit or a network constraint simply breaks the tie.
+# held back by a ramp limit or a network constraint breaks the tie.
+#
+# !!! note "Assumption in AustralianElectricityMarketsSimulations"
+#     **AEMO:** item 53 lists a CVP factor of `0.000001` and does not state the unit of the
+#     slack. **AustralianElectricityMarketsSimulations:** assumes the factor is itself a price, and
+#     prices tie-breaking slacks at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without
+#     multiplying by `MPC`.
 #
 # Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 # dispatched in whatever proportion the solver arrives at.
 #
 # For example, two generators each offer a band at \$50/MWh, of 100 MW and 50 MW, and 90 MW
 # is needed from them. Tie-breaking gives 60 MW and 30 MW, 60 per cent of each.
-#
+
+let #hide
+    a_disp = [90.0, 60.0, 45.0] #hide
+    b_disp = [0.0, 30.0, 45.0] #hide
+    a_pct = [90, 60, 45] #hide
+    b_pct = [0, 60, 90] #hide
+    xs = 1:3 #hide
+    dx = 0.19 #hide
+    w = 0.34 #hide
+    fig = Figure(size = (860, 370)) #hide
+    ax = Axis( #hide
+        fig[1, 1]; #hide
+        ylabel = "Dispatched (MW)", #hide
+        title = "Dispatch of two \$50/MWh bands (90 MW required)", #hide
+        titlesize = 15, #hide
+        xticks = (xs, ["Arbitrary LP\ncorner", "NEMDE\ntie-breaking", "Tie broken\n(Band A <= 45 MW)"]), #hide
+    ) #hide
+    barplot!(ax, xs .- dx, fill(100.0, 3); width = w, color = (:gray, 0.14), strokecolor = (:gray, 0.65), strokewidth = 1.2) #hide
+    barplot!(ax, xs .+ dx, fill(50.0, 3); width = w, color = (:gray, 0.14), strokecolor = (:gray, 0.65), strokewidth = 1.2) #hide
+    barplot!(ax, xs .- dx, a_disp; width = w, color = :steelblue) #hide
+    barplot!(ax, xs .+ dx, b_disp; width = w, color = :mediumseagreen) #hide
+    lines!(ax, [3.0 - dx - w / 2 - 0.04, 3.0 - dx + w / 2 + 0.04], [45.0, 45.0]; color = :tomato, linestyle = :dash, linewidth = 2.5) #hide
+    text!(ax, 3.0 - dx, 48.0; text = "Cap: 45 MW", align = (:center, :bottom), fontsize = 10, color = :tomato) #hide
+    for i in xs #hide
+        text!(ax, i - dx, a_disp[i] / 2; text = "$(Int(a_disp[i])) MW\n($(a_pct[i])%)", align = (:center, :center), fontsize = 10.5, font = :bold, color = :white) #hide
+        if b_disp[i] >= 25.0 #hide
+            text!(ax, i + dx, b_disp[i] / 2; text = "$(Int(b_disp[i])) MW\n($(b_pct[i])%)", align = (:center, :center), fontsize = 10.5, font = :bold, color = :white) #hide
+        else #hide
+            text!(ax, i + dx, b_disp[i] + 4.0; text = "0 MW\n(0%)", align = (:center, :bottom), fontsize = 10.5, color = :lightgray) #hide
+        end #hide
+    end #hide
+    ylims!(ax, 0.0, 114.0) #hide
+    Legend( #hide
+        fig[2, 1], #hide
+        [ #hide
+            PolyElement(color = :steelblue), #hide
+            PolyElement(color = :mediumseagreen), #hide
+            PolyElement(color = (:gray, 0.18), strokecolor = (:gray, 0.7), strokewidth = 1.2), #hide
+            LineElement(color = :tomato, linestyle = :dash, linewidth = 2.5), #hide
+        ], #hide
+        ["Band A (100 MW offered)", "Band B (50 MW offered)", "Offered band capacity", "Binding cap on Band A"]; #hide
+        orientation = :horizontal, #hide
+        tellwidth = false, #hide
+        labelsize = 11, #hide
+    ) #hide
+    rowgap!(fig.layout, 8) #hide
+    fig #hide
+end #hide
+
+# *Three ways to clear 90 MW from two bands offered at \$50/MWh (100 MW and 50 MW). NEMDE
+# tie-breaking clears 60 per cent of each band unless a tighter constraint caps one band.*
 #
 # ## From the solution to prices
 #
@@ -143,7 +269,7 @@
 # ```
 #
 # With no binding network constraint and no interaction with FCAS, this is the loss-adjusted
-# price of the most expensive band in use, the textbook marginal offer. With a binding constraint it need not be the price of any
+# price of the most expensive band in use. With a binding constraint it need not be the price of any
 # single offer. Serving one more MW may mean raising one unit and lowering another to keep
 # within the limit, and the price is the net cost of that combination.
 #
@@ -200,6 +326,71 @@
 # Now suppose G2 has only 60 MW available. Supply falls 10 MW short. The cheapest violation
 # decides the outcome. If the network constraint has a factor of 30, below the energy
 # balance's 150, NEMDE exceeds the network limit by 10 MW and serves all demand.
+
+let #hide
+    fig = Figure(size = (920, 420)) #hide
+    ax1 = Axis( #hide
+        fig[1, 1]; #hide
+        xlabel = "Dispatched / offered capacity (MW)", #hide
+        ylabel = "Offer price / RRP (\$/MWh)", #hide
+        title = "Binding constraint, feasible (D = 250 MW)", #hide
+        titlesize = 14, #hide
+        xticks = [0, 90, 180, 250], #hide
+    ) #hide
+    poly!(ax1, Rect2f(0.0, 0.0, 180.0, 30.0); color = (:steelblue, 0.85), strokecolor = :steelblue, strokewidth = 1.5) #hide
+    poly!(ax1, Rect2f(180.0, 0.0, 70.0, 80.0); color = (:darkorange, 0.8), strokecolor = :darkorange, strokewidth = 1.5) #hide
+    poly!(ax1, Rect2f(250.0, 0.0, 20.0, 30.0); color = (:tomato, 0.22), strokecolor = :tomato, strokewidth = 1.5) #hide
+    for y0 in (0.0, 10.0, 20.0) #hide
+        lines!(ax1, [250.0, 270.0], [y0, min(30.0, y0 + 10.0)]; color = (:tomato, 0.7), linewidth = 1.2) #hide
+    end #hide
+    vlines!(ax1, [180.0]; color = (:tomato, 0.75), linestyle = :dash, linewidth = 1.5) #hide
+    vlines!(ax1, [250.0]; color = (:white, 0.55), linestyle = :dash, linewidth = 1.5) #hide
+    hlines!(ax1, [80.0]; color = :gold, linestyle = :dash, linewidth = 2) #hide
+    lines!(ax1, [152.0, 152.0], [32.0, 78.0]; color = :mediumseagreen, linewidth = 2.5) #hide
+    scatter!(ax1, [152.0, 152.0], [32.0, 78.0]; marker = [:dtriangle, :utriangle], markersize = 10, color = :mediumseagreen) #hide
+    text!(ax1, 90.0, 15.0; text = "G1 dispatched\n180 MW @ \$30", align = (:center, :center), fontsize = 10, font = :bold, color = :white) #hide
+    text!(ax1, 215.0, 40.0; text = "G2\n70 MW\n@ \$80", align = (:center, :center), fontsize = 10, font = :bold, color = :white) #hide
+    text!(ax1, 144.0, 55.0; text = "Marginal value:\n\$80 - \$30 = \$50/MWh", align = (:right, :center), fontsize = 10, color = :mediumseagreen) #hide
+    text!(ax1, 12.0, 83.0; text = "RRP = \$80/MWh", align = (:left, :bottom), fontsize = 10, color = :gold) #hide
+    text!(ax1, 256.0, 35.0; text = "G1 constrained off\n(20 MW @ \$30)", align = (:left, :bottom), fontsize = 9.5, color = :tomato) #hide
+    xlims!(ax1, 0.0, 355.0) #hide
+    ylims!(ax1, 0.0, 102.0) #hide
+    ax2 = Axis( #hide
+        fig[1, 2]; #hide
+        ylabel = "Dispatch / demand (MW)", #hide
+        title = "G2 limited to 60 MW: 10 MW shortfall", #hide
+        titlesize = 14, #hide
+        xticks = (1:2, ["Chosen: violate limit\n(CVP = 30)", "Avoided: shed load\n(CVP = 150)"]), #hide
+    ) #hide
+    w = 0.5 #hide
+    for x in (1.0, 2.0) #hide
+        poly!(ax2, Rect2f(x - w / 2, 0.0, w, 180.0); color = (:steelblue, 0.85), strokecolor = :steelblue, strokewidth = 1.2) #hide
+        poly!(ax2, Rect2f(x - w / 2, 180.0, w, 60.0); color = (:darkorange, 0.8), strokecolor = :darkorange, strokewidth = 1.2) #hide
+        text!(ax2, x, 90.0; text = "G1: 180 MW", align = (:center, :center), fontsize = 10, font = :bold, color = :white) #hide
+        text!(ax2, x, 210.0; text = "G2: 60 MW", align = (:center, :center), fontsize = 10, font = :bold, color = :white) #hide
+    end #hide
+    poly!(ax2, Rect2f(1.0 - w / 2, 240.0, w, 10.0); color = :tomato, strokecolor = :white, strokewidth = 1) #hide
+    poly!(ax2, Rect2f(2.0 - w / 2, 240.0, w, 10.0); color = :mediumpurple, strokecolor = :white, strokewidth = 1) #hide
+    hlines!(ax2, [250.0]; color = (:white, 0.65), linestyle = :dash, linewidth = 1.5) #hide
+    text!(ax2, 1.0, 256.0; text = "+10 MW G1 over limit\n(demand fully served)", align = (:center, :bottom), fontsize = 9.5, color = :tomato) #hide
+    text!(ax2, 2.0, 256.0; text = "10 MW unserved load\n(5x costlier, avoided)", align = (:center, :bottom), fontsize = 9.5, color = :mediumpurple) #hide
+    xlims!(ax2, 0.4, 2.6) #hide
+    ylims!(ax2, 0.0, 308.0) #hide
+    Label( #hide
+        fig[2, 1:2], #hide
+        "With the violation active, raw ROP spikes into penalty territory (30 x MPC) before AEMO's over-constrained dispatch relaxation produces RRP."; #hide
+        fontsize = 11.5, #hide
+        color = :gold, #hide
+        tellwidth = false, #hide
+    ) #hide
+    rowgap!(fig.layout, 10) #hide
+    fig #hide
+end #hide
+
+# *Worked example with 250 MW demand, G1 (200 MW at \$30/MWh) capped at 180 MW and G2 (at
+# \$80/MWh). Left: G1 has 20 MW constrained off below the \$80/MWh price and the constraint
+# shadow price is \$50/MWh. Right: when G2 has only 60 MW available, violating the network
+# constraint (CVP 30) is cheaper than leaving 10 MW of demand unserved (CVP 150).*
 #
 # ## References
 #

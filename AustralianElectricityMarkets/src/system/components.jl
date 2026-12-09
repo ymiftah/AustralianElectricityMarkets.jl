@@ -10,13 +10,13 @@ const MATCH_TYPE_TO_PRIMEMOVER = Dict(
     :ThermalStandard => Set(
         (
             PrimeMovers.BT,  # Turbines Used in a Binary Cycle (including those used for geothermal applications)
-            PrimeMovers.CA,  # Combined-Cycle – Steam Part
+            PrimeMovers.CA,  # Combined-Cycle - Steam Part
             PrimeMovers.CC,  # Combined-Cycle - Aggregated Plant *augmentation of EIA
             PrimeMovers.CS,  # Combined-Cycle Single-Shaft Combustion turbine and steam turbine share a single generator
             PrimeMovers.CT,  # Combined-Cycle Combustion Turbine Part
             PrimeMovers.GT,  # Combustion (Gas) Turbine (including jet engine design)
             PrimeMovers.IC,  # Internal Combustion (diesel, piston, reciprocating) Engine
-            PrimeMovers.OT,  # Other – Specify on SCHEDULE 9.
+            PrimeMovers.OT,  # Other - Specify on SCHEDULE 9.
             PrimeMovers.ST,  # Steam Turbine (including nuclear, geothermal and solar steam; does not include combined-cycle turbine)
         )
     ),
