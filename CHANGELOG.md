@@ -199,6 +199,7 @@ against 0.1.3.
 - Added AEMO data attribution and BSD-3-Clause software vs. bundled data license-scope notices in
   `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
   removed unused `docs/data/` Git LFS snapshots.
+- The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
 
 ## [0.1.3] - 2026-03-09
 

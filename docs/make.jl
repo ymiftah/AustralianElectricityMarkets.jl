@@ -31,7 +31,7 @@ makedocs(;
     ],
     authors = "Youssef Miftah <miftahyo@outlook.fr> and contributors",
     repo = "https://github.com/ymiftah/AustralianElectricityMarkets.jl/blob/{commit}{path}#{line}",
-    sitename = "AustralianElectricityMarkets.jl",
+    sitename = "AEM.jl",
     source = "src",
     build = "build",
     format = DocumenterVitepress.MarkdownVitepress(
