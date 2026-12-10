@@ -36,13 +36,13 @@ steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
 # ## Step 1: the run `System`
 #
 # `nem_system` with `NEMDEConfiguration` builds every NEMDE input: energy and FCAS offers,
-# unit conditions, generic constraints, interconnector losses and MNSP offers. Its date range
-# runs past the last run interval, because each five-minute forecast window holds the
-# next interval as well. The build ends with the run checks: a missing input fails here,
+# unit conditions, generic constraints, interconnector losses and MNSP offers. Its `date_range`
+# follows AEM's half-open convention (`first <= t < last`), so `last(steps) + DISPATCH_INTERVAL`
+# is the exclusive end stamp. The build ends with the run checks: a missing input fails here,
 # before any model is built.
 
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
 dispatch_intervals(sys)
 
 # ## Step 2: the template and the decision models

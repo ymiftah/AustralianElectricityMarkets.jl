@@ -75,8 +75,10 @@ end
     @test isnothing(AEM._energy_offer_view(stock, OfferSide.GEN))
 end
 
-@testset "a one-interval range is refused" begin
-    @test_throws ArgumentError set_unit_conditions!(deepcopy(RU_NETWORK), RU_DB, RU_START:Minute(5):(RU_START + Minute(5)))
+@testset "a one-interval range is padded to two stamps; an empty range is refused" begin
+    one_interval = deepcopy(RU_NETWORK)
+    @test isnothing(set_unit_conditions!(one_interval, RU_DB, RU_START:Minute(5):(RU_START + Minute(5))))
+    @test_throws ArgumentError set_unit_conditions!(deepcopy(RU_NETWORK), RU_DB, RU_START:Minute(5):RU_START)
 end
 
 @testset "FCAS offers point at the bid series" begin

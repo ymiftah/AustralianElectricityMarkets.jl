@@ -64,7 +64,8 @@ against 0.1.3.
 ### Added
 
 - `NEMDEConfiguration`: `nem_system(db, NEMDEConfiguration(); date_range)` builds a NEMDE replica
-  of the dispatch intervals in `date_range`: unit registrations and loss factors, energy and FCAS
+  of the exact half-open `date_range` (`dispatch_intervals(sys) == collect(date_range)[1:(end - 1)]`,
+  with internal padding for single-interval runs): unit registrations and loss factors, energy and FCAS
   bids, telemetry and observed state, generic constraints with their CVPs, interconnector loss
   models, MNSP offers, fast-start profiles and the energy tie-break. It writes every derived NEMDE
   input once and records the availability it was derived for.

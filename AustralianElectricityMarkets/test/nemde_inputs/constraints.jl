@@ -28,15 +28,15 @@ end
 @testset "constraint availability: never invoked, no available device, both, static flags and ordinary" begin
     AEM = AustralianElectricityMarkets
     sys = deepcopy(_CS_SYS)
-    n = length(AEM._dispatch_interval_stamps(sys)) + 1
+    n = length(AEM._dispatch_interval_stamps(sys))
     units = [d for d in PowerSystems.get_components(PowerSystems.ThermalStandard, sys) if PowerSystems.get_available(d)]
     unit, other = units[1], units[2]
-    before_last = [zeros(n - 1); 1.0]
+    all_zero = zeros(n)
 
     ordinary = _cs_add_constraint!(sys, "CS_ORDINARY", unit, fill(1.0, n))
-    never = _cs_add_constraint!(sys, "CS_NEVER", unit, before_last)
+    never = _cs_add_constraint!(sys, "CS_NEVER", unit, all_zero)
     no_device = _cs_add_constraint!(sys, "CS_NO_DEVICE", other, fill(1.0, n))
-    both = _cs_add_constraint!(sys, "CS_BOTH", other, before_last)
+    both = _cs_add_constraint!(sys, "CS_BOTH", other, all_zero)
     # A static invoked flag decides never_invoked without a series.
     static_on = GenericConstraint(; name = "CS_STATIC_ON", sense = ConstraintSense.LE, rhs = 1.0, invoked = true)
     static_off = GenericConstraint(; name = "CS_STATIC_OFF", sense = ConstraintSense.LE, rhs = 1.0, invoked = false)

@@ -1,4 +1,4 @@
-<!-- frozen source=3a6d08782c9c7943784fd58e2c2003d286ca4e6f24779d852581543407dcda6b -->
+<!-- frozen source=f955612c43eccfbf14477539f2d7a2bfa2796b252ed4cc01fead517a5aa5d994 -->
 ```@meta
 EditURL = "../../literate/howto/template_energy_only.jl"
 ```
@@ -27,9 +27,9 @@ region clears independently.
 
 ````julia
 db = aem_connect();
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 20)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
+steps = dispatch_intervals(sys)
 
 template = template_energy_only();
 (; models, sequence) = nem_dispatch_sequence(

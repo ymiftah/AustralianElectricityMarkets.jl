@@ -66,8 +66,7 @@ end
 """
     dispatch_intervals(sys::PSY.System) -> Vector{DateTime}
 
-The interval-ending stamps of the dispatch intervals of `sys`: the initial times of its forecast windows
-without the last one, five minutes apart.
+The interval-ending stamps of the dispatch intervals of `sys`, five minutes apart.
 
 # Arguments
 - `sys`: the system built by [`nem_system`](@ref).
@@ -79,7 +78,8 @@ function dispatch_intervals(sys::PSY.System)
     PSY.get_time_series_counts(sys).forecast_count > 0 || throw(
         ArgumentError("dispatch_intervals: the system has no forecasts; build it with nem_system(db, NEMDEConfiguration(); date_range)."),
     )
-    return collect(PSY.get_forecast_initial_times(sys)[1:(end - 1)])
+    times = collect(PSY.get_forecast_initial_times(sys))
+    return _is_single_interval_padded(sys) ? times[1:1] : times
 end
 
 

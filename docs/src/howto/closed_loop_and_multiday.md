@@ -17,9 +17,9 @@ using Dates
 import PowerSimulations as PSI
 
 db = aem_connect()
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 9, 0)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon)
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 9, 5)
+sys = nem_system(db, NEMDEConfiguration(); date_range)
+steps = dispatch_intervals(sys)
 
 template = template_nemde()
 (; models, sequence) = nem_dispatch_sequence(
@@ -66,10 +66,10 @@ db = aem_connect()
 template = template_nemde()
 
 for (k, chunk) in enumerate(chunks)
-    horizon = first(chunk):DISPATCH_INTERVAL:(last(chunk) + 2DISPATCH_INTERVAL)
+    date_range = first(chunk):DISPATCH_INTERVAL:(last(chunk) + DISPATCH_INTERVAL)
     sys = nem_system(
         db, NEMDEConfiguration();
-        date_range = horizon,
+        date_range,
         time_series_in_memory = false,
         time_series_directory = mktempdir(),
     )

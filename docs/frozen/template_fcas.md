@@ -1,4 +1,4 @@
-<!-- frozen source=fe9a752d3da69ef9e344f612f0fc56b04478da1064222158ad2758d88b71b717 -->
+<!-- frozen source=058eb827a2ee46aa46226a1565d66d733351ef75b8baed743efa97e74361af0b -->
 ```@meta
 EditURL = "../../literate/howto/template_fcas.jl"
 ```
@@ -28,9 +28,9 @@ generic constraints and tie-break.
 
 ````julia
 db = aem_connect();
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 20)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
+steps = dispatch_intervals(sys)
 
 template = template_fcas();
 (; models, sequence) = nem_dispatch_sequence(
