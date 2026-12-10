@@ -1,4 +1,4 @@
-<!-- frozen source=af0d6e615fb253332cacd180d335db88ecaf60a6a520685d16276c9e51e95988 -->
+<!-- frozen source=d1819d4832dc20da275a5a21430228812454657f5ed0672747ca0c6f62c2b4fe -->
 ```@meta
 EditURL = "../../literate/howto/template_constraints.jl"
 ```
@@ -28,9 +28,9 @@ reported as `:unmodeled_fcas_service`.
 
 ````julia
 db = aem_connect();
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 20)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
+steps = dispatch_intervals(sys)
 
 template = template_constraints();
 (; models, sequence) = nem_dispatch_sequence(

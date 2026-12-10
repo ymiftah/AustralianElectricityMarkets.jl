@@ -79,10 +79,15 @@ A `SingleTimeSeries`.
 """
 function single_series(name::AbstractString, start_date, values, resolution; kwargs...)
     timestamps = collect(range(start_date; step = resolution, length = length(values)))
-    return SingleTimeSeries(; name = name, data = TimeArray(timestamps, values), resolution = resolution, kwargs...)
+    return single_series(name, timestamps, values, resolution; kwargs...)
 end
 
 function single_series(name::AbstractString, timestamps::AbstractVector, values, resolution; kwargs...)
+    if length(timestamps) == 1
+        # InfrastructureSystems rejects 1-point SingleTimeSeries; duplicate the sole point one step ahead.
+        timestamps = [timestamps[1], timestamps[1] + resolution]
+        values = [values[1], values[1]]
+    end
     return SingleTimeSeries(; name = name, data = TimeArray(timestamps, values), resolution = resolution, kwargs...)
 end
 

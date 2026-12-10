@@ -1,4 +1,4 @@
-<!-- frozen source=c11b589c27821893ef7f6ff2adea1b353401b1ac0e76640ee202524f38da1727 -->
+<!-- frozen source=8e94cd0727e4f88701e52a9b71676162d77842b3b0a59470eefd139134c0cac7 -->
 ```@meta
 EditURL = "../../literate/howto/template_losses.jl"
 ```
@@ -26,9 +26,9 @@ preset, without FCAS, generic constraints, or tie-break.
 
 ````julia
 db = aem_connect();
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 20)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
+steps = dispatch_intervals(sys)
 
 template = template_losses();
 (; models, sequence) = nem_dispatch_sequence(

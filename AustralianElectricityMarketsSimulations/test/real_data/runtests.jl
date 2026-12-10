@@ -46,7 +46,7 @@ const db = aem_connect(HiveConfiguration(hive_location = REAL_HIVE))
 # The system over `steps` and the two intervals after them, with `nem_system` validating its inputs,
 # then the built and executed run of `template`; throws unless both the build and the execution succeed.
 function problem_real(steps; template = template_nemde())
-    date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
+    date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
     sys = nem_system(db, NEMDEConfiguration(); date_range)
     model = PSI.DecisionModel(
         NEMDispatchProblem, template, sys; optimizer = nemde_optimizer(), initial_time = first(steps), name = "dispatch",

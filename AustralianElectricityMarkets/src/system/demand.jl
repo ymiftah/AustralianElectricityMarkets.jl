@@ -65,8 +65,8 @@ function set_demand!(sys, demand::DataFrame, date_range; resolution = Minute(5))
             values = isnothing(rows) ? zeros(length(stamps)) : Float64.(rows[!, column])
             replace_single_series!(
                 sys, load,
-                SingleTimeSeries(;
-                    name, data = TimeArray(stamps, values ./ max_active_power),
+                single_series(
+                    name, stamps, values ./ max_active_power, resolution;
                     scaling_factor_multiplier = get_max_active_power,
                 ),
             )

@@ -59,14 +59,13 @@ _prices_step(sys, flat, moved) = let second = AustralianElectricityMarkets._disp
     stamps -> [t < second ? flat : moved for t in stamps]
 end
 
-@testset "a price change inside the dispatch range throws; one in the trailing stamps does not" begin
+@testset "a price change inside the dispatch range throws; constant prices do not" begin
     AEM = AustralianElectricityMarkets
     sys = deepcopy(_PR_SYS)
     name = AEM.energy_offer_series_name(AEM.OfferSide.GEN)
     device = first(d for d in AEM._bidding_devices(sys) if PowerSystems.has_time_series(d, PowerSystems.SingleTimeSeries, name))
     flat, moved = _prices_curve([20.0, 40.0]), _prices_curve([21.0, 40.0])
-    dispatch_stamps = Set(AEM._dispatch_interval_stamps(sys))
-    _prices_replace!(sys, device, name, ts -> [t in dispatch_stamps ? flat : moved for t in ts])
+    _prices_replace!(sys, device, name, ts -> fill(flat, length(ts)))
     @test isnothing(AEM._set_band_prices!(sys))
     _prices_replace!(sys, device, name, _prices_step(sys, flat, moved))
     @test_throws r"vary within the dispatch range" AEM._set_band_prices!(sys)

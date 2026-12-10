@@ -1,4 +1,4 @@
-<!-- frozen source=8f0a74f414708f1b42b2b3f6283f040e2dcd7a7b22e601ee7a9b7acd3eb86a68 -->
+<!-- frozen source=cc8905ba732f0c9996876c5e796d2b60559935263c1705efec365f7710ea1cf4 -->
 ```@meta
 EditURL = "../../literate/howto/template_interconnected.jl"
 ```
@@ -29,9 +29,9 @@ where a flow limit binds.
 
 ````julia
 db = aem_connect();
-steps = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 15)
-horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
-sys = nem_system(db, NEMDEConfiguration(); date_range = horizon);
+date_range = DateTime(2025, 1, 2, 8, 5):DISPATCH_INTERVAL:DateTime(2025, 1, 2, 8, 20)
+sys = nem_system(db, NEMDEConfiguration(); date_range);
+steps = dispatch_intervals(sys)
 
 template = template_interconnected();
 (; models, sequence) = nem_dispatch_sequence(

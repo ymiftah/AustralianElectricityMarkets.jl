@@ -50,9 +50,9 @@ function _log_skipped_constraints(skipped::DataFrame)
     return
 end
 
-# The NEMDE system over `first_step` through `last_step`, plus the two intervals the input preparation reads ahead.
+# The NEMDE system over `first_step` through `last_step` (half-open `date_range`).
 function _build_system(db, first_step, last_step, folder, time_series_in_memory)
-    horizon = first_step:DISPATCH_INTERVAL:(last_step + 2DISPATCH_INTERVAL)
+    horizon = first_step:DISPATCH_INTERVAL:(last_step + DISPATCH_INTERVAL)
     ts_directory = time_series_in_memory ? nothing : joinpath(folder, "time_series")
     time_series_in_memory || mkpath(ts_directory)
     return nem_system(

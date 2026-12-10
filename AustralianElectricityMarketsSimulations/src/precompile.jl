@@ -28,7 +28,7 @@ function _precompile_workload()
         sys = try
             AustralianElectricityMarkets.nem_system(
                 db, AustralianElectricityMarkets.NEMDEConfiguration();
-                date_range = start:DISPATCH_INTERVAL:(start + 3 * DISPATCH_INTERVAL),
+                date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL),
             )
         finally
             close(db)

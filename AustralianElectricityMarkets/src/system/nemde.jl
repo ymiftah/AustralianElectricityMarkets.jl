@@ -40,7 +40,7 @@ their registration; missing required inputs throw an `ArgumentError`.
 # Arguments
 - `db`: an `AEMDB` connection.
 - `date_range`: half-open `StepRange{DateTime}` of five-minute interval-ending stamps with at least
-  three stamps; dispatch intervals (all but the last two stamps) must fall within one trading day
+  two stamps; its dispatch intervals (`date_range[1:(end - 1)]`) must fall within one trading day
   and one financial year.
 - `intervention`: `0` for the pricing run, or `1` for the physical run where present (else the
   pricing run).
@@ -67,6 +67,8 @@ function nem_system(
     # 3. Base network: every unit registered during the range
     storage = isnothing(time_series_directory) ? (;) : (; time_series_directory)
     sys, units = nem_network(db; date_range, time_series_in_memory, storage...)
+    # A 1-interval system pads its SingleTimeSeries to two points for InfrastructureSystems; mark it.
+    length(date_range) == 2 && (_system_ext(sys)[_NEMDE_SINGLE_INTERVAL_KEY] = true)
 
     # 4. Units, bids and services
     offers = read_offers(db, date_range)
@@ -110,16 +112,16 @@ function nem_system(
 end
 
 
-# Checks that `date_range` steps by five minutes over at least three stamps, and that its dispatch intervals (all
-# but the last two stamps) fall in one trading day, ending 04:00, and one financial year.
+# Checks that `date_range` steps by five minutes over at least two stamps, and that its dispatch intervals
+# (the half-open range `date_range[1:(end - 1)]`) fall in one trading day, ending 04:00, and one financial year.
 function _check_nemde_range(date_range::StepRange{DateTime})
     step(date_range) == DISPATCH_INTERVAL || throw(
         ArgumentError("NEMDEConfiguration: the date range must step by 5 minutes, got $date_range."),
     )
-    length(date_range) >= 3 || throw(
-        ArgumentError("NEMDEConfiguration: the date range needs at least three stamps, got $date_range."),
+    length(date_range) >= 2 || throw(
+        ArgumentError("NEMDEConfiguration: the date range needs at least two stamps, got $date_range."),
     )
-    intervals = date_range[1:(end - 2)]
+    intervals = date_range[1:(end - 1)]
     trading_day(stamp) = Date(stamp - Hour(4) - DISPATCH_INTERVAL)
     trading_day(first(intervals)) == trading_day(last(intervals)) || throw(
         ArgumentError("NEMDEConfiguration: the dispatch intervals of $date_range span more than one trading day."),

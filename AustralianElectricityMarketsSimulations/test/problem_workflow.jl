@@ -11,7 +11,7 @@ function problem_steps(
         interval_flow_limits::Bool = false, time_series_in_memory::Bool = true,
         folder::AbstractString = mktempdir(), kwargs...,
     )
-    date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
+    date_range = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
     time_series = time_series_in_memory ? (;) : (; time_series_directory = mkpath(joinpath(folder, "time_series")))
     sys = nem_system(
         db, NEMDEConfiguration(); date_range, intervention, interval_flow_limits, time_series_in_memory, time_series...,

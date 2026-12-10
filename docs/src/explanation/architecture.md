@@ -59,9 +59,9 @@ after `nem_system`.
 
 - **Half-open interval-ending ranges:** Every `date_range` uses AEST (UTC+10, no daylight
   saving) interval-ending `SETTLEMENTDATE` stamps, covering `first(date_range) <= t < last(date_range)`.
-  Because PSI forecast windows look one step ahead, `nem_system(..., NEMDEConfiguration())`
-  needs `date_range` to extend two intervals past the last dispatch step; `dispatch_intervals(sys)`
-  returns the runnable steps.
+  `nem_system(..., NEMDEConfiguration(); date_range)` simulates the exact half-open range
+  (`dispatch_intervals(sys) == collect(date_range)[1:(end - 1)]`); for single-interval runs
+  (`length(date_range) == 2`), it pads the internal `SingleTimeSeries` to two points automatically.
 - **Trading-day and financial-year boundaries:** Offer prices are fixed per trading day
   (04:00 to 04:00 AEST) and the Market Price Cap and loss equations change on 1 July. Each
   NEMDE `System` therefore spans intervals within one trading day and one financial year;

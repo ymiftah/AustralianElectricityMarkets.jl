@@ -180,10 +180,10 @@ function attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
             remove_supplemental_attribute!(sys, d, old)
         end
         from_to_key = replace_single_series!(
-            sys, d, single_series(NEM_INTERCONNECTOR_SERIES.from_to_limit, grid.SETTLEMENTDATE, Float64.(g.from_to)),
+            sys, d, single_series(NEM_INTERCONNECTOR_SERIES.from_to_limit, grid.SETTLEMENTDATE, Float64.(g.from_to), step(date_range)),
         )
         to_from_key = replace_single_series!(
-            sys, d, single_series(NEM_INTERCONNECTOR_SERIES.to_from_limit, grid.SETTLEMENTDATE, Float64.(g.to_from)),
+            sys, d, single_series(NEM_INTERCONNECTOR_SERIES.to_from_limit, grid.SETTLEMENTDATE, Float64.(g.to_from), step(date_range)),
         )
         add_supplemental_attribute!(sys, d, NEMInterconnectorLimits(; from_to_limit = from_to_key, to_from_limit = to_from_key))
     end
