@@ -45,9 +45,11 @@ makedocs(;
     pages = [
         "Home" => "index.md",
         "Tutorials" => [
-            "NEMDE as a JuMP model" => "examples/nemde_jump.md",
-            "From JuMP to PowerSimulations.jl" => "examples/nemde_psi.md",
-            "Building it with AEM and AEMSim" => "examples/nemde_aem.md",
+            "Intro to PowerSimulations.jl" => [
+                "Economic dispatch in JuMP" => "examples/intro_jump.md",
+                "Building a PowerSystems.jl System" => "examples/intro_psy.md",
+                "Solving with PowerSimulations.jl" => "examples/intro_psi.md",
+            ],
             "Regional dispatch with PowerSimulations.jl" => [
                 "Economic dispatch" => "examples/economic_dispatch.md",
                 "Market bids" => "examples/market_bids.md",

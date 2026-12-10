@@ -6,16 +6,16 @@ Sources are grouped by the topic and purpose of each page:
 | --- | --- |
 | `overview/` | Background on the National Electricity Market |
 | `formulation/` | NEMDE model, energy, FCAS, interconnectors, fast-start and pricing chapters |
-| `tutorials/` | Toy-market walkthroughs using JuMP, PowerSimulations.jl and AEM / AEMSim |
+| `tutorials/` | Intro to PowerSimulations.jl walkthroughs using JuMP, PowerSystems.jl and PowerSimulations.jl |
 | `howto/` | System construction, dispatch, market clearing and NEMDE run guides |
-| `shared/` | Toy-market data, reference solver and source-inlining helper used by the tutorials |
+| `shared/` | Shared toy-market helper used by the tutorials |
 
 `docs/frozen_pages.jl` lists the page groups. `docs/prerender.jl` renders each page into the
 frozen folder, and `docs/make.jl` copies it into the flat `docs/src/examples/` folder. Source folders
 do not change the published page paths. Shared helpers are included by pages and are not rendered
 as separate pages.
 
-The three tutorials form a sequence: `nemde_jump.jl`, `nemde_psi.jl`, then `nemde_aem.jl`.
+The three tutorials form a sequence: `intro_jump.jl`, `intro_psy.jl`, then `intro_psi.jl`.
 Their hidden includes resolve from the source folder during Literate execution.
 
 To build the documentation from the repository root:
