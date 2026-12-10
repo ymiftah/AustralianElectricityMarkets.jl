@@ -1,4 +1,4 @@
-<!-- frozen source=3a6d08782c9c7943784fd58e2c2003d286ca4e6f24779d852581543407dcda6b -->
+<!-- frozen source=f955612c43eccfbf14477539f2d7a2bfa2796b252ed4cc01fead517a5aa5d994 -->
 ```@meta
 EditURL = "../../literate/howto/template_energy_only.jl"
 ```

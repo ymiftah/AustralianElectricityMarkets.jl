@@ -1,4 +1,4 @@
-<!-- frozen source=c11b589c27821893ef7f6ff2adea1b353401b1ac0e76640ee202524f38da1727 -->
+<!-- frozen source=8e94cd0727e4f88701e52a9b71676162d77842b3b0a59470eefd139134c0cac7 -->
 ```@meta
 EditURL = "../../literate/howto/template_losses.jl"
 ```
