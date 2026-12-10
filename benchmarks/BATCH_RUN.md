@@ -10,7 +10,9 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 
 ## Detailed statistics from saved runs
 
-`benchmarks/simulation_statistics.jl` reports saved outputs without running another simulation:
+`benchmarks/batch_run.jl` writes this report to `<run>/simulation_statistics/` when the run ends, and prints
+its three headline tables (`--report false` skips it). `benchmarks/simulation_statistics.jl` reports saved
+outputs without running another simulation, for instance to pool several runs:
 
 ```sh
 julia --project=benchmarks benchmarks/simulation_statistics.jl \
@@ -37,6 +39,9 @@ The report includes:
 | `statistics.json` | Full report, provenance, status, warnings and coverage |
 | `runtime.csv` | Per-day totals, updates, MIP, pricing, auxiliary work, writes, state and residual time |
 | `timing_percentiles.csv` | Call counts, totals, min/mean, p5/p25/p50/p75/p90/p95/p99/max by phase and update cohort |
+| `match_rates.csv` | Share of the pooled values of each metric within 0.001, 0.01 and 1 of the published NEMDE outcome, with the MAE and maximum error |
+| `time_breakdown.csv` | Where the wall time of the completed days went: `phase` rows partition the day wall time, `within execute` rows partition the execute phase, and `overlapping` rows (compilation, garbage collection) are already inside the phases |
+| `memory.csv` | Per worker process: peak resident set size, the largest end-of-day resident set size and live GC memory, and the run's allocation per interval, in MiB |
 | `errors.csv` | Per-day absolute-error percentiles, signed bias, MAE, RMSE, missing rows and duplicates |
 | `category_errors.csv` | Pooled error distributions by category: FCAS by service, region and direction; energy prices by region and four-hour block; flows and losses by interconnector; dispatch by unit region, dispatch type and schedule type (with `--hive`) |
 | `entity_errors.csv` | The same distributions by DUID, region, FCAS region/service and interconnector, with paired-interval coverage |
@@ -162,11 +167,25 @@ julia -O1 --project=benchmarks \
     --output $HOME/aem_validation/range-2026-06-04-10
 ```
 
+### One whole trading day
+
+`--day DATE` runs the 288 intervals of one trading day, from 04:05 on that date. It is the whole-day run of a
+one-day period: one system and one model build, with each interval's inputs updated in place, which is how the
+package's own run interface is used. `--closed-loop true` applies to it.
+
+```sh
+julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+    --day 2025-04-15 --output "$HOME/aem_validation/day-2025-04-15"
+```
+
 ### Selected intervals (benchmark mode)
 
 `--intervals-file PATH` runs the intervals of a CSV (header `interval`, one interval-ending ISO timestamp
-per row, on the five-minute grid) instead of whole days. `--sample N` draws `N` distinct intervals uniformly
-at random over `--first` 04:05 through `--last` plus one day 04:00, seeded by `--seed`. The options, and
+per row, on the five-minute grid) instead of whole days. `--sample N` draws `N` intervals from `--sample-days`
+(default 20) whole trading days of `--first` through `--last`. The days are drawn by max-min selection over the
+percentile ranks of their mean demand and mean price, so they spread across both load duration curves; the
+intervals are then drawn the same way over the intervals of those days. The draws are seeded by `--seed`, and the
+day and interval tables are written as `ldc_days.csv` and `ldc_intervals.csv` in the run folder. The options, and
 `--start`, are alternatives, and `--closed-loop true` is rejected because it needs consecutive intervals.
 `--hours` still applies between days; days run in a seeded random order, so a truncated run is itself a
 random subset.
@@ -177,19 +196,43 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl \
     --output "$HOME/aem_validation/sample-1000"
 ```
 
-The selected intervals are grouped by trading day, and the days run in the supervisor's persistent worker. Each selected interval is
-its own chunk, with a system built over that interval alone and a one-step open-loop simulation of
+The selected intervals are grouped by trading day, and the days run in the supervisor's persistent worker. Each trading day
+builds one system over its selected intervals, and each selected interval is a one-step open-loop simulation of
 `nem_dispatch_sequence`, built from AEMO's observed state: NEMDE's commitment and dispatch runs when the
 system has a fast-start unit, one model otherwise. This is the same independent solve as the nempy
 benchmark, and a gap in the published inputs between two selected intervals (for example the missing
-`BIDPEROFFER_D` rows at 13:30 to 13:45 on 2024-11-19) cannot fail them. A system covering the day's
-selected intervals builds in about the same total time but reads every interval in between.
-The day folders hold the same CSVs as a whole-day run, restricted to the selected intervals (`chunks.csv`
-has one row per interval; `simulation_build_s` is the build of both models and `execute_s` their solves).
-Each interval's simulation folder is removed once read, so there are no native PSI simulation folders,
-`interval_timings.csv` or `timers_*.toml` files. `provenance.toml`
+`BIDPEROFFER_D` rows at 13:30 to 13:45 on 2024-11-19) cannot fail them. The system covers the day's span, so
+it reads the inputs between the selected intervals too.
+The day folders hold the same CSVs as a whole-day run, restricted to the selected intervals. `chunks.csv`
+has one row for the day, and `interval_runtimes.csv` has one row per interval:
+
+| Column | Measurement |
+| --- | --- |
+| `interval` | Interval-ending timestamp |
+| `system_build_s`, `compare_s` | The interval's equal share of the day's system build and comparison, in seconds |
+| `simulation_build_s` | Build of both models and of the one-step simulation |
+| `execute_s` | `PSI.execute!`: parameter updates, both solves, the dual calculation and the result write |
+| `results_s` | Reading the solved interval, constraint violations and solver statistics back from the store |
+| `total_s` | Sum of the five phases above |
+| `commitment_solve_s`, `dispatch_solve_s` | PSI's measured solve time of the fast-start commitment run (0 without one) and of the dispatch run |
+| `dual_calculation_s`, `parameter_update_s` | Dual calculation and parameter updates of the dispatch run |
+| `allocated_mib`, `gc_s`, `compile_s` | Allocation, garbage-collection time and compilation time of the build, execute and result-read steps |
+| `rss_mib`, `peak_rss_mib` | Resident set size after the interval and the process high-water mark, in MiB |
+
+The solve, dual, update, GC and compilation columns are inside the phases, so do not add them to `total_s`.
+Each interval's simulation folder is removed once read, so there are no native PSI simulation folders.
+`chunk_1/interval_timings.csv` holds the schema 2 rows of every interval, and `timers_build_chunk_1.toml` and
+`timers_execute_chunk_1.toml` hold PSI's timer trees summed over the day's intervals. `provenance.toml`
 records the sampling settings under `interval_sampling`. `benchmarks/simulation_statistics.jl` reads the run
 unchanged. `benchmarks/nempy_2024h2_intervals.csv` has the interval list of nempy's 2024 H2 benchmark.
+
+### Parallel workers
+
+`--workers N` runs `N` persistent worker processes, each taking the next scheduled day when it is free. The
+default is 1, which is the setting to use when the run times are the result: workers share memory bandwidth and,
+past the number of performance cores, cores, so every interval takes longer. The supervisor warns when `N`
+exceeds the performance cores. With several workers the supervisor prints each finished day, `status.toml`
+holds the phase of whichever worker wrote last, and `phases.csv` rows carry the worker `pid`.
 
 The seed fixes the shuffled order for the same Julia version. Change `--seed` for
 a different order. Failed days are recorded and skipped, with no automatic retry.
@@ -260,15 +303,17 @@ flushed as they are written; successfully exported days survive later failures.
 
 | File | Contents |
 | --- | --- |
-| `run.toml` | Options, Julia version, Git revision, start time and solver gaps |
+| `run.toml` | Options, Julia version, Git revision, start time, solver gaps and `low_power_mode`: whether macOS Low Power Mode was on at launch, which about doubles run times and is the macOS default on battery (the supervisor warns) |
 | `scheduled_days.csv` | Full shuffled order, with each day's first and last interval and its interval count |
 | `selected_intervals.csv` | With `--sample` or `--intervals-file`: the selected intervals, header `interval` |
 | `status.toml` | Current trading day and phase; completion/failure counts at the end |
-| `phases.csv` | UTC time and elapsed seconds at system build, model build, execution, comparison and export boundaries |
+| `phases.csv` | UTC time, elapsed seconds and worker `pid` at system build, model build, execution, comparison and export boundaries |
 | `days.csv` | One row per successfully exported day, with interval count and timing totals |
 | `failures.csv` | One row per failed day, elapsed time and exception; created only on failure |
 | `outcome.toml` | Final completed/failed counts, elapsed time and stopping reason |
-| `worker_memory.csv` | One row per day the worker finished: `trading_day`, worker `pid`, live GC memory and resident set size in MiB (`rss_mib` is `NaN` where `ps` is unavailable) |
+| `worker_memory.csv` | One row per day a worker finished: `trading_day`, worker `pid`, live GC memory and resident set size after a full collection, and `peak_rss_mib`, the high-water mark of the process, in MiB (`rss_mib` is `NaN` where `ps` is unavailable) |
+| `workers.csv` | One row per worker process: `pid`, start time and `package_load_s`, the time to load the market and optimisation packages |
+| `simulation_statistics/` | The statistics report, written when the run ends unless `--report false` |
 | `run.log` | Detailed worker and PSI output |
 | `YYYY-MM-DD/` | Day's comparison CSVs, timings, violations and native PSI result stores |
 
@@ -279,16 +324,22 @@ Timing columns in `days.csv`:
 | `system_build_s` | System construction |
 | `model_build_s` | Simulation/model construction, pre-flight checks and `PSI.build!` |
 | `execute_s` | Complete execution loop, including updates, solves, dual calculation and result writes |
-| `solver_s` | Sum of solver-reported solve times |
-| `timed_solve_s` | Sum of PSI's measured solve times |
+| `results_s` | Sampled days: reading each interval's results back from its store. `NaN` on a whole-day run, where `compare_s` holds it |
+| `solver_s` | Sum of solver-reported solve times (`NaN` with HiGHS) |
+| `timed_solve_s` | Sum of PSI's measured solve times of the dispatch run |
+| `commitment_solve_s` | Sum of PSI's measured solve times of the fast-start commitment run (0 without one) |
 | `dual_calculation_s` | Sum of PSI's dual-calculation times |
+| `parameter_update_s`, `compile_s`, `gc_s` | Sampled days: parameter updates, compilation and garbage collection, summed over the intervals |
+| `allocated_mib`, `peak_rss_mib` | Sampled days: allocation summed over the intervals. Both modes: the worker's peak resident set size when the day ended |
 | `compare_s` | Result extraction and reading/joining published outcomes |
 | `elapsed_s` | Whole day, including CSV exports |
 
-First-use compilation is included in the phase where it happens. Daily elapsed
-time excludes the worker's startup and package loading, which happen once per worker: the first day
-of a run, or the day after a restart. Supervisor setup and between-day
-overhead explain the remainder in overall run wall time. The fields describe overlapping measurements: do not add
+The sampled-day columns are `NaN` on a whole-day run.
+
+First-use compilation is included in the phase where it happens. A worker starts
+inside the first day it serves (the first day of a run, or the day after a restart), so that
+day's elapsed time includes the worker's startup and its package load, recorded in `workers.csv`.
+Supervisor setup and between-day overhead explain the remainder in overall run wall time. The fields describe overlapping measurements: do not add
 `execute_s`, `solver_s`, `timed_solve_s` and `dual_calculation_s` together.
 Daily timing totals become available when a day finishes. While it is running,
 use `status.toml`, `phases.csv` and the native PSI logs.
@@ -297,7 +348,8 @@ Each day folder contains:
 
 - `chunks.csv`: chunk boundaries, output folders and build/execute/compare times.
 - `solver_stats.csv`: per-interval objective, solver solve time, measured solve
-  time, dual-calculation time and termination status.
+  time of the dispatch run (`timed_solve_time`) and of the fast-start commitment run
+  (`commitment_solve_time`), dual-calculation time and termination status.
 - `comparison_prices.csv`: solved `ROP` against published `ROP` and `RRP`.
 - `comparison_dispatch.csv`: solved and published `TOTALCLEARED` by DUID.
 - `comparison_interconnectors.csv`: solved and published `MWFLOW` and `MWLOSSES`.

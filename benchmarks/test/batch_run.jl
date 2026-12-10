@@ -1,4 +1,5 @@
 using Dates
+using DataFrames
 using Test
 
 isdefined(@__MODULE__, :BatchRunSupport) ||
@@ -34,16 +35,34 @@ using .BatchRunSupport
 end
 
 @testset "interval sampling options, reproducibility and trading-day grouping" begin
-    first_day, last_day = Date(2024, 7, 1), Date(2024, 12, 31)
-    drawn = sample_intervals(first_day, last_day, 1000, 1)
-    @test drawn == sample_intervals(first_day, last_day, 1000, 1)
-    @test drawn != sample_intervals(first_day, last_day, 1000, 2)
-    @test issorted(drawn) && allunique(drawn) && length(drawn) == 1000
-    @test all(t -> minute(t) % 5 == 0 && DateTime(2024, 7, 1, 4, 5) <= t <= DateTime(2025, 1, 1, 4), drawn)
-    # Drawing every grid point returns the whole period.
-    one_day = sample_intervals(Date(2026, 6, 4), Date(2026, 6, 4), 288, 3)
-    @test one_day == collect(trading_steps(Date(2026, 6, 4)))
-    @test_throws ArgumentError sample_intervals(Date(2026, 6, 4), Date(2026, 6, 4), 289, 3)
+    # Synthetic days and intervals: the samplers need the cache only for the reads, not for the draw itself.
+    daily = DataFrame(
+        trading_day = [Date(2025, 1, 1) + Day(i) for i in 0:49],
+        mean_mw = [15_000.0 + 300.0 * i^1.3 for i in 0:49],
+        mean_price = [50.0 * sin(i / 3) + (i == 7 ? 4000.0 : 0.0) for i in 0:49],
+    )
+    days = ldc_day_sample(daily, 20, 1)
+    @test nrow(days) == 20 && issorted(days.trading_day) && allunique(days.trading_day)
+    @test days == ldc_day_sample(daily, 20, 1)
+    @test ldc_day_sample(daily, 20, 1) != ldc_day_sample(daily, 20, 2)
+    @test sort(days.pick) == 1:20
+    @test ldc_day_sample(daily, 50, 3).trading_day == daily.trading_day
+    @test_throws ArgumentError ldc_day_sample(daily, 51, 3)
+
+    pool = DataFrame(
+        interval = [DateTime(2025, 1, 1, 4, 5) + Minute(5i) for i in 0:1499],
+        demand_mw = [10_000.0 + 20.0 * i for i in 0:1499],
+        price = [-100.0 + 0.2 * i^1.5 for i in 0:1499],
+    )
+    drawn = ldc_interval_sample(pool, 1000, 1)
+    @test nrow(drawn) == 1000 && issorted(drawn.interval) && allunique(drawn.interval)
+    @test drawn == ldc_interval_sample(pool, 1000, 1)
+    @test ldc_interval_sample(pool, 1000, 1) != ldc_interval_sample(pool, 1000, 2)
+    @test_throws ArgumentError ldc_interval_sample(pool, 1501, 3)
+
+    # The sample reaches both ends of each curve, which a uniform draw of 1000 of 1500 would not guarantee.
+    @test minimum(drawn.demand_rank) == 0.0 && maximum(drawn.demand_rank) == 1.0
+    @test minimum(drawn.price_rank) == 0.0 && maximum(drawn.price_rank) == 1.0
 
     grouped = intervals_by_day(
         [DateTime(2026, 7, 1, 0, 5), DateTime(2026, 6, 30, 4, 5), DateTime(2026, 7, 1, 4), DateTime(2026, 7, 1, 4, 5)],
@@ -52,12 +71,11 @@ end
         Date(2026, 6, 30) => [DateTime(2026, 6, 30, 4, 5), DateTime(2026, 7, 1, 0, 5), DateTime(2026, 7, 1, 4)],
         Date(2026, 7, 1) => [DateTime(2026, 7, 1, 4, 5)],
     )
-    @test sum(length, values(intervals_by_day(drawn))) == 1000
+    @test sum(length, values(intervals_by_day(drawn.interval))) == 1000
 
-    sampled = parse_options(
-        ["--output", "x", "--sample", "50", "--first", "2026-06-01", "--last", "2026-06-10", "--seed", "7"],
-    )
-    @test selected_intervals(sampled) == sample_intervals(Date(2026, 6, 1), Date(2026, 6, 10), 50, 7)
+    sampled = parse_options(["--output", "x", "--sample", "50", "--sample-days", "5"])
+    @test sampled["sample-days"] == "5" && sampled["sample"] == "50"
+    @test parse_options(["--output", "x", "--sample", "50"])["sample-days"] == "20"
     @test isnothing(selected_intervals(parse_options(["--output", "x"])))
 
     mktempdir() do dir
@@ -81,7 +99,7 @@ end
     for extra in (
             ["--sample", "0"], ["--sample", "x"], ["--sample", "10", "--closed-loop", "true"],
             ["--sample", "10", "--start", "2026-06-04T04:05:00", "--intervals", "2"],
-            ["--sample", "10", "--intervals-file", "a.csv"], ["--sample", "99999999"],
+            ["--sample", "10", "--intervals-file", "a.csv"], ["--sample", "10", "--sample-days", "0"],
         )
         @test_throws ArgumentError parse_options(["--output", "x", extra...])
     end
@@ -103,7 +121,7 @@ end
         elapsed = Ref(0.0)
         days = [Date(2026, 1, 1), Date(2026, 1, 2), Date(2026, 1, 3)]
         completed = Date[]
-        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[]) do day, folder
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[]) do day, folder, slot
             push!(completed, day)
             elapsed[] += 7.0
             write(joinpath(folder, "complete.txt"), "done")
@@ -117,7 +135,7 @@ end
     end
     mktempdir() do dir
         days = [Date(2026, 1, 1), Date(2026, 1, 2)]
-        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0) do day, folder
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0) do day, folder, slot
             day == first(days) && error("missing cached offers")
             write(joinpath(folder, "complete.txt"), "done")
             return (; intervals = 288)
@@ -125,6 +143,60 @@ end
         @test outcome == (; completed = 1, failed = 1, reason = "exhausted")
         @test occursin("missing cached offers", read(joinpath(dir, "2026-01-01", "error.txt"), String))
         @test isfile(joinpath(dir, "2026-01-02", "complete.txt"))
+    end
+end
+
+@testset "parallel slots share the schedule and the budget" begin
+    mktempdir() do dir
+        days = [Date(2026, 1, 1) + Day(i) for i in 0:4]
+        served = Tuple{Date, Int}[]
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> 1.0, workers = 2) do day, folder, slot
+            push!(served, (day, slot))
+            # Yield as a worker wait does, so the other slot takes the next day.
+            sleep(0.01)
+            day == days[2] && error("missing cached offers")
+            return (; intervals = 3)
+        end
+        @test outcome == (; completed = 4, failed = 1, reason = "exhausted")
+        @test sort(first.(served)) == days
+        @test Set(last.(served)) == Set(1:2)
+        @test length(readlines(joinpath(dir, "days.csv"))) == 5
+        @test length(readlines(joinpath(dir, "failures.csv"))) >= 2
+    end
+    mktempdir() do dir
+        elapsed = Ref(0.0)
+        days = [Date(2026, 1, 1) + Day(i) for i in 0:5]
+        outcome = run_schedule(dir, days, 10.0; elapsed = () -> elapsed[], workers = 2) do day, folder, slot
+            sleep(0.01)
+            elapsed[] += 6.0
+            return (; intervals = 3)
+        end
+        # Both slots start a day at 0 s; the first to finish, at 6 s, starts a third, and the budget is spent after that.
+        @test outcome == (; completed = 3, failed = 0, reason = "budget")
+        @test !isdir(joinpath(dir, "2026-01-04"))
+    end
+end
+
+@testset "worker and report options; concurrent status writes" begin
+    options = parse_options(["--output", "run", "--workers", "3", "--report", "false"])
+    @test options["workers"] == "3" && options["report"] == "false"
+    @test parse_options(["--output", "run"])["workers"] == "1"
+    @test_throws ArgumentError parse_options(["--output", "run", "--workers", "0"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--workers", "two"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--report", "maybe"])
+    one_day = parse_options(["--output", "run", "--day", "2025-04-15"])
+    @test one_day["first"] == one_day["last"] == "2025-04-15"
+    @test collect(batch_steps(one_day, Date(one_day["day"]))) == collect(trading_steps(Date(2025, 4, 15)))
+    @test_throws ArgumentError parse_options(["--output", "run", "--day", "15 April"])
+    @test_throws ArgumentError parse_options(["--output", "run", "--day", "2025-04-15", "--sample", "10"])
+    @test BatchRunSupport.performance_cores() >= 1
+    @test BatchRunSupport.low_power_mode() in ("true", "false", "unknown")
+    mktempdir() do dir
+        @sync for i in 1:20
+            @async write_status(dir, "phase_$i"; trading_day = "2026-01-01")
+        end
+        @test startswith(read_status(dir).phase, "phase_")
+        @test readdir(dir) == ["status.toml"]
     end
 end
 

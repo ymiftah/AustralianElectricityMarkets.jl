@@ -31,6 +31,7 @@ function analyze(runs; cache_windows = 24, hive = nothing)
     flagged_rows, selected, signature = Row[], Set{String}(), nothing
     tail_pairs = Tuple{String, Float64, Float64}[]
     written_intervals = Set{Tuple{String, String}}()
+    load_times = Float64[]
     for root in unique(realpath.(abspath.(runs)))
         isdir(root) || throw(ArgumentError("Run directory does not exist: $root"))
         totals = Dict(field(r, "trading_day") => r for r in read_csv(joinpath(root, "days.csv"), warnings) if field(r, "status") == "completed")
@@ -38,9 +39,16 @@ function analyze(runs; cache_windows = 24, hive = nothing)
         failed = Set(field(r, "trading_day") for r in failures)
         phases = Dict{String, Vector{Row}}()
         phase_rows = read_csv(joinpath(root, "phases.csv"), warnings)
+        # A phase ends at the next phase of the same worker; rows without a `pid` come from one worker.
+        following, latest = Dict{Int, Int}(), Dict{Any, Int}()
+        for (i, row) in enumerate(phase_rows)
+            pid = field(row, "pid")
+            haskey(latest, pid) && (following[latest[pid]] = i)
+            latest[pid] = i
+        end
         for (i, row) in enumerate(phase_rows)
             start = number(field(row, "elapsed_s"))
-            stop = i < length(phase_rows) ? number(field(phase_rows[i + 1], "elapsed_s")) : nothing
+            stop = haskey(following, i) ? number(field(phase_rows[following[i]], "elapsed_s")) : nothing
             push!(row, "observed_span_s" => isnothing(start) || isnothing(stop) ? nothing : stop - start, "span_complete" => !isnothing(stop))
             push!(get!(() -> Row[], phases, field(row, "trading_day")), row)
         end
@@ -51,6 +59,8 @@ function analyze(runs; cache_windows = 24, hive = nothing)
                 "completed_days" => length(totals), "failed_days" => length(failures),
             ),
         )
+        scheduled = Dict(field(r, "trading_day") => number(field(r, "n_intervals")) for r in read_csv(joinpath(root, "scheduled_days.csv"), warnings))
+        append!(load_times, [x for x in (number(field(r, "package_load_s")) for r in read_csv(joinpath(root, "workers.csv"), warnings)) if !isnothing(x)])
         for day in sort!(readdir(root))
             folder = joinpath(root, day)
             (isdir(folder) && occursin(r"^\d{4}-\d{2}-\d{2}$", day)) || continue
@@ -93,7 +103,10 @@ function analyze(runs; cache_windows = 24, hive = nothing)
                 units = eligible && !isnothing(hive) ? unit_categories(hive, day) : nothing
                 for (metric, _) in METRICS
                     table = metric_spec(metric)[1]
-                    comparison, errors, kept, by_entity, pairs = compare_day(folder, metric, warnings; flagged, rows = read("comparison_$table.csv"))
+                    comparison, errors, kept, by_entity, pairs = compare_day(
+                        folder, metric, warnings;
+                        flagged, rows = read("comparison_$table.csv"), expected_intervals = Int(something(get(scheduled, day, nothing), 288)),
+                    )
                     item["comparisons"][metric] = comparison
                     comparison["file_present"] || push!(warnings, "Missing completed comparison: $folder: $metric")
                     eligible || continue
@@ -121,6 +134,9 @@ function analyze(runs; cache_windows = 24, hive = nothing)
     schemas = Set(d["timing"]["timing_schema"] for d in result["days"] if !isnothing(d["timing"]["timing_schema"]))
     length(schemas) > 1 && throw(ArgumentError("Schema 1 and schema 2 interval timings cannot be pooled across days: $(sort!(collect(schemas)))"))
     result["pooled"] = Dict{String, Any}(m => error_distribution(v) for (m, v) in pools)
+    result["match_rates"] = match_rates(pools)
+    result["time_breakdown"] = time_breakdown(result["days"], isempty(load_times) ? nothing : sum(load_times))
+    result["memory"] = reduce(vcat, [memory_summary(run["path"], result["days"], warnings) for run in result["runs"]]; init = Row[])
     result["pooled_excluding_over_constrained"] = Dict{String, Any}(m => error_distribution(v) for (m, v) in kept_pools)
     result["categories"] = Dict{String, Any}(m => Dict{String, Any}(k => Dict{String, Any}(l => error_distribution(v) for (l, v) in labels) for (k, labels) in kinds) for (m, kinds) in categories)
     result["over_constrained_intervals"] = flagged_rows
@@ -182,6 +198,35 @@ function _collect_report_tables(result)
     return (; runtime, errors, groups, category_rows, timings, worst, native, boundaries, slow)
 end
 
+# The headline tables of the report, also printed by the command line: match rates, time breakdown and memory.
+function _headline_tables(result)
+    stat(d, keys_) = [_get(d, k) for k in keys_]
+    tolerance_keys = ["within_$(t)_pct" for t in MATCH_TOLERANCES]
+    return [
+        "## Accuracy against AEMO", "",
+        "Share of pooled values within each absolute tolerance of the published NEMDE outcome, in the metric's unit.", "",
+        markdown_table(
+            ["Metric"; "Unit"; "n"; ["% within $t" for t in MATCH_TOLERANCES]; "MAE"; "Max"],
+            [stat(r, ["metric"; "unit"; "n"; tolerance_keys; "mae"; "max"]) for r in result["match_rates"]],
+        ),
+        "", "## Where the time goes", "",
+        "Completed days, summed. Phase rows partition the day wall time and within-execute rows partition the execute phase. " *
+            "Overlapping rows are already inside the phases. Rows a run did not measure are absent.", "",
+        markdown_table(
+            ["Component", "Kind", "Seconds", "Share of wall %", "Seconds per interval"],
+            [stat(r, ("component", "kind", "seconds", "share_of_wall_pct", "per_interval_s")) for r in result["time_breakdown"]],
+        ),
+        "", "## Memory", "",
+        "MiB per worker process. Peak RSS is the high-water mark of the process; the end-of-day values are read after a " *
+            "full garbage collection. Allocation is traffic per interval, not retained memory.", "",
+        markdown_table(
+            ["Run", "Worker pid", "Days", "Peak RSS", "End-of-day RSS (max)", "End-of-day GC live (max)", "Allocated per interval"],
+            [[basename(field(r, "run")); stat(r, ("pid", "days", "peak_rss_mib", "end_of_day_rss_mib", "end_of_day_gc_live_mib", "allocated_mib_per_interval"))] for r in result["memory"]],
+        ),
+        "",
+    ]
+end
+
 function _render_markdown_report(result, tables)
     stat(d, keys_) = [_get(d, k) for k in keys_]
     tail, duration = result["price_tail"], result["price_duration"]
@@ -191,6 +236,7 @@ function _render_markdown_report(result, tables)
     lines = String[
         "# Simulation statistics", "", "Snapshot: $(result["generated_utc"])", "",
         "Completed unique trading days: $(result["unique_completed_days"]); unique written interval identities: $(result["unique_written_intervals"]).", "",
+        _headline_tables(result)...,
         "## Runtime", "", "Seconds. Partial days have timing prefixes only. Repeated days remain separate worker attempts.", "",
         markdown_table(
             ["Run", "Day", "Status", "Wall", "Build system/model", "Updates", "MIP", "Pricing", "Writes", "Solve and write"],
@@ -311,7 +357,8 @@ function save_report(result, output)
             "worst_errors.csv" => tables.worst, "native_timers.csv" => tables.native,
             "phase_boundaries.csv" => tables.boundaries, "slowest_intervals.csv" => tables.slow,
             "over_constrained_intervals.csv" => result["over_constrained_intervals"],
-            "price_duration.csv" => result["price_duration"],
+            "price_duration.csv" => result["price_duration"], "match_rates.csv" => result["match_rates"],
+            "time_breakdown.csv" => result["time_breakdown"], "memory.csv" => result["memory"],
         )
         write_csv(joinpath(output, name), rows)
     end
@@ -366,6 +413,7 @@ function main(args)
         println(stderr, "simulation_statistics: ", sprint(showerror, err))
         return 2
     end
+    println(join(_headline_tables(result), "\n"))
     println("Report: $(joinpath(output, "report.md"))")
     println("Unique completed days: $(result["unique_completed_days"]); unique written intervals: $(result["unique_written_intervals"]); warnings: $(length(result["warnings"]))")
     return 0
