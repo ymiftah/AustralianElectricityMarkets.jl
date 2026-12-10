@@ -215,6 +215,11 @@ end
         )
         @test direction(sys, family, meta, device, slack_direction) == expected
     end
+    # A row naming a service the system lacks reports the missing component.
+    @test_throws ArgumentError("the system has no FCASService named \"ABSENT\"") direction(sys, FCASSlack, "joint_ramping|ABSENT", TOY_CHEAP, "up")
+    # A device with no NEM unit data has no energy bid to price.
+    stock = first(PSY.get_components(PSY.PowerLoad, sys))
+    @test_throws ArgumentError AEMS._energy_band_prices(stock, AustralianElectricityMarkets.OfferSide.GEN)
 end
 
 @testset "penalty ordering: the area balance (150) breaks before the unit ramp (1155)" begin

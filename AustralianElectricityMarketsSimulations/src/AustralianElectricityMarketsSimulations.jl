@@ -8,7 +8,7 @@ formulations, the [`template_nemde`](@ref) builder and the readers of solved res
 module AustralianElectricityMarketsSimulations
 
 import AustralianElectricityMarkets
-using AustralianElectricityMarkets: mnsp_bid, MNSP_DIRECTIONS, BidType, ConstraintSense, FCASService,
+using AustralianElectricityMarkets: device_region, mnsp_bid, MNSP_DIRECTIONS, BidType, ConstraintSense, FCASService,
     FCAS_REGULATION_MARKETS, GenericConstraint, InterconnectorLossModel, InterconnectorTerm, EnergyTieBreak,
     NEM_SERIES, NEM_TELEMETRY_SERIES, NEM_STATE_INPUT_SERIES, NEM_INTERCONNECTOR_SERIES, NEM_MNSP_SERIES,
     NEM_MNSP_FIXED_LOAD_SERIES, NEM_CONSTRAINT_SERIES, NEMInterconnectorLimits, NEMInterconnectorRegistration,

@@ -19,12 +19,12 @@ Returns the devices in `region` contributing to a [`RegionTerm`](@ref).
 `Vector{Device}` of `Generator` and `Storage` components (and qualifying `ControllableLoad`s when
 `loads` is `true`) in `region`.
 """
-function _region_devices(sys, region::AbstractString; loads::Bool = false)
+function _region_devices(sys::PSY.System, region::AbstractString; loads::Bool = false)
     devices = Device[]
     sources = (get_components(Generator, sys), get_components(Storage, sys))
     loads && (sources = (sources..., get_components(_offers_fcas, ControllableLoad, sys)))
     for d in Iterators.flatten(sources)
-        get_name(get_area(get_bus(d))) == region && push!(devices, d)
+        device_region(d) == region && push!(devices, d)
     end
     return devices
 end
@@ -465,7 +465,7 @@ end
 
 # Warns about what the build skipped, dropped or defaulted, and throws an `ArgumentError` on a region term
 # with no device. Returns the skipped-constraint report and the dropped terms.
-function _report_constraint_build(build::_ConstraintBuild, db, date_range, n_versions)
+function _report_constraint_build(build::_ConstraintBuild, db::AEMDB, date_range, n_versions)
     skipped_report = DataFrame(build.skipped)
     if !isempty(build.skipped)
         reason_counts = @chain skipped_report begin
@@ -506,7 +506,7 @@ end
 
 
 # Writes the staged constraints and their series to `sys`, hoisting runchecks across the batch.
-function _write_constraints!(sys, staged, timestamps, resolution)
+function _write_constraints!(sys::PSY.System, staged, timestamps, resolution)
     runchecks = PSY.get_runchecks(sys)
     _set_runchecks_quietly!(sys, false)
     try

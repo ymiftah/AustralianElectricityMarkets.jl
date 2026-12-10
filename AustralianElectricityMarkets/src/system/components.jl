@@ -407,7 +407,7 @@ Adds one `Area` per region and the `ACBus` components of `bus_df` to `sys`.
 - `sys`: the `PowerSystems.System`.
 - `bus_df`: a `DataFrame` of bus data.
 """
-function _add_buses!(sys, bus_df)
+function _add_buses!(sys::PSY.System, bus_df::AbstractDataFrame)
     areas = (Area(; name = row.region) for row in eachrow(unique(bus_df, :region)))
     add_components!(sys, areas)
     buses = (
@@ -436,7 +436,7 @@ Adds branches to the system.
 - `sys`: The `PowerSystems.System` object.
 - `branch_df`: A `DataFrame` of branch data.
 """
-function _add_branches!(sys, branch_df)
+function _add_branches!(sys::PSY.System, branch_df::AbstractDataFrame)
     lines = (
         Line(;
             name = row.name,
@@ -464,7 +464,7 @@ Adds loads to the system.
 - `sys`: The `PowerSystems.System` object.
 - `loads_df`: A `DataFrame` of load data.
 """
-function _add_loads!(sys, loads_df)
+function _add_loads!(sys::PSY.System, loads_df::AbstractDataFrame)
     loads = (
         PowerLoad(;
             name = row.name,
@@ -572,7 +572,7 @@ attaching a shared [`NEMStation`](@ref) per station.
 # Returns
 `sys`.
 """
-function _add_generation!(sys, gen_df; legacy_batteries::Bool = false)
+function _add_generation!(sys::PSY.System, gen_df::AbstractDataFrame; legacy_batteries::Bool = false)
     stations = Dict(
         String(r.station_id) => NEMStation(; station_id = String(r.station_id), station_name = r.station_name, postcode = r.postcode)
             for r in eachrow(unique(gen_df, :station_id))
@@ -651,7 +651,7 @@ function _set_isp_generation_costs!(sys, gen_df)
     return sys
 end
 
-function _add_batteries!(sys, batteries_df)
+function _add_batteries!(sys::PSY.System, batteries_df::AbstractDataFrame)
     battery_components = (
         EnergyReservoirStorage(;
             name = row.name,
@@ -691,7 +691,7 @@ in `ext`.
 # Returns
 The result of `add_components!`.
 """
-function _add_scheduled_loads!(sys, scheduled_loads_df; nemde::Bool = false)
+function _add_scheduled_loads!(sys::PSY.System, scheduled_loads_df::AbstractDataFrame; nemde::Bool = false)
     loads = (
         InterruptiblePowerLoad(;
             name = row.name,
@@ -713,7 +713,7 @@ function _add_scheduled_loads!(sys, scheduled_loads_df; nemde::Bool = false)
 end
 
 
-function _add_area_interfaces!(sys, interfaces_df)
+function _add_area_interfaces!(sys::PSY.System, interfaces_df::AbstractDataFrame)
     for row in eachrow(interfaces_df)
         ismissing(row.kind) && throw(ArgumentError("interconnector $(row.name) has no valid ICTYPE"))
         interchange = AreaInterchange(;

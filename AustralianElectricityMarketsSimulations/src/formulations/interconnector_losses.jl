@@ -292,9 +292,10 @@ function _add_loss_variables!(
         container, InterconnectorLossVariable(), PSY.AreaInterchange, device_names, time_steps,
     )
     # PSI cannot read back an empty container, so a model with only straight-line curves has none.
-    ordered = !isempty(order_labels)
-    if ordered
-        full_var = PSI.add_variable_container!(
+    full_var = if isempty(order_labels)
+        nothing
+    else
+        PSI.add_variable_container!(
             container, InterconnectorLossSegmentFullVariable(), PSY.AreaInterchange,
             device_names, order_labels, time_steps,
         )
@@ -320,7 +321,7 @@ function _add_loss_variables!(
                     base_name = "InterconnectorLossSegmentVariable_{$name,$s,$t}",
                 )
             end
-            if ordered
+            if !isnothing(full_var)
                 for (s, label) in enumerate(order_labels)
                     full_var[name, label, t] = JuMP.@variable(
                         jm, binary = true,
@@ -359,18 +360,22 @@ function _add_loss_constraints!(
     n_segments, segment_labels, order_labels = _loss_segment_axes(devices, loss_models)
     seg_var = PSI.get_variable(container, InterconnectorLossSegmentVariable(), PSY.AreaInterchange)
     loss_var = PSI.get_variable(container, InterconnectorLossVariable(), PSY.AreaInterchange)
-    ordered = !isempty(order_labels)
-    if ordered
-        full_var = PSI.get_variable(container, InterconnectorLossSegmentFullVariable(), PSY.AreaInterchange)
+    # The segment-order variables and rows, `nothing` for a model with only straight-line curves.
+    order = if isempty(order_labels)
+        nothing
+    else
         # One row per interconnector and segment boundary, so interconnectors with fewer segments leave no empty cells.
         order_rows = [_segment_order_row(name, s) for name in device_names for s in 1:(n_segments[name] - 1)]
-        order_ub = PSI.add_constraints_container!(
-            container, InterconnectorLossConstraint(), PSY.AreaInterchange,
-            order_rows, time_steps; meta = "segment_order|ub",
-        )
-        order_lb = PSI.add_constraints_container!(
-            container, InterconnectorLossConstraint(), PSY.AreaInterchange,
-            order_rows, time_steps; meta = "segment_order|lb",
+        (
+            full = PSI.get_variable(container, InterconnectorLossSegmentFullVariable(), PSY.AreaInterchange),
+            ub = PSI.add_constraints_container!(
+                container, InterconnectorLossConstraint(), PSY.AreaInterchange,
+                order_rows, time_steps; meta = "segment_order|ub",
+            ),
+            lb = PSI.add_constraints_container!(
+                container, InterconnectorLossConstraint(), PSY.AreaInterchange,
+                order_rows, time_steps; meta = "segment_order|lb",
+            ),
         )
     end
     flow_seg_con = PSI.add_constraints_container!(
@@ -393,18 +398,18 @@ function _add_loss_constraints!(
         segments = loss_segments(model, Dict{String, Float64}())
         base_loss = first(loss_curve_vertex_values(model, Dict{String, Float64}()))
         for t in time_steps
-            if ordered
+            if !isnothing(order)
                 for s in 1:(n - 1)
                     lbl, next, row = order_labels[s], segment_labels[s + 1], _segment_order_row(name, s)
-                    order_ub[row, t] = JuMP.@constraint(
+                    order.ub[row, t] = JuMP.@constraint(
                         jm,
                         seg_var[name, next, t] <=
-                            (segments[s + 1].to_mw - segments[s + 1].from_mw) * full_var[name, lbl, t]
+                            (segments[s + 1].to_mw - segments[s + 1].from_mw) * order.full[name, lbl, t]
                     )
-                    order_lb[row, t] = JuMP.@constraint(
+                    order.lb[row, t] = JuMP.@constraint(
                         jm,
                         seg_var[name, lbl, t] >=
-                            (segments[s].to_mw - segments[s].from_mw) * full_var[name, lbl, t]
+                            (segments[s].to_mw - segments[s].from_mw) * order.full[name, lbl, t]
                     )
                 end
             end
@@ -519,8 +524,8 @@ function PSI.construct_device!(
     _add_area_balance_slacks!(container, sys, network_model)
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    if F === NEMInterconnectorLoss
-        loss_models = _build_loss_models(devices, device_model)
+    loss_models = F === NEMInterconnectorLoss ? _build_loss_models(devices, device_model) : nothing
+    if !isnothing(loss_models)
         _build_stage_state(container).loss_models = loss_models
         _warn_narrow_breakpoints(_narrow_breakpoint_interconnectors(devices, loss_models))
     end
@@ -544,7 +549,7 @@ function PSI.construct_device!(
     end
     PSI.add_feedforward_arguments!(container, device_model, devices)
 
-    if F === NEMInterconnectorLoss
+    if !isnothing(loss_models)
         _check_loss_demand_coefficients(container, devices, device_model)
         PSI.add_parameters!(container, LossDemandCoefficientParameter, devices, device_model)
         _add_loss_variables!(container, devices, loss_models)

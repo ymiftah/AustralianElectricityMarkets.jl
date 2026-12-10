@@ -37,7 +37,7 @@ end
 
 # The long-format frame (`DateTime`, `value`) of each generic constraint's dual, by constraint name, from the
 # one container that holds them all.
-function _constraint_dual_frames(results, key)
+function _constraint_dual_frames(results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, key)
     frame = _read_dual_frames(results, [key])[key]
     return Dict{String, DataFrame}(String(k.name) => DataFrame(g; copycols = false) for (k, g) in pairs(groupby(frame, :name)))
 end
