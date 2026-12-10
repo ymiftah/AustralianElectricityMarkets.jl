@@ -14,7 +14,7 @@ ramping are resolved by the model's priced violation variables.
 """
 function check_dispatch_envelope(template::PSI.ProblemTemplate, sys::PSY.System)
     intervals = dispatch_intervals(sys)
-    isempty(intervals) && throw(ArgumentError("check_dispatch_envelope: the system has a single forecast window and no dispatch intervals"))
+    isempty(intervals) && throw(ArgumentError("check_dispatch_envelope: the system has no dispatch intervals"))
     for model in values(PSI.get_device_models(template))
         PSI.get_formulation(model) <: AbstractNEMDispatch || continue
         _check_energy_limit_series(sys, model, first(intervals), length(intervals))
