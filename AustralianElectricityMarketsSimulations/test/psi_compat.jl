@@ -205,6 +205,9 @@ end
     @test err isa ArgumentError && occursin("check_numerical_bounds", err.msg)
     @test PSI.get_warm_start(PSI.get_settings(build(; warm_start = true)))
 
+    # An unbuilt model has no output directory to serialize into.
+    @test_throws ArgumentError PSI.serialize_optimization_model(build())
+
     model = build(; export_optimization_model = PSI.OptimizationModelExportFormat.MOF)
     settings = PSI.get_settings(model)
     @test !PSI.get_warm_start(settings) && !PSI.get_check_numerical_bounds(settings)

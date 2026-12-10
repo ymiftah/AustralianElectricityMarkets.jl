@@ -29,7 +29,7 @@ Records the unavailable devices and services of `sys` for later verification by
 `nothing`.
 """
 function _set_nemde_availability!(sys::PSY.System)
-    get_ext(sys)[_NEMDE_AVAILABILITY_KEY] = [collect(r) for r in _unavailable_components(sys)]
+    _system_ext(sys)[_NEMDE_AVAILABILITY_KEY] = [collect(r) for r in _unavailable_components(sys)]
     return
 end
 
@@ -47,7 +47,7 @@ derived for, naming every changed component.
 `nothing`. Throws `ArgumentError` when `sys` carries no recorded availability or when it changed.
 """
 function check_nemde_availability(sys::PSY.System)
-    recorded = get(get_ext(sys), _NEMDE_AVAILABILITY_KEY, nothing)
+    recorded = get(_system_ext(sys), _NEMDE_AVAILABILITY_KEY, nothing)
     isnothing(recorded) && throw(
         ArgumentError(
             "the system carries no NEMDE inputs; build it with nem_system(db, NEMDEConfiguration(); date_range)",

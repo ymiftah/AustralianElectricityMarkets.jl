@@ -90,7 +90,7 @@ Returns whether `device` has the registration, observed initial MW, ramp-rate, a
 # Returns
 `true` when all required metadata and time series are attached, `false` otherwise.
 """
-function _has_nem_dispatch_limits(device)
+function _has_nem_dispatch_limits(device::PSY.Device)
     is_storage = device isa PSY.Storage
     if !is_storage
         has_registration(device) || return false
@@ -136,7 +136,7 @@ const _RAMP_RATE_SERIES = (
 )
 
 # Adds both ramp-rate parameters when the model registers them.
-function _add_ramp_rate_parameters!(container, devices, model)
+function _add_ramp_rate_parameters!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel)
     haskey(PSI.get_time_series_names(model), RampRateTimeSeriesParameter) || return
     for (meta, time_series_name) in _RAMP_RATE_SERIES
         _add_time_series_parameters!(container, RampRateTimeSeriesParameter, devices, model; meta, time_series_name)

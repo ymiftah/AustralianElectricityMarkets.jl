@@ -67,7 +67,7 @@ public NEM_SERIES, NEM_TELEMETRY_SERIES, NEM_OBSERVED_SERIES, NEM_STATE_INPUT_SE
     energy_offer_series_name, fcas_series_name, fcas_effective_series_name, fcas_ramping_series_name,
     tie_break_series_name, bid_series_name, bid_value, single_series, remove_single_series!, replace_single_series!
 # Offer and unit views shared with the dispatch formulations.
-public offer_side, side_suffix, energy_offer_sides, nem_offer_cost, nem_unit_data, energy_bid, has_fixed_load_bid,
+public device_region, offer_side, side_suffix, energy_offer_sides, nem_offer_cost, nem_unit_data, energy_bid, has_fixed_load_bid,
     mnsp_bid, MNSP_DIRECTIONS, fcas_offer_key, fcas_side_bid, FCASBidDirection, fcas_bid_direction,
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_offer_sides, fcas_upper_regulation_service, other_regulation,
     loss_segments, loss_curve_vertex_values, resolve_term_devices, tie_break_scale, tie_groups,

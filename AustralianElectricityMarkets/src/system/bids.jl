@@ -65,7 +65,7 @@ end
 
 # Attaches `values` as the series `name` on `device`, or removes a stale series of that name when
 # `values` is `nothing`. Returns the key of the series, or `nothing`.
-function _bid_field!(sys, device, name::AbstractString, values, timestamps, resolution)
+function _bid_field!(sys::PSY.System, device::PSY.Component, name::AbstractString, values, timestamps, resolution)
     if isnothing(values)
         remove_single_series!(sys, device, name)
         return nothing
@@ -112,7 +112,7 @@ every present row are stored as `nothing` (`fixed_load` also when all zero); mis
 zero-filled except `fixed_load`, which uses `NaN`. Throws an `ArgumentError` if any present
 `MAXAVAIL` is missing or non-finite.
 """
-function _write_energy_bid!(sys, device, direction::BidDirection, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device))
+function _write_energy_bid!(sys::PSY.System, device::PSY.Component, direction::BidDirection, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device))
     name = get_name(device)
     rows = view(on_grid, on_grid.HAS_ROW, :)
     bad = findfirst(x -> ismissing(x) || !isfinite(x), rows.MAXAVAIL)
@@ -208,8 +208,9 @@ Writes the FCAS bid series of `device` for `service` in `direction` from grid-al
 Intervals without a row receive a zero-width curve, zero `MAXAVAIL`, and zero trapezium; throws an
 `ArgumentError` on an invalid trapezium.
 """
-function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection, on_grid, timestamps, resolution)
-    has_nem_unit_data(device) || throw(
+function _write_fcas_bid!(sys::PSY.System, device::PSY.Component, service::BidType, direction::BidDirection, on_grid, timestamps, resolution)
+    cost = nem_offer_cost(device)
+    isnothing(cost) && throw(
         ArgumentError(
             "set_market_bids!: $(get_name(device)) has no NEM unit data; build it with nem_system",
         ),
@@ -222,7 +223,7 @@ function _write_fcas_bid!(sys, device, service::BidType, direction::BidDirection
         max_avail = series(:max_avail, Float64.(coalesce.(on_grid.MAXAVAIL, 0.0))),
         trapezium = series(:trapezium, _trapezium_on_grid(on_grid)),
     )
-    _set_fcas_bid!(nem_offer_cost(device), bid)
+    _set_fcas_bid!(cost, bid)
     return bid
 end
 
@@ -333,7 +334,7 @@ Throws an `ArgumentError` if a bidding unit has no loss factor.
 # Returns
 `(; added = String[], excluded = Dict{String, Vector{String}}())`.
 """
-function _set_regional_market_bids!(sys, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = DISPATCH_INTERVAL)
+function _set_regional_market_bids!(sys::PSY.System, offers::DataFrame, factors::DataFrame, date_range; resolution::Dates.Period = DISPATCH_INTERVAL)
     grid = _dispatch_grid(date_range, resolution)
     offers = @chain offers begin
         subset(:BIDTYPE => ByRow(==(BidType.ENERGY)))

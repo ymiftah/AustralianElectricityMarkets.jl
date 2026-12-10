@@ -61,27 +61,28 @@ end
 
 # `field` of `device`'s energy bid on `side` on `grid`; `NaN` where the device has no bid on that side or the bid has no field.
 function _energy_bid_values(device, side::OfferSide, field::Symbol, grid)
-    cost = nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
+    bid = energy_bid(nem_offer_cost(device), side)
     return _values_on_grid(device, isnothing(bid) ? nothing : getproperty(bid, field), grid)
 end
 
 """
-    energy_bid(cost::NEMOfferCost, side::OfferSide) -> Union{Nothing, NEMEnergyBid}
+    energy_bid(cost, side::OfferSide) -> Union{Nothing, NEMEnergyBid}
 
 The [`NEMEnergyBid`](@ref) of `cost` on `side`, or `nothing` when it has none.
 
 # Arguments
-- `cost`: the unit's offer, see [`nem_offer_cost`](@ref).
+- `cost`: the unit's [`NEMOfferCost`](@ref), or `nothing` for a device without one, see [`nem_offer_cost`](@ref).
 - `side`: the offer side, `OfferSide.GEN` or `OfferSide.LOAD`.
 
 # Returns
 `Union{Nothing, NEMEnergyBid}`.
 """
-function energy_bid(cost, side::OfferSide)
+function energy_bid(cost::NEMOfferCost, side::OfferSide)
     i = findfirst(b -> _energy_offer_side(b.direction) == side, get_energy_bids(cost))
     return isnothing(i) ? nothing : get_energy_bids(cost)[i]
 end
+
+energy_bid(::Nothing, ::OfferSide) = nothing
 
 # The loss factor that refers `side`'s prices to the reference node, from the unit's registration.
 function _loss_factor(device, side::OfferSide)

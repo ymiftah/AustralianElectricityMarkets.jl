@@ -122,7 +122,7 @@ uncached months and the `populate` call when none of them is cached.
 # Returns
 A `String` SQL fragment.
 """
-function _read_hive_snapshot(db::AEMDB, table_name::Symbol, from, through)
+function _read_hive_snapshot(db::AEMDB, table_name::Symbol, from::Dates.TimeType, through::Dates.TimeType)
     months = Dates.firstdayofmonth(Date(from)):Month(1):Dates.firstdayofmonth(Date(through))
     labels = [Dates.format(m, "yyyy-mm") for m in months]
     matches = _hive_partition_files(db, table_name, Set(labels))

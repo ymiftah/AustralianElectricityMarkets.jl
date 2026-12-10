@@ -69,7 +69,7 @@ function set_regional_availability!(
                 available = get_available(device),
                 renewable = device isa RenewableGen,
                 fuel = device isa RenewableGen ? get(fuels, get_prime_mover_type(device), missing) : missing,
-                region = device isa RenewableGen ? get_name(get_area(get_bus(device))) : missing,
+                region = device isa RenewableGen ? device_region(device) : missing,
                 capacity = with_units_base(() -> get_max_active_power(device), sys, "NATURAL_UNITS"),
             ) for device in Iterators.flatten((get_components(RenewableGen, sys), get_components(HydroGen, sys)))
         ]
