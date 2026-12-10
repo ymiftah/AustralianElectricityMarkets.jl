@@ -17,7 +17,7 @@ end;
 # ```
 #
 # See the [NEMDE formulation](@ref nemde-model) for the underlying equations and
-# [Building it with AEM and AEMSim](@ref nemde-aem) for a hand-assembled toy system.
+# [Solving with PowerSimulations.jl](@ref intro-psi) for an introduction to `PowerSimulations.jl`.
 #
 # ## The data
 #
