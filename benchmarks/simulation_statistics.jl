@@ -25,6 +25,8 @@ module SimulationStatistics
     # (Small constant tables are lookups rather than `Dict`s: each Dict type costs compile time in a fresh process.)
     metric_spec(metric) = last(METRICS[findfirst(p -> first(p) == metric, METRICS)])
     const PERCENTILES = (5, 25, 50, 75, 90, 95, 99)
+    # Absolute-error tolerances of the headline match rates, in each metric's unit.
+    const MATCH_TOLERANCES = (0.001, 0.01, 1.0)
     # Published ROP above \$300/MWh, from \$0 to \$300/MWh, below \$0/MWh.
     const PRICE_BANDS = ("above_300", "0_to_300", "below_0")
     # Mirrors MARKET_PRICE_CAP_BY_FINANCIAL_YEAR in AustralianElectricityMarkets/src/system/penalties.jl, keyed by financial-year start.

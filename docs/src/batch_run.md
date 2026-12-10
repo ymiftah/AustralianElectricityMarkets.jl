@@ -21,9 +21,14 @@ julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
 | Mode | Options | What is run |
 | --- | --- | --- |
 | Whole days | `--first DATE --last DATE --hours H --seed S` | Trading days of the period in a seeded random order, until `--hours` of wall time have elapsed; the day in progress is finished |
+| One day | `--day DATE` | The 288 intervals of that trading day, with one model build and in-place updates between intervals |
 | One range | `--start DATETIME --intervals N` | `N` consecutive intervals from the interval ending at `--start`, within its trading day |
 | Interval list | `--intervals-file PATH` | The intervals of a CSV with the header `interval`, each solved on its own |
-| Random sample | `--sample N` | `N` distinct intervals drawn at random over `--first` to `--last` (seed `--seed`), each solved on its own |
+| Two-curve sample | `--sample N --sample-days D` | `N` intervals from `D` (default 20) whole trading days of `--first` to `--last`, both drawn across the demand and price load duration curves (seed `--seed`), each solved on its own |
+
+`--workers N` runs `N` worker processes in parallel; keep the default of 1 when the run times are the
+result, since parallel workers slow each other down. The statistics report described below is written
+to `<output>/simulation_statistics` when the run ends, unless `--report false`.
 
 Two switches change the model:
 

@@ -6,7 +6,7 @@ using .BatchRunSupport
 using Dates
 
 function main(args = ARGS)
-    if args == ["--help"]
+    if "--help" in args || "-h" in args
         println(
             """
             Run randomly ordered trading days, or selected intervals, against published NEMDE outcomes.
@@ -15,15 +15,22 @@ function main(args = ARGS)
 
               --first DATE          First trading day, inclusive (2026-01-01)
               --last DATE           Last trading day, inclusive (2026-06-30)
+              --day DATE            Run this one whole trading day: 288 intervals from 04:05, one model build,
+                                    parameters updated in place between intervals
               --start DATETIME      First interval-ending time of a single range (off: whole days)
               --intervals N         Number of 5-minute intervals in that range (with --start)
+              --sample-days N       Trading days that --sample draws its intervals from (20)
               --intervals-file PATH CSV of interval-ending times (header `interval`) to run instead of whole days
-              --sample N            Run N random distinct intervals of --first..--last (seed --seed), each solved alone
+              --sample N            Run N intervals drawn across the demand and price load duration curves of
+                                    --sample-days whole trading days of --first..--last (seed --seed)
               --hours NUMBER        Stop starting days after this wall time (10); finish the current day
               --seed INTEGER        Reproducible shuffle seed (20261026); no repeated days
               --output FOLDER       New run folder (required; must not exist)
               --hive FOLDER         Existing local market cache (~/.nemdb_cache)
-              --solver-threads N    HiGHS threads (1)
+              --workers N           Worker processes running trading days in parallel (1). Keep 1 to measure
+                                    run times; more than the performance cores inflates them
+              --report B            Write the statistics report to <output>/simulation_statistics at the end (true)
+              --solver-threads N    HiGHS threads per worker (1)
               --cache-size-mib N    PSI results write cache in MiB (64)
               --time-series-in-memory B  hold time series in memory (true)
               --closed-loop B       start each interval from the previous solve, not AEMO's state (false);
@@ -37,14 +44,22 @@ function main(args = ARGS)
         )
         return
     end
-    supervise(parse_options(args))
+    options = parse_options(args)
+    supervise(options)
+    if parse(Bool, options["report"])
+        isdefined(@__MODULE__, :SimulationStatistics) || include(joinpath(@__DIR__, "simulation_statistics.jl"))
+        # The module is defined after this function was compiled, so it is reached through the latest world.
+        statistics = Base.invokelatest(getglobal, @__MODULE__, :SimulationStatistics)
+        report = Base.invokelatest(getglobal, statistics, :main)
+        Base.invokelatest(report, [options["output"], "--hive", options["hive"]])
+    end
     return
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
     if length(ARGS) == 2 && ARGS[1] == "--worker-loop"
-        include("batch_run_worker.jl")
-        BatchRunWorker.serve(ARGS[2])
+        package_load_s = @elapsed include("batch_run_worker.jl")
+        BatchRunWorker.serve(ARGS[2]; package_load_s)
     else
         main()
     end

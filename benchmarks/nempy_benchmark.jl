@@ -78,7 +78,7 @@ function populate_cache(year, tables = nothing)
         AustralianElectricityMarketsData.populate(db, table, first_day, Date($year, 12, 31))
     end
     """
-    run(`julia --project=$BENCH_ENV -e $code`)
+    run(`$(Base.julia_cmd()) --project=$BENCH_ENV -e $code`)
     return
 end
 
@@ -141,10 +141,11 @@ function shard_intervals(sample, workers)
     return [sort(s) for s in shards]
 end
 
+# The intervals that solved: `solver_stats.csv` has one row per solved interval, whatever the chunking.
 function completed_intervals(output)
     done = Set{DateTime}()
-    for f in glob_files(output, "chunks.csv")
-        union!(done, read_table(f; columns = "start").start)
+    for f in glob_files(output, "solver_stats.csv")
+        union!(done, read_table(f; columns = "SETTLEMENTDATE").SETTLEMENTDATE)
     end
     return done
 end
@@ -190,14 +191,14 @@ function run_batch(options, sample; first_shard = 1)
         k = first_shard + j - 1
         file = joinpath(output, "intervals_shard_$k.csv")
         write(file, join(vcat("interval", Dates.format.(ts, "yyyy-mm-ddTHH:MM:SS")), "\n") * "\n")
-        cmd = `julia -O1 --project=$BENCH_ENV $(joinpath(BENCH_ENV, "batch_run.jl"))
-            --intervals-file $file --hours $(options["hours"]) --hive $(options["hive"])
+        cmd = `$(Base.julia_cmd()) -O1 --project=$BENCH_ENV $(joinpath(BENCH_ENV, "batch_run.jl"))
+            --intervals-file $file --hours $(options["hours"]) --hive $(options["hive"]) --report false
             --solver-threads $(options["solver-threads"]) --output $(joinpath(output, "shard_$k"))`
         push!(procs, run(pipeline(cmd; stdout = joinpath(output, "shard_$k.log"), stderr = stdout); wait = false))
     end
     foreach(wait, procs)
     folders = [joinpath(output, d) for d in sort(readdir(output)) if startswith(d, "shard_") && isdir(joinpath(output, d))]
-    run(`julia --project=$BENCH_ENV $(joinpath(BENCH_ENV, "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
+    run(`$(Base.julia_cmd()) --project=$BENCH_ENV $(joinpath(BENCH_ENV, "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
     return
 end
 
@@ -261,10 +262,15 @@ function analyse(options)
         push!(files, "nempy_comparison.md")
     end
 
-    chunks = read_days(output, "chunks.csv")
+    # The batch runner writes one `interval_runtimes.csv` row per interval. Runs older than that file had one
+    # chunk per interval, so their `chunks.csv` gives the same rows.
+    runtimes = read_days(output, "interval_runtimes.csv")
+    chunks = runtimes === nothing ? read_days(output, "chunks.csv") : nothing
     stats = read_days(output, "solver_stats.csv")
-    if chunks !== nothing
-        rt = @chain chunks begin
+    rt = if runtimes !== nothing
+        leftjoin(runtimes, ldc_info; on = :interval)
+    elseif chunks !== nothing
+        @chain chunks begin
             select(:trading_day, :start, :system_build_s, :simulation_build_s, :execute_s, :compare_s)
             rename(:start => :interval)
             leftjoin(ldc_info; on = :interval)
@@ -272,6 +278,8 @@ function analyse(options)
                 [:system_build_s, :simulation_build_s, :execute_s, :compare_s] => ((a, b, c, d) -> a .+ b .+ c .+ d) => :total_s
             )
         end
+    end
+    if rt !== nothing
         if stats !== nothing
             rt = leftjoin(rt, select(stats, :SETTLEMENTDATE => :interval, :objective_value, :timed_solve_time, :timed_calculate_dual_variables, :termination_status); on = :interval)
         end

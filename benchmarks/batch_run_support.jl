@@ -4,12 +4,43 @@ using Dates
 using Random
 using TOML
 using SHA
+using DataFrames
+using DuckDB
 
 export scheduled_days, trading_steps, batch_steps, may_start_day, parse_options, write_status,
-    read_status, write_csv, supervise, run_schedule, sample_intervals, read_intervals_file,
+    read_status, write_csv, supervise, run_schedule, two_curve_sample, ldc_day_sample, ldc_interval_sample, read_intervals_file,
     intervals_by_day, selected_intervals
 
 include(joinpath(@__DIR__, "common_stdlib.jl"))
+
+# Headers of the run-folder tables that every worker appends to. The supervisor writes them before the
+# workers start, so parallel workers never race to write a header.
+const PHASE_COLUMNS = ("timestamp_utc", "elapsed_s", "trading_day", "phase", "pid")
+const MEMORY_COLUMNS = ("trading_day", "pid", "gc_live_mib", "rss_mib", "peak_rss_mib")
+const WORKER_COLUMNS = ("pid", "started_utc", "package_load_s")
+
+# Whether macOS Low Power Mode is on, which roughly halves the processor speed: "true", "false", or "unknown"
+# off macOS or when `pmset` fails.
+function low_power_mode()
+    Sys.isapple() || return "unknown"
+    try
+        setting = match(r"lowpowermode\s+(\d)", readchomp(`pmset -g`))
+        return isnothing(setting) ? "unknown" : string(setting.captures[1] == "1")
+    catch
+        return "unknown"
+    end
+end
+
+# The number of performance cores: the macOS performance level, half the hardware threads elsewhere.
+function performance_cores()
+    if Sys.isapple()
+        try
+            return parse(Int, readchomp(`sysctl -n hw.perflevel0.physicalcpu`))
+        catch
+        end
+    end
+    return max(1, Sys.CPU_THREADS ÷ 2)
+end
 
 # The package files whose sources are hashed and snapshotted: a commit alone does not identify a dirty checkout.
 function package_source_files(root)
@@ -81,25 +112,7 @@ function batch_steps(options, day::Date)
     return start:Minute(5):(start + Minute(5) * (parse(Int, options["intervals"]) - 1))
 end
 
-"""
-    sample_intervals(first_day::Date, last_day::Date, n::Integer, seed::Integer) -> Vector{DateTime}
-
-Draws `n` distinct interval-ending timestamps uniformly from the five-minute grid of the trading days
-`first_day` through `last_day`, from 04:05 on `first_day` to 04:00 on the day after `last_day`.
-
-# Arguments
-- `first_day`, `last_day`: the first and last trading day, inclusive.
-- `n`: the number of intervals, at most the number of grid points.
-- `seed`: the seed of the draw; the same seed and period give the same intervals.
-
-# Returns
-The sorted `Vector{DateTime}` of the drawn interval-ending timestamps.
-"""
-function sample_intervals(first_day::Date, last_day::Date, n::Integer, seed::Integer)
-    grid = first(trading_steps(first_day)):Minute(5):last(trading_steps(last_day))
-    0 < n <= length(grid) || throw(ArgumentError("--sample must be between 1 and $(length(grid)) for this period, got $n"))
-    return sort!(grid[randperm(Xoshiro(seed), length(grid))[1:n]])
-end
+include("ldc_sample.jl")
 
 """
     read_intervals_file(path) -> Vector{DateTime}
@@ -148,9 +161,11 @@ function selected_intervals(options)
     if !isempty(options["intervals-file"])
         return read_intervals_file(options["intervals-file"])
     elseif !isempty(options["sample"])
-        return sample_intervals(
-            Date(options["first"]), Date(options["last"]), parse(Int, options["sample"]), parse(Int, options["seed"]),
-        )
+        return two_curve_sample(
+            abspath(expanduser(options["hive"])), Date(options["first"]), Date(options["last"]);
+            days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]),
+            seed = parse(Int, options["seed"]),
+        ).stamps
     end
     return nothing
 end
@@ -178,8 +193,8 @@ end
 # Requires `--start` and `--intervals` together, and a range that stays within one trading day.
 function _validate_range(options)
     start_text, intervals_text = options["start"], options["intervals"]
-    modes = count(!isempty, (start_text, options["intervals-file"], options["sample"]))
-    modes <= 1 || throw(ArgumentError("--start/--intervals, --intervals-file and --sample are alternatives; give only one"))
+    modes = count(!isempty, (start_text, options["intervals-file"], options["sample"], options["day"]))
+    modes <= 1 || throw(ArgumentError("--day, --start/--intervals, --intervals-file and --sample are alternatives; give only one"))
     isempty(start_text) == isempty(intervals_text) ||
         throw(ArgumentError("--start and --intervals must be given together"))
     isempty(start_text) && return
@@ -206,8 +221,8 @@ function parse_options(args)
     options = Dict(
         "first" => "2026-01-01", "last" => "2026-06-30", "hours" => "10",
         "seed" => "20261026", "hive" => joinpath(homedir(), ".nemdb_cache"),
-        "output" => "", "intervals-file" => "", "sample" => "",
-        "solver-threads" => "1", "cache-size-mib" => "64",
+        "output" => "", "intervals-file" => "", "sample" => "", "sample-days" => "20", "day" => "",
+        "solver-threads" => "1", "cache-size-mib" => "64", "workers" => "1", "report" => "true",
         "time-series-in-memory" => "true", "closed-loop" => "false", "fast-start" => "true", "start" => "", "intervals" => "",
     )
     iseven(length(args)) || throw(ArgumentError("options require --name value pairs; use --help"))
@@ -216,13 +231,19 @@ function parse_options(args)
         haskey(options, key) || throw(ArgumentError("unknown option $(args[i]); use --help"))
         options[key] = args[i + 1]
     end
+    if !isempty(options["day"])
+        day = tryparse(Date, options["day"])
+        isnothing(day) && throw(ArgumentError("--day must be an ISO date such as 2025-04-15, got $(options["day"])"))
+        # One whole trading day is the whole-day schedule of a one-day period.
+        options["first"] = options["last"] = string(day)
+    end
     Date(options["first"]) <= Date(options["last"]) || throw(ArgumentError("first day must not follow last day"))
     hours = parse(Float64, options["hours"])
     isfinite(hours) && hours > 0 || throw(ArgumentError("--hours must be finite and positive"))
-    for key in ("solver-threads", "cache-size-mib")
-        parse(Int, options[key]) > 0 || throw(ArgumentError("--$key must be positive"))
+    for key in ("solver-threads", "cache-size-mib", "workers")
+        something(tryparse(Int, options[key]), 0) > 0 || throw(ArgumentError("--$key must be a positive integer"))
     end
-    for key in ("time-series-in-memory", "closed-loop", "fast-start")
+    for key in ("time-series-in-memory", "closed-loop", "fast-start", "report")
         try
             parse(Bool, options[key])
         catch
@@ -236,8 +257,9 @@ function parse_options(args)
         parse(Bool, options["closed-loop"]) &&
             throw(ArgumentError("--closed-loop true needs consecutive intervals; it cannot be combined with --sample or --intervals-file"))
         isempty(options["sample"]) || (parse(Int, options["sample"]) > 0 || throw(ArgumentError("--sample must be positive")))
+        parse(Int, options["sample-days"]) > 0 || throw(ArgumentError("--sample-days must be positive"))
         options["intervals-file"] = isempty(options["intervals-file"]) ? "" : abspath(expanduser(options["intervals-file"]))
-        selected_intervals(options)
+        isempty(options["intervals-file"]) || selected_intervals(options)
     end
     options["output"] = abspath(expanduser(options["output"]))
     options["hive"] = abspath(expanduser(options["hive"]))
@@ -246,7 +268,9 @@ end
 
 function write_status(folder, phase; trading_day = "", details = "")
     path = joinpath(folder, "status.toml")
-    open(path * ".tmp", "w") do io
+    # One temporary file per process: parallel workers and the supervisor all write this status.
+    temporary = "$path.$(getpid()).tmp"
+    open(temporary, "w") do io
         TOML.print(
             io, Dict(
                 "phase" => phase, "trading_day" => trading_day, "details" => details,
@@ -255,7 +279,7 @@ function write_status(folder, phase; trading_day = "", details = "")
         )
     end
     # Replace the status atomically while the supervisor reads it.
-    Base.Filesystem.rename(path * ".tmp", path)
+    Base.Filesystem.rename(temporary, path)
     return
 end
 
@@ -267,44 +291,91 @@ function read_status(folder)
 end
 
 
-function run_schedule(execute_day, folder, days, budget_s; elapsed)
-    completed, failed = 0, 0
-    for day in days
-        may_start_day(elapsed(), budget_s) || return (; completed, failed, reason = "budget")
-        day_folder = joinpath(folder, string(day))
-        mkdir(day_folder)
-        started = elapsed()
-        write_status(folder, "starting_day"; trading_day = string(day))
-        try
-            totals = execute_day(day, day_folder)
-            row = (; trading_day = day, status = "completed", elapsed_s = elapsed() - started, totals...)
-            write_csv(joinpath(folder, "days.csv"), keys(row), [values(row)]; append = true)
-            completed += 1
-        catch err
-            err isa InterruptException && rethrow()
-            message = sprint(showerror, err, catch_backtrace())
-            write(joinpath(day_folder, "error.txt"), message * "\n")
-            row = (; trading_day = day, status = "failed", elapsed_s = elapsed() - started, error = message)
-            write_csv(joinpath(folder, "failures.csv"), keys(row), [values(row)]; append = true)
-            @error "Trading day $day failed; continuing with the next scheduled day" exception = (err, catch_backtrace())
-            failed += 1
+"""
+    run_schedule(execute_day, folder, days, budget_s; elapsed, workers = 1) -> NamedTuple
+
+Runs `days` in order through `workers` slots that each take the next day when free. No day starts once
+`elapsed()` reaches `budget_s`; a day that has started always finishes. A failed day is recorded in
+`failures.csv` and its `error.txt`, and the schedule continues.
+
+# Arguments
+- `execute_day`: called as `execute_day(day, day_folder, slot)`; returns the day's totals for `days.csv`.
+- `folder`: the run folder.
+- `days`: the trading days, in the order to run them.
+- `budget_s`: the wall-time budget in seconds.
+- `elapsed`: returns the seconds since the run started.
+- `workers`: the number of slots running days at the same time.
+
+# Returns
+A `NamedTuple` of `completed`, `failed` and `reason` (`"budget"` or `"exhausted"`).
+"""
+function run_schedule(execute_day, folder, days, budget_s; elapsed, workers::Integer = 1)
+    completed, failed, next, reason = 0, 0, 1, "exhausted"
+    function serve_slot(slot)
+        while next <= length(days)
+            if !may_start_day(elapsed(), budget_s)
+                reason = "budget"
+                return
+            end
+            day = days[next]
+            next += 1
+            day_folder = joinpath(folder, string(day))
+            mkdir(day_folder)
+            started = elapsed()
+            write_status(folder, "starting_day"; trading_day = string(day))
+            try
+                totals = execute_day(day, day_folder, slot)
+                row = (; trading_day = day, status = "completed", elapsed_s = elapsed() - started, totals...)
+                write_csv(joinpath(folder, "days.csv"), keys(row), [values(row)]; append = true)
+                completed += 1
+            catch err
+                err isa InterruptException && rethrow()
+                message = sprint(showerror, err, catch_backtrace())
+                write(joinpath(day_folder, "error.txt"), message * "\n")
+                row = (; trading_day = day, status = "failed", elapsed_s = elapsed() - started, error = message)
+                write_csv(joinpath(folder, "failures.csv"), keys(row), [values(row)]; append = true)
+                @error "Trading day $day failed; continuing with the next scheduled day" exception = (err, catch_backtrace())
+                failed += 1
+            end
+            write_status(folder, "between_days"; trading_day = string(day), details = "completed=$completed failed=$failed")
         end
-        write_status(folder, "between_days"; trading_day = string(day), details = "completed=$completed failed=$failed")
+        return
     end
-    return (; completed, failed, reason = "exhausted")
+    if workers == 1
+        serve_slot(1)
+    else
+        # Cooperative tasks on one thread: the counters above are only touched between yields.
+        @sync for slot in 1:workers
+            @async serve_slot(slot)
+        end
+    end
+    return (; completed, failed, reason)
 end
 
 function supervise(options)
     folder = options["output"]
     ispath(folder) && throw(ArgumentError("output already exists: $folder; choose a new run folder"))
     isdir(options["hive"]) || throw(ArgumentError("cache directory does not exist: $(options["hive"])"))
+    workers = parse(Int, options["workers"])
+    workers <= performance_cores() ||
+        @warn "--workers $workers exceeds the $(performance_cores()) performance cores: the workers share cores, so the recorded run times are inflated"
+    low_power = low_power_mode()
+    low_power == "true" &&
+        @warn "macOS Low Power Mode is on (the default on battery): the recorded run times are about twice those on mains power"
+    # The sample is drawn before the run folder exists, so a rejected sample leaves nothing behind.
+    sample = isempty(options["sample"]) ? nothing : two_curve_sample(
+            options["hive"], Date(options["first"]), Date(options["last"]);
+            days = parse(Int, options["sample-days"]), intervals = parse(Int, options["sample"]), seed = parse(Int, options["seed"]),
+        )
+    selected = isnothing(sample) ? selected_intervals(options) : sample.stamps
     mkpath(dirname(folder))
     mkdir(folder)
     started_ns = time_ns()
     config = merge(
         options, Dict(
             "started_ns" => string(started_ns), "started_utc" => string(now(UTC)),
-            "julia_version" => string(VERSION), "mip_rel_gap" => "1e-9", "mip_abs_gap" => "1e-10"
+            "julia_version" => string(VERSION), "mip_rel_gap" => "1e-9", "mip_abs_gap" => "1e-10",
+            "low_power_mode" => low_power,
         )
     )
     config["git_revision"] = try
@@ -315,9 +386,12 @@ function supervise(options)
     open(joinpath(folder, "run.toml"), "w") do io
         TOML.print(io, config)
     end
-    selected = selected_intervals(options)
     by_day = isnothing(selected) ? nothing : intervals_by_day(selected)
     days = if !isnothing(by_day)
+        if !isnothing(sample)
+            write_csv(joinpath(folder, "ldc_days.csv"), names(sample.days), eachrow(sample.days))
+            write_csv(joinpath(folder, "ldc_intervals.csv"), names(sample.intervals), eachrow(sample.intervals))
+        end
         write_csv(joinpath(folder, "selected_intervals.csv"), ("interval",), ((t,) for t in selected))
         shuffle!(Xoshiro(parse(Int, options["seed"])), sort!(collect(keys(by_day))))
     elseif isempty(options["start"])
@@ -330,28 +404,34 @@ function supervise(options)
         joinpath(folder, "scheduled_days.csv"), ("order", "trading_day", "start", "stop", "n_intervals"),
         ((i, day, first(day_steps(day)), last(day_steps(day)), length(day_steps(day))) for (i, day) in enumerate(days))
     )
+    for (name, columns) in ("phases.csv" => PHASE_COLUMNS, "worker_memory.csv" => MEMORY_COLUMNS, "workers.csv" => WORKER_COLUMNS)
+        write_csv(joinpath(folder, name), columns, ())
+    end
     write_status(folder, "loading")
     project = dirname(Base.active_project())
     script = joinpath(@__DIR__, "batch_run.jl")
     println("Run output: $folder\nDetailed log: $(joinpath(folder, "run.log"))")
     flush(stdout)
     command = `$(Base.julia_cmd()) --project=$project $script --worker-loop $folder`
-    worker = Ref{Union{Nothing, Base.Process}}(nothing)
+    slots = [Ref{Union{Nothing, Base.Process}}(nothing) for _ in 1:workers]
+    elapsed() = (time_ns() - started_ns) / 1.0e9
     outcome = open(joinpath(folder, "run.log"), "a") do log
         returned = false
         try
-            result = run_schedule(
-                folder, days, 3600 * parse(Float64, options["hours"]);
-                elapsed = () -> (time_ns() - started_ns) / 1.0e9
-            ) do day, day_folder
-                run_day!(worker, command, folder, day, day_folder, started_ns, log)
+            result = run_schedule(folder, days, 3600 * parse(Float64, options["hours"]); elapsed, workers) do day, day_folder, slot
+                # One worker reports its phases as they change; parallel workers report each finished day.
+                run_day!(slots[slot], command, folder, day, day_folder, started_ns, log; notice = workers == 1)
                 totals = TOML.parsefile(joinpath(day_folder, "worker_outcome.toml"))
+                if workers > 1
+                    println("$(now(UTC)) elapsed=$(round(elapsed(); digits = 1))s $day completed ($(totals["intervals"]) intervals)")
+                    flush(stdout)
+                end
                 return (; (Symbol(k) => v for (k, v) in sort!(collect(totals); by = first))...)
             end
             returned = true
             result
         finally
-            _stop_worker!(worker; graceful = returned)
+            foreach(slot -> _stop_worker!(slot; graceful = returned), slots)
         end
     end
     open(joinpath(folder, "outcome.toml"), "w") do io

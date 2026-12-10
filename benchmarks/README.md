@@ -19,14 +19,18 @@ header `interval`. An interval ending 00:05 through 04:00 belongs to the previou
 
 ## One-command run
 
-`benchmarks/nempy_benchmark.jl` does everything below (optional cache population, the 1000 independent solves, the
-statistics report) and writes analysis-ready files to `<output>/analysis/`: `price_errors.csv`,
-`interval_runtimes.csv`, `fcas_errors.csv`, `dispatch_errors.csv`, `interconnector_errors.csv`,
-`nempy_comparison.md` and `manifest.toml`. The per-day folders keep all raw files.
+`benchmarks/nempy_benchmark.jl` runs a benchmark of the same design on a calendar year (`--year`, default 2025):
+optional cache population, `--number` (default 1000) intervals drawn along that year's system-demand load duration
+curve, each solved independently in `--workers` parallel shards, and the statistics report. It does not read
+`nempy_2024h2_intervals.csv`, so its `nempy_comparison.md` sets its errors beside nempy's published 2024 H2
+figures without the two covering the same intervals; use the [Run](#run) command below for nempy's own intervals.
+It writes analysis-ready files to `<output>/analysis/`: `price_errors.csv`, `interval_runtimes.csv`,
+`fcas_errors.csv`, `dispatch_errors.csv`, `interconnector_errors.csv`, `nempy_comparison.md` and `manifest.toml`.
+The per-day folders keep all raw files.
 
 ```sh
 julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
-    --populate true --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
+    --populate true --hours 24 --output "$HOME/aem_validation/ldc-2025"
 ```
 
 ## Populate the cache
