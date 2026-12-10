@@ -1,19 +1,24 @@
+const _NEMDE_SINGLE_INTERVAL_KEY = "nemde_single_interval"
+
+_is_single_interval_padded(sys::PSY.System) = get(_system_ext(sys), _NEMDE_SINGLE_INTERVAL_KEY, false) === true
+
 """
     _dispatch_interval_stamps(sys::PSY.System) -> Vector{DateTime}
 
-The first stamp of each dispatch interval of `sys`, five minutes apart. The series of a system built by
-[`nem_system`](@ref) hold one point per stamp of its date range, and the build drops the final stamp,
-so the dispatch intervals are all but the last two stamps of the date range.
+The interval-ending stamps of the dispatch intervals of `sys`, five minutes apart. Returns all
+stamps of the system's `SingleTimeSeries`, or only the first stamp when the system was built for
+a single interval and padded to two points for `InfrastructureSystems`.
 
 # Arguments
 - `sys`: the system whose `SingleTimeSeries` define the intervals.
 
 # Returns
-A `Vector{DateTime}` of the dispatch interval stamps, empty for a series of one point.
+A `Vector{DateTime}` of the dispatch interval stamps.
 """
 function _dispatch_interval_stamps(sys::PSY.System)
     initial, n = PSY.check_time_series_consistency(sys, PSY.SingleTimeSeries)
-    return collect(initial .+ (0:(n - 2)) .* DISPATCH_INTERVAL)
+    count = _is_single_interval_padded(sys) ? 1 : n
+    return collect(initial .+ (0:(count - 1)) .* DISPATCH_INTERVAL)
 end
 
 

@@ -386,7 +386,7 @@ folder = "$HOME/aem_validation/consecutive-days"
 
 for (k, steps) in enumerate(dispatch_chunks(trading_day_steps(Date(2026, 1, 1))))
     chunk_folder = joinpath(folder, "chunk_$k")
-    horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + 2DISPATCH_INTERVAL)
+    horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
     sys = nem_system(
         db, NEMDEConfiguration(); date_range = horizon, time_series_in_memory = false,
         time_series_directory = joinpath(chunk_folder, "time_series"),

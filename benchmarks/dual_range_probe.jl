@@ -110,7 +110,7 @@ end
 
 function probe_interval(db, t, targets)
     sys = nem_system(
-        db, NEMDEConfiguration(); date_range = t:DISPATCH_INTERVAL:(t + 2DISPATCH_INTERVAL), intervention = 0,
+        db, NEMDEConfiguration(); date_range = t:DISPATCH_INTERVAL:(t + DISPATCH_INTERVAL), intervention = 0,
         interval_flow_limits = false,
     )
     optimizer = nemde_optimizer(; output_flag = false, threads = 1)
