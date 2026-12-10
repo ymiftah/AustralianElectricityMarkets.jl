@@ -29,12 +29,12 @@ hero:
 
 features:
   - icon: 📦
-    title: Native NEMWEB & DuckDB Cache
+    title: Collect NEMWEB data archive
     details: Download AEMO MMSDM archives into Hive-partitioned Parquet and query them locally or on S3/GCS with DuckDB.
     link: /examples/gather_data
   - icon: ⚡
     title: PowerSystems.jl Systems
-    details: Build typed regional and NEMDE System models with market bids, interconnector limits, and 2025 IASR/ISP cost tables.
+    details: Build systems representative of the real Australian electricity market.
     link: /examples/build_system
   - icon: 🔧
     title: NEMDE Dispatch Replication
