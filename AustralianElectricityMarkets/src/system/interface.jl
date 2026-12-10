@@ -120,7 +120,7 @@ Removes `component`'s `SingleTimeSeries` named `name` from `sys`, if it has one.
 # Returns
 `nothing`.
 """
-function remove_single_series!(sys, component, name::AbstractString)
+function remove_single_series!(sys::PSY.System, component, name::AbstractString)
     has_time_series(component, SingleTimeSeries, name) && remove_time_series!(sys, SingleTimeSeries, component, name)
     return
 end
@@ -139,7 +139,7 @@ Attaches `ts` to `component`, first removing an existing `SingleTimeSeries` of t
 # Returns
 The `StaticTimeSeriesKey` of the attached series.
 """
-function replace_single_series!(sys, component, ts::SingleTimeSeries)
+function replace_single_series!(sys::PSY.System, component, ts::SingleTimeSeries)
     remove_single_series!(sys, component, get_name(ts))
     return add_time_series!(sys, component, ts)::IS.StaticTimeSeriesKey
 end

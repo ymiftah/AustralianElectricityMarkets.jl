@@ -206,7 +206,7 @@ A `String`.
 fcas_service_name(region::AbstractString, bid_type::BidType) = "$(region)_$(string(bid_type))"
 
 function fcas_service_name(device::Device, bid_type::BidType)
-    return fcas_service_name(get_name(get_area(get_bus(device))), bid_type)
+    return fcas_service_name(device_region(device), bid_type)
 end
 
 

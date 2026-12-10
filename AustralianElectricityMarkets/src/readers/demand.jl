@@ -35,7 +35,7 @@ function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5),
 end
 
 function _read_demand(
-        db, date_range;
+        db::AEMDB, date_range;
         resolution::Dates.Period = Dates.Minute(5), intervention::Integer = 0,
         conditions::Union{Nothing, AbstractDataFrame} = nothing,
     )

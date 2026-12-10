@@ -81,6 +81,10 @@ function _column_dict(df)
 end
 
 
+# The `ext` dictionary of `sys`, which PowerSystems creates on first access.
+_system_ext(sys::PSY.System) = PSY.get_ext(sys)::Dict{String, Any}
+
+
 """
     set_build_report!(sys, report::NEMBuildReport) -> NEMBuildReport
 
@@ -94,8 +98,8 @@ Stores a copy of `report` on `sys`. Repeat calls replace the stored report; late
 # Returns
 `report`.
 """
-function set_build_report!(sys, report::NEMBuildReport)
-    get_ext(sys)["build_report"] = Dict{String, Any}(
+function set_build_report!(sys::PSY.System, report::NEMBuildReport)
+    _system_ext(sys)["build_report"] = Dict{String, Any}(
         "skipped_constraints" => _column_dict(report.skipped_constraints),
         "missing_constraint_intervals" => string.(report.missing_constraint_intervals),
         "defaulted_constraint_weights" => copy(report.defaulted_constraint_weights),
@@ -117,8 +121,8 @@ Returns the [`NEMBuildReport`](@ref) stored on `sys` by [`set_build_report!`](@r
 # Returns
 The stored report, or an empty [`NEMBuildReport`](@ref) when none was stored.
 """
-function get_build_report(sys)
-    data = get(get_ext(sys), "build_report", nothing)
+function get_build_report(sys::PSY.System)
+    data = get(_system_ext(sys), "build_report", nothing)
     isnothing(data) && return NEMBuildReport()
     haskey(data, "unavailable_constraints") || throw(
         ArgumentError("the build report of the system predates `unavailable_constraints`; rebuild it with nem_system"),

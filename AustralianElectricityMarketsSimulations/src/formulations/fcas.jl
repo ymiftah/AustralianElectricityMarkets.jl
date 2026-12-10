@@ -798,7 +798,7 @@ function PSI.construct_service!(
         ),
     )
     name = PSI.get_service_name(model)
-    svc = PSY.get_component(FCASService, sys, name)
+    svc = _required_component(FCASService, sys, name)
     PSY.get_available(svc) || return
     devices = PSI.get_contributing_devices(model)
     isempty(devices) && return
@@ -853,7 +853,7 @@ function PSI.construct_service!(
         network_model::PSI.NetworkModel,
     )
     name = PSI.get_service_name(model)
-    svc = PSY.get_component(FCASService, sys, name)
+    svc = _required_component(FCASService, sys, name)
     PSY.get_available(svc) || return
     devices = PSI.get_contributing_devices(model)
     isempty(devices) && return

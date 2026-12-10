@@ -1,5 +1,13 @@
 # `LinearFactorLimit`, the `GenericConstraint` service formulation over energy and FCAS terms.
 
+# The component of type `T` named `name` in `sys`. Throws `ArgumentError` when `sys` has none.
+function _required_component(::Type{T}, sys::PSY.System, name::AbstractString) where {T <: PSY.Component}
+    component = PSY.get_component(T, sys, String(name))
+    isnothing(component) && throw(ArgumentError("the system has no $(nameof(T)) named \"$name\""))
+    return component
+end
+
+
 PSI.get_default_time_series_names(::Type{GenericConstraint}, ::Type{LinearFactorLimit}) =
     Dict{Type{<:PSI.TimeSeriesParameter}, String}(
     NEMConstraintRHSParameter => NEM_CONSTRAINT_SERIES.rhs,
@@ -281,7 +289,7 @@ function _warn_absent_fcas_services(container::PSI.OptimizationContainer, lookup
     union_names = Set{String}()
     affected = 0
     for row in scratch.constraint_parameters
-        gc = PSY.get_component(GenericConstraint, sys, row.name)
+        gc = _required_component(GenericConstraint, sys, row.name)
         absent = _absent_fcas_services(lookup, gc)
         isempty(absent) && continue
         affected += 1
@@ -596,7 +604,7 @@ function PSI.construct_service!(
         network_model::PSI.NetworkModel,
     )
     _add_area_balance_slacks!(container, sys, network_model)
-    gc = PSY.get_component(GenericConstraint, sys, PSI.get_service_name(model))
+    gc = _required_component(GenericConstraint, sys, PSI.get_service_name(model))
     _stash_constraint_parameters!(container, gc, model)
     return
 end
@@ -616,7 +624,7 @@ function PSI.construct_service!(
         scratch.constraints_built = true
         _add_generic_constraint_containers!(container, sys, scratch.constraint_parameters, model)
     end
-    gc = PSY.get_component(GenericConstraint, sys, PSI.get_service_name(model))
+    gc = _required_component(GenericConstraint, sys, PSI.get_service_name(model))
     lookup = _constraint_lookup(container, sys)
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     for term in get_terms(gc)

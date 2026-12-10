@@ -170,8 +170,7 @@ end
 
 # The energy `MAXAVAIL` of `device` on `side` over `stamps` per-unit, or `nothing` without an energy bid on that side.
 function _fcas_energy_max_avail(device, side::OfferSide, stamps::Vector{DateTime}, base::Float64)
-    cost = nem_offer_cost(device)
-    bid = isnothing(cost) ? nothing : energy_bid(cost, side)
+    bid = energy_bid(nem_offer_cost(device), side)
     isnothing(bid) && return nothing
     return _values_on_grid(device, bid.max_avail, stamps; field = :max_avail) ./ base
 end
@@ -248,7 +247,7 @@ end
 
 # The bid series of `device`'s FCAS bid for `bid_type` on the side of `decremental` over the window, without offer
 # curves unless `offer_curves`. Throws `ArgumentError` naming `device` when it has no bid on that side.
-function _fcas_bid_series(window::_FCASWindow, device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
+function _fcas_bid_series(window::_FCASWindow, device::PSY.Device, bid_type::BidType, decremental::Bool; offer_curves::Bool = true)
     side = offer_side(decremental)
     bid = fcas_side_bid(device, bid_type, side)
     isnothing(bid) && throw(

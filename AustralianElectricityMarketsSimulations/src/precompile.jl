@@ -1,7 +1,7 @@
 using PrecompileTools: @compile_workload
 
 # Builds and executes a simulation of `problem` over `steps` of `sys` in `folder`, returning it.
-function _precompile_simulation(problem, template, sys, steps, folder)
+function _precompile_simulation(problem, template::PSI.ProblemTemplate, sys::PSY.System, steps, folder::AbstractString)
     model = PSI.DecisionModel(problem, template, sys; optimizer = nemde_optimizer(), initial_time = first(steps), name = "dispatch")
     models = PSI.SimulationModels(; decision_models = [model])
     sequence = PSI.SimulationSequence(; models = models, ini_cond_chronology = PSI.InterProblemChronology())

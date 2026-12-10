@@ -58,7 +58,7 @@ function _tie_break_band_table(sys::PSY.System, grid)
     for device in PSY.get_available_components(PSY.StaticInjection, sys), side in (OfferSide.GEN, OfferSide.LOAD)
         offer = _energy_offer_view(device, side)
         isnothing(offer) && continue
-        region = PSY.get_name(PSY.get_area(PSY.get_bus(device)))
+        region = device_region(device)
         _push_band_rows!(rows, side, region, device, grid, offer.curves)
     end
     return DataFrame(rows)

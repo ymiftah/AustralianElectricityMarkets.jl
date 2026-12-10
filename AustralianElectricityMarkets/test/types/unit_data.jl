@@ -65,6 +65,15 @@ end
     @test AEM.get_registration(stock) == later
 end
 
+@testset "device_region names the area of a device's bus" begin
+    bus = test_bus()
+    device = test_thermal("regional", bus)
+    @test_throws ArgumentError("regional is on a bus with no area; a NEM device needs a bus in a region Area.") AEM.device_region(device)
+    set_area!(bus, Area(; name = "NSW1"))
+    @test AEM.device_region(device) == "NSW1"
+    @test AEM.fcas_service_name(device, AEM.BidType.RAISEREG) == "NSW1_RAISEREG"
+end
+
 @testset "Stock device NEM unit data round-trips through JSON" begin
     sys = System(100.0)
     bus = test_bus()

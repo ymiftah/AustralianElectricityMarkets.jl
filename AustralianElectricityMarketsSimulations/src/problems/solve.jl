@@ -59,6 +59,16 @@ function _restore_integers!(integers)
     return restored
 end
 
+# The output directory of `model`. Throws `ArgumentError` when `model` has none, as before it is built.
+function _output_dir(model::PSI.DecisionModel)
+    output_dir = PSI.get_output_dir(model)
+    isnothing(output_dir) && throw(
+        ArgumentError("$(PSI.get_name(model)) has no output directory; build the model with an `output_dir` first."),
+    )
+    return output_dir
+end
+
+
 """
     PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
 
@@ -80,11 +90,10 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
     settings = PSI.get_settings(model)
     name = PSI.get_name(model)
     stamp = PSI.get_current_timestamp(model)
-    output_dir = PSI.get_output_dir(model)
 
     format = PSI.get_export_optimization_model(settings)
     if format != PSI.OptimizationModelExportFormat.NONE
-        export_dir = joinpath(output_dir, "optimization_model_exports")
+        export_dir = joinpath(_output_dir(model), "optimization_model_exports")
         mkpath(export_dir)
         path = joinpath(export_dir, "exported_$(name)_$(replace("$stamp", ":" => "_"))")
         extension = format == PSI.OptimizationModelExportFormat.LP ? ".lp" : ".json"
@@ -102,7 +111,7 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
     PSI.set_run_status!(model, status)
     status == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return
 
-    dump = joinpath(output_dir, "infeasible_$name.json")
+    dump = joinpath(_output_dir(model), "infeasible_$name.json")
     @error "Serializing the failed model of $name at $dump"
     _write_model_json(jump_model, dump)
     PSI.get_allow_fails(settings) || error("Solving model $name failed at $stamp")
@@ -146,6 +155,6 @@ function PSI.serialize_optimization_model(
 end
 
 function PSI.serialize_optimization_model(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
-    PSI.serialize_optimization_model(model, joinpath(PSI.get_output_dir(model), PSI._JUMP_MODEL_FILENAME))
+    PSI.serialize_optimization_model(model, joinpath(_output_dir(model), PSI._JUMP_MODEL_FILENAME))
     return
 end
