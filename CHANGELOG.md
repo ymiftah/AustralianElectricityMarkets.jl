@@ -205,8 +205,8 @@ against 0.1.3.
 
 - The documentation follows the Explanation, Tutorials, How-to and Reference layout. It adds an
   introduction to the NEM, NEMDE formulation chapters (energy, FCAS, interconnectors, fast start,
-  pricing), toy-market tutorials in JuMP, PowerSimulations.jl and AEM/AEMSim, and how-to pages for
-  each NEMDE template preset.
+  pricing), an "Intro to PowerSimulations.jl" tutorial series (JuMP, PowerSystems.jl, and
+  PowerSimulations.jl), and how-to pages for each NEMDE template preset.
 - Literate pages are pre-rendered into `docs/frozen/`, so the docs build runs no Literate code.
 - Exported names are documented and checked in the docs build.
 - Added AEMO data attribution and BSD-3-Clause software vs. bundled data license-scope notices in

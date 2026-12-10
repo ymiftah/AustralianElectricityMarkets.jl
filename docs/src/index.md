@@ -21,9 +21,9 @@ with `PowerSimulations.jl`.
 | Package | Role | Install |
 | --- | --- | --- |
 | `AustralianElectricityMarketsCache` | `HiveConfiguration`, `AEMDB` DuckDB connection, table metadata, and partition inspection. | Installed automatically with `Data` or `AustralianElectricityMarkets`. |
-| `AustralianElectricityMarketsData` | Native NEMWEB archive downloads and Hive-partitioned Parquet cache population. | `Pkg.add("AustralianElectricityMarketsData")` |
-| `AustralianElectricityMarkets` | Typed DuckDB readers, domain types, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`), and per-interval NEMDE input derivations. | `Pkg.add("AustralianElectricityMarkets")` |
-| `AustralianElectricityMarketsSimulations` | NEMDE dispatch formulations (10-band bids, FCAS co-optimisation, generic constraints, interconnector losses, MNSPs, fast-start profiles, tie-breaking), open-loop and closed-loop problems, and comparison utilities. | Repository workspace (uses registered `PowerSimulations.jl` 0.38). |
+| `AustralianElectricityMarketsData` | NEMWEB archive downloads and Hive-partitioned Parquet cache population. | `Pkg.add("AustralianElectricityMarketsData")` |
+| `AustralianElectricityMarkets` | Data readers, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`). | `Pkg.add("AustralianElectricityMarkets")` |
+| `AustralianElectricityMarketsSimulations` | Dispatch formulations (e.g. NEMDE approximation), open-loop and closed-loop problems. | Repository workspace |
 
 ## Quick start
 
@@ -53,8 +53,9 @@ from `first(date_range)` up to, and excluding, `last(date_range)`. With a coarse
 This documentation follows the [Diataxis](https://diataxis.fr/) framework:
 
 - **Tutorials** (learning-oriented):
-  - Build a toy NEMDE dispatch model step by step from [JuMP](@ref nemde-jump) to
-    [PowerSimulations.jl](@ref nemde-psi) to [AEM and AEMSim](@ref nemde-aem).
+  - Intro to `PowerSimulations.jl`: build a simple two-region dispatch model step by step from
+    [JuMP](@ref intro-jump) to [PowerSystems.jl](@ref intro-psy) to
+    [PowerSimulations.jl](@ref intro-psi).
   - Step through regional dispatch with stock `PowerSimulations.jl`:
     [Economic dispatch](@ref regional-economic-dispatch),
     [Market bids](@ref regional-market-bids),
