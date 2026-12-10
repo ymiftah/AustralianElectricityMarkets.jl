@@ -2,7 +2,6 @@ using SHA
 using TOML
 
 include(joinpath(@__DIR__, "formulation_pages.jl"))
-include(joinpath(@__DIR__, "literate", "shared", "inline_source.jl"))
 
 ## Every Literate page is frozen: `docs/prerender.jl` renders it into `FROZEN_DIR`, and
 ## `docs/make.jl` copies the committed output, so the docs build never runs Literate code.
@@ -11,7 +10,7 @@ const SHARED_DIR = joinpath(@__DIR__, "literate", "shared")
 const LITERATE_PAGES = [
     "formulation" => FORMULATION_PAGES,
     "overview" => ["nem"],
-    "tutorials" => ["nemde_jump", "nemde_psi", "nemde_aem"],
+    "tutorials" => ["intro_jump", "intro_psy", "intro_psi"],
     "howto" => [
         "build_system", "economic_dispatch", "market_bids", "interchanges", "clearing-with-batteries",
         "run_nemde", "template_energy_only", "template_interconnected", "template_losses",
@@ -50,9 +49,8 @@ _page_source(name::AbstractString) = joinpath(@__DIR__, "literate", _page_group(
 Return the first line of a frozen page: the SHA-256 of its Literate source, of the shared files it uses and of the
 versions of AustralianElectricityMarkets and AustralianElectricityMarketsSimulations.
 
-A shared file counts as used when its basename appears in the page source. `inline_source.jl` and
-`toy_market.jl` also count when the page contains `#@source`. The files are hashed in sorted path order. A version
-bump of either package therefore marks every page stale.
+A shared file counts as used when its basename appears in the page source. The files are hashed in
+sorted path order. A version bump of either package therefore marks every page stale.
 
 # Arguments
 
@@ -66,7 +64,6 @@ function frozen_stamp(name::AbstractString)
     src = _page_source(name)
     text = read(src, String)
     shared = [joinpath(SHARED_DIR, f) for f in readdir(SHARED_DIR) if endswith(f, ".jl") && contains(text, splitext(f)[1])]
-    contains(text, "#@source") && append!(shared, joinpath.(SHARED_DIR, ["inline_source.jl", "toy_market.jl"]))
     paths = sort(unique([src; shared]))
     src_sha = bytes2hex(SHA.sha256(vcat(reduce(vcat, read.(paths)), Vector{UInt8}(_package_versions()))))
     return "<!-- frozen source=$src_sha -->"
@@ -91,7 +88,6 @@ function literate_options(name::AbstractString)
     options = (;
         execute = true,
         credit = false,
-        preprocess = inline_toy_source,
         postprocess = name in FORMULATION_PAGES ? (content -> formulation_figure_descriptions(content, name)) : identity,
     )
     name in FORMULATION_PAGES || return options

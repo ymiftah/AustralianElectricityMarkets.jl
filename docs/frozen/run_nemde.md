@@ -1,4 +1,4 @@
-<!-- frozen source=d36a27724143512c0ec56578f679b2921755a674cffe548d4d97612f8b6bccff -->
+<!-- frozen source=17c14c5600961d4e3061c8dd4e7dd5761dfde85f3097f7b81a52bca27aee2e21 -->
 ```@meta
 EditURL = "../../literate/howto/run_nemde.jl"
 ```
@@ -24,7 +24,7 @@ nem_system -> template_nemde -> nem_dispatch_sequence -> PSI.Simulation -> build
 ```
 
 See the [NEMDE formulation](@ref nemde-model) for the underlying equations and
-[Building it with AEM and AEMSim](@ref nemde-aem) for a hand-assembled toy system.
+[Solving with PowerSimulations.jl](@ref intro-psi) for an introduction to `PowerSimulations.jl`.
 
 ## The data
 

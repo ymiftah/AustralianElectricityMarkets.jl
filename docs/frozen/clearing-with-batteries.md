@@ -1,4 +1,4 @@
-<!-- frozen source=fff8fcc0c080c93049e5aa8900ab1e4e77a70e3714dd4d90a70f3a6714de09fb -->
+<!-- frozen source=f0ea476c92ca300986b5c5c1fa791443a4b59d01603c5a534ea07d32d478fd93 -->
 ```@meta
 EditURL = "../../literate/howto/clearing-with-batteries.jl"
 ```
@@ -917,6 +917,6 @@ and negative when charging:
 
 ![](clearing-with-batteries-14.png)
 
-Ready to move from stock regional models to the full NEM Dispatch Engine? Start with
-[NEMDE as a JuMP model](@ref nemde-jump) or jump straight to
+Ready to move from stock regional models to the full NEM Dispatch Engine? Read the
+[NEMDE formulation](@ref nemde-model) or jump straight to
 [Running NEMDE dispatch](@ref run-nemde).
