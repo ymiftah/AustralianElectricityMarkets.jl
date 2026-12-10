@@ -2,28 +2,59 @@
 CurrentModule = AustralianElectricityMarkets
 ```
 
-# AustralianElectricityMarkets.jl
+```@raw html
+---
+layout: home
+
+hero:
+  name: "AEM.jl"
+  text: "Australian Electricity Markets in Julia"
+  tagline: "Turn AEMO NEMWEB market data into PowerSystems.jl Systems and solve NEMDE dispatch replicas with PowerSimulations.jl."
+  image:
+    src: /logo.svg
+    alt: AustralianElectricityMarkets.jl
+  actions:
+    - theme: brand
+      text: Get Started
+      link: /examples/intro_jump
+    - theme: alt
+      text: Run NEMDE
+      link: /examples/run_nemde
+    - theme: alt
+      text: API Reference
+      link: /reference/system_and_types
+    - theme: alt
+      text: View on GitHub
+      link: https://github.com/ymiftah/AustralianElectricityMarkets.jl
+
+features:
+  - icon: 📦
+    title: Collect NEMWEB data archive
+    details: Download AEMO MMSDM archives into Hive-partitioned Parquet and query them locally or on S3/GCS with DuckDB.
+    link: /examples/gather_data
+  - icon: ⚡
+    title: PowerSystems.jl Systems
+    details: Build systems representative of the real Australian electricity market.
+    link: /examples/build_system
+  - icon: 🔧
+    title: NEMDE Dispatch Replication
+    details: Solve 5-minute NEMDE dispatch intervals in PowerSimulations.jl with co-optimised FCAS, losses, generic constraints, and fast-start profiles.
+    link: /examples/run_nemde
+  - icon: 🧱
+    title: Modular Sienna Architecture
+    details: Four focused Julia packages (Cache, Data, AEM, AEMSim) separating data ingestion, system building, and optimisation formulations.
+    link: /explanation/architecture
+---
+```
 
 ```@raw html
-<div style="display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0;">
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 24px 0 12px;">
   <a href="https://ymiftah.github.io/AustralianElectricityMarkets.jl/stable"><img src="https://img.shields.io/badge/docs-stable-blue.svg" alt="Stable"></a>
   <a href="https://ymiftah.github.io/AustralianElectricityMarkets.jl/dev"><img src="https://img.shields.io/badge/docs-dev-blue.svg" alt="Dev"></a>
   <a href="https://github.com/ymiftah/AustralianElectricityMarkets.jl/actions/workflows/Test.yml?query=branch%3Amain"><img src="https://github.com/ymiftah/AustralianElectricityMarkets.jl/actions/workflows/Test.yml/badge.svg?branch=main" alt="Build Status"></a>
   <a href="https://github.com/fredrikekre/Runic.jl"><img src="https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black" alt="code style: runic"></a>
 </div>
 ```
-
-Julia integration of the Australian National Electricty Market into the [`Sienna Platform`](https://github.com/Sienna-Platform) ecosystem. Build a `System`s of the Australian National Electricity Market (NEM), and replicate the NEMDE dispatch
-with `PowerSimulations.jl`.
-
-## Packages
-
-| Package | Role | Install |
-| --- | --- | --- |
-| `AustralianElectricityMarketsCache` | `HiveConfiguration`, `AEMDB` DuckDB connection, table metadata, and partition inspection. | Installed automatically with `Data` or `AustralianElectricityMarkets`. |
-| `AustralianElectricityMarketsData` | NEMWEB archive downloads and Hive-partitioned Parquet cache population. | `Pkg.add("AustralianElectricityMarketsData")` |
-| `AustralianElectricityMarkets` | Data readers, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`). | `Pkg.add("AustralianElectricityMarkets")` |
-| `AustralianElectricityMarketsSimulations` | Dispatch formulations (e.g. NEMDE approximation), open-loop and closed-loop problems. | Repository workspace |
 
 ## Quick start
 
@@ -47,6 +78,15 @@ close(db)
 `date_range` is half-open on interval-ending `SETTLEMENTDATE` stamps: `read_demand` reads
 from `first(date_range)` up to, and excluding, `last(date_range)`. With a coarser
 `resolution`, it aggregates complete bins before averaging.
+
+## Packages
+
+| Package | Role | Install |
+| --- | --- | --- |
+| `AustralianElectricityMarketsCache` | `HiveConfiguration`, `AEMDB` DuckDB connection, table metadata, and partition inspection. | Installed automatically with `Data` or `AustralianElectricityMarkets`. |
+| `AustralianElectricityMarketsData` | NEMWEB archive downloads and Hive-partitioned Parquet cache population. | `Pkg.add("AustralianElectricityMarketsData")` |
+| `AustralianElectricityMarkets` | Data readers, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`). | `Pkg.add("AustralianElectricityMarkets")` |
+| `AustralianElectricityMarketsSimulations` | Dispatch formulations (e.g. NEMDE approximation), open-loop and closed-loop problems. | Repository workspace |
 
 ## Documentation map
 
