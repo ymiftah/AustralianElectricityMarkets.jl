@@ -1,4 +1,12 @@
-# AustralianElectricityMarkets.jl
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/src/assets/banner-light.svg">
+    <img width="420" alt="AEM.jl" src="docs/src/assets/banner-light.svg">
+  </picture>
+</p>
+
+<div align="center">
 
 [![Stable Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://ymiftah.github.io/AustralianElectricityMarkets.jl/stable)
 [![Development documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://ymiftah.github.io/AustralianElectricityMarkets.jl/dev)
@@ -8,8 +16,12 @@
 [![BestieTemplate](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/JuliaBesties/BestieTemplate.jl/main/docs/src/assets/badge.json)](https://github.com/JuliaBesties/BestieTemplate.jl)
 [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 
-Julia integration of the Australian National Electricty Market into the [`Sienna Platform`](https://github.com/Sienna-Platform) ecosystem. Build a `System`s of the Australian National Electricity Market (NEM), and replicate the NEMDE dispatch
-with `PowerSimulations.jl`.
+</div>
+
+<div align="center">
+  <h2>Australian Electricity Markets in Julia</h2>
+  <p>Julia integration of the Australian National Electricity Market (NEM) into the <a href="https://github.com/Sienna-Platform">Sienna Platform</a> ecosystem. Build <code>PowerSystems.jl</code> Systems of the NEM and replicate NEMDE dispatch with <code>PowerSimulations.jl</code>.</p>
+</div>
 
 ## Packages
 
