@@ -75,6 +75,7 @@ makedocs(;
         ],
         "Explanation" => [
             "The National Electricity Market" => "examples/nem.md",
+            "Data sources" => "explanation/data_sources.md",
             "Package architecture" => "explanation/architecture.md",
             "NEMDE formulation" => [
                 "Overview" => "examples/nemde_model.md",
