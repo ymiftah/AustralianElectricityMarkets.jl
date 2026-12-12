@@ -1,6 +1,6 @@
 # [Benchmark](@id benchmark)
 
-Selected results from the latest benchmark batch: a replica of AEMO's NEM dispatch engine (NEMDE)
+Selected results from a benchmark run replicating AEMO's NEM dispatch engine (NEMDE)
 solved on historical 2025 intervals and compared with the published NEMDE outcomes. The full
 report format, and how to produce it, is described in [Batch runs and benchmark](@ref run-batch).
 
@@ -23,7 +23,7 @@ MNSP offers for Basslink on that day. It is excluded from every figure below.
 Share of the pooled values within each absolute tolerance of the published NEMDE outcome, in the
 metric's unit. Energy prices compare the regional original price (ROP) with the published ROP.
 
-| Metric | Values | Within 0.001 | Within 0.01 | Within 1 | Mean absolute error |
+| Metric | Values | Within 0.001 MW | Within 0.01 MW | Within 1 MW | Mean absolute error |
 | --- | --- | --- | --- | --- | --- |
 | Unit dispatch (MW) | 478,035 | 99.41 % | 99.96 % | 99.99 % | 0.0014 MW |
 | Regional energy price (\$/MWh) | 4,770 | 98.74 % | 99.48 % | 99.83 % | 7.12 \$/MWh |
@@ -60,24 +60,6 @@ The highest-priced intervals of the sample, by the unweighted mean of the region
 | 2025-01-15 14:00 | 4,232.75 | 4,232.75 |
 | 2025-04-07 17:30 | 3,875.46 | 3,875.46 |
 | 2025-01-22 13:35 | 2,845.02 | 2,845.02 |
-
-## Runtime
-
-Wall time per interval within one worker process, summed over the completed days and divided by
-the 954 intervals. Each sampled interval builds and solves its own model.
-
-| Component | Seconds per interval | Share of wall time |
-| --- | --- | --- |
-| System build | 0.37 | 1.1 % |
-| Model build | 10.79 | 32.0 % |
-| Dispatch solve | 7.27 | 21.5 % |
-| Dual calculation (prices) | 1.20 | 3.6 % |
-| Other execution (state update, result write) | 13.98 | 41.4 % |
-| Comparison, export and scheduling | 0.15 | 0.5 % |
-| **Total** | **33.76** | **100 %** |
-
-The six workers together took 8.9 hours of worker time, and the batch finished in 1.8 hours of
-elapsed time. The largest end-of-day resident memory of each worker ranged from 2.5 to 3.7 GiB.
 
 ## Reproducing
 
