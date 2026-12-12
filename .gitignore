@@ -27,6 +27,7 @@ debug_out/
 debug/
 .worktrees
 .vscode/
+.claude/
 docs/superpowers/
 docs/validation/
 benchmarks/results/
