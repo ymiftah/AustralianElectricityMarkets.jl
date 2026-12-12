@@ -87,8 +87,8 @@ function set_regional_availability!(
         crossjoin(DataFrame(SETTLEMENTDATE = stamps))
         leftjoin(select(uigf, :DUID => :name, :SETTLEMENTDATE, :UIGF), on = [:name, :SETTLEMENTDATE])
         leftjoin(select(limits, :DUID => :name, :SETTLEMENTDATE, :AVAILABILITY), on = [:name, :SETTLEMENTDATE])
-        leftjoin(regional_uigf, on = [:region, :fuel, :SETTLEMENTDATE], matchmissing = :notequal)
-        leftjoin(denominators, on = [:region, :fuel], matchmissing = :notequal)
+        leftjoin(regional_uigf; on = [:region, :fuel, :SETTLEMENTDATE], matchmissing = :notequal)
+        leftjoin(denominators; on = [:region, :fuel], matchmissing = :notequal)
         sort([:name, :SETTLEMENTDATE])
         transform(
             [:renewable, :capacity, :UIGF, :AVAILABILITY, :regional_uigf, :denominator] =>

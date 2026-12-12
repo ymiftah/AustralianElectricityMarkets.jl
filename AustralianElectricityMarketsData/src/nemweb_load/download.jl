@@ -98,8 +98,9 @@ const _DOWNLOAD_CONNECT_TIMEOUT_S = 30
 Whether an HTTP status is retryable: `403` (NEMWEB rate limiting), `408`, `425`, `429` and
 `500`, `502`, `503`, `504`.
 """
-_is_transient_status(status::Integer) =
-    status in (403, 408, 425, 429, 500, 502, 503, 504)
+function _is_transient_status(status::Integer)
+    return status in (403, 408, 425, 429, 500, 502, 503, 504)
+end
 
 
 """

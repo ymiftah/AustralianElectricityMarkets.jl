@@ -104,9 +104,11 @@ function _has_nem_dispatch_limits(device::PSY.Device)
     for (_, series) in _RAMP_RATE_SERIES
         PSY.has_time_series(device, PSY.SingleTimeSeries, series) || return false
     end
-    avail_params = is_storage ?
-        (PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter) :
+    avail_params = if is_storage
+        (PSI.ActivePowerOutTimeSeriesParameter, PSI.ActivePowerInTimeSeriesParameter)
+    else
         (EnergyLimitTimeSeriesParameter,)
+    end
     for param in avail_params
         PSY.has_time_series(device, PSY.SingleTimeSeries, _availability_series_name(device, param)) || return false
     end
@@ -121,7 +123,9 @@ end
 # The energy bid side `param` reads for a device type, as `energy_offer_sides` gives it: per direction for storage.
 _availability_side(::Type{<:PSY.Device}, _) = OfferSide.GEN
 _availability_side(::Type{<:PSY.ControllableLoad}, _) = OfferSide.LOAD
-_availability_side(::Type{<:PSY.Storage}, param) = param === PSI.ActivePowerInTimeSeriesParameter ? OfferSide.LOAD : OfferSide.GEN
+function _availability_side(::Type{<:PSY.Storage}, param)
+    return param == PSI.ActivePowerInTimeSeriesParameter ? OfferSide.LOAD : OfferSide.GEN
+end
 
 # The `MAXAVAIL` series name `param` reads on devices of type `T`: the name depends on the type alone.
 function _availability_series_name(::Type{T}, param) where {T <: PSY.Device}

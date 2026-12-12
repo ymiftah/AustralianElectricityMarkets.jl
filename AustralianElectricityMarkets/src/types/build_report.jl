@@ -36,7 +36,7 @@ const _BUILD_REPORT_SCHEMAS = (
 )
 
 # A fresh `DataFrame` of `rows` (a `DataFrame` or row `Dict`s) with exactly the columns of `schema`.
-function _report_table(rows, schema; defaults = (;))
+function _report_table(rows, schema; defaults = NamedTuple())
     columns = map(schema) do (name, type)
         default = get(defaults, name, nothing)
         values = if rows isa AbstractDataFrame

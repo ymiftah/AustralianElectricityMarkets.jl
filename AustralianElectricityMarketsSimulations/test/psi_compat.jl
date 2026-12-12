@@ -11,7 +11,7 @@ end
     # The shared generic constraint containers and the coefficient/bound/upper-bound parameters have their own container update.
     @test all(methods(PSI.update_container_parameter_values!)) do m
         s = string(m.sig)
-        parentmodule(m) !== AEMS || occursin("GenericConstraint", s) || occursin("NEMFloatTimeSeriesParameter", s)
+        parentmodule(m) !== AEMS || occursin("GenericConstraint", s) || occursin("AbstractNEMFloatTimeSeriesParameter", s)
     end
     @test !any(m -> parentmodule(m) === AEMS, methods(PSI._update_parameter_values!))
     ours = [m for m in methods(PSI.update_parameter_values!) if parentmodule(m) === AEMS]

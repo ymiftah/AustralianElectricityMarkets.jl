@@ -44,9 +44,11 @@ function _add_energy_limit_rows!(
     rows = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, steps; meta = spec.row_meta)
     jm = PSI.get_jump_model(container)
     for name in names, t in steps
-        rows[name, t] = spec.lower ?
-            JuMP.@constraint(jm, -power[name, t] + slack[name, t] >= -limit(name, t)) :
+        rows[name, t] = if spec.lower
+            JuMP.@constraint(jm, -power[name, t] + slack[name, t] >= -limit(name, t))
+        else
             JuMP.@constraint(jm, power[name, t] - slack[name, t] <= limit(name, t))
+        end
     end
     return
 end

@@ -8,8 +8,10 @@ const _ENERGY_OFFER_SLACKS = (
 
 # The (above, below) slack metas of an energy offer side.
 function _energy_offer_slacks(side::OfferSide)
-    return side == OfferSide.GEN ? ("energy_offer|surplus", "energy_offer|deficit") :
-        ("energy_offer|decremental_surplus", "energy_offer|decremental_deficit")
+    if side == OfferSide.GEN
+        return ("energy_offer|surplus", "energy_offer|deficit")
+    end
+    return ("energy_offer|decremental_surplus", "energy_offer|decremental_deficit")
 end
 
 # The sides of the energy offer a device type bids: a scheduled load bids only its consumption.
@@ -89,9 +91,13 @@ function _check_energy_offer_sides(devices::Union{Vector{T}, IS.FlattenIteratorW
         stray = [side for side in (OfferSide.GEN, OfferSide.LOAD) if has[side] && !(side in sides)]
         missing_sides = [side for side in sides if !has[side]]
         isempty(stray) && !(T <: PSY.Storage && length(missing_sides) == 1 && any(values(has))) && continue
-        problem = isempty(stray) ?
-            "the device has an energy offer on the other side but no $(_side_label(only(missing_sides))) energy offer series, so this side would be priced at zero" :
-            "the device carries an unpriced $(_side_label(only(stray))) energy offer series; a $(nameof(T)) bids only the $(join(_side_label.(sides), ", ")) side"
+        problem = if isempty(stray)
+            "the device has an energy offer on the other side but no " *
+                "$(_side_label(only(missing_sides))) energy offer series, so this side would be priced at zero"
+        else
+            "the device carries an unpriced $(_side_label(only(stray))) energy offer series; " *
+                "a $(nameof(T)) bids only the $(join(_side_label.(sides), ", ")) side"
+        end
         throw(ArgumentError("$(PSY.get_name(d)): $problem."))
     end
     return

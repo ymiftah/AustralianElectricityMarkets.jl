@@ -1,31 +1,31 @@
 """
-    NEMFloatTimeSeriesParameter
+    AbstractNEMFloatTimeSeriesParameter
 
 Abstract supertype of the time-series parameters whose values are stored as `Float64` in every build mode
 and written into constraint coefficients, row bounds, and variable upper bounds.
 """
-abstract type NEMFloatTimeSeriesParameter <: PSI.TimeSeriesParameter end
+abstract type AbstractNEMFloatTimeSeriesParameter <: PSI.TimeSeriesParameter end
 
 """
-    NEMConstraintCoefficientParameter
+    AbstractNEMConstraintCoefficientParameter
 
 Time-series parameter whose value sets the coefficient of a variable in a constraint row.
 """
-abstract type NEMConstraintCoefficientParameter <: NEMFloatTimeSeriesParameter end
+abstract type AbstractNEMConstraintCoefficientParameter <: AbstractNEMFloatTimeSeriesParameter end
 
 """
-    NEMConstraintBoundParameter
+    AbstractNEMConstraintBoundParameter
 
 Time-series parameter that frees (when zero) or bounds (when nonzero) a constraint row.
 """
-abstract type NEMConstraintBoundParameter <: NEMFloatTimeSeriesParameter end
+abstract type AbstractNEMConstraintBoundParameter <: AbstractNEMFloatTimeSeriesParameter end
 
 """
-    NEMVariableUpperBoundParameter
+    AbstractNEMVariableUpperBoundParameter
 
 Time-series parameter whose values set the upper bounds of offer-band variables in place.
 """
-abstract type NEMVariableUpperBoundParameter <: NEMFloatTimeSeriesParameter end
+abstract type AbstractNEMVariableUpperBoundParameter <: AbstractNEMFloatTimeSeriesParameter end
 
 const _AffFunc = JuMP.MOI.ScalarAffineFunction{Float64}
 const _CoeffCRef = Union{

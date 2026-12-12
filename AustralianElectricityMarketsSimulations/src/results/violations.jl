@@ -64,8 +64,9 @@ function _violation_kind(::Dict, ::Type{InterconnectorFlowSlack}, meta::Abstract
     throw(ArgumentError("an InterconnectorFlowSlack has no variant named \"$meta\""))
 end
 
-_violation_kind(::Dict, ::Type{AreaBalanceSlack}, meta::AbstractString) =
-    meta == AREA_BALANCE_DEFICIT ? ("area_balance", "up") : ("area_balance", "down")
+function _violation_kind(::Dict, ::Type{AreaBalanceSlack}, meta::AbstractString)
+    return meta == AREA_BALANCE_DEFICIT ? ("area_balance", "up") : ("area_balance", "down")
+end
 _violation_kind(kinds::Dict, type::Type, ::AbstractString) = kinds[type]
 
 function _violation_direction(::PSY.System, ::Type, ::AbstractString, ::AbstractString, default::AbstractString)
@@ -144,7 +145,7 @@ function read_constraint_violations(
         vals = df.value::AbstractVector{Float64}
         names = df.name
         stamps = df.DateTime
-        @inbounds for i in eachindex(vals)
+        for i in eachindex(vals)
             val = vals[i]
             val > _VIOLATION_TOLERANCE_MW || continue
             name = String(names[i])

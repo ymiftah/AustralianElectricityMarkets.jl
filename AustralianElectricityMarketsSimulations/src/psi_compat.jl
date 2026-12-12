@@ -67,7 +67,7 @@ function _unwrap_band_widths(curve::IS.PiecewiseStepData, expected_axs, kind::Ab
     n = length(only(expected_axs))
     m <= n || throw(ArgumentError("$kind offer has $m bands, more than the band axis' $n."))
     widths = zeros(Float64, n)
-    @inbounds for i in 1:m
+    for i in 1:m
         widths[i] = x[i + 1] - x[i]
     end
     return widths
@@ -99,18 +99,25 @@ _psi_set_parameter_at!(arr, jm, val, i, t) = PSI._set_parameter_at!(arr, jm, val
 _psi_set_multiplier_at!(arr, val, i) = PSI._set_multiplier_at!(arr, val, i)
 _psi_set_param_value_at!(arr, val, i, t) = PSI._set_param_value_at!(arr, val, i, t)
 _psi_unwrap_for_param(param, val, axes) = PSI._unwrap_for_param(param, val, axes)
-_psi_update_parameter_values!(array, param, attributes, target, model, input) =
-    PSI._update_parameter_values!(array, param, attributes, target, model, input)
+function _psi_update_parameter_values!(array, param, attributes, target, model, input)
+    return PSI._update_parameter_values!(array, param, attributes, target, model, input)
+end
 
 # Float64 storage for the constraint-coefficient, constraint-bound, and variable-upper-bound parameters in every build
 # mode. PSI's own method takes `T <: TimeSeriesParameter` and stores JuMP parameter variables for recurrent solves.
 function PSI._add_param_container!(
         container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, attribute::PSI.TimeSeriesAttributes{V},
         param_axs, multiplier_axs, additional_axs, time_steps::UnitRange{Int}; sparse = false,
-    ) where {T <: NEMFloatTimeSeriesParameter, U <: PSY.Component, V <: PSY.TimeSeriesData}
-    sparse && error("$T does not support sparse parameter containers")
-    param_array = JuMP.Containers.DenseAxisArray{Float64}(undef, param_axs, additional_axs..., time_steps)
-    multiplier_array = fill!(JuMP.Containers.DenseAxisArray{Float64}(undef, multiplier_axs, additional_axs..., time_steps), NaN)
+    ) where {T <: AbstractNEMFloatTimeSeriesParameter, U <: PSY.Component, V <: PSY.TimeSeriesData}
+    sparse && throw(ArgumentError("$T does not support sparse parameter containers"))
+    param_array = fill!(
+        JuMP.Containers.DenseAxisArray{Float64}(undef, param_axs, additional_axs..., time_steps),
+        NaN,
+    )
+    multiplier_array = fill!(
+        JuMP.Containers.DenseAxisArray{Float64}(undef, multiplier_axs, additional_axs..., time_steps),
+        NaN,
+    )
     param_container = PSI.ParameterContainer(attribute, param_array, multiplier_array)
     PSI._assign_container!(PSI.get_parameters(container), key, param_container)
     _clear_targets!(container, key)
@@ -147,7 +154,7 @@ function _add_time_series_parameters!(
     PSI.get_rebuild_model(settings) && PSI.has_container_key(container, T, D, meta) && return
     ts_type = PSI.get_default_time_series_type(container)
     ts_type <: Union{PSY.AbstractDeterministic, PSY.StaticTimeSeries} ||
-        error("time-series parameters are not compatible with $ts_type")
+        throw(ArgumentError("time-series parameters are not compatible with $ts_type"))
     interval = PSI.get_interval(settings)
     resolution = PSI.get_resolution(settings)
 
@@ -186,8 +193,12 @@ function _add_time_series_parameters!(
     values = PSI.get_parameter_array_data(param_container)
     for (i, raw) in enumerate(Base.values(initial_values))
         unwrapped = PSI._unwrap_for_param.(Ref(param), raw, Ref(additional_axes))
-        all(PSI._size_wrapper.(unwrapped) .== Ref(length.(additional_axes))) ||
-            error("the values of \"$time_series_name\" do not match the additional axis lengths $(length.(additional_axes)) of $T")
+        all(PSI._size_wrapper.(unwrapped) .== Ref(length.(additional_axes))) || throw(
+            ArgumentError(
+                "the values of \"$time_series_name\" do not match the additional axis lengths " *
+                    "$(length.(additional_axes)) of $T",
+            ),
+        )
         for t in time_steps
             PSI._set_parameter_at!(values, jump_model, unwrapped[t], i, t)
         end

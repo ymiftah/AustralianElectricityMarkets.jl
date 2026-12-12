@@ -42,7 +42,7 @@ function _add_slack_variables!(
     jm = PSI.get_jump_model(container)
     slack = PSI.add_variable_container!(container, var_type(), T, names, time_steps; meta = meta)
     for t in time_steps, name in names
-        slack[name, t] = JuMP.@variable(jm, base_name = "$(label)_{$name,$t}", lower_bound = 0.0)
+        slack[name, t] = JuMP.@variable(jm; base_name = "$(label)_{$name,$t}", lower_bound = 0.0)
     end
     return slack
 end

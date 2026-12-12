@@ -31,10 +31,17 @@ demand = read_demand(db, DateTime(2025, 1, 1):Minute(5):DateTime(2025, 1, 2); re
 ```
 """
 function read_demand(db, date_range; resolution::Dates.Period = Dates.Minute(5), intervention::Integer = 0)
-    return _read_demand(db, date_range; resolution, intervention)
+    return read_demand_with_conditions(db, date_range; resolution, intervention)
 end
 
-function _read_demand(
+"""
+    read_demand_with_conditions(db, date_range; resolution = Minute(5), intervention = 0, conditions = nothing)
+
+Like [`read_demand`](@ref), optionally reusing in-range `DISPATCHLOAD` rows (`conditions`) to
+compute bidirectional unit initial charging without re-reading `DISPATCHLOAD` at five-minute
+resolution.
+"""
+function read_demand_with_conditions(
         db::AEMDB, date_range;
         resolution::Dates.Period = Dates.Minute(5), intervention::Integer = 0,
         conditions::Union{Nothing, AbstractDataFrame} = nothing,

@@ -187,8 +187,10 @@ end
 
 # IS dispatches an array field on its declared type, so each element is resolved from its own
 # metadata (see `ConstraintTerm`).
-IS.deserialize(::Type{Vector{NEMEnergyBid}}, data::Vector) =
-    NEMEnergyBid[_deserialize_device_parameter(d) for d in data]
+function IS.deserialize(::Type{Vector{NEMEnergyBid}}, data::Vector)
+    return NEMEnergyBid[_deserialize_device_parameter(d) for d in data]
+end
 
-IS.deserialize(::Type{Vector{NEMFCASBid}}, data::Vector) =
-    NEMFCASBid[_deserialize_device_parameter(d) for d in data]
+function IS.deserialize(::Type{Vector{NEMFCASBid}}, data::Vector)
+    return NEMFCASBid[_deserialize_device_parameter(d) for d in data]
+end

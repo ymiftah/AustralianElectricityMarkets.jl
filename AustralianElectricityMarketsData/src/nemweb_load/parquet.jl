@@ -243,7 +243,7 @@ function _csv_to_parquet(
         row_filter::Union{Nothing, Pair{String, String}} = nothing,
     )
     raw_names = vcat(["_record_type", "_namespace", "_report", "_version"], available_cols)
-    names_sql = "[" * join(("'$n'" for n in raw_names), ", ") * "]"
+    names_sql = "[" * join((sql_quote(n) for n in raw_names), ", ") * "]"
 
     cols_present = intersect(table_columns, available_cols)
     cols_missing = setdiff(table_columns, available_cols)
@@ -264,8 +264,11 @@ function _csv_to_parquet(
     order_by = isempty(sort_cols) ? "" : "ORDER BY " * join(("\"$c\"" for c in sort_cols), ", ")
     partition_by = join(partitions, ", ")
 
-    distinct_on = (!isnothing(month_filter_column) && !isempty(sort_cols)) ?
-        "DISTINCT ON ($(join(("\"$c\"" for c in sort_cols), ", "))) " : ""
+    distinct_on = if !isnothing(month_filter_column) && !isempty(sort_cols)
+        "DISTINCT ON ($(join(("\"$c\"" for c in sort_cols), ", "))) "
+    else
+        ""
+    end
 
     row_where = if isnothing(row_filter)
         ""
@@ -273,19 +276,21 @@ function _csv_to_parquet(
         first(row_filter) in available_cols || throw(
             ArgumentError("row filter column $(first(row_filter)) not in the columns of $csv_path: $available_cols"),
         )
-        "AND \"$(first(row_filter))\" = '$(replace(last(row_filter), "'" => "''"))'"
+        "AND \"$(first(row_filter))\" = $(sql_quote(last(row_filter)))"
     end
 
     islocal && mkpath(path)
     sql = """
         COPY (
             SELECT $distinct_on$select_list, DATE '$archive_month' AS $ARCHIVE_MONTH_PARTITION
-            FROM read_csv('$csv_path', header=false, names=$names_sql, all_varchar=true,
-                           delim=',', quote='"', escape='"', strict_mode=false,
-                           null_padding=true, ignore_errors=true)
+            FROM read_csv($(sql_quote(csv_path)), header=false, names=$names_sql,
+                          all_varchar=true, delim=',', quote='"', escape='"',
+                          strict_mode=false, null_padding=true, ignore_errors=true)
             WHERE _record_type = 'D' $row_where
             $order_by
-        ) TO '$path' (FORMAT PARQUET, PARTITION_BY ($partition_by), OVERWRITE_OR_IGNORE TRUE)
+        ) TO $(sql_quote(path)) (
+            FORMAT PARQUET, PARTITION_BY ($partition_by), OVERWRITE_OR_IGNORE TRUE
+        )
     """
     return DBInterface.execute(conn, sql)
 end

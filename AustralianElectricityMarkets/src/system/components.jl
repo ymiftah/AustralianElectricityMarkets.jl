@@ -204,8 +204,10 @@ end
 
 
 # `units` with a `DISPATCHSUBTYPE` column, all `missing` when the cache predates it.
-_with_dispatch_subtype(units) =
-    hasproperty(units, :DISPATCHSUBTYPE) ? units : insertcols(units, :DISPATCHSUBTYPE => missing)
+function _with_dispatch_subtype(units)
+    hasproperty(units, :DISPATCHSUBTYPE) && return units
+    return insertcols(units, :DISPATCHSUBTYPE => missing)
+end
 
 
 # `value` per-unitised by `capacity`, zero where the capacity is not positive.
@@ -704,9 +706,11 @@ function _add_scheduled_loads!(sys::PSY.System, scheduled_loads_df::AbstractData
             base_power = row.base_power,
             operation_cost = LoadCost(; variable = CostCurve(LinearCurve(0.0)), fixed = 0.0),
             # A run build records both flags on the load's registration instead.
-            ext = (!nemde && !row.scheduled) ?
-                Dict{String, Any}("non_scheduled" => true, "commissioned" => row.commissioned) :
-                Dict{String, Any}(),
+            ext = if !nemde && !row.scheduled
+                Dict{String, Any}("non_scheduled" => true, "commissioned" => row.commissioned)
+            else
+                Dict{String, Any}()
+            end,
         ) for row in eachrow(scheduled_loads_df)
     )
     return add_components!(sys, loads)

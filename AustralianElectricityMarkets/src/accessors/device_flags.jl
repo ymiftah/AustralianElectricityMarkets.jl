@@ -60,8 +60,9 @@ response unit (`DISPATCHTYPE == "LOAD"` and `DISPATCHSUBTYPE == "WDR"`).
 # Returns
 `Bool`; `false` when either value is `missing`.
 """
-is_wholesale_demand_response(dispatch_type, dispatch_subtype) =
-    isequal(dispatch_type, "LOAD") && isequal(dispatch_subtype, "WDR")
+function is_wholesale_demand_response(dispatch_type, dispatch_subtype)
+    return isequal(dispatch_type, "LOAD") && isequal(dispatch_subtype, "WDR")
+end
 
 """
     is_commissioned(device) -> Bool

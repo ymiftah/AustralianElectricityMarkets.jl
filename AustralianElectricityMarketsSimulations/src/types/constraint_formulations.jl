@@ -138,7 +138,7 @@ Time-series parameter of a device's effective FCAS offer band widths for one mar
 from its `"fcas_effective_<BIDTYPE>[_decremental]"` series, per-unit of the system base, with a band
 axis `"1"` to `"10"` ([`FCAS_BAND_COUNT`](@ref)). Keyed by device type with meta `"<BIDTYPE>[_decremental]"`.
 """
-struct FCASBandWidthParameter <: NEMVariableUpperBoundParameter end
+struct FCASBandWidthParameter <: AbstractNEMVariableUpperBoundParameter end
 
 
 """
@@ -149,7 +149,7 @@ side, the coefficient of its FCAS capacity in the upper [`FCASJointCapacityConst
 read from its `"fcas_effective_<BIDTYPE>[_decremental]"` series. Keyed by device type with meta
 `"<BIDTYPE>[_decremental]"`.
 """
-struct FCASUpperSlopeParameter <: NEMConstraintCoefficientParameter end
+struct FCASUpperSlopeParameter <: AbstractNEMConstraintCoefficientParameter end
 
 
 """
@@ -160,7 +160,7 @@ side, the negated coefficient of its FCAS capacity in the lower [`FCASJointCapac
 row, read from its `"fcas_effective_<BIDTYPE>[_decremental]"` series. Keyed by device type with meta
 `"<BIDTYPE>[_decremental]"`.
 """
-struct FCASLowerSlopeParameter <: NEMConstraintCoefficientParameter end
+struct FCASLowerSlopeParameter <: AbstractNEMConstraintCoefficientParameter end
 
 
 """
@@ -216,7 +216,7 @@ Constraint-bound parameter holding the invocation (`1.0`/`0.0`) of a [`GenericCo
 interval, read at each simulation step from the constraint's `invoked` series. The row of an
 invoked interval has its bounds and the row of a non-invoked interval is free (`-Inf`, `Inf`).
 """
-struct GenericConstraintInvocationParameter <: NEMConstraintBoundParameter end
+struct GenericConstraintInvocationParameter <: AbstractNEMConstraintBoundParameter end
 
 
 """

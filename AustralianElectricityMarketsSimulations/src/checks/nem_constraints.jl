@@ -127,8 +127,12 @@ function _constraint_diagnosis(
         _collect_term_failures!(failures, sys, term, modeled_types, interconnector_modeled, fcas_modeled)
     end
     isempty(failures) && return nothing
-    tolerated(f) = f[1] == :unmodeled_device_type ?
-        (!isnothing(f[2]) && any(t -> f[2] <: t, tolerated_types)) : f[1] in tolerated_reasons
+    function tolerated(f)
+        if f[1] == :unmodeled_device_type
+            return !isnothing(f[2]) && any(t -> f[2] <: t, tolerated_types)
+        end
+        return f[1] in tolerated_reasons
+    end
     blocking = findfirst(!tolerated, failures)
     reason = failures[something(blocking, 1)][1]
     return (reason, count(f -> f[1] == reason, failures), !isnothing(blocking))

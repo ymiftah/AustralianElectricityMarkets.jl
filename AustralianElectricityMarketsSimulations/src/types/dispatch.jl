@@ -105,7 +105,7 @@ Time-series parameter of an energy offer's band widths in MW, read from the devi
 offer at width `0.0`. Meta `"gen"` or `"load"`. Sets the upper bounds of
 [`EnergyOfferBandVariable`](@ref) in place.
 """
-struct EnergyBandWidthParameter <: NEMVariableUpperBoundParameter end
+struct EnergyBandWidthParameter <: AbstractNEMVariableUpperBoundParameter end
 
 
 # The telemetry of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
@@ -155,18 +155,22 @@ Feedforward passing the commitment run's active-power targets into the dispatch 
 [`nem_dispatch_sequence`](@ref) through [`FastStartCommitmentTargetParameter`](@ref), without
 fixing downstream decision variables.
 """
-struct FastStartCommitmentFeedforward <: PSI.AbstractAffectFeedforward
-    optimization_container_key::PSI.OptimizationContainerKey
-    affected_values::Vector
+struct FastStartCommitmentFeedforward{
+        K <: PSI.OptimizationContainerKey,
+        A <: PSI.OptimizationContainerKey,
+    } <: PSI.AbstractAffectFeedforward
+    optimization_container_key::K
+    affected_values::Vector{A}
     function FastStartCommitmentFeedforward(;
             component_type::Type{<:PSY.Component},
             source::Type{T} = PSI.ActivePowerVariable,
             meta = IS.Optimization.CONTAINER_KEY_EMPTY_META,
         ) where {T}
-        return new(
-            PSI.get_optimization_container_key(T(), component_type, meta),
-            [PSI.get_optimization_container_key(FastStartCommitmentTargetParameter(), component_type, meta)],
+        opt_key = PSI.get_optimization_container_key(T(), component_type, meta)
+        affected_key = PSI.get_optimization_container_key(
+            FastStartCommitmentTargetParameter(), component_type, meta,
         )
+        return new{typeof(opt_key), typeof(affected_key)}(opt_key, [affected_key])
     end
 end
 

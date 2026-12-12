@@ -6,15 +6,16 @@ Configuration, DuckDB connections and metadata of the Hive-partitioned NEMWEB pa
 """
 module AustralianElectricityMarketsCache
 
-using Dates
-using DuckDB
-using DBInterface
+import DBInterface
+import DuckDB
+
+using Dates: Dates, Date
 
 export HiveConfiguration, AEMDB, aem_connect
 export get_table, list_available_tables, ARCHIVE_MONTH_PARTITION
 # Shared with AustralianElectricityMarketsData and AustralianElectricityMarkets.
-public DataSource, get_filesystem, islocal, parse_hive_root, local_tmp_dir, new_duckdb_connection, cached_months,
-    TABLE_SPECS
+public DataSource, get_filesystem, islocal, parse_hive_root, local_tmp_dir,
+    new_duckdb_connection, cached_months, TABLE_SPECS, sql_quote
 
 "The Hive partition column of every cached table: the first day of the NEMWEB archive month."
 const ARCHIVE_MONTH_PARTITION = "archive_month"

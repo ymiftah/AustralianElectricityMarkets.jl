@@ -28,7 +28,7 @@ function _tie_break_bands(container::PSI.OptimizationContainer, sys::PSY.System)
     active = tie_break_active_bands(sys)
     groups = Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}()
     for (key, variables) in PSI.get_variables(container)
-        PSI.IS.Optimization.get_entry_type(key) === EnergyOfferBandVariable || continue
+        PSI.IS.Optimization.get_entry_type(key) == EnergyOfferBandVariable || continue
         decremental = key.meta == _energy_offer_meta(OfferSide.LOAD)
         T = PSI.IS.Optimization.get_component_type(key)
         by_device = Dict{String, Vector{Tuple{Int, Int, JuMP.VariableRef}}}()
@@ -239,8 +239,8 @@ function PSI.construct_service!(
     invariant = _invariant_objective(container)
     key(b, decremental) = PSI.ParameterKey(TieBreakScaleParameter, b.type, _tie_break_meta(b.band, decremental))
     for (label, pair, t, decremental, a, b) in rows
-        up[label, pair, t] = JuMP.@variable(jm, base_name = "TieBreakSlackUp_{$label,$pair,$t}", lower_bound = 0.0)
-        down[label, pair, t] = JuMP.@variable(jm, base_name = "TieBreakSlackDown_{$label,$pair,$t}", lower_bound = 0.0)
+        up[label, pair, t] = JuMP.@variable(jm; base_name = "TieBreakSlackUp_{$label,$pair,$t}", lower_bound = 0.0)
+        down[label, pair, t] = JuMP.@variable(jm; base_name = "TieBreakSlackDown_{$label,$pair,$t}", lower_bound = 0.0)
         # Unit placeholder coefficients; the scale parameters set both.
         row = JuMP.@constraint(jm, a.var + b.var + up[label, pair, t] - down[label, pair, t] == 0.0)
         con[label, pair, t] = row

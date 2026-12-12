@@ -829,7 +829,7 @@ function PSI.construct_service!(
             dname = PSY.get_name(device)
             bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
             for t in time_steps
-                var[dname, t] = JuMP.@variable(jm, base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
+                var[dname, t] = JuMP.@variable(jm; base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
                 _set_fcas_capacity_bound!(model, var[dname, t], bound)
                 for expr in lhs
                     _add_fcas_energy_terms!(container, expr[dname, t], device, is_regulation, decremental, dname, t)

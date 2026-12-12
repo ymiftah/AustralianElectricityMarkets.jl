@@ -65,7 +65,7 @@ function nem_system(
     _check_required_tables_cached(db)
 
     # 3. Base network: every unit registered during the range
-    storage = isnothing(time_series_directory) ? (;) : (; time_series_directory)
+    storage = isnothing(time_series_directory) ? NamedTuple() : (; time_series_directory)
     sys, units = nem_network(db; date_range, time_series_in_memory, storage...)
     # A 1-interval system pads its SingleTimeSeries to two points for InfrastructureSystems; mark it.
     length(date_range) == 2 && (_system_ext(sys)[_NEMDE_SINGLE_INTERVAL_KEY] = true)
@@ -154,8 +154,10 @@ end
 _required_bid_directions(device, coverage) = string.(energy_offer_sides(device))
 # A wholesale demand response unit bids GEN only; every other scheduled load, including one with no
 # period offer at all, is required on LOAD.
-_required_bid_directions(device::PSY.ControllableLoad, coverage) =
-    haskey(coverage, (get_name(device), "GEN")) ? ("GEN",) : string.(energy_offer_sides(device))
+function _required_bid_directions(device::PSY.ControllableLoad, coverage)
+    haskey(coverage, (get_name(device), "GEN")) && return ("GEN",)
+    return string.(energy_offer_sides(device))
+end
 
 
 """
@@ -181,7 +183,9 @@ The regional demand `DataFrame` over `date_range`.
 """
 function _nemde_energy_bids_with_coverage(sys, db, date_range, units, offers, dispatch; intervention::Integer = 0, resolution = DISPATCH_INTERVAL)
     bids = subset(offers, :BIDTYPE => ByRow(==(BidType.ENERGY)); view = true)
-    demand = Readers._read_demand(db, date_range; resolution, intervention, conditions = dispatch)
+    demand = Readers.read_demand_with_conditions(
+        db, date_range; resolution, intervention, conditions = dispatch,
+    )
     _check_nemde_energy_bid_coverage(sys, bids, dispatch, units, demand, date_range)
     return demand
 end

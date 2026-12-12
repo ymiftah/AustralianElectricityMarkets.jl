@@ -1,8 +1,10 @@
 # PSI ignores a failed dual LP and leaves the duals NaN, so check them before reporting prices.
 function _check_prices_finite(prices::DataFrame)
     bad = prices[.!isfinite.(prices.ROP), :]
-    isempty(bad) || error(
-        "Interval $(minimum(bad.SETTLEMENTDATE)) has non-finite regional price duals; the dual pass failed.",
+    isempty(bad) || throw(
+        NEMDispatchError(
+            "Interval $(minimum(bad.SETTLEMENTDATE)) has non-finite regional price duals; the dual pass failed.",
+        ),
     )
     return
 end
@@ -71,7 +73,7 @@ function read_solved_fcas_prices(
             "read_solved_fcas_prices: `results` do not record a resolution (a single-interval model), so pass `resolution` explicitly.",
         ),
     )
-    dual_keys = [k for k in PSI.list_dual_keys(results) if IS.Optimization.get_entry_type(k) === NEMConstraintLimit]
+    dual_keys = [k for k in PSI.list_dual_keys(results) if IS.Optimization.get_entry_type(k) == NEMConstraintLimit]
     inv_scale = 1.0 / (PSY.get_base_power(sys) * interval_hours(resolution))
     prices = Dict{Tuple{String, BidType}, Tuple{Vector{DateTime}, Vector{Float64}}}()
     constrained = [gc for gc in PSY.get_components(GenericConstraint, sys) if !isempty(get_fcas_requirements(gc))]
@@ -138,7 +140,8 @@ Throws when a regional price is not finite.
 function read_solved_interval(results, sys::PSY.System)
     keys_of(T, C) = [
         k for k in PSI.list_variable_keys(results)
-            if PSI.IS.Optimization.get_entry_type(k) === T && (isnothing(C) || PSI.IS.Optimization.get_component_type(k) === C)
+            if PSI.IS.Optimization.get_entry_type(k) == T &&
+            (isnothing(C) || PSI.IS.Optimization.get_component_type(k) == C)
     ]
     flow_keys = keys_of(PSI.FlowActivePowerVariable, PSY.AreaInterchange)
     loss_keys = keys_of(InterconnectorLossVariable, PSY.AreaInterchange)

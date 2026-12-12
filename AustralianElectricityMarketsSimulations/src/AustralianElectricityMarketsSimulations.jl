@@ -8,6 +8,9 @@ formulations, the [`template_nemde`](@ref) builder and the readers of solved res
 module AustralianElectricityMarketsSimulations
 
 import AustralianElectricityMarkets
+import PowerSimulations as PSI
+import PowerSystems as PSY
+
 using AustralianElectricityMarkets: device_region, mnsp_bid, MNSP_DIRECTIONS, BidType, ConstraintSense, FCASService,
     FCAS_REGULATION_MARKETS, GenericConstraint, InterconnectorLossModel, InterconnectorTerm, EnergyTieBreak,
     NEM_SERIES, NEM_TELEMETRY_SERIES, NEM_STATE_INPUT_SERIES, NEM_INTERCONNECTOR_SERIES, NEM_MNSP_SERIES,
@@ -34,9 +37,6 @@ using DataFrames: DataFrame, ByRow, combine, eachrow, groupby, leftjoin, nrow, r
 using Dates
 using HiGHS
 using JuMP
-
-import PowerSimulations as PSI
-import PowerSystems as PSY
 
 # Reached through PSI/PSY rather than declared as direct dependencies, so they cannot version-skew
 # from PowerSimulations.
@@ -102,7 +102,7 @@ export read_solved_interval, read_solved_prices, read_solved_fcas_prices, read_c
 export compare_intervals, comparison_summary, read_interconnector_loss_gaps
 
 # PSI container, variable, parameter, constraint, slack, initial-condition, and feedforward types.
-public purge_container_state!
+public purge_container_state!, NEMDispatchError
 public FastStartCommitmentFeedforward, FastStartCommitmentTargetParameter
 public EnergyOfferBandVariable, EnergyBandWidthParameter, EnergyLimitTimeSeriesParameter
 public FixedLoadTimeSeriesParameter, FixedLoadInvokedTimeSeriesParameter

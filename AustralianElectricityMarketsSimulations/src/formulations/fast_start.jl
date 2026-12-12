@@ -55,11 +55,9 @@ end
 @inline function _set_rhs_if_changed!(
         cons::Matrix{JuMP.ConstraintRef}, last::Matrix{Float64}, i::Int, t::Int, value::Float64,
     )
-    @inbounds begin
-        value == last[i, t] && return
-        JuMP.set_normalized_rhs(cons[i, t], value)
-        last[i, t] = value
-    end
+    value == last[i, t] && return
+    JuMP.set_normalized_rhs(cons[i, t], value)
+    last[i, t] = value
     return
 end
 
@@ -213,11 +211,14 @@ function _set_fast_start_rows!(container::PSI.OptimizationContainer, ::Type{T}, 
                 envelope = fast_start_envelope(end_state, unit.profile, unit.minimum_load)
                 _set_rhs_if_changed!(rows.lower::Matrix{JuMP.ConstraintRef}, rows.last_lower::Matrix{Float64}, i, t, _rhs(envelope.lower / base, base))
                 _set_rhs_if_changed!(rows.upper::Matrix{JuMP.ConstraintRef}, rows.last_upper::Matrix{Float64}, i, t, _rhs(envelope.upper / base, base))
-                limit = envelope.ramp == :from_minimum_load ?
+                limit = if envelope.ramp == :from_minimum_load
                     fast_start_ramp_up_limit(
-                        envelope, NaN, _ramp_up_rate(device, start_time, t, rows.cache) * base; interval_minutes = minutes,
-                    ) :
+                        envelope, NaN, _ramp_up_rate(device, start_time, t, rows.cache) * base;
+                        interval_minutes = minutes,
+                    )
+                else
                     Inf
+                end
                 _set_rhs_if_changed!(rows.ramp_up_con::Matrix{JuMP.ConstraintRef}, rows.last_ramp_up::Matrix{Float64}, i, t, _rhs(limit / base, base))
                 envelope.ramp
             end
