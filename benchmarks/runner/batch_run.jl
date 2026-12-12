@@ -11,7 +11,7 @@ function main(args = ARGS)
             """
             Run randomly ordered trading days, or selected intervals, against published NEMDE outcomes.
 
-            julia --project=benchmarks benchmarks/batch_run.jl [options]
+            julia --project=benchmarks benchmarks/runner/batch_run.jl [options]
 
               --first DATE          First trading day, inclusive (2026-01-01)
               --last DATE           Last trading day, inclusive (2026-06-30)
@@ -47,7 +47,7 @@ function main(args = ARGS)
     options = parse_options(args)
     supervise(options)
     if parse(Bool, options["report"])
-        isdefined(@__MODULE__, :SimulationStatistics) || include(joinpath(@__DIR__, "simulation_statistics.jl"))
+        isdefined(@__MODULE__, :SimulationStatistics) || include(joinpath(@__DIR__, "..", "statistics", "simulation_statistics.jl"))
         # The module is defined after this function was compiled, so it is reached through the latest world.
         statistics = Base.invokelatest(getglobal, @__MODULE__, :SimulationStatistics)
         report = Base.invokelatest(getglobal, statistics, :main)

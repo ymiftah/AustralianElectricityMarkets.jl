@@ -1,8 +1,8 @@
-# Shared helpers for diagnostic scripts in `benchmarks/diagnosis/` and `benchmarks/dual_range_probe.jl`.
+# Shared helpers for diagnostic scripts in `benchmarks/diagnosis/`.
 # Expects `AustralianElectricityMarkets`, `AustralianElectricityMarketsSimulations`, `DataFrames`, `Dates`,
 # and `PSI` (`PowerSimulations`) in the caller's scope.
 
-include(joinpath(@__DIR__, "..", "common_stdlib.jl"))
+include(joinpath(@__DIR__, "..", "common", "stdlib.jl"))
 
 # Re-solves one interval as the batch runner does, cleaning up its temporary simulation folder.
 function solve_interval(db, t)

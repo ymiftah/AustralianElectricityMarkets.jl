@@ -16,10 +16,6 @@ docs/src/examples/*.png
 docs/src/examples/*.svg
 !docs/src/examples/gather_data.md
 
-# Rendered benchmark report (Quarto output); the .qmd source is tracked.
-benchmarks/report/*.html
-benchmarks/report/*_files/
-benchmarks/report/.quarto/
 env
 node_modules
 __pycache__/

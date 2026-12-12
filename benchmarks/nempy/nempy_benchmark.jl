@@ -2,7 +2,7 @@
 # populate the cache, solve each interval alone against AEMO's observed state, compare with the
 # published NEMDE outcomes, and write analysis-ready artifacts for runtime and NEMDE-difference studies.
 #
-#   julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl --help
+#   julia -O1 --project=benchmarks benchmarks/nempy/nempy_benchmark.jl --help
 using Chain
 using DataFrames
 using Dates
@@ -11,9 +11,9 @@ using Printf
 using Random
 using TOML
 
-const ROOT = dirname(@__DIR__)
+const BENCH_ENV = dirname(@__DIR__)
+const ROOT = dirname(BENCH_ENV)
 const NEMPY = (mean = 0.13818, median = 0.0, p5 = -0.13336, p95 = 0.01353)
-const BENCH_ENV = @__DIR__
 
 function usage()
     println(
@@ -21,7 +21,7 @@ function usage()
         nempy-style benchmark on a year of NEM data: N intervals drawn along the system-demand load
         duration curve (equal-count strata, one random interval each), each solved independently, in parallel shards.
 
-        julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl [options]
+        julia -O1 --project=benchmarks benchmarks/nempy/nempy_benchmark.jl [options]
 
           --output FOLDER       Run folder (default ~/aem_validation/ldc-benchmark-<timestamp>)
           --year Y              Calendar year to sample (2025)
@@ -82,7 +82,7 @@ function populate_cache(year, tables = nothing)
     return
 end
 
-include(joinpath(@__DIR__, "common_stdlib.jl"))
+include(joinpath(BENCH_ENV, "common", "stdlib.jl"))
 
 # Stratified draw along the system-demand load duration curve: the intervals of `year` ranked by total
 # demand (all regions, INTERVENTION = 0) are cut into `n` equal-count strata, one random interval per stratum.
@@ -191,14 +191,14 @@ function run_batch(options, sample; first_shard = 1)
         k = first_shard + j - 1
         file = joinpath(output, "intervals_shard_$k.csv")
         write(file, join(vcat("interval", Dates.format.(ts, "yyyy-mm-ddTHH:MM:SS")), "\n") * "\n")
-        cmd = `$(Base.julia_cmd()) -O1 --project=$BENCH_ENV $(joinpath(BENCH_ENV, "batch_run.jl"))
+        cmd = `$(Base.julia_cmd()) -O1 --project=$BENCH_ENV $(joinpath(BENCH_ENV, "runner", "batch_run.jl"))
             --intervals-file $file --hours $(options["hours"]) --hive $(options["hive"]) --report false
             --solver-threads $(options["solver-threads"]) --output $(joinpath(output, "shard_$k"))`
         push!(procs, run(pipeline(cmd; stdout = joinpath(output, "shard_$k.log"), stderr = stdout); wait = false))
     end
     foreach(wait, procs)
     folders = [joinpath(output, d) for d in sort(readdir(output)) if startswith(d, "shard_") && isdir(joinpath(output, d))]
-    run(`$(Base.julia_cmd()) --project=$BENCH_ENV $(joinpath(BENCH_ENV, "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
+    run(`$(Base.julia_cmd()) --project=$BENCH_ENV $(joinpath(BENCH_ENV, "statistics", "simulation_statistics.jl")) $folders --output $(joinpath(output, "simulation_statistics")) --hive $(options["hive"])`)
     return
 end
 

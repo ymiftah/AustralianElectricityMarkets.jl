@@ -52,7 +52,7 @@ julia --project=AustralianElectricityMarketsSimulations/test \
 | `…Simulations/src/types/`, `formulations/` | PowerSimulations types and the NEM device, FCAS, constraint and loss formulations |
 | `…Simulations/src/templates/`, `problems/`, `results/`, `checks/` | Template builder, problem types, result readers, pre-flight checks |
 | `…Simulations/src/psi_compat.jl` | Overrides of, and calls into, private PowerSimulations internals |
-| `benchmarks/` | Workspace subproject for NEMDE validation and benchmarking: batch runner, statistics, benchmark and diagnosis scripts, reports and their regression tests |
+| `benchmarks/` | Workspace subproject for NEMDE validation and benchmarking: batch runner, statistics, benchmark and diagnosis scripts, and their regression tests |
 | `AustralianElectricityMarkets/test/fixtures/mock_data.jl` | Generated test data shared by the AEM, Simulations and benchmarks suites |
 
 ## Standards

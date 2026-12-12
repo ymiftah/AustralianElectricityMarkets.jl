@@ -8,14 +8,14 @@ repository root in the `benchmarks` workspace environment.
 
 ## The batch runner
 
-`benchmarks/batch_run.jl` runs intervals against the published NEMDE outcome. A supervisor
+`benchmarks/runner/batch_run.jl` runs intervals against the published NEMDE outcome. A supervisor
 process schedules trading days and feeds them to one persistent worker process
 (`--worker-loop`, restarted only on crash), which builds each day's `System` with
 `nem_system`, builds the models with `nem_dispatch_sequence`, and writes comparisons as CSV
 files under the run folder. `--output` names the run folder, which must not exist.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl --help
 ```
 
 | Mode | Options | What is run |
@@ -48,12 +48,12 @@ column.
 
 ## The report
 
-`benchmarks/simulation_statistics.jl` summarises one or more saved runs without solving anything:
+`benchmarks/statistics/simulation_statistics.jl` summarises one or more saved runs without solving anything:
 runtime breakdowns, error distributions by region, service, interconnector and unit, the
 energy price tail and the largest errors.
 
 ```sh
-julia --project=benchmarks benchmarks/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \
     RUN [RUN...] [--output FOLDER] [--cache-windows N] [--hive FOLDER]
 ```
 
@@ -64,15 +64,15 @@ type. Closed-loop and open-loop days are never pooled.
 ## The nempy benchmark
 
 [nempy](https://github.com/UNSW-CEEM/nempy) publishes a benchmark of its own NEMDE replica over
-1000 random dispatch intervals of July to December 2024. `benchmarks/nempy_2024h2_intervals.csv`
+1000 random dispatch intervals of July to December 2024. `benchmarks/data/nempy_2024h2_intervals.csv`
 holds the same intervals, so the run can be compared like for like, each interval solved
 independently:
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl \
-    --intervals-file benchmarks/nempy_2024h2_intervals.csv \
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
+    --intervals-file benchmarks/data/nempy_2024h2_intervals.csv \
     --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
-julia --project=benchmarks benchmarks/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \
     "$HOME/aem_validation/nempy-2024h2"
 ```
 

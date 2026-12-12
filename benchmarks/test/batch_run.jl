@@ -3,7 +3,7 @@ using DataFrames
 using Test
 
 isdefined(@__MODULE__, :BatchRunSupport) ||
-    include(joinpath(@__DIR__, "..", "batch_run_support.jl"))
+    include(joinpath(@__DIR__, "..", "runner", "batch_run_support.jl"))
 using .BatchRunSupport
 
 @testset "overnight day selection and budget" begin

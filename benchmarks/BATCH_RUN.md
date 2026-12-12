@@ -5,17 +5,17 @@ replicas, and compare them with AEMO's published NEMDE outcomes. Run commands fr
 the repository root, using the `benchmarks` workspace environment:
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl --help
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl --help
 ```
 
 ## Detailed statistics from saved runs
 
-`benchmarks/batch_run.jl` writes this report to `<run>/simulation_statistics/` when the run ends, and prints
-its three headline tables (`--report false` skips it). `benchmarks/simulation_statistics.jl` reports saved
+`benchmarks/runner/batch_run.jl` writes this report to `<run>/simulation_statistics/` when the run ends, and prints
+its three headline tables (`--report false` skips it). `benchmarks/statistics/simulation_statistics.jl` reports saved
 outputs without running another simulation, for instance to pool several runs:
 
 ```sh
-julia --project=benchmarks benchmarks/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \
     $HOME/aem_validation/overnight_10h_20261027T120955Z \
     $HOME/aem_validation/overnight_10h_parallel_20261027T131045Z \
     --hive "$HOME/.nemdb_cache"
@@ -101,7 +101,7 @@ construction, execution, comparisons and exports. It is checked between days;
 there is no solver time limit.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
     --output "$HOME/aem_validation/overnight-2026-01-to-06"
 ```
 
@@ -119,7 +119,7 @@ For an unattended run that survives closing the terminal:
 ```sh
 mkdir -p benchmarks/results
 nohup julia -O1 --project=benchmarks \
-    benchmarks/batch_run.jl --output "$HOME/aem_validation/overnight" \
+    benchmarks/runner/batch_run.jl --output "$HOME/aem_validation/overnight" \
     > benchmarks/results/overnight-launch.log 2>&1 < /dev/null &
 echo $! > benchmarks/results/overnight.pid
 tail -f benchmarks/results/overnight-launch.log
@@ -133,7 +133,7 @@ An explicit configuration equivalent to the defaults:
 
 ```sh
 julia -O1 --project=benchmarks \
-    benchmarks/batch_run.jl \
+    benchmarks/runner/batch_run.jl \
     --first 2026-01-01 --last 2026-06-30 --hours 10 --seed 20261026 \
     --hive "$HOME/.nemdb_cache" \
     --output $HOME/aem_validation/overnight-2026-01-to-06 \
@@ -162,7 +162,7 @@ and `--seed` for scheduling. This runs 10 intervals from 2026-06-04T04:05:00:
 
 ```sh
 julia -O1 --project=benchmarks \
-    benchmarks/batch_run.jl \
+    benchmarks/runner/batch_run.jl \
     --start 2026-06-04T04:05:00 --intervals 10 \
     --output $HOME/aem_validation/range-2026-06-04-10
 ```
@@ -174,7 +174,7 @@ one-day period: one system and one model build, with each interval's inputs upda
 package's own run interface is used. `--closed-loop true` applies to it.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
     --day 2025-04-15 --output "$HOME/aem_validation/day-2025-04-15"
 ```
 
@@ -191,7 +191,7 @@ day and interval tables are written as `ldc_days.csv` and `ldc_intervals.csv` in
 random subset.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl \
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
     --sample 1000 --first 2026-01-01 --last 2026-06-30 --seed 1 --hours 14 \
     --output "$HOME/aem_validation/sample-1000"
 ```
@@ -223,8 +223,8 @@ The solve, dual, update, GC and compilation columns are inside the phases, so do
 Each interval's simulation folder is removed once read, so there are no native PSI simulation folders.
 `chunk_1/interval_timings.csv` holds the schema 2 rows of every interval, and `timers_build_chunk_1.toml` and
 `timers_execute_chunk_1.toml` hold PSI's timer trees summed over the day's intervals. `provenance.toml`
-records the sampling settings under `interval_sampling`. `benchmarks/simulation_statistics.jl` reads the run
-unchanged. `benchmarks/nempy_2024h2_intervals.csv` has the interval list of nempy's 2024 H2 benchmark.
+records the sampling settings under `interval_sampling`. `benchmarks/statistics/simulation_statistics.jl` reads the run
+unchanged. `benchmarks/data/nempy_2024h2_intervals.csv` has the interval list of nempy's 2024 H2 benchmark.
 
 ### Parallel workers
 
@@ -411,7 +411,7 @@ for (k, steps) in enumerate(dispatch_chunks(trading_day_steps(Date(2026, 1, 1)))
 end
 ```
 
-The overnight runner in `benchmarks/batch_run.jl` runs this same sequence per trading
+The overnight runner in `benchmarks/runner/batch_run.jl` runs this same sequence per trading
 day, writes the tables as CSVs and records the phase timings. A loop like this has
 no ten-hour budget.
 
@@ -480,4 +480,4 @@ whole-run coverage.
 
 ## Dual price range probe
 
-`benchmarks/dual_range_probe.jl <targets.csv> <out.csv> [hive_location]` brackets the optimal prices of benchmark intervals whose solved price differs from AEMO's, within ±h MW of the operating point; the `targets.csv` columns are `interval,market,region,published,solved`.
+`benchmarks/diagnosis/dual_range_probe.jl <targets.csv> <out.csv> [hive_location]` brackets the optimal prices of benchmark intervals whose solved price differs from AEMO's, within ±h MW of the operating point; the `targets.csv` columns are `interval,market,region,published,solved`.

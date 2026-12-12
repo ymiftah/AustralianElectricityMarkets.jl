@@ -1,7 +1,7 @@
 # Summarises saved NEM run batch runs: NEMDE errors, error distributions by category, timings and
 # provenance. From the repository root:
 #
-#     julia --project=benchmarks benchmarks/simulation_statistics.jl \
+#     julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \
 #         RUN [RUN...] [--output FOLDER] [--cache-windows N] [--hive FOLDER]
 module SimulationStatistics
 
@@ -57,10 +57,10 @@ module SimulationStatistics
     const SOLVER_PHASES = ("solve_impl", "solve_and_write")
     const WRITE_PHASES = ("result_write", "solve_and_write")
 
-    include("statistics/io.jl")
-    include("statistics/accuracy.jl")
-    include("statistics/timing.jl")
-    include("statistics/report.jl")
+    include("io.jl")
+    include("accuracy.jl")
+    include("timing.jl")
+    include("report.jl")
 
 end
 

@@ -6,7 +6,7 @@
 # value function is convex in the right-hand side, so the price is non-decreasing in the move. At each h, the closed
 # range between the two sides brackets the optimal prices within ±h MW of the operating point.
 #
-#     julia -O1 --project=benchmarks benchmarks/dual_range_probe.jl \
+#     julia -O1 --project=benchmarks benchmarks/diagnosis/dual_range_probe.jl \
 #         <targets.csv> <out.csv> [hive_location]
 #
 # `targets.csv` has columns `interval,market,region,published,solved`; `market` is `ENERGY` or an FCAS `BIDTYPE`.
@@ -88,7 +88,7 @@ function solve_lp!(jm)
     return JuMP.objective_value(jm)
 end
 
-include(joinpath(@__DIR__, "diagnosis", "common.jl"))
+include(joinpath(@__DIR__, "common.jl"))
 
 # The rows whose summed dual is the price of `market` in `region`: the area balance for energy, or every built
 # generic constraint carrying that FCAS requirement.

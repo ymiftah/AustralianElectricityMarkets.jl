@@ -1,6 +1,6 @@
 # CSV, TOML, JSON, and Markdown I/O helpers for `SimulationStatistics`.
 
-include(joinpath(@__DIR__, "..", "common_stdlib.jl"))
+include(joinpath(@__DIR__, "..", "common", "stdlib.jl"))
 
 # A CSV record or report row: column names in order, values of any type.
 const Row = Vector{Pair{String, Any}}

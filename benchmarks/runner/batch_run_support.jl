@@ -11,7 +11,7 @@ export scheduled_days, trading_steps, batch_steps, may_start_day, parse_options,
     read_status, write_csv, supervise, run_schedule, two_curve_sample, ldc_day_sample, ldc_interval_sample, read_intervals_file,
     intervals_by_day, selected_intervals
 
-include(joinpath(@__DIR__, "common_stdlib.jl"))
+include(joinpath(@__DIR__, "..", "common", "stdlib.jl"))
 
 # Headers of the run-folder tables that every worker appends to. The supervisor writes them before the
 # workers start, so parallel workers never race to write a header.

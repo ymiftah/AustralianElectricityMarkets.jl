@@ -1,13 +1,25 @@
 # Benchmarks and NEMDE validation
 
 This workspace subproject (`--project=benchmarks`) holds the NEMDE validation and benchmark
-runners, interval lists, diagnosis tools, accuracy gate, and Quarto reports. Detailed options
-and output schemas for `batch_run.jl` and `simulation_statistics.jl` are in
+runners, interval lists, diagnosis tools, and accuracy gate. Detailed options
+and output schemas for `runner/batch_run.jl` and `statistics/simulation_statistics.jl` are in
 [`BATCH_RUN.md`](BATCH_RUN.md).
+
+## Layout
+
+| Folder | Contents |
+| --- | --- |
+| `runner/` | Batch runner (`batch_run.jl`, `batch_run_support.jl`, `batch_run_worker.jl`, `ldc_sample.jl`) |
+| `nempy/` | End-to-end nempy-style benchmark (`nempy_benchmark.jl`) and accuracy gate (`check_thresholds.jl`) |
+| `statistics/` | Run summariser (`simulation_statistics.jl`) and accuracy, timing, I/O, and report helpers |
+| `diagnosis/` | Discrepancy diagnosis scripts (`binding_constraints.jl`, `fcas_units.jl`, `dual_range_probe.jl`) |
+| `common/` | Shared stdlib utilities (`stdlib.jl`) |
+| `data/` | Reference interval lists (`nempy_2024h2_intervals.csv`) |
+| `test/` | Regression test suite (`runtests.jl`) |
 
 ## Interval benchmark against nempy
 
-`nempy_2024h2_intervals.csv` holds the 1000 dispatch intervals of nempy's benchmark
+`data/nempy_2024h2_intervals.csv` holds the 1000 dispatch intervals of nempy's benchmark
 (`get_test_intervals(number=1000)` in
 [UNSW-CEEM/nempy `benchmarking`](https://github.com/UNSW-CEEM/nempy/tree/master/benchmarking)):
 `random.seed(1)`, then `random.sample(range(1, n), 1000)` over the five-minute grid from
@@ -19,17 +31,17 @@ header `interval`. An interval ending 00:05 through 04:00 belongs to the previou
 
 ## One-command run
 
-`benchmarks/nempy_benchmark.jl` runs a benchmark of the same design on a calendar year (`--year`, default 2025):
+`benchmarks/nempy/nempy_benchmark.jl` runs a benchmark of the same design on a calendar year (`--year`, default 2025):
 optional cache population, `--number` (default 1000) intervals drawn along that year's system-demand load duration
 curve, each solved independently in `--workers` parallel shards, and the statistics report. It does not read
-`nempy_2024h2_intervals.csv`, so its `nempy_comparison.md` sets its errors beside nempy's published 2024 H2
+`data/nempy_2024h2_intervals.csv`, so its `nempy_comparison.md` sets its errors beside nempy's published 2024 H2
 figures without the two covering the same intervals; use the [Run](#run) command below for nempy's own intervals.
 It writes analysis-ready files to `<output>/analysis/`: `price_errors.csv`, `interval_runtimes.csv`,
 `fcas_errors.csv`, `dispatch_errors.csv`, `interconnector_errors.csv`, `nempy_comparison.md` and `manifest.toml`.
 The per-day folders keep all raw files.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/nempy_benchmark.jl \
+julia -O1 --project=benchmarks benchmarks/nempy/nempy_benchmark.jl \
     --populate true --hours 24 --output "$HOME/aem_validation/ldc-2025"
 ```
 
@@ -61,15 +73,15 @@ that builds one system and solves its selected intervals one by one, so `--hours
 (days run in a seeded random order). The run folder must not exist.
 
 ```sh
-julia -O1 --project=benchmarks benchmarks/batch_run.jl \
-    --intervals-file benchmarks/nempy_2024h2_intervals.csv \
+julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
+    --intervals-file benchmarks/data/nempy_2024h2_intervals.csv \
     --hours 24 --output "$HOME/aem_validation/nempy-2024h2"
 ```
 
 Then report it:
 
 ```sh
-julia --project=benchmarks benchmarks/simulation_statistics.jl \
+julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \
     "$HOME/aem_validation/nempy-2024h2"
 ```
 
@@ -78,13 +90,13 @@ summarised under `energy_price` in the report.
 
 ## Accuracy gate
 
-`check_thresholds.jl` reads the `analysis/` folder of a run and fails when the share of energy
+`nempy/check_thresholds.jl` reads the `analysis/` folder of a run and fails when the share of energy
 prices, dispatch targets, FCAS prices or interconnector flows that match AEMO's published outcome
 falls below its floor. The floors sit just below the 1000-interval 2025 run, so a full benchmark run
 doubles as a regression check:
 
 ```sh
-julia --project=benchmarks benchmarks/check_thresholds.jl <output>/analysis
+julia --project=benchmarks benchmarks/nempy/check_thresholds.jl <output>/analysis
 ```
 
 ## Regression tests

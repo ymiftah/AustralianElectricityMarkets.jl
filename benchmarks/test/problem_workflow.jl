@@ -1,6 +1,6 @@
 if !isdefined(@__MODULE__, :BatchRunWorker)
-    include(joinpath(@__DIR__, "..", "batch_run.jl"))
-    include(joinpath(@__DIR__, "..", "batch_run_worker.jl"))
+    include(joinpath(@__DIR__, "..", "runner", "batch_run.jl"))
+    include(joinpath(@__DIR__, "..", "runner", "batch_run_worker.jl"))
 end
 using .BatchRunWorker: _problem_day, _round_utc_offset, _utc_offset
 
