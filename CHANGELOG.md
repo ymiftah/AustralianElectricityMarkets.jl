@@ -222,6 +222,8 @@ against 0.1.3.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
 - An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
   sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
+- The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
+  commercial licensing inquiries now go through the maintainer's GitHub profile.
 
 ## [0.1.3] - 2026-03-09
 

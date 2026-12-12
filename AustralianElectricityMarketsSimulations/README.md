@@ -10,7 +10,7 @@ for `AustralianElectricityMarkets.jl` systems.
 - **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`).
   See `LICENSE` in this directory for the full license text.
 - **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft
-  obligations. Contact Youssef Miftah (`miftahyo@outlook.fr`) for commercial licensing inquiries.
+  obligations. Contact [Youssef Miftah](https://github.com/ymiftah) for commercial licensing inquiries.
 
 The sibling packages in this workspace (`AustralianElectricityMarkets`,
 `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData`) remain permissively
