@@ -8,7 +8,6 @@ Electricity Market from public AEMO market data, ISP inputs, and open grid data.
 - Register all four v0.2 packages (`Cache`, `Data`, `AustralianElectricityMarkets`, `Simulations`) in General.
 - Ingest 2026 ISP / IASR assumptions and build forward-looking generation portfolios.
 - Add an ISP sub-regional network configuration (inter-sub-regional limits and losses from IASR) and open-data grid models for AC/DC power flow studies.
-- Publish benchmark validation against historical NEMDE outcomes and nempy (JOSS manuscript).
 
 ## NEMDE fidelity backlog
 
