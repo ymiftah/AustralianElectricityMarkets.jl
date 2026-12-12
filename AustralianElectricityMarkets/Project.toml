@@ -23,7 +23,6 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 
 [sources]
 AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
-InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git", rev = "787856aff5c3af5350e175a35530deb0b11f3785"}
 
 [compat]
 AustralianElectricityMarketsCache = "0.1"
@@ -33,7 +32,7 @@ DataFrames = "1.7"
 Dates = "1"
 DuckDB = "2"
 HDF5 = "0.17.5"
-InfrastructureSystems = "^3.1"
+InfrastructureSystems = "3.6.3"
 JSON3 = "1"
 PowerSystems = "5.12.4"
 PrecompileTools = "1"
