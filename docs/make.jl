@@ -94,7 +94,10 @@ makedocs(;
             "PSI formulation and container types" => "reference/formulation_types.md",
             "Public internals and market constants" => "reference/public_internals.md",
         ],
-        "Roadmap" => "roadmap.md",
+        "About" => [
+            "Roadmap" => "roadmap.md",
+            "Disclaimer" => "disclaimer.md",
+        ],
     ],
     checkdocs = :exports,
     # clean = false, # for local test
