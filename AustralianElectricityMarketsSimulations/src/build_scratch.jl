@@ -33,7 +33,7 @@ mutable struct _RuntimeContainerState
     # Closed-loop runs: step cache, prepared device inputs, and per-parameter state entries.
     closed_loop_cache::Union{Nothing, _ClosedLoopStepCache}
     closed_loop_inputs::Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}
-    closed_loop_entries::Dict{PSI.ParameterKey, Tuple{Bool, Vector}}
+    closed_loop_entries::Dict{PSI.ParameterKey, Tuple{Bool, Vector{<:_StateEntry}}}
 end
 
 function _RuntimeContainerState()
@@ -44,7 +44,7 @@ function _RuntimeContainerState()
         Dict{PSI.ParameterKey, Vector{_UpperBoundTarget}}(),
         nothing,
         Dict{Tuple{DataType, String}, AustralianElectricityMarkets.ClosedLoopInputs}(),
-        Dict{PSI.ParameterKey, Tuple{Bool, Vector}}(),
+        Dict{PSI.ParameterKey, Tuple{Bool, Vector{<:_StateEntry}}}(),
     )
 end
 

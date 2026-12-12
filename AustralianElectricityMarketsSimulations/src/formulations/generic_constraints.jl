@@ -8,11 +8,12 @@ function _required_component(::Type{T}, sys::PSY.System, name::AbstractString) w
 end
 
 
-PSI.get_default_time_series_names(::Type{GenericConstraint}, ::Type{LinearFactorLimit}) =
-    Dict{Type{<:PSI.TimeSeriesParameter}, String}(
-    NEMConstraintRHSParameter => NEM_CONSTRAINT_SERIES.rhs,
-    GenericConstraintInvocationParameter => NEM_CONSTRAINT_SERIES.invoked,
-)
+function PSI.get_default_time_series_names(::Type{GenericConstraint}, ::Type{LinearFactorLimit})
+    return Dict{Type{<:PSI.TimeSeriesParameter}, String}(
+        NEMConstraintRHSParameter => NEM_CONSTRAINT_SERIES.rhs,
+        GenericConstraintInvocationParameter => NEM_CONSTRAINT_SERIES.invoked,
+    )
+end
 
 
 # The series key `field` of `gc`, which must be keyed and named `expected`.
@@ -26,16 +27,21 @@ function _constraint_key(gc::GenericConstraint, field::Symbol, expected::Abstrac
 end
 
 
-PSI.get_default_attributes(::Type{GenericConstraint}, ::Type{LinearFactorLimit}) =
-    Dict{String, Any}()
+function PSI.get_default_attributes(::Type{GenericConstraint}, ::Type{LinearFactorLimit})
+    return Dict{String, Any}()
+end
 
 
-PSI.get_multiplier_value(::NEMConstraintRHSParameter, ::GenericConstraint, ::LinearFactorLimit) =
-    1.0
+function PSI.get_multiplier_value(::NEMConstraintRHSParameter, ::GenericConstraint, ::LinearFactorLimit)
+    return 1.0
+end
 
 
-PSI.get_multiplier_value(::GenericConstraintInvocationParameter, ::GenericConstraint, ::LinearFactorLimit) =
-    1.0
+function PSI.get_multiplier_value(
+        ::GenericConstraintInvocationParameter, ::GenericConstraint, ::LinearFactorLimit,
+    )
+    return 1.0
+end
 
 
 # The System is unchanged during one build, so one lookup serves every constraint's terms and
@@ -106,16 +112,19 @@ Returns the `(VariableType, multiplier)` pairs representing `device`'s net energ
 `(ActivePowerOutVariable, 1.0)` and `(ActivePowerInVariable, -1.0)` for `PSY.Storage`, and
 `(ActivePowerVariable, 1.0)` for all other devices.
 """
-_energy_variables(::PSY.Storage) =
-    ((PSI.ActivePowerOutVariable, 1.0), (PSI.ActivePowerInVariable, -1.0))
+function _energy_variables(::PSY.Storage)
+    return ((PSI.ActivePowerOutVariable, 1.0), (PSI.ActivePowerInVariable, -1.0))
+end
 
 _energy_variables(::PSY.Device) = ((PSI.ActivePowerVariable, 1.0),)
 
 
-_energy_modeled(container::PSI.OptimizationContainer, device::PSY.Device) = all(
-    v -> PSI.has_container_key(container, first(v), typeof(device)),
-    _energy_variables(device),
-)
+function _energy_modeled(container::PSI.OptimizationContainer, device::PSY.Device)
+    return all(
+        v -> PSI.has_container_key(container, first(v), typeof(device)),
+        _energy_variables(device),
+    )
+end
 
 
 """
@@ -264,9 +273,11 @@ function _add_device_fcas_terms!(container, expr, sys, gc, device, bid_type::Bid
             ),
         )
     end
-    fcas = regulation ?
-        PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, svc_name) :
+    fcas = if regulation
+        PSI.get_expression(container, FCASUnitRegulationTarget(), FCASService, svc_name)
+    else
         PSI.get_variable(container, FCASCapacityVariable(), FCASService, svc_name)
+    end
     haskey(fcas.lookup[1].data, dname) || return
     for t in PSI.get_time_steps(container)
         JuMP.add_to_expression!(expr[PSY.get_name(gc), t], factor, fcas[dname, t])
@@ -402,7 +413,7 @@ function _add_gc_slack_variables!(
         sense in (side, ConstraintSense.EQ) || continue
         slack = PSI.get_variable(container, var_type(), GenericConstraint)
         for t in time_steps
-            slack[name, t] = JuMP.@variable(jm, base_name = "$(nameof(var_type))_{$name,$t}", lower_bound = 0.0)
+            slack[name, t] = JuMP.@variable(jm; base_name = "$(nameof(var_type))_{$name,$t}", lower_bound = 0.0)
             JuMP.add_to_expression!(expr[name, t], coefficient, slack[name, t])
         end
     end
@@ -445,7 +456,7 @@ function PSI.add_constraints!(
     inv_targets = _targets(GenericConstraintInvocationParameter, container, invoked_key)
     for t in time_steps
         rhs = rhs_refs[t] * rhs_mult[name, t] / base_power
-        @inbounds inv_val = inv_param_data[inv_param_row, t] * inv_mult_data[inv_mult_row, t]
+        inv_val = inv_param_data[inv_param_row, t] * inv_mult_data[inv_mult_row, t]
         is_active = Int8(inv_val != 0.0)
         initial_bounds = is_active == 0 ? JuMP.MOI.Interval(-Inf, Inf) : bounds
         # Account for the constant term JuMP shifts into MOI.Interval (e.g. Float64 RHS in single-solve builds).
@@ -526,7 +537,7 @@ function _add_constraint_parameters!(
     ) where {T <: PSI.TimeSeriesParameter}
     ts_type = PSI.get_default_time_series_type(container)
     ts_name = _psi_get_time_series_name(T(), gc, model)
-    is_rhs = T === NEMConstraintRHSParameter
+    is_rhs = T <: NEMConstraintRHSParameter
     names = String[r.name for r in stash]
     uuids = unique(String[is_rhs ? r.rhs_uuid : r.invoked_uuid for r in stash])
     param_container = PSI.add_param_container!(
@@ -654,7 +665,9 @@ function _update_constraint_parameters!(
     sys = PSI.get_system(model)
     for name in PSI.get_component_names(attributes)
         gc = PSY.get_component(GenericConstraint, sys, name)
-        isnothing(gc) && error("GenericConstraint \"$name\" is no longer in the system; cannot update parameter $key")
+        isnothing(gc) && throw(
+            ArgumentError("GenericConstraint \"$name\" is no longer in the system; cannot update parameter $key"),
+        )
         _psi_update_parameter_values!(array, T(), attributes, gc, model, input)
     end
     _apply_targets!(container, key)

@@ -105,7 +105,15 @@ function _mnsp_links(db, required, start_date)
     links = @chain registered begin
         transform(
             [:FROMREGION, :TOREGION, :from_area, :to_area] => ByRow(
-                (f, t, from, to) -> f == from && t == to ? MNSPDirection.FORWARD : f == to && t == from ? MNSPDirection.REVERSE : missing,
+                function (f, t, from, to)
+                    if f == from && t == to
+                        return MNSPDirection.FORWARD
+                    elseif f == to && t == from
+                        return MNSPDirection.REVERSE
+                    else
+                        return missing
+                    end
+                end,
             ) => :direction,
         )
         sort([:INTERCONNECTORID, :direction])

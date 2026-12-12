@@ -8,15 +8,16 @@ of a range of dispatch intervals with [`NEMDEConfiguration`](@ref). Start with [
 """
 module AustralianElectricityMarkets
 
-using PowerSystems
-using Dates
-using DataFrames
-using Chain
-using Statistics
-using AustralianElectricityMarketsCache
-import TimeSeries: TimeArray
-import PowerSystems as PSY
 import InfrastructureSystems as IS
+import PowerSystems as PSY
+import TimeSeries: TimeArray
+
+using AustralianElectricityMarketsCache: AustralianElectricityMarketsCache, HiveConfiguration, AEMDB, aem_connect
+using Chain: @chain
+using DataFrames
+using Dates
+using PowerSystems
+using Statistics: median
 
 export HiveConfiguration, aem_connect
 export NetworkConfiguration, table_requirements, nem_system, nem_network, dispatch_intervals
@@ -103,7 +104,7 @@ using .Readers
 using .Readers: _table_is_cached, _require_cached, _aggregate_offers, PRICE_BAND_COLUMNS, BAND_AVAIL_COLUMNS
 
 for name in names(Readers)
-    name === :Readers && continue
+    (name == :Readers || !Base.isexported(Readers, name)) && continue
     @eval export $name
     @eval @doc (@doc Readers.$name) $name
 end

@@ -524,7 +524,7 @@ function PSI.construct_device!(
     _add_area_balance_slacks!(container, sys, network_model)
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    loss_models = F === NEMInterconnectorLoss ? _build_loss_models(devices, device_model) : nothing
+    loss_models = F <: NEMInterconnectorLoss ? _build_loss_models(devices, device_model) : nothing
     if !isnothing(loss_models)
         _build_stage_state(container).loss_models = loss_models
         _warn_narrow_breakpoints(_narrow_breakpoint_interconnectors(devices, loss_models))
@@ -568,7 +568,7 @@ function PSI.construct_device!(
     ) where {F <: _NEMInterchangeFormulation, U <: PSI.AreaBalancePowerModel}
     devices = PSI.get_available_components(device_model, sys)
     isempty(devices) && return
-    if F === NEMInterconnectorLoss
+    if F <: NEMInterconnectorLoss
         loss_models = something(_build_stage_state(container).loss_models)
         _add_loss_constraints!(container, devices, loss_models)
         _add_mnsp_link_constraints!(container, devices, loss_models)

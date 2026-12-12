@@ -40,8 +40,9 @@ end
 
 
 # The UIGF of `d` over `n_intervals` from `initial_time`, read from its series or repeated when static.
-_uigf_values(d, uigf::IS.StaticTimeSeriesKey, initial_time, n_intervals) =
-    IS.get_time_series_values(d, uigf; start_time = initial_time, len = n_intervals)::Vector{Float64}
+function _uigf_values(d, uigf::IS.StaticTimeSeriesKey, initial_time, n_intervals)
+    return IS.get_time_series_values(d, uigf; start_time = initial_time, len = n_intervals)::Vector{Float64}
+end
 _uigf_values(_, uigf::Float64, _, n_intervals) = fill(uigf, n_intervals)
 
 # Throws unless every entry of `values` is finite and non-negative.

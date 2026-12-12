@@ -33,7 +33,7 @@ function _integer_variables(jump_model::JuMP.Model)
     MOI = JuMP.MOI
     return [
         (;
-            variable, binary = S === MOI.ZeroOne,
+            variable, binary = S <: MOI.ZeroOne,
             lower = JuMP.has_lower_bound(variable) ? JuMP.lower_bound(variable) : nothing,
             upper = JuMP.has_upper_bound(variable) ? JuMP.upper_bound(variable) : nothing,
             fixed = JuMP.is_fixed(variable) ? JuMP.fix_value(variable) : nothing,
@@ -81,7 +81,7 @@ again, so a later solve of the model is not a solve of the relaxed one.
 - `model`: the built NEM dispatch `PSI.DecisionModel`.
 
 # Returns
-`nothing`. Throws an `ErrorException` when the solve fails and the model's settings do not allow
+`nothing`. Throws [`NEMDispatchError`](@ref) when the solve fails and the model's settings do not allow
 failures.
 """
 function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
@@ -114,7 +114,7 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
     dump = joinpath(_output_dir(model), "infeasible_$name.json")
     @error "Serializing the failed model of $name at $dump"
     _write_model_json(jump_model, dump)
-    PSI.get_allow_fails(settings) || error("Solving model $name failed at $stamp")
+    PSI.get_allow_fails(settings) || throw(NEMDispatchError("Solving model $name failed at $stamp"))
     @error "Solving model $name failed at $stamp. Failure allowed"
     return
 end

@@ -2,7 +2,8 @@
 function _interchange_key(results, T::Type)
     found = [
         k for k in PSI.list_variable_keys(results)
-            if PSI.IS.Optimization.get_entry_type(k) === T && PSI.IS.Optimization.get_component_type(k) === PSY.AreaInterchange
+            if PSI.IS.Optimization.get_entry_type(k) == T &&
+            PSI.IS.Optimization.get_component_type(k) == PSY.AreaInterchange
     ]
     return isempty(found) ? nothing : only(found)
 end

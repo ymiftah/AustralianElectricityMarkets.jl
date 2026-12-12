@@ -70,7 +70,7 @@ Time-series parameter of an MNSP link's offered band widths, in MW, read from it
 `"link_<direction>_offer"` series with a band axis; bands beyond an interval's offer have width
 `0.0`. Meta `"forward"` or `"reverse"` names the link.
 """
-struct MNSPBandWidthParameter <: NEMVariableUpperBoundParameter end
+struct MNSPBandWidthParameter <: AbstractNEMVariableUpperBoundParameter end
 
 
 """

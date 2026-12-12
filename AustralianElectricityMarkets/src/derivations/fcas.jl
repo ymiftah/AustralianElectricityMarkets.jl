@@ -102,7 +102,13 @@ function fcas_preconditions_ok(
     energy_ok = if storage
         load_ok = -energy_max_avail_load <= get_enablement_max(trap)
         gen_ok = energy_max_avail_gen >= get_enablement_min(trap)
-        is_regulation ? (decremental ? load_ok : gen_ok) : (load_ok && gen_ok)
+        if !is_regulation
+            load_ok && gen_ok
+        elseif decremental
+            load_ok
+        else
+            gen_ok
+        end
     else
         energy_max_avail_gen >= get_enablement_min(trap)
     end
@@ -166,7 +172,13 @@ function fcas_ramping_limits(
         inactive::Float64, state::NEMUnitState,
     )::NTuple{2, Float64}
     active = enabled && fcas_ramping_active(capability, state) && !fast_start_ramp_exempt(state, fast_start)
-    joint = active ? fcas_ramping_limit(capability, upper, state) : (upper ? inactive : -inactive)
+    joint = if active
+        fcas_ramping_limit(capability, upper, state)
+    elseif upper
+        inactive
+    else
+        -inactive
+    end
     bdu = iszero(bdu_capability) ? inactive : bdu_capability
     return (joint, bdu)
 end

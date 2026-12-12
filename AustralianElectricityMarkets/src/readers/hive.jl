@@ -17,7 +17,8 @@ function read_hive(
         table_name::Symbol,
     )
     hive_root = parse_hive_root(db.config)
-    return "read_parquet('$hive_root/$table_name/**/*.parquet', hive_partitioning=true, union_by_name=true)"
+    path = sql_quote("$hive_root/$table_name/**/*.parquet")
+    return "read_parquet($path, hive_partitioning=true, union_by_name=true)"
 end
 
 
@@ -44,7 +45,8 @@ function _hive_partition_files(db::AEMDB, table_name::Symbol, wanted::Set{String
         end
         return matches
     end
-    for file in _query(db, "SELECT file FROM glob('$hive_root/$table_name/**/*.parquet')").file
+    path = sql_quote("$hive_root/$table_name/**/*.parquet")
+    for file in _query(db, "SELECT file FROM glob($path)").file
         m = match(_ARCHIVE_MONTH_LABEL_PATTERN, basename(dirname(file)))
         (isnothing(m) || !(m.captures[1] in wanted)) && continue
         push!(matches, (String(file), m.captures[1]))
@@ -55,7 +57,7 @@ end
 
 # Formats a non-empty list of parquet paths as a DuckDB `read_parquet([...])` fragment.
 function _read_parquet_list(files::Vector{String})
-    list = join(("'$f'" for f in sort!(files)), ", ")
+    list = join((sql_quote(f) for f in sort!(files)), ", ")
     return "read_parquet([$list], hive_partitioning=true, union_by_name=true)"
 end
 

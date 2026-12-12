@@ -163,7 +163,7 @@ function _pad_to_grid(rows, grid::Vector{DateTime}, initial_fill::Float64, stamp
         invoked[idx] = 1.0
     end
     last_val = initial_fill
-    @inbounds for i in 1:n
+    for i in 1:n
         if has_val[i]
             last_val = series[i]
         else
@@ -381,9 +381,14 @@ function _stage_constraint!(build::_ConstraintBuild, lookup::_TermLookup, inputs
     sense = _constraint_sense(gencon_id, def.CONSTRAINTTYPE)
     # GENCONID alone, not the version triple - fcas_requirements has no version to match
     # against on recent data, so every version of a GENCONID gets the same attribution.
-    requirements = haskey(inputs.requirements, (gencon_id,)) ?
-        [FCASRequirement(r.REGIONID, r.BIDTYPE) for r in eachrow(inputs.requirements[(gencon_id,)])] :
+    requirements = if haskey(inputs.requirements, (gencon_id,))
+        [
+            FCASRequirement(r.REGIONID, r.BIDTYPE)
+                for r in eachrow(inputs.requirements[(gencon_id,)])
+        ]
+    else
         FCASRequirement[]
+    end
 
     raw_rows = inputs.invoked[version_key]
     constraint_rows = issorted(raw_rows.SETTLEMENTDATE) ? raw_rows : sort(raw_rows, :SETTLEMENTDATE)
@@ -478,7 +483,7 @@ function _report_constraint_build(build::_ConstraintBuild, db::AEMDB, date_range
 
     # A dropped DUID registered in the window is a unit the build left out; one that is not was retired or not yet registered.
     dropped = sort(DataFrame(vcat(build.dropped, build.vacuous)), :constraint; alg = MergeSort)
-    registered = Readers._registered_duids(db, dropped.key, date_range)
+    registered = Readers.registered_duids(db, dropped.key, date_range)
     transform!(dropped, :key => ByRow(in(registered)) => :registered)
 
     if !isempty(build.dropped)

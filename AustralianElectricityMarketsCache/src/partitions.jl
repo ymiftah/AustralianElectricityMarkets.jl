@@ -8,7 +8,8 @@ const _ARCHIVE_MONTH_DIR_PATTERN = Regex("^$(ARCHIVE_MONTH_PARTITION)=(\\d{4}-\\
 Every `<root>/archive_month=*/*.parquet` path, listed with one DuckDB `glob()` query on `conn`.
 """
 function _glob_partition_files(conn, root::String)::Vector{String}
-    sql = "SELECT file FROM glob('$root/$(ARCHIVE_MONTH_PARTITION)=*/*.parquet')"
+    pattern = sql_quote("$root/$(ARCHIVE_MONTH_PARTITION)=*/*.parquet")
+    sql = "SELECT file FROM glob($pattern)"
     return [String(row.file) for row in DBInterface.execute(conn, sql)]
 end
 

@@ -241,7 +241,7 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
         area = (forward = PSY.get_name(PSY.get_from_area(d)), reverse = PSY.get_name(PSY.get_to_area(d)))
         other = (forward = area.reverse, reverse = area.forward)
         for t in time_steps
-            direction_var[name, t] = JuMP.@variable(jm, binary = true, base_name = "MNSPLinkDirectionVariable_{$name,$t}")
+            direction_var[name, t] = JuMP.@variable(jm; binary = true, base_name = "MNSPLinkDirectionVariable_{$name,$t}")
             for dir in MNSP_DIRECTIONS
                 for label in labels
                     band_var[dir][name, label, t] = JuMP.@variable(

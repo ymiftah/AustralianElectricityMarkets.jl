@@ -181,7 +181,7 @@ end
 # PowerSimulations' update of `key`; `targets = false` skips applying the coefficient and bound targets of the
 # parameter, which the caller applies after overwriting the values.
 function _stock_update!(::P, model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState, targets::Bool) where {P, T}
-    if targets || !(P <: NEMFloatTimeSeriesParameter)
+    if targets || !(P <: AbstractNEMFloatTimeSeriesParameter)
         @invoke PSI.update_parameter_values!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState)
         return
     end
@@ -230,8 +230,16 @@ function _closed_loop_inputs!(model, device::D, base::Float64) where {D <: PSY.D
 end
 
 # Value type written by closed-loop parameter type `P`.
-_closed_loop_value_type(::Type{<:Union{FCASOfferLimitParameter, FCASBandWidthParameter, FCASUpperSlopeParameter, FCASLowerSlopeParameter}}) =
-    NTuple{15, Float64}
+function _closed_loop_value_type(
+        ::Type{
+            <:Union{
+                FCASOfferLimitParameter, FCASBandWidthParameter,
+                FCASUpperSlopeParameter, FCASLowerSlopeParameter,
+            },
+        },
+    )
+    return NTuple{15, Float64}
+end
 _closed_loop_value_type(::Type{FCASRampingLimitParameter}) = NTuple{2, Float64}
 _closed_loop_value_type(::Type{<:PSI.TimeSeriesParameter}) = Float64
 

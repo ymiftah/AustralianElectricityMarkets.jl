@@ -27,6 +27,23 @@ step, while fast-start dispatch modes retain their observed values.
 """
 struct NEMClosedLoopDispatchProblem <: AbstractNEMDispatchProblem end
 
+"""
+    NEMDispatchError <: Exception
+
+Exception thrown when a NEM dispatch model fails to build, solve, or produce finite prices.
+
+# Fields
+- `msg::String`: description of the failure.
+"""
+struct NEMDispatchError <: Exception
+    msg::String
+end
+
+function Base.showerror(io::IO, err::NEMDispatchError)
+    print(io, "NEMDispatchError: ", err.msg)
+    return
+end
+
 const _FIXED_TIME_SETTINGS = (:horizon, :interval, :resolution)
 
 """
@@ -70,7 +87,10 @@ function PSI.DecisionModel{M}(
     get(kwargs, :check_numerical_bounds, false) && throw(
         ArgumentError("DecisionModel{$M}: `check_numerical_bounds` is not supported, the model has rows with infinite bounds"),
     )
-    ext = Dict{String, Any}("closed_loop" => M === NEMClosedLoopDispatchProblem, "area_balance_slacks" => area_balance_slacks)
+    ext = Dict{String, Any}(
+        "closed_loop" => M <: NEMClosedLoopDispatchProblem,
+        "area_balance_slacks" => area_balance_slacks,
+    )
     isnothing(market_price_cap) || (ext["market_price_cap_override"] = _checked_market_price_cap(market_price_cap))
     if !isnothing(fast_start_run)
         run = String(fast_start_run)

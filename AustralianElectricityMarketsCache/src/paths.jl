@@ -34,3 +34,20 @@ function parse_hive_root(config::HiveConfiguration)
         return "$(prefix)://" * config.hive_location
     end
 end
+
+
+"""
+    sql_quote(s::AbstractString) -> String
+
+Wrap `s` in single quotes as a SQL string literal, escaping embedded single quotes by
+doubling them.
+
+# Arguments
+- `s::AbstractString`: The string to quote.
+
+# Returns
+- `String`: The quoted SQL string literal.
+"""
+function sql_quote(s::AbstractString)::String
+    return "'" * replace(s, "'" => "''") * "'"
+end

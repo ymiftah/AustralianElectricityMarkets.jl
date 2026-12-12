@@ -20,9 +20,11 @@ end
 # or the physical run where present else the pricing run (`1`).
 function _intervention_filter(intervention::Integer)
     _check_intervention(intervention)
-    return intervention == 0 ?
-        "AND COALESCE(INTERVENTION, 0) = 0" :
-        "QUALIFY COALESCE(INTERVENTION, 0) = max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE)"
+    if intervention == 0
+        return "AND COALESCE(INTERVENTION, 0) = 0"
+    else
+        return "QUALIFY COALESCE(INTERVENTION, 0) = max(COALESCE(INTERVENTION, 0)) OVER (PARTITION BY SETTLEMENTDATE)"
+    end
 end
 
 # Faster local existence check for `_table_is_cached`; remote caches still use DuckDB `glob()`.
@@ -36,7 +38,8 @@ function _table_is_cached(db, table_name::Symbol)
         end
         return false
     end
-    df = _query(db, "SELECT COUNT(*) AS n FROM glob('$hive_root/$table_name/**/*.parquet')")
+    path = sql_quote("$hive_root/$table_name/**/*.parquet")
+    df = _query(db, "SELECT COUNT(*) AS n FROM glob($path)")
     return df.n[1] > 0
 end
 

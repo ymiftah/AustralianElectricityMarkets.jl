@@ -132,6 +132,13 @@ against 0.1.3.
 
 ### Changed
 
+- SciMLStyle improvements across all four packages: SQL string-literal escaping (`sql_quote`) for
+  interpolated cache/parquet paths, typed exceptions (`ArgumentError` and `NEMDispatchError`)
+  instead of generic `error(...)`, concrete field parameterization on
+  `FastStartCommitmentFeedforward`, `Abstract`-prefixed internal parameter supertypes, `<:` / `==`
+  instead of `===` for type comparisons, initialized parameter arrays, removal of `@inbounds`,
+  `public` reader helpers instead of `_`-prefixed cross-module calls, and cleaner module imports
+  and control flow.
 - The `"segment_order|ub"` and `"segment_order|lb"` rows of `InterconnectorLossConstraint` are indexed
   `("<interconnector>|<s>", t)`, one row per interconnector and segment boundary, so interconnectors
   with different numbers of loss segments leave no unassigned cells. The model is unchanged.

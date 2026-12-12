@@ -78,6 +78,24 @@ end
     @test Cache._months_from_paths(s3_files) == [Date(2024, 2, 1), Date(2024, 4, 1)]
 end
 
+@testset "sql_quote escapes SQL string literals and glob paths with quotes" begin
+    @test Cache.sql_quote("plain/path") == "'plain/path'"
+    @test Cache.sql_quote("it's/a'path") == "'it''s/a''path'"
+    @test Cache.sql_quote("") == "''"
+    @test Cache.sql_quote("'") == "''''"
+
+    root = joinpath(mktempdir(), "o'reilly")
+    make_partitions(root, "T", ["2024-01-01"])
+    conn = Cache.new_duckdb_connection()
+    try
+        files = Cache._glob_partition_files(conn, joinpath(root, "T"))
+        @test length(files) == 1
+        @test Cache._months_from_paths(files) == [Date(2024, 1, 1)]
+    finally
+        DBInterface.close!(conn)
+    end
+end
+
 @testset "partitions: a supplied connection is reused, not closed" begin
     root = mktempdir()
     make_partitions(root, "T", ["2024-01-01"])

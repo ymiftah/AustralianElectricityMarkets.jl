@@ -570,7 +570,7 @@ end
         ),
     )
     @test isnothing(check(sys))
-    registered = AustralianElectricityMarkets.Readers._registered_duids
+    registered = AustralianElectricityMarkets.Readers.registered_duids
     @test registered(db, ["PHANTOM1", "BW01", "NOT_A_DUID"], date_range) == Set(["PHANTOM1", "BW01"])
     # Registration is read from the archive of the range: an uncached month is refused, not read as unregistered.
     @test_throws ArgumentError registered(db, ["BW01"], DateTime(1990, 1, 1):Minute(5):DateTime(1990, 1, 2))

@@ -10,9 +10,9 @@ function _precompile_simulation(problem, template::PSI.ProblemTemplate, sys::PSY
         sequence = sequence, simulation_folder = folder, initial_time = first(steps),
     )
     PSI.build!(simulation; store_systems_in_results = false) == PSI.SimulationBuildStatus.BUILT ||
-        error("precompile NEMDE failed to build")
+        throw(NEMDispatchError("precompile NEMDE failed to build"))
     PSI.execute!(simulation) == PSI.RunStatus.SUCCESSFULLY_FINALIZED ||
-        error("precompile NEMDE failed to execute")
+        throw(NEMDispatchError("precompile NEMDE failed to execute"))
     return simulation
 end
 
@@ -40,7 +40,7 @@ function _precompile_workload()
         # Realized reads of the dispatch variable and the area balance dual, as the run results do.
         variable_names = [
             PSI.IS.Optimization.encode_key_as_string(k) for k in PSI.list_variable_keys(results)
-                if PSI.IS.Optimization.get_entry_type(k) === PSI.ActivePowerVariable
+                if PSI.IS.Optimization.get_entry_type(k) == PSI.ActivePowerVariable
         ]
         PSI.read_realized_variables(results, variable_names)
         PSI.read_realized_duals(results, [PSI.ConstraintKey(PSI.CopperPlateBalanceConstraint, PSY.Area)])

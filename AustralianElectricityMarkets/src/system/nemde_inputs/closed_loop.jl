@@ -256,7 +256,13 @@ function closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t
         state = _closed_loop_state(inputs, i, initial_mw)
         fixed = _fixed_load_inputs!(inputs)
         step = _fixed_load_step_at(fixed.gen[i], fixed.load[i], state, device isa PSY.Storage)
-        return family.flag ? step.target / inputs.base : (step.invoked ? 1.0 : 0.0)
+        if family.flag
+            return step.target / inputs.base
+        elseif step.invoked
+            return 1.0
+        else
+            return 0.0
+        end
     end
     return closed_loop_fcas_select(closed_loop_fcas_values(inputs, family.bid_type, t, initial_mw), family)
 end
@@ -280,5 +286,8 @@ function closed_loop_fcas_select(values, family::ClosedLoopFamily)
     return values[1][family.flag ? 2 : 1]
 end
 
-closed_loop_input(device, series_name::AbstractString, t::DateTime, initial_mw::Real, base::Real) =
-    closed_loop_input(closed_loop_inputs(device, base), series_name, t, initial_mw)
+function closed_loop_input(
+        device, series_name::AbstractString, t::DateTime, initial_mw::Real, base::Real,
+    )
+    return closed_loop_input(closed_loop_inputs(device, base), series_name, t, initial_mw)
+end
