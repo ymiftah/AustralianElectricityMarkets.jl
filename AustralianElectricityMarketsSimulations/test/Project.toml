@@ -20,7 +20,6 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 [sources]
 AustralianElectricityMarkets = {path = "../../AustralianElectricityMarkets"}
 AustralianElectricityMarketsSimulations = {path = ".."}
-HDF5 = {rev = "4c4592a397a4e4f6045a56003ca4d038c8eb3a78", url = "https://github.com/JuliaIO/HDF5.jl.git"}
 
 [compat]
 Aqua = "0.8"

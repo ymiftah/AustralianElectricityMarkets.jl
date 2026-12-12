@@ -420,10 +420,9 @@ at each solved flow with `read_interconnector_loss_gaps(results, sys)`.
 
 ## HDF5 dependency
 
-The environment requires HDF5 0.17.5 and pins its official fixed release-branch revision
-until that version is tagged. It contains the datatype-handle cleanup needed to prevent
-construction overhead growing across repeated builds. Instantiate the checked-out project
-before launching; keep the project source pins when reproducing a run. The worker snapshots
+The environment requires HDF5 0.17.5 or later (`HDF5 = "0.17.5"` in `[compat]`), which
+contains the datatype-handle cleanup needed to prevent construction overhead growing across
+repeated builds. Instantiate the checked-out project before launching; the worker snapshots
 its resolved manifest and package sources.
 
 ## Validation and detailed timing
