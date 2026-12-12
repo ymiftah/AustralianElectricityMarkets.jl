@@ -105,7 +105,8 @@ This documentation follows the [Diataxis](https://diataxis.fr/) framework:
     [Validate inputs and diagnose discrepancies](@ref diagnostics-validation), and
     [Batch runs and benchmark](@ref run-batch).
 - **Explanation** (understanding-oriented):
-  - [The National Electricity Market](@ref) and [Package architecture](@ref package-architecture).
+  - [The National Electricity Market](@ref), [Data sources](@ref data-sources), and
+    [Package architecture](@ref package-architecture).
   - The six [NEMDE formulation](@ref nemde-model) chapters covering energy, FCAS,
     interconnectors, fast-start profiles, and violations/prices.
 - **Reference** (lookup):
@@ -118,7 +119,7 @@ This documentation follows the [Diataxis](https://diataxis.fr/) framework:
 
 ## Data sources
 
-Market data is sourced from the [Australian Energy Market Operator (AEMO)](https://www.aemo.com.au/):
+Market data is sourced from the [Australian Energy Market Operator (AEMO)](https://www.aemo.com.au/) (see [Data sources](@ref data-sources) for details on the MMSDM archive, update frequency, schema evolution, and data quality):
 
 - **NEMWEB (MMSDM):** Historical market data downloaded on demand by `AustralianElectricityMarketsData` comes from AEMO's public [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
 - **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios).
