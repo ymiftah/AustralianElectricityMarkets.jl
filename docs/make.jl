@@ -29,7 +29,7 @@ makedocs(;
         AustralianElectricityMarketsSimulations,
         AustralianElectricityMarkets.BidTypeModule,
     ],
-    authors = "Youssef Miftah <miftahyo@outlook.fr> and contributors",
+    authors = "Youssef Miftah and contributors",
     repo = "https://github.com/ymiftah/AustralianElectricityMarkets.jl/blob/{commit}{path}#{line}",
     sitename = "AEM.jl",
     source = "src",
