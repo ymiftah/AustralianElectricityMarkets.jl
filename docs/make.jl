@@ -96,6 +96,7 @@ makedocs(;
         ],
         "About" => [
             "Roadmap" => "roadmap.md",
+            "Benchmark" => "benchmark.md",
             "Disclaimer" => "disclaimer.md",
         ],
     ],

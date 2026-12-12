@@ -213,6 +213,8 @@ against 0.1.3.
   `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
   removed unused `docs/data/` Git LFS snapshots.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
+- An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
+  sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
 
 ## [0.1.3] - 2026-03-09
 
