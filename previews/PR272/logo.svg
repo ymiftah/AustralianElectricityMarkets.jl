@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AustralianElectricityMarkets.jl logo">
+  <title>AustralianElectricityMarkets.jl</title>
+  <line x1="401.96" y1="128.00" x2="401.96" y2="156.00" stroke="#64748B" stroke-width="9.00" stroke-linecap="round"/>
+  <line x1="376.04" y1="128.00" x2="376.04" y2="156.00" stroke="#64748B" stroke-width="9.00" stroke-linecap="round"/>
+  <line x1="346.92" y1="241.22" x2="303.08" y2="274.78" stroke="#64748B" stroke-width="18.00" stroke-linecap="round"/>
+  <line x1="210.09" y1="287.37" x2="159.11" y2="251.91" stroke="#64748B" stroke-width="9.00" stroke-linecap="round"/>
+  <line x1="224.89" y1="266.09" x2="173.91" y2="230.63" stroke="#64748B" stroke-width="9.00" stroke-linecap="round"/>
+  <line x1="261.00" y1="362.00" x2="261.00" y2="368.38" stroke="#4C75E6" stroke-width="11.00" stroke-linecap="round"/>
+  <line x1="261.00" y1="387.62" x2="261.00" y2="394.00" stroke="#4C75E6" stroke-width="11.00" stroke-linecap="round"/>
+  <circle cx="389.00" cy="75.00" r="42.00" fill="#389826"/>
+  <circle cx="389.00" cy="209.00" r="42.00" fill="#CB3C33"/>
+  <circle cx="261.00" cy="307.00" r="42.00" fill="#9558B2"/>
+  <circle cx="123.00" cy="211.00" r="42.00" fill="#4063D8"/>
+  <circle cx="261.00" cy="443.00" r="36.00" fill="#788AA3"/>
+</svg>
