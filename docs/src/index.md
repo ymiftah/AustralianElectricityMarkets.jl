@@ -8,8 +8,8 @@ layout: home
 
 hero:
   name: "AEM.jl"
-  text: "Australian Electricity Markets in Julia"
-  tagline: "Turn AEMO NEMWEB market data into PowerSystems.jl Systems and solve NEMDE dispatch replicas with PowerSimulations.jl."
+  text: "Australian Electricity Markets"
+  tagline: "Digital Twin of the Australian electricity network in the Sienna platform."
   image:
     src: /logo.svg
     alt: AustralianElectricityMarkets.jl
@@ -75,18 +75,14 @@ sys = nem_system(db, RegionalNetworkConfiguration(); date_range)
 close(db)
 ```
 
-`date_range` is half-open on interval-ending `SETTLEMENTDATE` stamps: `read_demand` reads
-from `first(date_range)` up to, and excluding, `last(date_range)`. With a coarser
-`resolution`, it aggregates complete bins before averaging.
-
 ## Packages
 
-| Package | Role | Install |
-| --- | --- | --- |
-| `AustralianElectricityMarketsCache` | `HiveConfiguration`, `AEMDB` DuckDB connection, table metadata, and partition inspection. | Installed automatically with `Data` or `AustralianElectricityMarkets`. |
-| `AustralianElectricityMarketsData` | NEMWEB archive downloads and Hive-partitioned Parquet cache population. | `Pkg.add("AustralianElectricityMarketsData")` |
-| `AustralianElectricityMarkets` | Data readers, `PowerSystems.jl` system builders (`RegionalNetworkConfiguration`, `NEMDEConfiguration`). | `Pkg.add("AustralianElectricityMarkets")` |
-| `AustralianElectricityMarketsSimulations` | Dispatch formulations (e.g. NEMDE approximation), open-loop and closed-loop problems. | Repository workspace |
+| Package | Role |
+| --- | --- |
+| `AustralianElectricityMarketsCache` | Shared utilities to interact with cached data from NEMWEB. |
+| `AustralianElectricityMarketsData` | Write data from NEMWEB to the cache. |
+| `AustralianElectricityMarkets` | Data readers from the cache and `PowerSystems.jl` system builders. |
+| `AustralianElectricityMarketsSimulations` | Formulations based on `PowerSimulations.jl`, allowing partial or full replication of the NEMDE market dispatch. |
 
 ## Documentation map
 
