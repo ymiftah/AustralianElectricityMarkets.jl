@@ -1,3 +1,47 @@
+AustralianElectricityMarkets.jl licensing
+=========================================
+
+Copyright (c) 2025 Youssef Miftah and contributors
+
+The software in this repository is licensed per package. Each package
+directory carries its own LICENSE file, which governs that package.
+
+1. BSD 3-Clause License
+
+   Applies to:
+
+   * AustralianElectricityMarkets/
+   * AustralianElectricityMarketsCache/
+   * AustralianElectricityMarketsData/
+   * repository-level scripts and tooling
+
+   The full text is reproduced at the end of this file.
+
+2. Dual license: AGPL-3.0-or-later or commercial
+
+   Applies to AustralianElectricityMarketsSimulations/. You may use that
+   package under either of the following, at your choice:
+
+   a. Open-source license: the GNU Affero General Public License, version 3
+      or (at your option) any later version (AGPL-3.0-or-later). The full
+      text is in AustralianElectricityMarketsSimulations/LICENSE.
+
+   b. Commercial license: available for proprietary or commercial use
+      without the AGPL-3.0 copyleft obligations. Contact Youssef Miftah
+      (https://github.com/ymiftah) for commercial licensing inquiries.
+
+3. Material not covered by these licenses
+
+   Bundled datasets sourced from AEMO, such as the tables under
+   AustralianElectricityMarkets/data/isp2025/, are not covered by these
+   software licenses. They remain copyright Australian Energy Market
+   Operator Limited (and any applicable third-party contributors) under
+   their respective terms; see the README.md in that directory.
+
+   Notices for third-party software are in NOTICE.md.
+
+-------------------------------------------------------------------------------
+
 BSD 3-Clause License
 
 Copyright (c) 2025 Youssef Miftah and contributors

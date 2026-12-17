@@ -165,7 +165,8 @@ against 0.1.3.
 - `AustralianElectricityMarketsSimulations` is dual-licensed under GNU `AGPL-3.0-or-later`
   (`AustralianElectricityMarketsSimulations/LICENSE`) or a separate commercial license;
   `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and
-  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause.
+  `AustralianElectricityMarketsData` remain licensed under BSD-3-Clause. The root `LICENSE` states
+  this per-package split ahead of the BSD-3-Clause text.
 - Energy, FCAS and MNSP offer band widths are enforced as direct variable upper bounds updated via
   `NEMVariableUpperBoundParameter` instead of explicit `OfferBandWidthConstraint` linear rows, and
   band/binary helper variables skip result-store serialization (`should_write_resulting_value = false`).
