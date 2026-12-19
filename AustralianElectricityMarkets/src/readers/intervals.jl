@@ -1,6 +1,6 @@
 """
     read_published_interval(db, settlement_date; intervention = 0)
-    read_published_interval(db, steps::StepRange{DateTime}; intervention = 0)
+    read_published_interval(db, steps::AbstractVector{DateTime}; intervention = 0)
 
 Reads AEMO's published outcome for one dispatch interval, or for every interval of `steps` in one
 query per table.
@@ -8,7 +8,7 @@ query per table.
 # Arguments
 - `db`: an `AEMDB` connection.
 - `settlement_date`: the `SETTLEMENTDATE` of the interval (`DateTime`).
-- `steps`: the `SETTLEMENTDATE`s of consecutive intervals, stepping by 5 minutes.
+- `steps`: the `SETTLEMENTDATE`s of consecutive intervals, stepping by 5 minutes, as a range or a vector.
 - `intervention`: `0` for the pricing run, or `1` for the physical run where an interval has one
   (falling back to the pricing run). Applies to dispatch and interconnector flows; prices always
   come from the pricing run (run 0).
@@ -29,7 +29,7 @@ function read_published_interval(db, settlement_date::DateTime; intervention::In
     )
 end
 
-function read_published_interval(db, steps::StepRange{DateTime}; intervention::Integer = 0)
+function read_published_interval(db, steps::AbstractVector{DateTime}; intervention::Integer = 0)
     run_filter = _intervention_filter(intervention)
     interval = (first(steps), last(steps) + Minute(5))
     dispatch = _query(
