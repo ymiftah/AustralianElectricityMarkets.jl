@@ -1,4 +1,4 @@
-<!-- frozen source=ed051c3a9b2e6ae92f99063b0d54b5046d16ce598b6c0f922614308644eef982 -->
+<!-- frozen source=a9484e956096beeec4e00259ab856a043816819b3515bd1d561349d55cedf1fe -->
 ```@meta
 EditURL = "../../literate/overview/nem.jl"
 ```
