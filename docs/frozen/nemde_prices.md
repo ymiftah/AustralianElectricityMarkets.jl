@@ -1,4 +1,4 @@
-<!-- frozen source=a5130f498cfbfea66d4d06644a834c87b61c05ee189acf8ea54505d16a37c7a3 -->
+<!-- frozen source=9d50db09888397fc68a10532bdab68299d6005946ca3cf9093f127d4baaa599d -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```

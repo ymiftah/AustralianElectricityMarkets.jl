@@ -1,4 +1,4 @@
-<!-- frozen source=b90862df29fca4bbbdfa0f3d0b3818d3d442a69306949173e242e7e96dbdeacd -->
+<!-- frozen source=9ed526adfe89fdee06cb6a0ec89d87e42b1926c010a174ae4fddb9855865d2d8 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_energy.jl"
 ```
