@@ -24,6 +24,7 @@
         singles = [read_published_interval(db, s) for s in steps]
         @test nrow(range.dispatch) == sum(nrow(x.dispatch) for x in singles)
         @test nrow(range.interconnectors) == sum(nrow(x.interconnectors) for x in singles)
+        @test isequal(read_published_interval(db, collect(steps)).dispatch, range.dispatch)
     end
 
 end
