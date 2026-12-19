@@ -1,6 +1,6 @@
 name = "AustralianElectricityMarketsSimulations"
 uuid = "262ca99f-a0b8-4426-9e4f-bb8b4568790b"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
 
 [workspace]
@@ -20,7 +20,7 @@ PowerSystems = "bcd98974-b02a-5e2f-9ee0-a103f5c450dd"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 
 [compat]
-AustralianElectricityMarkets = "0.1"
+AustralianElectricityMarkets = "0.2"
 Chain = "0.6, 1.0"
 DataFrames = "1.7"
 Dates = "1"

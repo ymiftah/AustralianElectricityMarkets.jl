@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Version 0.2 is a rewrite. The package becomes four registered packages and gains a replica of
+Version 0.2 is a rewrite. The package becomes four packages and gains a replica of
 AEMO's NEM dispatch engine (NEMDE) in PowerSimulations.jl. The entries below describe the change
 against 0.1.3.
 
