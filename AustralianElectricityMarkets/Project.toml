@@ -1,6 +1,6 @@
 name = "AustralianElectricityMarkets"
 uuid = "1bf50fc4-d6fd-47c1-85ec-4976c2b5cc58"
-version = "0.1.3"
+version = "0.2.0"
 authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
 
 [workspace]
@@ -25,7 +25,7 @@ TimeSeries = "9e3dc215-6440-5c97-bce1-76c03772f85e"
 AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
 
 [compat]
-AustralianElectricityMarketsCache = "0.1"
+AustralianElectricityMarketsCache = "0.2"
 CSV = "0.10"
 Chain = "0.6, 1.0"
 DataFrames = "1.7"

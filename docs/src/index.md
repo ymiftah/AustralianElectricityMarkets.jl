@@ -56,6 +56,26 @@ features:
 </div>
 ```
 
+## Installation
+
+The packages require Julia 1.13 and are installed from the GitHub repository, each from its own
+subdirectory. List every package you need in one call, together with the packages it depends on:
+
+```julia
+using Pkg
+url = "https://github.com/ymiftah/AustralianElectricityMarkets.jl"
+Pkg.add([
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsCache"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsData"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarkets"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsSimulations"),  # optional: NEMDE dispatch
+])
+```
+
+This installs the current `main` branch; add `rev = "<tag or commit>"` to each `PackageSpec` to pin
+a version. `Pkg.add("AustralianElectricityMarkets")` installs version 0.1.3 from the General
+registry, which predates the split into four packages.
+
 ## Quick start
 
 ```julia

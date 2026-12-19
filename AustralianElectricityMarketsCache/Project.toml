@@ -1,6 +1,6 @@
 name = "AustralianElectricityMarketsCache"
 uuid = "861c3b18-d81a-4a93-a72f-84d40c351037"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
 
 [workspace]

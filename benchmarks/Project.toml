@@ -22,9 +22,9 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [compat]
-AustralianElectricityMarkets = "0.1"
-AustralianElectricityMarketsData = "0.1"
-AustralianElectricityMarketsSimulations = "0.1"
+AustralianElectricityMarkets = "0.2"
+AustralianElectricityMarketsData = "0.2"
+AustralianElectricityMarketsSimulations = "0.2"
 CSV = "0.10"
 CairoMakie = "0.15"
 Chain = "0.6, 1.0"
