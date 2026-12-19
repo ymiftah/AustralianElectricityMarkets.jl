@@ -35,7 +35,7 @@ This work has also been deeply inspired by
 ([documentation](https://nempy.readthedocs.io/)), the open-source Python package for
 modelling the National Electricity Market dispatch procedure developed by the Collaboration
 on Energy and Environmental Markets (CEEM) at UNSW. Many of the NEMDE formulation ideas and
-validation benchmarks in this repository owe a great deal to the trail `nempy` blazed:
+validation benchmarks in this repository owe to the work done in `nempy`:
 
 > Gorman, N., Bruce, A., & MacGill, I. (2022). *Nempy: A Python package for modelling the
 > Australian National Electricity Market dispatch procedure*. Journal of Open Source
@@ -45,7 +45,7 @@ validation benchmarks in this repository owe a great deal to the trail `nempy` b
 
 Because this is an independent, part-time project built rapidly with AI assistance, you
 should expect rough edges: edge cases in historical NEMWEB data, incomplete NEMDE features
-(see the [Roadmap](@ref)), API churn before v1.0, and occasional bugs or discrepancies
+(see the [Roadmap](@ref)), and occasional bugs or discrepancies
 against AEMO's published dispatch results. Do not rely on outputs for commercial or
 operational decisions without independent verification.
 

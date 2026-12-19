@@ -34,12 +34,27 @@
 
 ## Installation
 
-Install the registered packages from the Julia REPL:
+The packages require Julia 1.13 and are installed from this repository, each from its own
+subdirectory. List every package you need in one call, together with the packages it depends on:
 
 ```julia
 using Pkg
-Pkg.add(["AustralianElectricityMarkets", "AustralianElectricityMarketsData"])
+url = "https://github.com/ymiftah/AustralianElectricityMarkets.jl"
+Pkg.add([
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsCache"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsData"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarkets"),
+    PackageSpec(; url, subdir = "AustralianElectricityMarketsSimulations"),  # optional: NEMDE dispatch
+])
 ```
+
+This installs the current `main` branch; add `rev = "<tag or commit>"` to each `PackageSpec` to pin
+a version. `AustralianElectricityMarketsCache` is required by all the others, and
+`AustralianElectricityMarketsSimulations` requires `AustralianElectricityMarkets`.
+
+> [!NOTE]
+> `Pkg.add("AustralianElectricityMarkets")` installs version 0.1.3 from the General registry, which
+> predates the split into four packages. Use the snippet above instead.
 
 ## Quick start
 
@@ -79,6 +94,16 @@ Market data is sourced from the [Australian Energy Market Operator (AEMO)](https
 * **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios). See `AustralianElectricityMarkets/data/isp2025/README.md` for table-level attribution and third-party source notes.
 
 AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`) and used under [AEMO's Copyright Permissions](https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions), subject to [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal-notices). All AEMO data is provided as-is without warranty of accuracy or completeness. This project is an independent open-source effort and is not affiliated with, sponsored by, or endorsed by AEMO.
+
+## Use of AI
+
+This is a part-time project, and reaching its current scope was only possible through extensive use
+of AI coding assistants (Anthropic's Claude, OpenAI's ChatGPT and Google's Antigravity, each to a
+different extent) for the code, tests and documentation, with as much
+human-in-the-loop design, domain review and validation against AEMO documentation and historical
+dispatch outcomes as time permits. Expect rough edges, and do not rely on outputs for commercial or
+operational decisions without independent verification. See the
+[disclaimer](docs/src/disclaimer.md) for more.
 
 ## License
 
