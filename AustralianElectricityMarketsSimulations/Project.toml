@@ -19,8 +19,11 @@ PowerSimulations = "e690365d-45e2-57bb-ac84-44ba829e73c4"
 PowerSystems = "bcd98974-b02a-5e2f-9ee0-a103f5c450dd"
 PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 
+[sources.AustralianElectricityMarkets]
+path = "../AustralianElectricityMarkets"
+
 [compat]
-AustralianElectricityMarkets = "0.2"
+AustralianElectricityMarkets = "0.2, 0.1"
 Chain = "0.6, 1.0"
 DataFrames = "1.7"
 Dates = "1"
@@ -32,6 +35,3 @@ PowerSimulations = "=0.38.5"
 PowerSystems = "5.12.4"
 PrecompileTools = "1"
 julia = "1.13"
-
-[sources]
-AustralianElectricityMarkets = {path = "../AustralianElectricityMarkets"}
