@@ -28,15 +28,16 @@ close(db)
 
 ### Remote object storage (`s3` and `gs`)
 
-For Amazon S3 or Google Cloud Storage, set `filesystem = "s3"` or `"gs"` and pass a bucket
-prefix as `hive_location` (for example `"s3://my-bucket/nemdb_cache"`). `aem_connect`
+For Amazon S3 or Google Cloud Storage, pass the bucket prefix as `hive_location` with its scheme
+(`"s3://my-bucket/nemdb_cache"`), which also sets `filesystem`, or without it alongside
+`filesystem = "s3"` or `"gs"`. `aem_connect`
 installs and loads DuckDB's `httpfs` extension automatically. Configure credentials on `db.db`
 with a DuckDB `CREATE SECRET` statement before calling `populate` or any reader:
 
 ```julia
 using DuckDB
 
-db = aem_connect(HiveConfiguration(hive_location = "s3://my-bucket/nemdb_cache", filesystem = "s3"))
+db = aem_connect(HiveConfiguration(hive_location = "s3://my-bucket/nemdb_cache"))
 DuckDB.execute(db.db, "CREATE SECRET (TYPE s3, PROVIDER credential_chain)")
 ```
 

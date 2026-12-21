@@ -17,6 +17,19 @@ const Cache = AustralianElectricityMarketsCache
     @test Cache.parse_hive_root(HiveConfiguration(hive_location = "~/hive")) == joinpath(homedir(), "hive")
 end
 
+@testset "a remote hive_location with or without its scheme" begin
+    with_scheme = HiveConfiguration(hive_location = "s3://bucket/prefix", filesystem = "s3")
+    @test with_scheme == HiveConfiguration(hive_location = "bucket/prefix", filesystem = "s3")
+    @test with_scheme.hive_location == "bucket/prefix"
+    @test Cache.parse_hive_root(with_scheme) == "s3://bucket/prefix"
+    # The scheme alone selects the filesystem.
+    gs = HiveConfiguration(hive_location = "gs://bucket/prefix")
+    @test gs.filesystem == "gs" && Cache.parse_hive_root(gs) == "gs://bucket/prefix"
+    @test !Cache.islocal(gs)
+    @test_throws ArgumentError HiveConfiguration(hive_location = "gs://bucket/prefix", filesystem = "s3")
+    @test HiveConfiguration(hive_location = "/tmp/hive").filesystem == "file"
+end
+
 @testset "close releases the DuckDB connection" begin
     db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
     @test close(db) === nothing

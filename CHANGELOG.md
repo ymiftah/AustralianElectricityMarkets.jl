@@ -188,6 +188,9 @@ against 0.1.3.
 
 ### Fixed
 
+- A remote `HiveConfiguration` whose `hive_location` carried its scheme (`"s3://bucket/prefix"`, as the
+  documentation showed) resolved to `s3://s3://bucket/prefix`. The scheme is now moved into
+  `filesystem`, so it may be given in either place, and one that contradicts `filesystem` throws.
 - `NetworkModel(; use_slacks = false)` now suppresses AEMSim's own `AreaBalanceSlack` variables.
 - Mixed-configuration `GenericConstraint` models in one container now create slack and dual
   containers across all stashed constraints rather than only the first model.
