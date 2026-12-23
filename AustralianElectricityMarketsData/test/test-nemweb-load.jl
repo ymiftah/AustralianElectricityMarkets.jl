@@ -402,10 +402,10 @@ end
     end
 end
 
-@testset "fast-start columns are typed explicitly, not left as VARCHAR" begin
+@testset "fast-start and FCAS flag columns are typed explicitly, not left as VARCHAR" begin
     for (table, cols) in (
             "DISPATCHINTERCONNECTORRES" => ["FCASEXPORTLIMIT", "FCASIMPORTLIMIT"],
-            "DISPATCHLOAD" => ["DISPATCHMODETIME"],
+            "DISPATCHLOAD" => ["DISPATCHMODETIME", "RAISE1SECFLAGS", "LOWER1SECFLAGS"],
         )
         spec = only(filter(s -> s.name == table, TABLE_SPECS))
         @test issubset(cols, spec.columns)
