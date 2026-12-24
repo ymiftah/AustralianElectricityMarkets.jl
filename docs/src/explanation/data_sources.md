@@ -95,6 +95,10 @@ market rule changes, users should expect occasional irregularities:
   [`read_hive`](@ref) reads Parquet partitions with `union_by_name = true`, previously
   cached partitions return `NULL` for newly added columns until re-populated with
   `force_new = true`.
+- **Market interconnector offers:** The archive has no `DISPATCH_MNSPBIDTRK` after June 2026, and no
+  `MNSP_DAYOFFER` or `MNSP_BIDOFFERPERIOD` after July 2026, because Basslink, the last market
+  interconnector, became regulated on 1 July 2026. `NEMDEConfiguration` needs these tables only for
+  dates with a market interconnector in service.
 - **Changing file layouts:** Across different months and tables, AEMO has used monolithic
   pre-2015 ZIPs, single-file `PUBLIC_DVD_<table>_...zip` archives, and multi-part
   `PUBLIC_ARCHIVE#<table>#FILEnn#...zip` archives. `AustralianElectricityMarketsData` probes

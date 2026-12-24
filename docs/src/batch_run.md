@@ -2,9 +2,20 @@
 
 [Running NEMDE dispatch](@ref run-nemde) runs a few intervals in one Julia session. For
 days or months of intervals, the repository ships a batch runner and a report script in the
-`benchmarks/` workspace subproject. Both read the local cache and download nothing: populate the
-tables of `table_requirements(NEMDEConfiguration())` for the period first. They run from the
+`benchmarks/` workspace subproject. Both read the local cache and download nothing. They run from the
 repository root in the `benchmarks` workspace environment.
+
+## Download the data
+
+`benchmarks/runner/populate_cache.jl` downloads every month that the trading days `--first` to
+`--last` need, including the generic constraint definitions back to July 2009. It skips months
+already cached and tables AEMO does not publish over the period, then reports any month still missing.
+`--dry-run true` only lists the months to download.
+
+```sh
+julia --project=benchmarks benchmarks/runner/populate_cache.jl \
+    --first 2026-10-01 --last 2026-11-29
+```
 
 ## The batch runner
 

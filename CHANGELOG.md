@@ -107,6 +107,8 @@ against 0.1.3.
 - The batch runner's default `--sample` draws whole trading days across the demand and price load
   duration curves (`--sample-days`, default 20), then intervals from those days across the same
   curves. Each trading day is built as one `nem_system` and solved in one worker.
+- `benchmarks/runner/populate_cache.jl --first DATE --last DATE` downloads every archive month a batch
+  run of those trading days needs, and reports any that AEMO has not published.
 - The batch runner takes `--day DATE` to run one whole trading day, `--workers N` to run trading days in parallel worker processes, and writes the
   statistics report when the run ends (`--report false` skips it). A sampled day writes
   `interval_runtimes.csv`, one row per interval with its build, execute, result-read, solve, allocation,
@@ -196,6 +198,8 @@ against 0.1.3.
 - Basslink's from-region loss share is the published `FROMREGIONLOSSSHARE`, no longer fixed at 1.0.
   Runs from 1 July 2026, when Basslink became regulated with a share of 0, charged its losses to
   Tasmania instead of Victoria. Earlier dispatch runs are unchanged, as an MNSP's losses do not use the share.
+- `nem_system` with `NEMDEConfiguration` needs the MNSP offer tables only when a market interconnector is
+  in service. AEMO stopped publishing them after July 2026, so a cache of later months could not build.
 - `read_interconnector_loss_gaps` prices an MNSP's losses in the exporting region, which supplies them,
   in its `weighted_loss_price` column.
 - `NetworkModel(; use_slacks = false)` now suppresses AEMSim's own `AreaBalanceSlack` variables.

@@ -76,6 +76,18 @@ end
         mixed_gen = get_component(RenewableDispatch, mixed, "BW03")
         @test get_time_series_values(SingleTimeSeries, mixed_gen, "observed_initial_mw"; ignore_scaling_factors = true) .- get_time_series_values(SingleTimeSeries, gen, "observed_initial_mw"; ignore_scaling_factors = true) ≈ [0.0, 10.0, 0.0]
     end
+    @testset "the MNSP offer tables are needed only while an MNSP is in service" begin
+        offer_tables = (:MNSP_DAYOFFER, :MNSP_BIDOFFERPERIOD, :DISPATCH_MNSPBIDTRK)
+        drop_offers(db) = foreach(t -> rm(joinpath(db.config.hive_location, String(t)); recursive = true), offer_tables)
+        regulated_db = damaged_cache(hive, :INTERCONNECTORCONSTRAINT, "UPDATE input SET ICTYPE = 'REGULATED'")
+        drop_offers(regulated_db)
+        regulated = nem_system(regulated_db, config; date_range = interval)
+        @test all(ic -> isempty(get_supplemental_attributes(NEMMNSPBid, ic)), get_components(AreaInterchange, regulated))
+
+        mnsp_db = damaged_cache(hive, :INTERCONNECTORCONSTRAINT, String[])
+        drop_offers(mnsp_db)
+        @test_throws r"MNSP input tables are not cached: MNSP_DAYOFFER" nem_system(mnsp_db, config; date_range = interval)
+    end
     @testset "missing bids and demand cannot remove participants or create zero demand" begin
         interval = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 15)
         for (table, query, expected) in [

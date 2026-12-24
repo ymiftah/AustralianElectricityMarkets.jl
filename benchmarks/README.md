@@ -9,13 +9,56 @@ and output schemas for `runner/batch_run.jl` and `statistics/simulation_statisti
 
 | Folder | Contents |
 | --- | --- |
-| `runner/` | Batch runner (`batch_run.jl`, `batch_run_support.jl`, `batch_run_worker.jl`, `ldc_sample.jl`) |
+| `runner/` | Cache download (`populate_cache.jl`) and batch runner (`batch_run.jl`, `batch_run_support.jl`, `batch_run_worker.jl`, `ldc_sample.jl`) |
 | `nempy/` | End-to-end nempy-style benchmark (`nempy_benchmark.jl`) and accuracy gate (`check_thresholds.jl`) |
 | `statistics/` | Run summariser (`simulation_statistics.jl`) and accuracy, timing, I/O, and report helpers |
 | `diagnosis/` | Discrepancy diagnosis scripts (`binding_constraints.jl`, `fcas_units.jl`, `dual_range_probe.jl`) |
 | `common/` | Shared stdlib utilities (`stdlib.jl`) |
 | `data/` | Reference interval lists (`nempy_2024h2_intervals.csv`) |
 | `test/` | Regression test suite (`runtests.jl`) |
+
+## Benchmark after 1 October 2026
+
+These commands benchmark the network with a regulated Basslink and the `NSW1-SA1` interconnector.
+Run them from the repository root. The last trading day is 29 November 2026, because the trading day of
+30 November ends in December, which AEMO had not published when this was written.
+
+1. Install the environment, then download the data. `--dry-run true` lists the months without downloading.
+   Months already cached are skipped, so the same command resumes an interrupted download.
+
+   ```sh
+   julia --project=benchmarks -e 'using Pkg; Pkg.instantiate()'
+   julia --project=benchmarks benchmarks/runner/populate_cache.jl \
+       --first 2026-10-01 --last 2026-11-29
+   ```
+
+   An empty cache needs about 2 GB of downloads: 1.8 GB for October and November 2026, and the rest for
+   generic constraint definitions, which go back to July 2009. Each file is unpacked in the system temporary
+   folder before it is converted. The largest, `BIDPEROFFER_D`, takes about 4.5 GB there.
+
+   The log shows `No data available (not published by AEMO)` for some constraint definition months. This is
+   expected: AEMO publishes no file for a month in which a definition table did not change. The last line of
+   the output says whether the cache is complete.
+
+2. Solve one whole trading day, to check the inputs and time the run.
+
+   ```sh
+   julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
+       --day 2026-11-27 --output "$HOME/aem_validation/day-2026-11-27"
+   ```
+
+   Check `failures.csv` in the run folder, then `simulation_statistics/report.md`.
+
+3. Solve the same design of sample as the published 2025 benchmark: 1,000 intervals from 20 trading days.
+
+   ```sh
+   julia -O1 --project=benchmarks benchmarks/runner/batch_run.jl \
+       --sample 1000 --sample-days 20 --first 2026-10-01 --last 2026-11-29 \
+       --seed 20261026 --workers 6 --hours 24 \
+       --output "$HOME/aem_validation/two-curve-1000-2026-10-to-11"
+   ```
+
+   Set `--workers` to at most the number of performance cores.
 
 ## Interval benchmark against nempy
 

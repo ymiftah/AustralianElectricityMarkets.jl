@@ -56,4 +56,5 @@ end
 end
 
 include("batch_run.jl")
+include("populate_cache.jl")
 include("simulation_statistics.jl")

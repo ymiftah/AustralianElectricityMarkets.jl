@@ -270,13 +270,15 @@ financial-year chunks finish before the next budget check.
 ### Required cached inputs
 
 The scripts read existing local parquet data and do not download missing inputs.
+`benchmarks/runner/populate_cache.jl --first DATE --last DATE` downloads the months a period needs.
 The cache must contain all tables used by `NEMDEConfiguration`, including
 `DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used
 by `read_published_interval`. The half-open input range ends ten minutes after
 the final solved interval, so its five-minute input grid includes the following
 interval. To include June 30, retain July 1 inputs through 04:05 AEST,
 as well as the applicable July 1 static definitions, bids and penalty settings.
-Historical/as-of tables may require earlier effective records.
+Historical/as-of tables may require earlier effective records. The generic constraint
+definitions need every month from July 2009.
 
 The selected day order is saved before any model is built. A missing partition,
 incomplete interval coverage, failed pre-flight check or solve failure appears

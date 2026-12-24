@@ -12,7 +12,7 @@ Electricity Market from public AEMO market data, ISP inputs, and open grid data.
 
 In priority order. [Assumptions and deviations](@ref nemde-deviations) describes the current behaviour.
 
-- Benchmark a sample of intervals after 1 October 2026, to cover the regulated Basslink (from 1 July 2026) and the loop that `NSW1-SA1` (Project EnergyConnect) closes.
+- Benchmark a sample of intervals after 1 October 2026, to cover the regulated Basslink (from 1 July 2026) and the loop that `NSW1-SA1` (Project EnergyConnect) closes. `benchmarks/README.md` has the commands.
 - Model the over-constrained dispatch (OCD) re-run, which sets the published `ROP` when a constraint is violated, then the price cap and floor that turn `ROP` into `RRP`. The two over-constrained intervals of the [benchmark](@ref benchmark) account for nearly all of its mean price error.
 - Read NEMDE's solver files (`NemSpdOutputs`) as an input source and an input-level check. They hold the telemetered ramp rates, which MMSDM does not publish, and the loss segments, penalty prices, constraint equations and relaxed right-hand sides of each run.
 - Use the telemetered ramp rates of those files in FCAS joint ramping.
