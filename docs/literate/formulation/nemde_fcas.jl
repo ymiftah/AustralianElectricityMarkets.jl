@@ -386,6 +386,12 @@ end #hide
 # A generator metered at 150 MW that can ramp up 30 MW in five minutes, and is sent to
 # 170 MW, has 10 MW left for raise regulation, whatever its trapezium allows.
 #
+# !!! note "Deviation in AustralianElectricityMarkets"
+#     **AEMO:** ``R^{\mathrm{AGC}}`` is the ramp rate the unit's telemetry reports.
+#     **AustralianElectricityMarkets:** uses the `DISPATCHLOAD` ramp rate, the lesser of the
+#     telemetered and offered rates, because MMSDM does not publish the telemetry. Where a unit
+#     offers a lower rate than it reports, its regulation is limited more tightly than in NEMDE.
+#
 # Units with a fast-start profile that begin the interval before reaching minimum load are
 # exempt from these two constraints; see [Fast-start dispatch](@ref nemde-fast-start).
 #

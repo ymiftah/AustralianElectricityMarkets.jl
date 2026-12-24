@@ -151,6 +151,13 @@ end #hide
 # its half-hourly forecast runs
 # ([FCAS Model in NEMDE, §5, pp. 18-19](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf)).
 #
+# !!! note "Deviation in AustralianElectricityMarketsSimulations"
+#     **AEMO:** a unit can offer a limit on its energy over the trading day, and NEMDE's solver
+#     files (`NemSpdOutputs`) list minimum and maximum energy limits for some units.
+#     **AustralianElectricityMarketsSimulations:** models no daily energy limit. Offered limits
+#     are in the `DAILYENERGYCONSTRAINT` column of `BIDDAYOFFER_D`. Whether they ever bind in
+#     five-minute dispatch has not been established.
+#
 # ## Supply meets demand in each region
 #
 # The sign of each participant's contribution to its region is as follows.

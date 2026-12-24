@@ -77,8 +77,9 @@ loss_gaps = read_interconnector_loss_gaps(results, sys)
 When solved prices or dispatch diverge from published NEMDE outcomes:
 
 1. **Check `read_constraint_violations(results, sys)` first.** A violated constraint injects
-   a CVP penalty price into the duals, moving solved ROPs away from published RRPs (NEMDE
-   runs an over-constrained dispatch re-solve to remove penalty prices from RRP).
+   a CVP penalty price into the duals, moving solved ROPs away from the published ROP and RRP
+   (AEMO takes both from an over-constrained dispatch re-run with the violated constraints
+   relaxed).
 2. **Check `read_interconnector_loss_gaps(results, sys)`.** Under full breakpoints, `gap_mw`
    should be near zero. Non-zero gaps indicate a thinned loss curve (`loss_breakpoints`) or
    a MIP tolerance issue (`nemde_optimizer()` sets `mip_rel_gap = 1e-9`).

@@ -100,6 +100,20 @@ let
         @test Set(keys(ic1.demand_coefficients)) == Set(["VIC1", "SNOWY1"])
     end
 
+    @testset "Basslink keeps its published loss share" begin
+        # A regulated Basslink's share sets its regional balance: AEMO publishes 0 from 1 July 2026.
+        hive = AEM_TEST_HIVE_DIR
+        for (table, columns) in (
+                :INTERCONNECTOR => "", :LOSSMODEL => "",
+                :INTERCONNECTORCONSTRAINT => ", FROMREGIONLOSSSHARE = 0.0, ICTYPE = 'REGULATED'",
+            )
+            query = "UPDATE input SET INTERCONNECTORID = 'T-V-MNSP1'$columns WHERE INTERCONNECTORID = 'IC1'"
+            hive = damaged_cache(hive, table, query).config.hive_location
+        end
+        basslink_db = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
+        @test interconnector_loss_models(basslink_db; as_of)["T-V-MNSP1"].from_region_loss_share == 0.0
+    end
+
     @testset "demand coefficient patches" begin
         patches = AustralianElectricityMarkets._DEMAND_COEFFICIENT_PATCHES
         added = [

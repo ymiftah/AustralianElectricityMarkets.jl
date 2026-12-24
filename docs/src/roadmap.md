@@ -10,10 +10,19 @@ Electricity Market from public AEMO market data, ISP inputs, and open grid data.
 
 ## NEMDE fidelity backlog
 
-- Carry fast-start end state from one interval to the next in closed-loop runs (`NEMClosedLoopDispatchProblem`).
-- Model over-constrained dispatch (OCD) pricing re-runs and administered price adjustments (`RRP` vs `ROP`).
+In priority order. [Assumptions and deviations](@ref nemde-deviations) describes the current behaviour.
+
+- Benchmark a sample of intervals after 1 October 2026, to cover the regulated Basslink (from 1 July 2026) and the loop that `NSW1-SA1` (Project EnergyConnect) closes.
+- Model the over-constrained dispatch (OCD) re-run, which sets the published `ROP` when a constraint is violated, then the price cap and floor that turn `ROP` into `RRP`. The two over-constrained intervals of the [benchmark](@ref benchmark) account for nearly all of its mean price error.
+- Read NEMDE's solver files (`NemSpdOutputs`) as an input source and an input-level check. They hold the telemetered ramp rates, which MMSDM does not publish, and the loss segments, penalty prices, constraint equations and relaxed right-hand sides of each run.
+- Use the telemetered ramp rates of those files in FCAS joint ramping.
+- Carry fast-start end state from one interval to the next in closed-loop runs (`NEMClosedLoopDispatchProblem`), and take the joint-ramping exemption of the second fast-start run from the end mode.
+- Support optional dynamic right-hand-side evaluation for generic constraints, for closed-loop and scenario runs.
 - Compute post-solve FCAS actual availability per unit and service.
-- Support optional dynamic right-hand-side evaluation for generic constraints.
+- Price violations of the MNSP loss equations (CVP item 17), for runs before 1 July 2026.
+- Establish whether offered daily energy limits bind in five-minute dispatch, and model them if they do.
+- Model administered and intervention pricing.
+- Extend the model from five-minute dispatch to pre-dispatch and five-minute pre-dispatch.
 
 ## Completed (v0.2)
 

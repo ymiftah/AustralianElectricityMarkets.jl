@@ -18,6 +18,10 @@ report format, and how to produce it, is described in [Batch runs and benchmark]
 One sampled day, 2025-10-01 (46 intervals), failed at system construction: the local cache held no
 MNSP offers for Basslink on that day. It is excluded from every figure below.
 
+The sample predates two network changes: Basslink's conversion to a regulated interconnector on
+1 July 2026, and the `NSW1-SA1` interconnector, in dispatch from 1 October 2026. No published
+benchmark covers either yet.
+
 ## Accuracy against AEMO
 
 Share of the pooled values within each absolute tolerance of the published NEMDE outcome, in the

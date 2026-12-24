@@ -734,6 +734,27 @@ end
     end
 end
 
+@testset "loss gaps price an MNSP's losses in the exporting region" begin
+    share = 0.4
+    sys = _loss_test_system(; from_region_loss_share = share, breakpoints = [-1000.0, 1000.0])
+    ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
+    stamps = first(PSY.get_time_series_timestamps(PSY.SingleTimeSeries, ic1, "loss_demand_coefficient"), 2)
+    frame(values) = DataFrame(name = "IC1", DateTime = stamps, value = values)
+    shares() = first(AEMS._interconnector_loss_rows(sys, frame([50.0, -50.0]), frame([1.0, 1.0]))).share
+    @test shares() == [share, share]  # regulated: the published share, whatever the direction
+    _attach_mnsp_offers!(sys; forward = (500.0, [(500.0, 10.0)]), reverse = (500.0, [(500.0, 10.0)]))
+    @test shares() == [1.0, 0.0]
+
+    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
+    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    res = PSI.OptimizationProblemResults(model)
+    gaps = read_interconnector_loss_gaps(res, sys)
+    @test all(>(0), gaps.flow_mw)
+    prices = subset(AEMS.read_solved_prices(res, sys), :REGIONID => ByRow(==("1")))
+    @test gaps.weighted_loss_price ≈ prices.ROP
+end
+
 @testset "zero-referenced quadratic losses solve without a gap" begin
     # This range crosses zero without placing a breakpoint there. The analytical offset is
     # hand-computed from the chord endpoints; demand affects its linear term only.

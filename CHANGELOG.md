@@ -193,6 +193,11 @@ against 0.1.3.
 - A remote `HiveConfiguration` whose `hive_location` carried its scheme (`"s3://bucket/prefix"`, as the
   documentation showed) resolved to `s3://s3://bucket/prefix`. The scheme is now moved into
   `filesystem`, so it may be given in either place, and one that contradicts `filesystem` throws.
+- Basslink's from-region loss share is the published `FROMREGIONLOSSSHARE`, no longer fixed at 1.0.
+  Runs from 1 July 2026, when Basslink became regulated with a share of 0, charged its losses to
+  Tasmania instead of Victoria. Earlier dispatch runs are unchanged, as an MNSP's losses do not use the share.
+- `read_interconnector_loss_gaps` prices an MNSP's losses in the exporting region, which supplies them,
+  in its `weighted_loss_price` column.
 - `NetworkModel(; use_slacks = false)` now suppresses AEMSim's own `AreaBalanceSlack` variables.
 - Mixed-configuration `GenericConstraint` models in one container now create slack and dual
   containers across all stashed constraints rather than only the first model.
@@ -228,6 +233,9 @@ against 0.1.3.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
 - An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
   sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
+- The NEMDE chapters list more of the known deviations from AEMO (joint-ramping rates, MNSP loss
+  violations, daily energy limits, run types), state that the published `ROP` comes from the
+  over-constrained dispatch re-run when there is one, and the roadmap orders the remaining work.
 - The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
   commercial licensing inquiries now go through the maintainer's GitHub profile.
 
