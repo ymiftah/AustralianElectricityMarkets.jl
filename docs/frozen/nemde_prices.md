@@ -1,4 +1,4 @@
-<!-- frozen source=9d50db09888397fc68a10532bdab68299d6005946ca3cf9093f127d4baaa599d -->
+<!-- frozen source=fcabd32892d84941992bbdd0f6d4a01f0d76b7917727c43f188486f7433df259 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
@@ -137,7 +137,8 @@ held back by a ramp limit or a network constraint breaks the tie.
     **AEMO:** item 53 lists a CVP factor of `0.000001` and does not state the unit of the
     slack. **AustralianElectricityMarketsSimulations:** assumes the factor is itself a price, and
     prices tie-breaking slacks at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, without
-    multiplying by `MPC`.
+    multiplying by `MPC`. NEMDE's solver files (`NemSpdOutputs`) agree: they list a
+    `TieBreakPrice` of `1E-6` beside penalty prices already multiplied by `MPC`.
 
 Tie-breaking applies to energy offers and bids only. Equally priced FCAS offers are
 dispatched in whatever proportion the solver arrives at.
@@ -180,29 +181,39 @@ See [FCAS prices](@ref fcas-pricing).
 
 ### What the published price adds
 
-The price straight from the optimisation is published as the **regional original price
-(ROP)**. The **regional reference price (RRP)**, used for settlement, is the same number
-in most intervals. It differs when one of the following applies.
+The price from the optimisation is published as the **regional original price (ROP)**. In
+most intervals it is the marginal value of the dispatch solve. In two cases it comes from
+another solve.
 
-- **Cap and floor.** The price is limited to the market price cap and the market floor
-  price.
 - **Over-constrained dispatch.** If a constraint was violated, the marginal values contain
   penalty prices, which are not market prices. AEMO relaxes the violated constraints and
   solves again to obtain prices.
-- **Administered pricing.** After a sustained run of high prices, a lower administered
-  cap applies.
 - **Intervention.** If AEMO has directed a participant, prices come from a second solve
   that removes the effect of the direction.
+
+The **regional reference price (RRP)**, used for settlement, is the same number as the ROP
+in most intervals. It differs when a limit on prices applies.
+
+- **Cap and floor.** The price is limited to the market price cap and the market floor
+  price.
+- **Administered pricing.** After a sustained run of high prices, a lower administered
+  cap applies.
+
+The interval ending 14:05 on 15 January 2025 shows both steps. Six constraints were
+violated. NEMDE's solver file (`NemSpdOutputs`) relaxes each by its violation plus 0.01 MW.
+The marginal value of the Queensland lower 6-second requirement falls from \$140,000 in the
+first solve to \$108,243.70 in the re-run, which is the published ROP. The RRP is \$17,500,
+the market price cap.
 
 AEMO describes these steps in its
 [Dispatch Procedure](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/power_system_ops/procedures/so_op_3705-dispatch.pdf).
 
 !!! note "Deviation in AustralianElectricityMarketsSimulations"
-    **AEMO:** publishes prices after the adjustments above.
+    **AEMO:** publishes prices after the re-runs and limits above.
     **AustralianElectricityMarketsSimulations:** returns the marginal values, using an LP with integer decisions fixed when the dispatch model
-    contains integers, with none of AEMO's pricing adjustments. Its prices are
+    contains integers, with none of AEMO's re-runs or price limits. Its prices are
     comparable with the ROP. In an interval with a violated constraint they contain
-    penalty prices and can be far from the published RRP.
+    penalty prices and can be far from both the published ROP and RRP.
 
 ## A worked example
 

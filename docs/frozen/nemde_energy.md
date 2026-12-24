@@ -1,4 +1,4 @@
-<!-- frozen source=9ed526adfe89fdee06cb6a0ec89d87e42b1926c010a174ae4fddb9855865d2d8 -->
+<!-- frozen source=c912b5563c8e84890ea4f78af8d80fe00025da914166cfc477e98a69156524df -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_energy.jl"
 ```
@@ -145,6 +145,13 @@ Five-minute dispatch does not track the energy stored in a battery. The particip
 it through the quantities it offers in each direction. AEMO checks stored energy only in
 its half-hourly forecast runs
 ([FCAS Model in NEMDE, §5, pp. 18-19](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf)).
+
+!!! note "Deviation in AustralianElectricityMarketsSimulations"
+    **AEMO:** a unit can offer a limit on its energy over the trading day, and NEMDE's solver
+    files (`NemSpdOutputs`) list minimum and maximum energy limits for some units.
+    **AustralianElectricityMarketsSimulations:** models no daily energy limit. Offered limits
+    are in the `DAILYENERGYCONSTRAINT` column of `BIDDAYOFFER_D`. Whether they ever bind in
+    five-minute dispatch has not been established.
 
 ## Supply meets demand in each region
 

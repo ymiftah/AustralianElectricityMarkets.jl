@@ -1,4 +1,4 @@
-<!-- frozen source=65b4829a916b8f316d7b8bd599694b9c5f448dbadcef2900feac22e318ef3de7 -->
+<!-- frozen source=0dda5a4e532f5260cf5e1cd0b4c7ccc47632ac9237ec11dff071c8f583cb66ff -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_fcas.jl"
 ```
@@ -302,6 +302,12 @@ For a scheduled load the regulation terms swap again:
 
 A generator metered at 150 MW that can ramp up 30 MW in five minutes, and is sent to
 170 MW, has 10 MW left for raise regulation, whatever its trapezium allows.
+
+!!! note "Deviation in AustralianElectricityMarkets"
+    **AEMO:** ``R^{\mathrm{AGC}}`` is the ramp rate the unit's telemetry reports.
+    **AustralianElectricityMarkets:** uses the `DISPATCHLOAD` ramp rate, the lesser of the
+    telemetered and offered rates, because MMSDM does not publish the telemetry. Where a unit
+    offers a lower rate than it reports, its regulation is limited more tightly than in NEMDE.
 
 Units with a fast-start profile that begin the interval before reaching minimum load are
 exempt from these two constraints; see [Fast-start dispatch](@ref nemde-fast-start).

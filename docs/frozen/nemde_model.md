@@ -1,4 +1,4 @@
-<!-- frozen source=a859851776cfb43c3abc03dcc5f505370fb1366e846b4aab879299b5efb5805c -->
+<!-- frozen source=01b4aa586b5032eeaf978627b2196fc137b755b5f35775f96f30d0bebb68c991 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -133,8 +133,8 @@ unless stated.
 | MPC | Market price cap. The highest allowed energy price, set each financial year |
 | Regional reference node (RRN) | The node in each region at which the regional price is defined |
 | Region | One of five pricing zones: NSW1, QLD1, VIC1, SA1 and TAS1 |
-| ROP | Regional original price. The price straight from the optimisation |
-| RRP | Regional reference price. The price used for settlement, after caps and other adjustments |
+| ROP | Regional original price. The price from the optimisation, or from its re-run when a constraint was violated, before any cap |
+| RRP | Regional reference price. The price used for settlement, after the cap, floor and administered pricing |
 | SCADA | The telemetry system that reports metered output and flow to AEMO |
 | Scheduled unit | A unit that offers into dispatch and must follow its target |
 | Semi-scheduled unit | A wind or solar farm. It offers like a scheduled unit, and its output is capped by AEMO's forecast |
@@ -158,7 +158,6 @@ matches AEMO's published dispatch outputs, and it is not known to change them.
 | Interconnector losses | Where the breakpoint losses are placed | They are shifted to zero at zero flow | [Interconnectors](@ref nemde-interconnectors) |
 | Interconnector losses | How segment order is enforced | Segments fill in order through binary variables, a mixed-integer programme, and prices are the marginal values of a re-solve with the integer decisions fixed | [Interconnectors](@ref nemde-interconnectors) |
 | Market interconnector | The rows that keep both directions from flowing at once | A binary allows one direction per interval | [Interconnectors](@ref nemde-interconnectors) |
-| Basslink | A well-defined from-region loss share | The share is fixed at 1.0 | [Interconnectors](@ref nemde-interconnectors) |
 | Generic constraints | The treatment of terms of units not registered over the range | They are dropped and contribute zero | [Prices](@ref nemde-prices) |
 | Tie-breaking | The unit of the tie-break slack | Slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
 
@@ -168,15 +167,23 @@ results can differ from AEMO's.
 | Area | Deviation | Chapter |
 | --- | --- | --- |
 | FCAS joint ramping | A fast-start unit's exemption follows its starting mode in both fast-start runs | [FCAS](@ref nemde-fcas) |
+| FCAS joint ramping | The ramp rate is the lesser of the telemetered and offered rates, not the telemetered rate | [FCAS](@ref nemde-fcas) |
 | FCAS actual availability | Not computed; the published values can be read for comparison | [FCAS](@ref nemde-fcas) |
+| Daily energy limits | Offered limits are not modelled | [Energy](@ref nemde-energy) |
 | Interconnector losses | The outer breakpoints are hard flow limits | [Interconnectors](@ref nemde-interconnectors) |
+| Market interconnector | The loss equations cannot be violated at a penalty | [Interconnectors](@ref nemde-interconnectors) |
 | Basslink | No converter losses or no-go zone | [Interconnectors](@ref nemde-interconnectors) |
 | Fast-start units | A closed-loop run keeps the observed starting modes, and batteries have no profile | [Fast-start](@ref nemde-fast-start) |
-| Prices | Marginal values comparable with the ROP, without AEMO's pricing adjustments | [Prices](@ref nemde-prices) |
+| Prices | Marginal values comparable with the ROP, without AEMO's over-constrained dispatch re-run, intervention pricing, cap, floor or administered pricing | [Prices](@ref nemde-prices) |
 
 Generic constraint right-hand sides are AEMO's published values and are not recomputed, so
-a run reproduces the limits that applied. Availability, UIGF and total offered energy are
-enforced with separate priced violations.
+a run reproduces the limits that applied. Regional demand and UIGF are published values too.
+In a [closed-loop run](@ref closed-loop-multiday) or a changed scenario none of them respond
+to the solved dispatch. Availability, UIGF and total offered energy are enforced with separate
+priced violations.
+
+The model covers five-minute dispatch only. AEMO's pre-dispatch and five-minute pre-dispatch
+runs, which look ahead over many intervals, and their price sensitivities are not modelled.
 
 ## [Official references](@id nemde-model-references)
 

@@ -1,4 +1,4 @@
-<!-- frozen source=ba8765473adefd9020ffc92dc3fe4cfbefd89166057d56f73cfceb8586533487 -->
+<!-- frozen source=714b4d7a1a692a723fc2a454ad81944033765c3d9ab95513630b180fd17c0e18 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_interconnectors.jl"
 ```
@@ -21,17 +21,21 @@ Symbols follow the [notation table](@ref nemde-notation).
 | `V-SA` | Victoria and South Australia | Heywood |
 | `V-S-MNSP1` | Victoria and South Australia | Murraylink |
 | `T-V-MNSP1` | Tasmania and Victoria | Basslink |
+| `NSW1-SA1` | New South Wales and South Australia | Project EnergyConnect, from 1 October 2026 |
+
+With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The published
+[benchmark](@ref benchmark) covers 2025, before the loop existed.
 
 Each interconnector has a defined direction, from one region to the other. Its flow
 ``x_i`` is positive in that direction and negative against it.
 
 Most interconnectors are **regulated**: they earn a regulated revenue, offer nothing into
 the market, and NEMDE is free to set their flow. A **market network service provider
-(MNSP)** instead offers transfer capacity at a price, like a generator. Basslink has been
-the only interconnector to do so. Terranora and Murraylink carry "MNSP" in their
-identifiers for historical reasons and are regulated. AEMO's 2026-27 loss factor report
-records Basslink's notice to stop operating as an MNSP from 1 July 2026, at which point
-all interconnectors in the NEM would be **regulated**.
+(MNSP)** instead offers transfer capacity at a price, like a generator. Terranora and
+Murraylink carry "MNSP" in their identifiers for historical reasons and are regulated.
+Basslink was the last MNSP. `INTERCONNECTORCONSTRAINT` records it as regulated from
+1 July 2026, and every interconnector has been regulated since. The kind in force over a
+run is read from that table, so earlier runs still model Basslink's offers.
 
 ## Flow limits
 
@@ -109,10 +113,12 @@ Subtracting 5 MW from every breakpoint value moves the curve down and keeps its 
 
 !!! note "Assumption in AustralianElectricityMarketsSimulations"
     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
+    NEMDE's solver files (`NemSpdOutputs`) set `UseSOS2LossModel`: at most two adjacent
+    breakpoints are active, which keeps the loss on the curve.
     **AustralianElectricityMarketsSimulations:** binary segment-fill variables (`InterconnectorLossSegmentFullVariable`)
-    force the segments to fill in order, making the problem a mixed-integer programme. Even
-    though the curves are convex, negative regional prices require ordering constraints.
-    Prices are taken from a second solve with those binaries fixed.
+    force the segments to fill in order, making the problem a mixed-integer programme with
+    the same feasible points. Even though the curves are convex, negative regional prices
+    require ordering constraints. Prices are taken from a second solve with those binaries fixed.
 
 !!! note "Deviation in AustralianElectricityMarketsSimulations"
     **AEMO:** an interconnector's flow limits can be violated at a penalty.
@@ -138,7 +144,8 @@ I_{\mathrm{to},i}=x_i-(1-\rho_i)\,L_i.
 
 The sending region gives up the flow and its share of the loss. The receiving region gains
 the flow less its share. The two terms sum to ``-L_i``: the interconnector consumes its
-losses.
+losses. The share is the one AEMO publishes. For the regulated Basslink it is 0, so Victoria
+supplies all of its losses in either direction.
 
 ### What losses do to prices
 
@@ -211,10 +218,10 @@ factor 365) and its loss equations (item 17, factor 365).
     loading. It assumes a binary variable that allows only one direction to flow in an
     interval.
 
-!!! note "Assumption in AustralianElectricityMarkets"
-    **AEMO:** the from-region loss share it publishes for Basslink (`T-V-MNSP1`) is not
-    well defined. **AustralianElectricityMarkets:** assumes all of Basslink's losses are assigned
-    to its from region, Tasmania, and always sets the share to 1.0.
+!!! note "Deviation in AustralianElectricityMarketsSimulations"
+    **AEMO:** an MNSP's loss equations can be violated at the item 17 penalty.
+    **AustralianElectricityMarketsSimulations:** the loss equations of every interconnector
+    are hard constraints.
 
 !!! note "Deviation in AustralianElectricityMarkets"
     **AEMO:** Basslink has fixed converter losses and cannot operate in a band of low flows
