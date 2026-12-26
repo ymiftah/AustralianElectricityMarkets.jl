@@ -188,3 +188,21 @@ const FAST_START_COMMITMENT_NAME = "fast_start_commitment"
 
 # The two runs of NEMDE's fast-start dispatch, as the `"fast_start_run"` setting of a model holds them.
 const _FAST_START_RUNS = ("commitment", "dispatch")
+
+
+"""
+    FastStartEndMode <: PSI.AuxVariableType
+
+The fast-start dispatch mode, from 0 to 4, of each unit with a fast-start profile at the end of an interval of a
+closed-loop run, comparable with AEMO's `DISPATCHMODE`. The next interval starts from it.
+"""
+struct FastStartEndMode <: PSI.AuxVariableType end
+
+
+"""
+    FastStartEndTime <: PSI.AuxVariableType
+
+The minutes each unit has spent in its [`FastStartEndMode`](@ref) at the end of an interval of a closed-loop
+run, at most `T4` in mode 4.
+"""
+struct FastStartEndTime <: PSI.AuxVariableType end

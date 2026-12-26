@@ -17,7 +17,7 @@ struct MNSPOperatingParameter <: PSI.TimeSeriesParameter end
 """
     MNSPSlack
 
-Non-negative violation of an MNSP operating constraint, in system-base per-unit MW. The key meta names the
+Non-negative violation of an MNSP constraint, in system-base per-unit MW. The key meta names the
 variant, followed by its link direction for the commercial limits and fixed loading:
 
 - `"max_avail|<link>"`: excess over the link's availability.
@@ -25,6 +25,8 @@ variant, followed by its link direction for the commercial limits and fixed load
 - `"ramp|up"` or `"ramp|down"`: excess over, or shortfall below, the net-flow ramp limit.
 - `"fixed_load|surplus|<link>"` or `"fixed_load|deficit|<link>"`: excess over, or shortfall below, the
   link's fixed-loading target.
+- `"losses|surplus"` or `"losses|deficit"`: excess over, or shortfall below, the loss curve at the solved flow,
+  of the losses of the link in use.
 
 The link is `"forward"` or `"reverse"`.
 """

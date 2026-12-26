@@ -18,19 +18,26 @@ end
 
 
 # Loss gap rows of every interconnector with one loss model, from the flow and loss variable frames
-# (`DateTime`, `name`, `value`), and the loss-share weights of those interconnectors.
-function _interconnector_loss_rows(sys::PSY.System, flow_df::DataFrame, loss_df::DataFrame)
+# (`DateTime`, `name`, `value`), with the `from_region` share of the loss at each flow, and the regions of
+# those interconnectors.
+# `to_loss_df` holds the part of each MNSP link's loss its to area supplies, where the results have it.
+function _interconnector_loss_rows(sys::PSY.System, flow_df::DataFrame, loss_df::DataFrame, to_loss_df = nothing)
     stamps = sort(unique(flow_df.DateTime))
     base_power = PSY.get_base_power(sys)
     flows = Dict((r.name, r.DateTime) => Float64(r.value) for r in eachrow(flow_df))
     losses = Dict((r.name, r.DateTime) => Float64(r.value) for r in eachrow(loss_df))
+    to_losses = Dict{Tuple{String, DateTime}, Float64}()
+    isnothing(to_loss_df) || foreach(eachrow(to_loss_df)) do r
+        to_losses[(r.name, r.DateTime)] = get(to_losses, (r.name, r.DateTime), 0.0) + r.value
+    end
     ic_col = String[]
     dt_col = DateTime[]
     flow_col = Float64[]
     solved_col = Float64[]
     curve_col = Float64[]
     gap_col = Float64[]
-    weights = DataFrame(interconnector = String[], from_region = String[], to_region = String[], share = Float64[])
+    share_col = Float64[]
+    regions = DataFrame(interconnector = String[], from_region = String[], to_region = String[])
     if !isempty(stamps)
         first_stamp = first(stamps)
         last_stamp = last(stamps)
@@ -39,7 +46,8 @@ function _interconnector_loss_rows(sys::PSY.System, flow_df::DataFrame, loss_df:
             models = PSY.get_supplemental_attributes(InterconnectorLossModel, d)::Vector{InterconnectorLossModel}
             length(models) == 1 || continue
             model = only(models)
-            push!(weights, (name, model.from_region, model.to_region, model.from_region_loss_share))
+            push!(regions, (name, model.from_region, model.to_region))
+            offered = _has_mnsp_offers(d)
             at_zero = loss_curve_vertex_values(model, Dict{String, Float64}())
             bps = model.breakpoints
             # The coefficient series spans every interval from the first stamp to the last, including skipped ones.
@@ -68,14 +76,20 @@ function _interconnector_loss_rows(sys::PSY.System, flow_df::DataFrame, loss_df:
                 push!(solved_col, solved_mw)
                 push!(curve_col, curve_mw)
                 push!(gap_col, solved_mw - curve_mw)
+                # One region supplies an MNSP's whole loss, which leaves no share to read where the loss is zero.
+                push!(
+                    share_col,
+                    !offered ? model.from_region_loss_share :
+                        abs(solved_mw) > 1.0e-6 ? 1.0 - get(to_losses, (name, stamp), 0.0) / solved_mw : 1.0,
+                )
             end
         end
     end
     rows = DataFrame(
         interconnector = ic_col, DateTime = dt_col, flow_mw = flow_col,
-        solved_loss_mw = solved_col, curve_loss_mw = curve_col, gap_mw = gap_col,
+        solved_loss_mw = solved_col, curve_loss_mw = curve_col, gap_mw = gap_col, share = share_col,
     )
-    return rows, weights
+    return rows, regions
 end
 
 
@@ -95,8 +109,11 @@ with a solved flow. The reference is the full curve stored on the `System`, so u
 # Returns
 A `DataFrame` with columns `interconnector`, `DateTime`, `flow_mw`, `solved_loss_mw`, `curve_loss_mw`,
 `gap_mw` (MW) and `weighted_loss_price` (`\$/MWh`), where `weighted_loss_price` is
-`share * ROP_from + (1 - share) * ROP_to` from [`read_solved_prices`](@ref). The table is empty when the
-results hold no interchange flow or no `InterconnectorLossVariable`, as in a lossless run.
+`share * ROP_from + (1 - share) * ROP_to` from [`read_solved_prices`](@ref). `share` is the loss model's
+`from_region_loss_share`, or for an MNSP 1 when its starting flow is zero or leaves `from_region`, or its loss
+is zero, and 0 otherwise ([`MNSPLossAreaParameter`](@ref)). The
+table is empty when the results hold no interchange flow or no `InterconnectorLossVariable`, as in a
+lossless run.
 """
 function read_interconnector_loss_gaps(results, sys::PSY.System)
     flow_key = _interchange_key(results, PSI.FlowActivePowerVariable)
@@ -107,13 +124,15 @@ function read_interconnector_loss_gaps(results, sys::PSY.System)
             curve_loss_mw = Float64[], gap_mw = Float64[], weighted_loss_price = Float64[],
         )
     end
-    frames = _read_variable_frames(results, [flow_key, loss_key])
-    rows, weights = _interconnector_loss_rows(sys, frames[flow_key], frames[loss_key])
+    to_loss_key = _interchange_key(results, MNSPToAreaLossVariable)
+    frames = _read_variable_frames(results, filter(!isnothing, [flow_key, loss_key, to_loss_key]))
+    to_loss = isnothing(to_loss_key) ? nothing : frames[to_loss_key]
+    rows, regions = _interconnector_loss_rows(sys, frames[flow_key], frames[loss_key], to_loss)
     prices = read_solved_prices(results, sys)
     from_prices = select(prices, :SETTLEMENTDATE => :DateTime, :REGIONID => :from_region, :ROP => :price_from)
     to_prices = select(prices, :SETTLEMENTDATE => :DateTime, :REGIONID => :to_region, :ROP => :price_to)
     return @chain rows begin
-        leftjoin(weights; on = :interconnector)
+        leftjoin(regions; on = :interconnector)
         leftjoin(from_prices; on = [:DateTime, :from_region])
         leftjoin(to_prices; on = [:DateTime, :to_region])
         transform([:share, :price_from, :price_to] => ByRow((s, pf, pt) -> s * pf + (1 - s) * pt) => :weighted_loss_price)

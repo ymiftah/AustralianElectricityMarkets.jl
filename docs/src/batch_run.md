@@ -2,9 +2,20 @@
 
 [Running NEMDE dispatch](@ref run-nemde) runs a few intervals in one Julia session. For
 days or months of intervals, the repository ships a batch runner and a report script in the
-`benchmarks/` workspace subproject. Both read the local cache and download nothing: populate the
-tables of `table_requirements(NEMDEConfiguration())` for the period first. They run from the
+`benchmarks/` workspace subproject. Both read the local cache and download nothing. They run from the
 repository root in the `benchmarks` workspace environment.
+
+## Download the data
+
+`benchmarks/runner/populate_cache.jl` downloads every month that the trading days `--first` to
+`--last` need, including the generic constraint definitions back to July 2009. It skips months
+already cached and tables AEMO does not publish over the period, then reports any month still missing.
+`--dry-run true` only lists the months to download.
+
+```sh
+julia --project=benchmarks benchmarks/runner/populate_cache.jl \
+    --first 2026-10-01 --last 2026-11-29
+```
 
 ## The batch runner
 
@@ -42,8 +53,8 @@ Two switches change the model:
 Each day folder holds the comparisons with the published outcome (`comparison_prices.csv`,
 `comparison_dispatch.csv`, `comparison_interconnectors.csv`, `comparison_fcas_prices.csv`), a
 `summary.csv` of paired errors, the skipped constraints and constraint violations, solver
-statistics and phase timings. Energy prices compare the solved price with the published
-regional original price (ROP). `benchmarks/BATCH_RUN.md` lists every option, output file and timing
+statistics and phase timings. The report compares the solved and published regional original
+prices (ROP); `summary.csv` also compares the regional reference prices (RRP). `benchmarks/BATCH_RUN.md` lists every option, output file and timing
 column.
 
 ## The report

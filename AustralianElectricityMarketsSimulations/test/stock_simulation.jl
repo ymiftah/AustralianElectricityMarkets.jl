@@ -1,11 +1,6 @@
 # Recurrent dispatch simulation; expected values are hand-derived on the toy fixture (100 MW base power).
 # The toy systems are one area unless built with an `interchange`.
 
-# Zero MIP gaps: the loss and MNSP encodings are MILPs, and a default gap can stop short of the optimum.
-const STOCK_OPTIMIZER = PSI.JuMP.optimizer_with_attributes(
-    HiGHS.Optimizer, "output_flag" => false, "mip_rel_gap" => 0.0, "mip_abs_gap" => 1.0e-10,
-)
-const STOCK_STEPS = TOY_START:TOY_RESOLUTION:(TOY_START + TOY_RESOLUTION)
 # Step 1: Alta ramp-bound at 60 MW, Park City 40 MW at $60. Step 2: N_TOY_LIMIT holds Alta at 65 MW, Park City 55 MW at $60.
 function sentinel_system(;
         alta_availability = [100.0, 90.0],
@@ -43,37 +38,6 @@ function binding_sentinel_system()
     ]
     return nem_toy_system(units, [90.0, 130.0]; horizon = TOY_RESOLUTION)
 end
-# The solved tables of `read_solved_interval` at interval `t`.
-stock_at(tables, t) = map(df -> filter(:SETTLEMENTDATE => ==(t), df), tables)
-# One standalone one-interval solve of `template` (default the NEMDE template) at `t`.
-function stock_standalone(sys, t; template = problem_template(sys))
-    model = PSI.DecisionModel(
-        AEMS.NEMDispatchProblem, template, sys; optimizer = STOCK_OPTIMIZER, initial_time = t, name = "standalone",
-    )
-    PSI.build!(model; output_dir = mktempdir())
-    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
-    results = PSI.OptimizationProblemResults(model)
-    return (;
-        # The MILP dual pass re-solves the model, so the objective is read from the optimizer stats.
-        model, results, objective = only(PSI.read_optimizer_stats(results).objective_value),
-        solved = stock_at(read_solved_interval(results, sys), t),
-    )
-end
-# The simulation, its per-step objectives and solved tables.
-function stock_simulate(sys; kwargs...)
-    out = run_problem(sys, STOCK_STEPS; optimizer = STOCK_OPTIMIZER, kwargs...)
-    tables = read_solved_interval(out.results, sys)
-    return (;
-        out...,
-        objectives = PSI.read_optimizer_stats(out.results).objective_value,
-        solved = [stock_at(tables, t) for t in STOCK_STEPS],
-    )
-end
-stock_price(solved) = only(solved.prices.ROP)
-stock_mw(solved, duid) = only(filter(:DUID => ==(duid), solved.dispatch).TOTALCLEARED)
-stock_dispatch(solved) = Dict(r.DUID => r.TOTALCLEARED for r in eachrow(solved.dispatch))
-# Whether two keyed tables of MW or prices hold the same keys and values to within `atol`.
-stock_close(a, b; atol = TOY_TOLERANCE) = keys(a) == keys(b) && all(k -> isapprox(a[k], b[k]; atol), keys(a))
 const STOCK_SIM = stock_simulate(sentinel_system())
 
 @testset "the problem type refuses horizon, interval and resolution" begin
@@ -314,7 +278,7 @@ end
 
 # The loss curve of `loss_sentinel_system`, with an MNSP forward link (price $10, MAXAVAIL 200)
 # from area 1 to area 2 whose from-area loss factor is 1.1. Area 2 has no generation, so it imports.
-function mnsp_loss_sentinel_system()
+function mnsp_loss_sentinel_system(; mutate! = nothing)
     units = [TOY_CHEAP => toy_unit(300.0, [(300.0, 20.0)]; initial = 100.0, ramp_up = 200.0)]
     return nem_toy_system(
         units, 50.0; horizon = TOY_RESOLUTION,
@@ -323,6 +287,7 @@ function mnsp_loss_sentinel_system()
             loss_flow_coefficient = 1.0e-4, mnsp = ((200.0, [(200.0, 10.0)]), (100.0, [(100.0, 10.0)])),
             mnsp_tlfs = ((1.1, 1.0), (1.0, 1.0)),
         ),
+        mutate!,
     )
 end
 
@@ -508,10 +473,10 @@ function stock_realized(results, key, name; field = nothing, parameter = true)
 end
 
 # Checks `build()` run as a two-step simulation against `expected[k]` in each step.
-# Fields: `objective` ($ per interval), `price`, `mw` (DUID => MW), `cap` (capacity cell => MW), `fcas` (RAISEREG price).
-function stock_fcas_case(build, expected)
+# Fields: `objective` ($ per interval), `price`, `mw` (DUID => MW), `cap` (capacity cell => MW), `fcas` (RAISEREG price). `kwargs` go to the model.
+function stock_fcas_case(build, expected; kwargs...)
     sys = build()
-    sim = stock_simulate(sys)
+    sim = stock_simulate(sys; kwargs...)
     for (k, t) in enumerate(STOCK_STEPS)
         e = expected[k]
         capacities = stock_fcas_capacities(sim.results, t)
@@ -600,7 +565,7 @@ end
             cap = ["1_RAISEREG $TOY_CHEAP" => 25.0, "1_RAISEREG $TOY_EXPENSIVE" => 20.0],
         ),
     ]
-    sim, sys = stock_fcas_case(build, expected)
+    sim, sys = stock_fcas_case(build, expected; ocd_rerun = false)
     # The stored generic constraint slack is already in MW.
     slack = stock_realized(sim.results, "GenericConstraintSlackDown__GenericConstraint", "F_REG"; parameter = false)
     @test slack ≈ [0.0, 15.0] atol = TOY_TOLERANCE
@@ -710,9 +675,29 @@ end
             (1135.0, "offer|forward"),
             (365.0, "max_avail|reverse"),
             (380.0, "fixed_load|deficit|forward"),
+            (365.0, "losses|surplus"),
+            (365.0, "losses|deficit"),
         )
         slack = PSI.get_variable(container, AEMS.MNSPSlack(), PSY.AreaInterchange, meta)
         @test PSI.JuMP.coefficient(objective, slack[PSY.get_name(ic), 1]) ≈ factor * 17500 * 100 / 12
+    end
+end
+
+@testset "the area supplying an MNSP's losses follows the starting flow of each step" begin
+    # The metered flow starts step 1 at zero and step 2 at -50 MW, so area 2 supplies the losses of step 2: with a loss
+    # of 0.2 f there, f - 0.2 f = 100 MW of load, and Alta sends 1.1 f. A closed-loop run starts step 2 from the 50 MW
+    # solved in step 1, so area 1 keeps supplying them.
+    function set_initial_flow!(sys, _stamps)
+        ic = only(collect(PSY.get_components(PSY.AreaInterchange, sys)))
+        data = PSY.TimeSeries.TimeArray(collect(STOCK_STEPS), [0.0, -50.0])
+        name = AustralianElectricityMarkets.NEM_MNSP_SERIES.initial_flow
+        AustralianElectricityMarkets.replace_single_series!(sys, ic, PSY.SingleTimeSeries(; name, data))
+        return
+    end
+    for (problem, flow, alta) in ((NEMDispatchProblem, 125.0, 187.5), (NEMClosedLoopDispatchProblem, 100.0, 182.0))
+        sim = stock_simulate(mnsp_loss_sentinel_system(; mutate! = set_initial_flow!); problem)
+        @test stock_flow.(sim.solved) ≈ [50.0, flow] atol = TOY_TOLERANCE
+        @test [stock_mw(s, TOY_CHEAP) for s in sim.solved] ≈ [113.25, alta] atol = TOY_TOLERANCE
     end
 end
 

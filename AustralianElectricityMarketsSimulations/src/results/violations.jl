@@ -21,6 +21,8 @@ const _MNSP_VIOLATION_FAMILIES = Dict(
     "ramp|down" => ("mnsp_ramp", "down"),
     "fixed_load|surplus" => ("mnsp_fixed_load", "up"),
     "fixed_load|deficit" => ("mnsp_fixed_load", "down"),
+    "losses|surplus" => ("mnsp_losses", "up"),
+    "losses|deficit" => ("mnsp_losses", "down"),
 )
 
 const _FCAS_VIOLATION_FAMILIES = Dict(
@@ -30,7 +32,7 @@ const _FCAS_VIOLATION_FAMILIES = Dict(
     "bdu_ramping" => ("fcas_bdu_ramping", "up"),
 )
 
-# Splits a directional `MNSPSlack` meta into `(variant_head, link)`; ramp metas have an empty link.
+# Splits an `MNSPSlack` meta into `(variant_head, link)`; the ramp and losses metas have an empty link.
 function _split_mnsp_slack_meta(meta::AbstractString)
     for dir in MNSP_DIRECTIONS
         suffix = "|$dir"
@@ -115,7 +117,7 @@ Rows are sorted by `DateTime`, `family`, `name`, `variable` and `direction`.
 A `DataFrame` with columns `family`, `name`, `DateTime`, `MW`, `direction` and `variable` (PSI's
 encoded variable key, suffixed with `"__<constraint>"` for generic constraints):
 - `family`: one of `"energy_offer"`, `"energy_max_avail"`, `"energy_uigf"`, `"fixed_load"`,
-  `"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"unit_ramp"`,
+  `"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"mnsp_losses"`, `"unit_ramp"`,
   `"fast_start_profile"`, `"interconnector_flow"`, `"fcas_max_avail"`, `"fcas_bdu_ramping"`,
   `"fcas_joint_ramping"`, `"fcas_enablement"`, `"generic_constraint"` and `"area_balance"`.
 - `direction`: `"up"` (`<=` relaxation, or deficit for `"area_balance"`) or `"down"` (`>=`

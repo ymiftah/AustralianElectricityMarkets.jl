@@ -107,11 +107,25 @@ against 0.1.3.
 - The batch runner's default `--sample` draws whole trading days across the demand and price load
   duration curves (`--sample-days`, default 20), then intervals from those days across the same
   curves. Each trading day is built as one `nem_system` and solved in one worker.
+- `benchmarks/runner/populate_cache.jl --first DATE --last DATE` downloads every archive month a batch
+  run of those trading days needs, and reports any that AEMO has not published.
 - The batch runner takes `--day DATE` to run one whole trading day, `--workers N` to run trading days in parallel worker processes, and writes the
   statistics report when the run ends (`--report false` skips it). A sampled day writes
   `interval_runtimes.csv`, one row per interval with its build, execute, result-read, solve, allocation,
   compilation and resident-memory figures. The report opens with the match rates against AEMO, a
   breakdown of where the wall time went and the memory of each worker.
+- An over-constrained interval takes its prices from AEMO's over-constrained dispatch re-run: when a
+  network, FCAS or interconnector limit is violated and a price reaches the Market Price Cap or the
+  floor, the violated limits are relaxed and the interval is priced again. Dispatch targets do not
+  change. `ocd_rerun = false` keeps the prices of the first solve.
+- `read_solved_prices`, `read_solved_fcas_prices` and `read_solved_interval` return `RRP` beside `ROP`:
+  the solved price after the Market Price Cap and floor, administered pricing and inter-regional price
+  scaling. `read_administered_periods` reads the administered price periods of `DISPATCHPRICE`, and
+  `comparison_summary` gains `fcas_price_rrp`.
+- `read_solved_fcas_dispatch` returns the enablement and actual availability of each unit and FCAS of a
+  run, with the columns of `read_fcas_dispatch`.
+- The loss equations of a market interconnector (MNSP) can be violated at `MNSP_LOSSES_CVP_FACTOR`
+  (365), item 17 of AEMO's penalty schedule. `read_constraint_violations` reports them as `mnsp_losses`.
 - `is_non_scheduled` tests any unit, generator or load, for a non-scheduled registration. A
   non-scheduled generator that offers FCAS is dispatched for FCAS with its energy held at 0 MW, as
   a non-scheduled load is.
@@ -134,6 +148,13 @@ against 0.1.3.
 
 ### Changed
 
+- A closed-loop run starts each fast-start unit in the dispatch mode its previous solve ended in,
+  instead of AEMO's observed mode. The dispatch run reports it as `FastStartEndMode` and
+  `FastStartEndTime`.
+- A fast-start unit is committed by a target above 0.005 MW, AEMO's threshold, instead of any target
+  above zero.
+- `energy_price_rrp` of `comparison_summary` compares the solved `RRP`, not the solved `ROP`, with the
+  published `RRP`.
 - SciMLStyle improvements across all four packages: SQL string-literal escaping (`sql_quote`) for
   interpolated cache/parquet paths, typed exceptions (`ArgumentError` and `NEMDispatchError`)
   instead of generic `error(...)`, concrete field parameterization on
@@ -193,6 +214,20 @@ against 0.1.3.
 - A remote `HiveConfiguration` whose `hive_location` carried its scheme (`"s3://bucket/prefix"`, as the
   documentation showed) resolved to `s3://s3://bucket/prefix`. The scheme is now moved into
   `filesystem`, so it may be given in either place, and one that contradicts `filesystem` throws.
+- Basslink's from-region loss share is the published `FROMREGIONLOSSSHARE`, no longer fixed at 1.0.
+  Runs from 1 July 2026, when Basslink became regulated with a share of 0, charged its losses to
+  Tasmania instead of Victoria. Earlier dispatch runs are unchanged, as an MNSP's losses do not use the share.
+- `nem_system` with `NEMDEConfiguration` needs the MNSP offer tables only when a market interconnector is
+  in service. AEMO stopped publishing them after July 2026, so a cache of later months could not build.
+- Basslink's losses are charged to one region by the flow the interval starts from, as in AEMO's dispatch: Tasmania
+  when it is zero or towards Victoria, Victoria otherwise. They followed the dispatched direction, which put them in
+  the wrong region whenever Basslink started importing into Tasmania from standstill. Its offer, availability and
+  fixed loading now refer to the MW delivered. `MNSPToAreaLossVariable` holds the part of the losses the to region
+  supplies.
+- A fast-start unit that cuts its `T1` while synchronising keeps the time already spent, which counts towards its
+  next modes, as AEMO's published modes show. The excess was dropped, which held the unit back in its start-up.
+- `read_interconnector_loss_gaps` prices an MNSP's losses in the region that supplies them, in its
+  `weighted_loss_price` column.
 - `NetworkModel(; use_slacks = false)` now suppresses AEMSim's own `AreaBalanceSlack` variables.
 - Mixed-configuration `GenericConstraint` models in one container now create slack and dual
   containers across all stashed constraints rather than only the first model.
@@ -228,6 +263,9 @@ against 0.1.3.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
 - An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
   sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
+- The NEMDE chapters list more of the known deviations from AEMO (joint-ramping rates, daily energy
+  limits, run types), state that the published `ROP` comes from the
+  over-constrained dispatch re-run when there is one, and the roadmap orders the remaining work.
 - The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
   commercial licensing inquiries now go through the maintainer's GitHub profile.
 

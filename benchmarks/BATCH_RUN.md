@@ -151,7 +151,7 @@ inflexibility profile. The outputs, comparisons and violations are the dispatch 
 the single model instead, without inflexibility profiles; each day's `provenance.toml` records `fast_start`.
 
 `--closed-loop true` runs each interval after the first from the previous interval's solved output instead
-of AEMO's observed state (`NEMClosedLoopDispatchProblem`). It is a counterfactual run: its gap to NEMDE grows with
+of AEMO's observed state, fast-start modes included (`NEMClosedLoopDispatchProblem`). It is a counterfactual run: its gap to NEMDE grows with
 the gap between the solved and metered trajectories. Each day's `provenance.toml` records `closed_loop`, and the
 statistics report never pools closed-loop with open-loop days.
 
@@ -270,13 +270,16 @@ financial-year chunks finish before the next budget check.
 ### Required cached inputs
 
 The scripts read existing local parquet data and do not download missing inputs.
+`benchmarks/runner/populate_cache.jl --first DATE --last DATE` downloads the months a period needs.
 The cache must contain all tables used by `NEMDEConfiguration`, including
-`DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used
-by `read_published_interval`. The half-open input range ends ten minutes after
-the final solved interval, so its five-minute input grid includes the following
-interval. To include June 30, retain July 1 inputs through 04:05 AEST,
-as well as the applicable July 1 static definitions, bids and penalty settings.
-Historical/as-of tables may require earlier effective records.
+`DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used by
+`read_published_interval`. The three MNSP offer tables (`MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD`
+and `DISPATCH_MNSPBIDTRK`) are needed only while a market interconnector is in service. The
+half-open input range ends ten minutes after the final solved interval, so its five-minute input
+grid includes the following interval. To include June 30, retain July 1 inputs through 04:05
+AEST, as well as the applicable July 1 static definitions, bids and penalty settings.
+Historical/as-of tables may require earlier effective records. The generic constraint
+definitions need every month from July 2009.
 
 The selected day order is saved before any model is built. A missing partition,
 incomplete interval coverage, failed pre-flight check or solve failure appears
@@ -350,10 +353,10 @@ Each day folder contains:
 - `solver_stats.csv`: per-interval objective, solver solve time, measured solve
   time of the dispatch run (`timed_solve_time`) and of the fast-start commitment run
   (`commitment_solve_time`), dual-calculation time and termination status.
-- `comparison_prices.csv`: solved `ROP` against published `ROP` and `RRP`.
+- `comparison_prices.csv`: solved and published `ROP` and `RRP`.
 - `comparison_dispatch.csv`: solved and published `TOTALCLEARED` by DUID.
 - `comparison_interconnectors.csv`: solved and published `MWFLOW` and `MWLOSSES`.
-- `comparison_fcas_prices.csv`: solved and published FCAS `ROP` by region/service.
+- `comparison_fcas_prices.csv`: solved and published FCAS `ROP` and `RRP` by region/service.
 - `summary.csv`: paired-row MAE, RMSE, maximum absolute error and signed bias for
   energy prices, dispatch MW, interconnector flows/losses and FCAS prices, with
   missing and non-finite row counts reported separately.
@@ -362,8 +365,8 @@ Each day folder contains:
   folders, logs, `simulation_store.h5` and file-backed system time series.
 
 Prices are in $/MWh and power quantities are in MW. Compare solved prices with
-published **ROP**, the unadjusted dispatch price; published RRP can differ under
-administered pricing. CSV comparison tables retain published rows without a
+published **ROP**, the unadjusted dispatch price. The solved `RRP` applies the price cap and floor,
+the administered price periods flagged in `DISPATCHPRICE` and inter-regional price scaling. CSV comparison tables retain published rows without a
 solved counterpart as empty cells. Missing rows do not count as zero error.
 The summary covers the published keys retained by the existing run workflow;
 it is a diagnostic, not a claim that the replica exactly matches NEMDE.

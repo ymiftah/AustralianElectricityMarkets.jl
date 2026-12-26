@@ -26,6 +26,8 @@ end
 
 mutable struct _RuntimeContainerState
     fast_start_rows::Dict{DataType, _FastStartRows}
+    # Closed-loop runs: the fast-start units whose end-of-interval modes the model computes.
+    fast_start_modes::Dict{DataType, _FastStartModes}
     # Parameter targets updated in place between simulation steps.
     coefficient_targets::Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}
     bound_targets::Dict{PSI.ParameterKey, Vector{_BoundTarget}}
@@ -39,6 +41,7 @@ end
 function _RuntimeContainerState()
     return _RuntimeContainerState(
         Dict{DataType, _FastStartRows}(),
+        Dict{DataType, _FastStartModes}(),
         Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}(),
         Dict{PSI.ParameterKey, Vector{_BoundTarget}}(),
         Dict{PSI.ParameterKey, Vector{_UpperBoundTarget}}(),

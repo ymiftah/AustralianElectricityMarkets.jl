@@ -18,6 +18,10 @@ report format, and how to produce it, is described in [Batch runs and benchmark]
 One sampled day, 2025-10-01 (46 intervals), failed at system construction: the local cache held no
 MNSP offers for Basslink on that day. It is excluded from every figure below.
 
+The sample predates two network changes: Basslink's conversion to a regulated interconnector on
+1 July 2026, and the `NSW1-SA1` interconnector, in dispatch from 1 October 2026. No published
+benchmark covers either yet.
+
 ## Accuracy against AEMO
 
 Share of the pooled values within each absolute tolerance of the published NEMDE outcome, in the
@@ -32,13 +36,38 @@ metric's unit. Energy prices compare the regional original price (ROP) with the 
 | Interconnector losses (MW) | 5,724 | 98.45 % | 99.39 % | 99.88 % | 0.014 MW |
 
 The price errors are concentrated in two over-constrained intervals of 2025-01-15 (14:00 and
-14:05), where a generic constraint is violated and AEMO's over-constrained dispatch re-run, not
-yet modelled (see the [Roadmap](@ref)), sets the published price. Without those two intervals:
+14:05), where a generic constraint is violated and AEMO's over-constrained dispatch re-run, which
+was not modelled when this sample was run, sets the published price. Without those two intervals:
 
 | Metric | Values | Mean absolute error | Largest error |
 | --- | --- | --- | --- |
 | Regional energy price | 4,760 | 0.0033 \$/MWh | 2.76 \$/MWh |
 | FCAS price | 47,600 | 0.0057 \$/MWh | 6.18 \$/MWh |
+
+## After the NEMDE fidelity changes
+
+The figures above predate the over-constrained re-run and the Basslink and fast-start rules of
+[Assumptions and deviations](@ref nemde-deviations). A second sample was solved before and after
+those changes: 1,000 intervals from 20 trading days between 1 January and 30 December 2025, with the
+same seed. The day range is one day shorter, so the days differ from the sample above. 960
+intervals from 19 days are compared; 2025-10-01 fails again, as AEMO's September and October 2025
+archives hold no Basslink offers for that trading day.
+
+| Metric | Values | Within 0.01, before | Within 0.01, after | Mean absolute error, before | Mean absolute error, after |
+| --- | --- | --- | --- | --- | --- |
+| Unit dispatch (MW) | 489,552 | 99.96 % | 99.96 % | 0.0009 MW | 0.0010 MW |
+| Regional energy price (\$/MWh) | 4,800 | 99.58 % | 99.79 % | 0.0026 \$/MWh | 0.0002 \$/MWh |
+| FCAS price (\$/MWh) | 48,000 | 99.58 % | 99.56 % | 8.46 \$/MWh | 0.0043 \$/MWh |
+| Interconnector flow (MW) | 5,760 | 98.11 % | 98.61 % | 0.22 MW | 0.23 MW |
+| Interconnector losses (MW) | 5,760 | 99.06 % | 99.13 % | 0.028 MW | 0.030 MW |
+
+After the changes the largest energy price error is 0.31 \$/MWh. The FCAS error before them comes from
+one over-constrained interval, 2025-07-08 10:40.
+
+Many of the remaining differences are ties: AEMO's published flows and unit targets, held in the
+model, cost the same as its own solution. Loops of parallel interconnectors and FCAS prices at a
+kink of the supply curve are the usual cases. `benchmarks/diagnosis/dual_range_probe.jl` tests an
+interval for this.
 
 ## Energy prices by price band
 

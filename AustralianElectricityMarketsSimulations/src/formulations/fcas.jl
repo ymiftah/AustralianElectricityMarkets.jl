@@ -108,8 +108,8 @@ end
 
 
 "The meta of an FCAS offer's parameters: `\"<BIDTYPE>\"`, or `\"<BIDTYPE>_decremental\"` for a decremental offer."
-function _fcas_offer_meta(bid_type::BidType, decremental::Bool)
-    return string(bid_type) * side_suffix(offer_side(decremental))
+function _fcas_offer_meta(bid_type::BidType, decremental::Bool)::String
+    return (string(bid_type)::String) * side_suffix(offer_side(decremental))
 end
 
 

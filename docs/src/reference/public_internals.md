@@ -54,6 +54,7 @@ Pages = [
     "derivations/energy.jl",
     "derivations/fast_start.jl",
     "derivations/fcas.jl",
+    "derivations/prices.jl",
     "derivations/ramps.jl",
     "derivations/state.jl",
     "derivations/tie_break.jl",

@@ -136,18 +136,47 @@ end
         only(PSI.read_optimizer_stats(reference).objective_value) atol = TOY_TOLERANCE
 end
 
-@testset "a closed-loop fast-start run carries the first interval's dispatch into the second" begin
-    # Alta leaves mode 2 and ramps from its minimum loading to 230 + 10 x 3 MW in both intervals. Park City, from 200 MW
-    # at 4 MW/min, can reach 220 MW in the first interval and 230 MW only from the 220 MW it was dispatched at.
+# The `(mode, time in mode)` Alta ends each of the two toy intervals of a closed-loop run's `results` in.
+function fs_end_modes(results)
+    values(type) = PSI.read_realized_aux_variable(results, "$(type)__ThermalStandard")
+    mode, time = values("FastStartEndMode"), values("FastStartEndTime")
+    at(frame, t) = only(frame[(frame.name .== TOY_CHEAP) .& (frame.DateTime .== t), :value])
+    return [(at(mode, t), at(time, t)) for t in (TOY_START, TOY_START + TOY_RESOLUTION)]
+end
+
+@testset "a closed-loop fast-start run carries the first interval's dispatch and mode into the second" begin
+    # Alta leaves mode 2 and ramps from its minimum loading to 230 + 10 x 3 MW, ending 3 minutes into mode 3. From
+    # there both runs of the second interval ramp it to 260 + 10 x 5 MW. Park City ramps from the 220 MW it reached.
     sys = fast_start_system(; alta_initial = FS_MINIMUM_LOAD / 3, mode = 2, mode_time = 1.0, ramp_up = 10.0, load_mw = 490.0, park_ramp_up = 4.0)
     out = fs_problem(sys; steps = 2, problem = NEMClosedLoopDispatchProblem)
-    for (t, park) in ((TOY_START, 220.0), (TOY_START + TOY_RESOLUTION, 230.0))
+    for (t, alta, park, commitment) in ((TOY_START, 260.0, 220.0, 400.0), (TOY_START + TOY_RESOLUTION, 310.0, 180.0, 310.0))
         run2 = fs_values(out.dispatch_results, FS_POWER, t)
-        @test run2[TOY_CHEAP] ≈ FS_MINIMUM_LOAD + 10.0 * 3 atol = 1.0e-6
+        @test run2[TOY_CHEAP] ≈ alta atol = 1.0e-6
         @test run2[TOY_EXPENSIVE] ≈ park atol = 1.0e-6
-        # The commitment run has no ramp rows for Alta, which takes the whole of its 400 MW.
-        @test fs_values(out.commitment_results, FS_POWER, t)[TOY_CHEAP] ≈ 400.0 atol = 1.0e-6
+        @test fs_values(out.commitment_results, FS_POWER, t)[TOY_CHEAP] ≈ commitment atol = 1.0e-6
     end
+    @test fs_end_modes(out.dispatch_results) == [(3.0, 3.0), (3.0, 8.0)]
+end
+
+@testset "a closed-loop run starts a unit over two intervals" begin
+    # Committed in the first interval, Alta spends 5 of its 7 minutes in mode 1, then 2 more and the 3 of mode 2,
+    # where it reaches its minimum loading. The observed mode is 0 in both intervals.
+    out = fs_problem(fast_start_system(); steps = 2, problem = NEMClosedLoopDispatchProblem)
+    alta = [fs_values(out.dispatch_results, FS_POWER, t)[TOY_CHEAP] for t in (TOY_START, TOY_START + TOY_RESOLUTION)]
+    @test alta ≈ [0.0, FS_MINIMUM_LOAD] atol = 1.0e-6
+    @test fs_end_modes(out.dispatch_results) == [(1.0, 5.0), (2.0, 3.0)]
+end
+
+@testset "a closed-loop run takes a unit past T4 without a target back to mode 0" begin
+    sys = fast_start_system(; alta_price = 100.0, alta_initial = 20.0, mode = 4, mode_time = 8.0)
+    out = fs_problem(sys; steps = 2, problem = NEMClosedLoopDispatchProblem)
+    @test fs_end_modes(out.dispatch_results) == [(0.0, 0.0), (0.0, 0.0)]
+end
+
+@testset "a single closed-loop run carries the mode of its own target" begin
+    out = fs_problem(fast_start_system(); steps = 2, problem = NEMClosedLoopDispatchProblem, fast_start = false)
+    @test isnothing(out.commitment)
+    @test fs_end_modes(out.dispatch_results) == [(1.0, 5.0), (2.0, 3.0)]
 end
 
 @testset "the sequence rejects a fast_start_run and a shared name" begin
@@ -173,6 +202,22 @@ end
     closed = fs_fcas_limits(fs_problem(sys; problem = NEMClosedLoopDispatchProblem), TOY_CHEAP)
     @test closed ≈ observed atol = 1.0e-9
     @test closed[1] ≈ 0.15 atol = 1.0e-9
+end
+
+@testset "closed-loop fast-start dispatch: the second interval's joint ramping follows the carried mode" begin
+    # From its observed mode 0 Alta passes modes 1 to 3 in the first interval. Starting the second in mode 4 it has a
+    # joint ramping limit, which a unit in its observed mode 0 has not.
+    sys = fcas_toy_system(; alta_fast_start = AustralianElectricityMarkets.FastStartProfile((1.0, 1.0, 1.0, 10.0)), alta_mode = 0)
+    out = fs_problem(sys; steps = 2, problem = NEMClosedLoopDispatchProblem)
+    mode, time = first(fs_end_modes(out.dispatch_results))
+    @test (mode, time) == (4.0, 2.0)
+    container = PSI.get_optimization_container(out.dispatch)
+    param = PSI.get_parameter(container, PSI.ParameterKey(AEMS.FCASRampingLimitParameter, ThermalStandard, string(BidType.RAISEREG)))
+    uuid = PSI.get_attributes(param).component_name_to_ts_uuid[TOY_CHEAP]
+    limit = PSI.JuMP.fix_value(PSI.get_parameter_array(param)[uuid, "joint_ramping", 1])
+    mw = fs_values(out.dispatch_results, FS_POWER)[TOY_CHEAP]
+    # 240 MW/h of AGC ramping over 5 minutes from the first interval's dispatch, on a 100 MW base.
+    @test limit * 100.0 ≈ mw + 240.0 / 12 atol = 1.0e-6
 end
 
 @testset "a sequence's dispatch run without the commitment-target feedforward does not build" begin

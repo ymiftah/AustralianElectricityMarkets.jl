@@ -1,6 +1,7 @@
 # Closed-loop run: each interval starts from the previous interval's solved state. The starting output of
-# each unit and the starting flow of each MNSP are PowerSimulations initial conditions; the inputs derived from
-# that state are recomputed each step with AEM's writer code (`closed_loop_input`).
+# each unit and the starting flow of each MNSP are PowerSimulations initial conditions, and the fast-start mode of
+# each unit an auxiliary variable; the inputs derived from that state are recomputed each step with AEM's writer
+# code (`closed_loop_input`).
 
 # The series value of the starting output at the build's initial time, as stored (MW).
 function _initial_series_value(device, name::AbstractString, initial_time::DateTime)
@@ -95,6 +96,37 @@ function _solved_output(state::PSI.SimulationState, ::Type{T}) where {T <: PSY.C
     return name -> power[name]
 end
 
+# Lookup of each fast-start unit's end-of-interval `(mode, time_in_mode)` from the system state.
+struct _SolvedModeLookup{M}
+    mode::M
+    time::M
+    names::Set{String}
+end
+
+function (lookup::_SolvedModeLookup)(name::AbstractString)
+    name in lookup.names || return nothing
+    return (Int(lookup.mode[name]), Float64(lookup.time[name]))
+end
+
+# The dispatch mode and time in mode each fast-start unit of type `T` ended the last solved interval with, by name;
+# `nothing` when no unit of `T` carries a fast-start profile.
+function _solved_mode(state::PSI.SimulationState, ::Type{T}) where {T <: PSY.Component}
+    states = PSI.get_system_states(state)
+    PSI.has_dataset(states, PSI.AuxVarKey(FastStartEndMode, T)) || return nothing
+    mode = PSI.get_system_state_value(state, FastStartEndMode(), T)
+    time = PSI.get_system_state_value(state, FastStartEndTime(), T)
+    return _SolvedModeLookup(mode, time, Set{String}(String.(axes(mode, 1))))
+end
+
+# The state the unit of `inputs` starts the interval at `t` in, in MW, from its solved output (per-unit) and mode at the
+# last solved interval.
+function _carried_state(inputs, t::DateTime, name::AbstractString, output, mode, base::Float64)
+    mw = output(name) * base
+    ended = isnothing(mode) ? nothing : mode(name)
+    isnothing(ended) && return AustralianElectricityMarkets.closed_loop_unit_state(inputs, t, mw)
+    return AustralianElectricityMarkets.closed_loop_unit_state(inputs, t, mw, ended...)
+end
+
 const _NEMInitialPowerICs = Union{
     Vector{Union{PSI.InitialCondition{NEMInitialPower, JuMP.VariableRef}, PSI.InitialCondition{NEMInitialPower, Nothing}}},
     Vector{Union{PSI.InitialCondition{NEMInitialPower, Float64}, PSI.InitialCondition{NEMInitialPower, Nothing}}},
@@ -178,6 +210,35 @@ function PSI.update_parameter_values!(
     return
 end
 
+"""
+    PSI.update_parameter_values!(model::PSI.DecisionModel{NEMClosedLoopDispatchProblem}, key::PSI.ParameterKey{MNSPLossAreaParameter, PSY.AreaInterchange}, state)
+
+Sets the area supplying each MNSP's losses in a closed-loop run from the last solved flow, or from the metered
+starting flow on the first execution.
+
+# Returns
+`nothing`.
+"""
+function PSI.update_parameter_values!(
+        model::PSI.DecisionModel{NEMClosedLoopDispatchProblem},
+        key::PSI.ParameterKey{MNSPLossAreaParameter, PSY.AreaInterchange}, state::PSI.SimulationState,
+    )
+    _stock_update!(MNSPLossAreaParameter(), model, key, state, true)
+    PSI.get_execution_count(model) < 1 && return
+    param_container = PSI.get_parameter(PSI.get_optimization_container(model), key)
+    attributes = PSI.get_attributes(param_container)
+    array = PSI.get_parameter_array(param_container)
+    data = PSI.get_parameter_array_data(param_container)
+    flow = PSI.get_system_state_value(state, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
+    for name in PSI.get_component_names(attributes)
+        row = array.lookup[1][_psi_get_ts_uuid(attributes, name)]
+        # Rounded, so solver noise about a zero flow does not count as a negative flow.
+        value = _psi_unwrap_for_param(MNSPLossAreaParameter(), round(Float64(flow[name]); digits = 6), ())
+        foreach(t -> _psi_set_param_value_at!(data, value, row, t), axes(data, 2))
+    end
+    return
+end
+
 # PowerSimulations' update of `key`; `targets = false` skips applying the coefficient and bound targets of the
 # parameter, which the caller applies after overwriting the values.
 function _stock_update!(::P, model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState, targets::Bool) where {P, T}
@@ -205,6 +266,7 @@ const _FCASStepValues = Union{
 mutable struct _ClosedLoopStepCache
     time::DateTime
     fcas::Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}
+    modes::Dict{DataType, Union{Nothing, _SolvedModeLookup}}
 end
 
 # Per-container stores: a rebuilt model starts with empty stores.
@@ -212,14 +274,22 @@ function _closed_loop_cache!(model, t::DateTime)
     runtime = _runtime_state(PSI.get_optimization_container(model))
     cache = runtime.closed_loop_cache
     if isnothing(cache)
-        cache = _ClosedLoopStepCache(t, Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}())
+        cache = _ClosedLoopStepCache(
+            t, Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}(),
+            Dict{DataType, Union{Nothing, _SolvedModeLookup}}(),
+        )
         runtime.closed_loop_cache = cache
     end
     if cache.time != t
         empty!(cache.fcas)
+        empty!(cache.modes)
         cache.time = t
     end
     return cache
+end
+
+function _solved_mode!(cache::_ClosedLoopStepCache, state::PSI.SimulationState, ::Type{T}) where {T <: PSY.Component}
+    return get!(() -> _solved_mode(state, T), cache.modes, T)
 end
 
 # Each device's prepared closed-loop inputs, read once per build of the model.
@@ -260,15 +330,17 @@ end
 # The value of `family` for one device at `t`, from the step cache for an FCAS market; `nothing` when the device has none.
 function _step_value(
         cache::_ClosedLoopStepCache, inputs::AustralianElectricityMarkets.ClosedLoopInputs,
-        family, t::DateTime, output, name::String, base::Float64,
+        family, t::DateTime, output, mode, name::String, base::Float64,
     )
     if family.kind == :fcas_offer || family.kind == :fcas_ramping
         values = get!(cache.fcas, (inputs.uuid, family.bid_type)) do
-            return AustralianElectricityMarkets.closed_loop_fcas_values(inputs, family.bid_type, t, output(name) * base)
+            return AustralianElectricityMarkets.closed_loop_fcas_values(
+                inputs, family.bid_type, t, _carried_state(inputs, t, name, output, mode, base),
+            )
         end
         return AustralianElectricityMarkets.closed_loop_fcas_select(values, family)
     end
-    return AustralianElectricityMarkets.closed_loop_input(inputs, family, t, output(name) * base)
+    return AustralianElectricityMarkets.closed_loop_input(inputs, family, t, _carried_state(inputs, t, name, output, mode, base))
 end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`,
@@ -280,8 +352,8 @@ function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKe
         container = PSI.get_optimization_container(model)
         t = PSI.get_current_time(model)
         base = PSI.get_base_power(container)
-        output = _solved_output(state, T)
         cache = _closed_loop_cache!(model, t)
+        output, mode = _solved_output(state, T), _solved_mode!(cache, state, T)
         attributes = PSI.get_attributes(param_container)
         lookup = PSI.get_parameter_array(param_container).lookup[1]
         device_model = PSI.get_model(PSI.get_template(model), T)
@@ -292,7 +364,7 @@ function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKe
             uuid = name in PSI.get_component_names(attributes) ? _psi_get_ts_uuid(attributes, name) : nothing
             isnothing(uuid) && continue
             inputs = _closed_loop_inputs!(model, device, base)
-            isnothing(_step_value(cache, inputs, family, t, output, name, base)) && continue
+            isnothing(_step_value(cache, inputs, family, t, output, mode, name, base)) && continue
             column = lookup[uuid]
             push!(entries, _StateEntry{T, V}(name, column, inputs, get(first_of, column, 0), nothing))
             haskey(first_of, column) || (first_of[column] = length(entries))
@@ -312,10 +384,10 @@ function _update_state_dependent_parameter!(
     axes_ = PSI.lookup_additional_axes(array)
     t = PSI.get_current_time(model)
     base = PSI.get_base_power(container)
-    output = _solved_output(state, T)
     cache = _closed_loop_cache!(model, t)
+    output, mode = _solved_output(state, T), _solved_mode!(cache, state, T)
     for entry in entries
-        value = _step_value(cache, entry.inputs, family, t, output, entry.name, base)::V
+        value = _step_value(cache, entry.inputs, family, t, output, mode, entry.name, base)::V
         entry.last = value
         if entry.leader != 0
             leader = entries[entry.leader]

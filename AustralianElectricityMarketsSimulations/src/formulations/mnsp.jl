@@ -122,6 +122,11 @@ function PSI.get_multiplier_value(
 end
 
 
+function PSI.get_multiplier_value(::MNSPLossAreaParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss)
+    return 1.0
+end
+
+
 function PSI.get_multiplier_value(::MNSPMaxAvailParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss)
     return 1.0
 end
@@ -216,6 +221,9 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
         _add_time_series_parameters!(container, MNSPOperatingParameter, mnsp, device_model; meta, time_series_name = series)
     end
     closed_loop && _add_initial_flow!(container, mnsp)
+    _add_time_series_parameters!(
+        container, MNSPLossAreaParameter, mnsp, device_model; time_series_name = NEM_MNSP_SERIES.initial_flow,
+    )
     _add_mnsp_limit_variables!(container, mnsp)
     link_var = PSI.add_variable_container!(
         container, MNSPLinkFlowVariable(), PSY.AreaInterchange, names, directions, time_steps,
@@ -225,6 +233,9 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     )
     link_loss = PSI.add_variable_container!(
         container, MNSPLinkLossVariable(), PSY.AreaInterchange, names, directions, time_steps,
+    )
+    to_loss = PSI.add_variable_container!(
+        container, MNSPToAreaLossVariable(), PSY.AreaInterchange, names, directions, time_steps,
     )
     band_var = Dict(
         dir => PSI.add_variable_container!(
@@ -256,10 +267,15 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
                     jm, lower_bound = lower_loss, upper_bound = upper_loss,
                     base_name = "MNSPLinkLossVariable_{$name,$dir,$t}",
                 )
+                to_part = to_loss[name, dir, t] = JuMP.@variable(jm, base_name = "MNSPToAreaLossVariable_{$name,$dir,$t}")
                 sender, receiver = getproperty(area, Symbol(dir)), getproperty(other, Symbol(dir))
                 JuMP.add_to_expression!(expr[sender, t], -(tlf[dir].from - 1.0), q)
                 JuMP.add_to_expression!(expr[receiver, t], tlf[dir].to - 1.0, q)
-                JuMP.add_to_expression!(expr[sender, t], -tlf[dir].from, loss)
+                # The area supplying the losses follows the starting flow, not the direction dispatched.
+                from_tlf, to_tlf = dir == "forward" ? (tlf[dir].from, tlf[dir].to) : (tlf[dir].to, tlf[dir].from)
+                JuMP.add_to_expression!(expr[area.forward, t], -from_tlf, loss)
+                JuMP.add_to_expression!(expr[area.forward, t], from_tlf, to_part)
+                JuMP.add_to_expression!(expr[area.reverse, t], -to_tlf, to_part)
             end
         end
     end
@@ -274,12 +290,22 @@ function _modeled_mnsp(container::PSI.OptimizationContainer, devices)
 end
 
 
+# The MW a link delivers, which its offer, availability and fixed loading refer to: its flow, less its losses where
+# the receiving area supplies them. The flow already leaves out losses the sending area supplies.
+function _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir::AbstractString, t)
+    flow = link_var[name, dir, t]
+    to_part = to_loss[name, dir, t]
+    dir == "forward" && return flow - to_part
+    return flow - (link_loss[name, dir, t] - to_part)
+end
+
+
 """
     _add_mnsp_link_constraints!(container, devices, loss_models)
 
 Sets MNSP [`MNSPLinkBandVariable`](@ref) upper bounds from [`MNSPBandWidthParameter`](@ref) and adds
 [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`, `"direction"`, `"loss|lb"`, `"loss|ub"`,
-`"flow"`, and `"loss_split"`) for each modelled MNSP in `devices`.
+`"loss_area|..."`, `"flow"`, and `"loss_split"`) for each modelled MNSP in `devices`.
 
 # Returns
 `nothing`.
@@ -298,6 +324,7 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     link_var = PSI.get_variable(container, MNSPLinkFlowVariable(), PSY.AreaInterchange)
     direction_var = PSI.get_variable(container, MNSPLinkDirectionVariable(), PSY.AreaInterchange)
     link_loss = PSI.get_variable(container, MNSPLinkLossVariable(), PSY.AreaInterchange)
+    to_loss = PSI.get_variable(container, MNSPToAreaLossVariable(), PSY.AreaInterchange)
     flow_var = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
     loss_var = PSI.get_variable(container, InterconnectorLossVariable(), PSY.AreaInterchange)
     band_var = Dict(dir => PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, dir) for dir in MNSP_DIRECTIONS)
@@ -317,9 +344,14 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     link_con = PSI.add_constraints_container!(
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, time_steps; meta = "flow",
     )
+    area_con = Dict(meta => container_for("loss_area|$meta") for meta in ("from_lb", "from_ub", "to_lb", "to_ub"))
+    from_area_supplies, _ = _ts_parameter_accessor(container, MNSPLossAreaParameter, PSY.AreaInterchange)
     split_con = PSI.add_constraints_container!(
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, time_steps; meta = "loss_split",
     )
+
+    loss_surplus = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "losses|surplus")
+    loss_deficit = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "losses|deficit")
 
     width_ctxs = Dict(dir => _upper_bound_target_context(container, width_keys[dir]) for dir in MNSP_DIRECTIONS)
     width_label_indices = Dict(dir => Int[width_ctxs[dir].label_lookup[label] for label in labels] for dir in MNSP_DIRECTIONS)
@@ -341,6 +373,7 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
             forward_on = direction_var[name, t]
             for dir in MNSP_DIRECTIONS
                 q = link_var[name, dir, t]
+                delivered = _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir, t)
                 bands = band_var[dir]
                 wctx = width_ctxs[dir]
                 param_row, mult_row = width_rows[dir]
@@ -349,19 +382,26 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
                 end
                 offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir")[name, t]
                 avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir")[name, t]
-                band_con[name, dir, t] = JuMP.@constraint(jm, sum(bands[name, label, t] for label in labels) + offer_slack == q)
-                avail_con[name, dir, t] = JuMP.@constraint(jm, q - avail_slack <= avail_mult[dir][name, t] * avails[dir][t] / base_power)
+                band_con[name, dir, t] = JuMP.@constraint(jm, sum(bands[name, label, t] for label in labels) + offer_slack == delivered)
+                avail_con[name, dir, t] = JuMP.@constraint(jm, delivered - avail_slack <= avail_mult[dir][name, t] * avails[dir][t] / base_power)
                 on = dir == "forward" ? forward_on : 1 - forward_on
                 direction_con[name, dir, t] = JuMP.@constraint(jm, q <= bound[dir] * on)
                 loss = link_loss[name, dir, t]
                 loss_lb_con[name, dir, t] = JuMP.@constraint(jm, loss >= lower_loss * on)
                 loss_ub_con[name, dir, t] = JuMP.@constraint(jm, loss <= upper_loss * on)
+                to_part, from_on = to_loss[name, dir, t], from_area_supplies(name, t)
+                area_con["from_lb"][name, dir, t] = JuMP.@constraint(jm, loss - to_part >= lower_loss * from_on)
+                area_con["from_ub"][name, dir, t] = JuMP.@constraint(jm, loss - to_part <= upper_loss * from_on)
+                area_con["to_lb"][name, dir, t] = JuMP.@constraint(jm, to_part >= lower_loss * (1.0 - from_on))
+                area_con["to_ub"][name, dir, t] = JuMP.@constraint(jm, to_part <= upper_loss * (1.0 - from_on))
             end
             link_con[name, t] = JuMP.@constraint(
                 jm, flow_var[name, t] == link_var[name, "forward", t] - link_var[name, "reverse", t]
             )
             split_con[name, t] = JuMP.@constraint(
-                jm, link_loss[name, "forward", t] + link_loss[name, "reverse", t] == loss_var[name, t]
+                jm,
+                link_loss[name, "forward", t] + link_loss[name, "reverse", t] -
+                    loss_surplus[name, t] + loss_deficit[name, t] == loss_var[name, t]
             )
         end
     end

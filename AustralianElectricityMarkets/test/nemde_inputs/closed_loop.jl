@@ -58,3 +58,21 @@ end
     ramp_pos = closed_loop_input(battery, NEM_SERIES.ramp_up_rate, t, 40.0, base)
     @test ramp_neg ≈ 6.0 / base && ramp_pos ≈ 2.0 / base
 end
+
+@testset "closed_loop_unit_state takes the carried mode through AEMO's fast-start pre-processing" begin
+    AEM_ = AustralianElectricityMarkets
+    base = PowerSystems.get_base_power(_CL_SYS)
+    device = get_component(Device, _CL_SYS, "BW04")
+    inputs = AEM_.closed_loop_inputs(device, base)
+    t = first(dispatch_intervals(_CL_SYS))
+    observed = first(AEM_.observed_unit_states(device, [t]))
+    @test AEM_.closed_loop_unit_state(inputs, t, 40.0) == NEMUnitState(40.0, observed.dispatch_mode, observed.time_in_mode)
+    profile = first(AEM_._fast_start_inputs!(inputs).profiles)
+    @test AEM_.is_fast_start(profile)
+    @test AEM_.closed_loop_unit_state(inputs, t, 40.0, 3, 1.0) == NEMUnitState(40.0, 3, min(1.0, profile.t3))
+    # The time in mode is capped at the length of the mode in the interval's offer.
+    @test AEM_.closed_loop_unit_state(inputs, t, 40.0, 4, 999.0) == NEMUnitState(40.0, 4, profile.t4)
+    # A unit the previous interval dispatched as a slow-start one enters mode 4.
+    @test AEM_.closed_loop_unit_state(inputs, t, 40.0, 0, 0.0) == NEMUnitState(40.0, 4, profile.t4)
+    @test AEM_.closed_loop_unit_state(inputs, t, 0.0, 0, 0.0) == NEMUnitState(0.0, 0, 0.0)
+end

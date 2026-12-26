@@ -126,6 +126,7 @@ end
         prices = DataFrame(
             SETTLEMENTDATE = [t, t], REGIONID = ["NSW1", "VIC1"],
             RRP_published = [50.0, 300.0], ROP_published = [50.0, 100.0], ROP_solved = [50.0005, 100.0],
+            RRP_solved = [50.0005, 100.0],
         ),
         dispatch = DataFrame(SETTLEMENTDATE = [t], DUID = ["U1"], TOTALCLEARED_published = [10.0], TOTALCLEARED_solved = [10.5]),
         interconnectors = DataFrame(
@@ -144,4 +145,6 @@ end
     @test row("dispatch_mw").share_within == 0.0
     @test ismissing(row("interconnector_losses_mw").share_within)
     @test row("fcas_price").tolerance == 1.0e-3
+    # The FCAS table carries no RRP, so only the energy one is compared.
+    @test !("fcas_price_rrp" in summary.metric)
 end

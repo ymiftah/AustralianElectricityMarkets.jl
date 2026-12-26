@@ -101,7 +101,7 @@ solved = read_solved_interval(results, sys);
 comparison = compare_intervals(read_published_interval(db, steps), solved);
 
 # Energy prices are compared with the regional original price (ROP), the price straight from
-# the optimisation, not the settlement price (RRP):
+# the optimisation (the re-run's, in an over-constrained interval), not the settlement price (RRP):
 
 select(comparison.prices, :SETTLEMENTDATE, :REGIONID, :ROP_published, :ROP_solved)
 

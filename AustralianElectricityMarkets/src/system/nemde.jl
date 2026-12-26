@@ -135,11 +135,14 @@ end
 
 
 # Checks that every required table of `NEMDEConfiguration` has a cached partition, and that at least
-# one of the two FCAS requirement tables does. Does not check the date range.
+# one of the two FCAS requirement tables does. Does not check the date range. AEMO publishes the MNSP offer
+# tables only while an MNSP is in service, so `attach_mnsp_offers!` checks those.
 function _check_required_tables_cached(db)
     fcas_requirements = (:DISPATCH_FCAS_REQ, :DISPATCH_FCAS_REQ_CONSTRAINT)
+    mnsp_offers = (:MNSP_DAYOFFER, :MNSP_BIDOFFERPERIOD, :DISPATCH_MNSPBIDTRK)
     for table in table_requirements(NEMDEConfiguration())
         table in fcas_requirements && continue
+        table in mnsp_offers && continue
         _require_cached(db, table)
     end
     any(table -> _table_is_cached(db, table), fcas_requirements) || throw(

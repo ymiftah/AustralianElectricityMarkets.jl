@@ -48,6 +48,16 @@ struct _FastStartRows{T}
     cache::_FastStartSeriesCache
 end
 
+# The fast-start units of one device type in a closed-loop run, with the dispatch mode and time in mode each starts the
+# interval beginning at `time` in, in the order of `_FastStartRows`.
+mutable struct _FastStartModes{T}
+    const devices::Vector{T}
+    const names::Vector{String}
+    const start::Vector{Tuple{Int, Float64}}
+    time::DateTime
+    const cache::_FastStartSeriesCache
+end
+
 function _fast_start_rows(container::PSI.OptimizationContainer, ::Type{T}) where {T}
     return get(_runtime_state(container).fast_start_rows, T, nothing)
 end
@@ -67,17 +77,22 @@ end
 
 Adds dispatch-run fast-start [`NEMUnitConstraint`](@ref) rows and [`NEMUnitSlack`](@ref) variables,
 and initializes row bounds for the initial interval for non-storage devices in `devices` with a
-fast-start profile. A no-op outside fast-start runs or for `PSY.Storage`.
+fast-start profile. A closed-loop run also gets the [`FastStartEndMode`](@ref) and
+[`FastStartEndTime`](@ref) of those devices. A no-op for `PSY.Storage` and, apart from these, outside
+fast-start runs.
 
 # Returns
 `nothing`.
 """
 function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T}) where {T <: PSY.StaticInjection}
     run = _fast_start_run(container)
-    (isnothing(run) || T <: PSY.Storage) && return
+    closed_loop = _closed_loop(container)
+    (T <: PSY.Storage || (isnothing(run) && !closed_loop)) && return
     fast = T[d for d in devices if has_fast_start_profile(d)]
     isempty(fast) && return
     names = PSY.get_name.(fast)
+    closed_loop && _add_fast_start_modes!(container, fast, names, run)
+    isnothing(run) && return
     time_steps = PSI.get_time_steps(container)
     con_up_arr = PSI.get_constraint(container, PSI.RampConstraint(), T, "up")
     con_dn_arr = PSI.get_constraint(container, PSI.RampConstraint(), T, "dn")
@@ -113,6 +128,81 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
         _FastStartSeriesCache(),
     )
     _set_fast_start_rows!(container, T, PSI.get_initial_time(container))
+    return
+end
+
+# The starting modes of the fast-start units `fast` of a closed-loop run, seeded with the observed ones, and, except in
+# the commitment run, whose dispatch the next interval does not start from, the variables of their modes at its end.
+function _add_fast_start_modes!(container::PSI.OptimizationContainer, fast::Vector{T}, names, run) where {T}
+    modes = _FastStartModes{T}(
+        fast, names, fill((0, 0.0), length(fast)), PSI.get_initial_time(container), _FastStartSeriesCache(),
+    )
+    _set_observed_modes!(modes, modes.time)
+    _runtime_state(container).fast_start_modes[T] = modes
+    run == "commitment" && return
+    time_steps = PSI.get_time_steps(container)
+    PSI.add_aux_variable_container!(container, FastStartEndMode(), T, names, time_steps)
+    PSI.add_aux_variable_container!(container, FastStartEndTime(), T, names, time_steps)
+    return
+end
+
+# Starts each unit of `modes` in its observed mode at `t`.
+function _set_observed_modes!(modes::_FastStartModes, t::DateTime)
+    modes.time = t
+    for (i, device) in enumerate(modes.devices)
+        unit = only(fast_start_unit_inputs(device, t, 1; cache = modes.cache))
+        modes.start[i] = (unit.start_mode, unit.time_in_mode)
+    end
+    return
+end
+
+# Starts each fast-start unit of type `T` in the mode the last solved interval ended in, or in its observed mode
+# before the first solve.
+function _set_fast_start_modes!(model::PSI.DecisionModel, ::Type{T}, state::PSI.SimulationState, t::DateTime) where {T}
+    container = PSI.get_optimization_container(model)
+    modes = _runtime_state(container).fast_start_modes[T]::_FastStartModes{T}
+    PSI.get_execution_count(model) < 1 && return _set_observed_modes!(modes, t)
+    modes.time = t
+    base = PSI.get_base_power(container)
+    output = _solved_output(state, T)
+    mode = _solved_mode!(_closed_loop_cache!(model, t), state, T)
+    for (i, device) in enumerate(modes.devices)
+        start = _carried_state(_closed_loop_inputs!(model, device, base), t, modes.names[i], output, mode, base)
+        modes.start[i] = (start.dispatch_mode, start.time_in_mode)
+    end
+    return
+end
+
+
+"""
+    PSI.calculate_aux_variable_value!(container, key::PSI.AuxVarKey{<:Union{FastStartEndMode, FastStartEndTime}}, sys)
+
+Computes the dispatch mode, or the time in it, each fast-start unit ends the solved interval with
+(`fast_start_next_state`). The commitment run's target is the one of the sequence's first run, or the
+interval's own target in a single run.
+
+# Returns
+`nothing`.
+"""
+function PSI.calculate_aux_variable_value!(
+        container::PSI.OptimizationContainer, key::PSI.AuxVarKey{A, T}, ::PSY.System,
+    ) where {A <: Union{FastStartEndMode, FastStartEndTime}, T <: PSY.StaticInjection}
+    ended = PSI.get_aux_variable(container, key)
+    modes = _runtime_state(container).fast_start_modes[T]::_FastStartModes{T}
+    base = PSI.get_base_power(container)
+    minutes = 60 * interval_hours(PSI.get_resolution(container))
+    target = _solved_values(container, PSI.VariableKey(PSI.ActivePowerVariable, T))
+    committed = _fast_start_run(container) == "dispatch" ? _commitment_targets(container, T) : target
+    for (i, name) in enumerate(modes.names)
+        unit = only(fast_start_unit_inputs(modes.devices[i], modes.time, 1; cache = modes.cache))
+        mode, time = 0, 0.0
+        if unit.fast_start
+            run1_mw = isnothing(committed) ? 0.0 : Float64(committed[name, 1]) * base
+            end_state = fast_start_end_state(modes.start[i]..., unit.profile, run1_mw; interval_minutes = minutes)
+            mode, time = fast_start_next_state(end_state, unit.profile, target[name, 1] * base)
+        end
+        ended[name, 1] = A === FastStartEndMode ? mode : time
+    end
     return
 end
 
@@ -173,7 +263,7 @@ end
     _set_fast_start_rows!(container, T, start_time::DateTime)
 
 Updates the ramp and fast-start profile constraint bounds of fast-start devices of type `T` over the
-window starting at `start_time`. Commitment runs relax ramp rows for ramp-exempt units; dispatch
+window starting at `start_time`, from their observed starting modes or, in a closed-loop run, the carried ones. Commitment runs relax ramp rows for ramp-exempt units; dispatch
 runs apply each unit's fast-start envelope and ramp regime derived from its commitment target.
 
 # Returns
@@ -189,15 +279,18 @@ function _set_fast_start_rows!(container::PSI.OptimizationContainer, ::Type{T}, 
     minutes = 60 * interval_hours(PSI.get_resolution(container))
     dispatch = rows.run == "dispatch"
     target_arr = dispatch ? _commitment_targets(container, T) : nothing
+    # A closed-loop run has one interval, whose starting modes are held here.
+    modes = get(_runtime_state(container).fast_start_modes, T, nothing)
     for i in eachindex(rows.devices)
         device = rows.devices[i]
         name = rows.names[i]
         inputs = fast_start_unit_inputs(device, start_time, len; cache = rows.cache)
         for t in 1:len
             unit = inputs[t]
+            start = isnothing(modes) ? (unit.start_mode, unit.time_in_mode) : (modes::_FastStartModes{T}).start[i]
             ramp = if !dispatch
                 # The exemption reads the starting mode only; the initial output is not used.
-                fast_start_ramp_exempt(NEMUnitState(NaN, unit.start_mode, unit.time_in_mode), unit.fast_start) ? :none : :standard
+                fast_start_ramp_exempt(NEMUnitState(NaN, start...), unit.fast_start) ? :none : :standard
             elseif !unit.fast_start
                 _set_rhs_if_changed!(rows.lower::Matrix{JuMP.ConstraintRef}, rows.last_lower::Matrix{Float64}, i, t, _rhs(-Inf, base))
                 _set_rhs_if_changed!(rows.upper::Matrix{JuMP.ConstraintRef}, rows.last_upper::Matrix{Float64}, i, t, _rhs(Inf, base))
@@ -206,7 +299,7 @@ function _set_fast_start_rows!(container::PSI.OptimizationContainer, ::Type{T}, 
             else
                 target_val = isnothing(target_arr) ? 0.0 : Float64(target_arr[name, t])
                 end_state = fast_start_end_state(
-                    unit.start_mode, unit.time_in_mode, unit.profile, target_val * base; interval_minutes = minutes,
+                    start..., unit.profile, target_val * base; interval_minutes = minutes,
                 )
                 envelope = fast_start_envelope(end_state, unit.profile, unit.minimum_load)
                 _set_rhs_if_changed!(rows.lower::Matrix{JuMP.ConstraintRef}, rows.last_lower::Matrix{Float64}, i, t, _rhs(envelope.lower / base, base))
@@ -250,9 +343,10 @@ end
 """
     PSI.update_parameters!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, state::PSI.SimulationState)
 
-Updates all parameters of `model` via stock `PowerSimulations.update_parameters!` and, for fast-start
-commitment or dispatch runs, refreshes the fast-start constraint bounds once all parameters (including
-[`FastStartCommitmentTargetParameter`](@ref)) are updated.
+Updates all parameters of `model` via stock `PowerSimulations.update_parameters!`, sets the starting modes of
+the fast-start units of a closed-loop run and, for fast-start commitment or dispatch runs, refreshes the
+fast-start constraint bounds once all parameters (including [`FastStartCommitmentTargetParameter`](@ref)) are
+updated.
 
 # Returns
 `nothing`.
@@ -260,8 +354,10 @@ commitment or dispatch runs, refreshes the fast-start constraint bounds once all
 function PSI.update_parameters!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, state::PSI.SimulationState)
     @invoke PSI.update_parameters!(model::PSI.DecisionModel, state::PSI.SimulationState)
     container = PSI.get_optimization_container(model)
-    isnothing(_fast_start_run(container)) && return
     t = PSI.get_current_time(model)
+    for T in keys(_runtime_state(container).fast_start_modes)
+        _set_fast_start_modes!(model, T, state, t)
+    end
     for T in keys(_runtime_state(container).fast_start_rows)
         _set_fast_start_rows!(container, T, t)
     end

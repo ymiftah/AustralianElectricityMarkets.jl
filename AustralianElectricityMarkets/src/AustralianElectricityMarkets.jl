@@ -56,10 +56,10 @@ public attach_mnsp_offers!, set_unit_conditions!, add_nem_constraints!, attach_i
 # The shipped mock cache that the precompile workloads of this package and its siblings run on.
 public PRECOMPILE_HIVE
 # Market-rule constants: constraint violation penalty factors, the market price cap and the dispatch interval.
-public MARKET_PRICE_CAP_BY_FINANCIAL_YEAR, financial_year_mpc, constraint_cvp_factor,
+public MARKET_PRICE_CAP_BY_FINANCIAL_YEAR, MARKET_PRICE_FLOOR, financial_year_mpc, published_market_price_cap, constraint_cvp_factor,
     UNIT_RAMP_CVP_FACTOR, INTERCONNECTOR_FLOW_CVP_FACTOR, ENERGY_OFFER_CVP_FACTOR, ENERGY_UIGF_CVP_FACTOR,
     ENERGY_MAX_AVAIL_CVP_FACTOR, AREA_BALANCE_CVP_FACTOR, INTERCONNECTOR_ZERO_CVP_FACTOR, FIXED_LOADING_CVP_FACTOR,
-    MNSP_RAMP_CVP_FACTOR, MNSP_OFFER_CVP_FACTOR, MNSP_AVAILABILITY_CVP_FACTOR,
+    MNSP_RAMP_CVP_FACTOR, MNSP_OFFER_CVP_FACTOR, MNSP_AVAILABILITY_CVP_FACTOR, MNSP_LOSSES_CVP_FACTOR,
     FCAS_CAPACITY_CVP_FACTOR, FCAS_RAMPING_CVP_FACTOR, FCAS_MAXAVAIL_CVP_FACTOR, FCAS_BDU_RAMPING_CVP_FACTOR,
     FAST_START_CVP_FACTOR, TIE_BREAK_CVP_FACTOR, TIE_BREAK_SERVICE_NAME
 # Series names and series access of the NEMDE inputs `nem_system` writes.
@@ -73,17 +73,22 @@ public device_region, offer_side, side_suffix, energy_offer_sides, nem_offer_cos
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_offer_sides, fcas_upper_regulation_service, other_regulation,
     loss_segments, loss_curve_vertex_values, resolve_term_devices, tie_break_scale, tie_groups,
     tie_break_active_bands, cached_window, check_nemde_constraint_report
+# Kernels of the regional reference prices.
+public ADMINISTERED_PRICE_CAP_BY_DATE, PRICE_SCALING_FACTOR_LIMIT, administered_price_cap, PriceScalingLink,
+    regional_reference_prices, fcas_reference_price
 # Scalar derivation kernels of the run inputs.
 public fcas_preconditions_ok, fcas_effective_offer, fcas_ramping_limits, effective_energy_availability,
+    FCASOutcome, fcas_actual_availability,
     in_fast_start_profile, fixed_load_invoked, effective_fixed_load,
     fcas_state_stranded_ok, fcas_both_sides_stranded_ok, fcas_ramping_active, fcas_ramping_limit,
     composite_ramp_rates, effective_ramp_limit, effective_regulation_max_avail, agc_ramp_rate,
-    fast_start_mode_length, fast_start_time_in_mode, fast_start_reset_state, FastStartEndState, fast_start_end_state,
+    FAST_START_THRESHOLD_MW, fast_start_mode_length, fast_start_time_in_mode, fast_start_reset_state, FastStartEndState,
+    fast_start_end_state, fast_start_next_state,
     FastStartEnvelope, fast_start_envelope, fast_start_ramp_up_limit, fast_start_ramp_exempt,
     FastStartUnitInputs, fast_start_unit_inputs
 # Closed-loop inputs: the state-dependent NEMDE inputs recomputed each step of a closed-loop run.
 public is_state_dependent_input, closed_loop_input, closed_loop_inputs, ClosedLoopInputs, ClosedLoopFamily,
-    closed_loop_family, closed_loop_fcas_values, closed_loop_fcas_select
+    closed_loop_family, closed_loop_fcas_values, closed_loop_fcas_select, closed_loop_unit_state
 
 include("constants.jl")
 include("types/bid_types.jl")
@@ -94,6 +99,7 @@ include("types/interconnector_losses.jl")
 include("types/tie_break.jl")
 include("types/unit_state.jl")
 include("derivations/energy.jl")
+include("derivations/prices.jl")
 include("derivations/state.jl")
 include("derivations/ramps.jl")
 include("derivations/tie_break.jl")

@@ -1,4 +1,9 @@
-# The NEM market price floor, in $/MWh at the regional reference node.
+"""
+    MARKET_PRICE_FLOOR
+
+The NEM market floor price (`-1000.0`), in `\$/MWh` at the regional reference node: the
+`MARKETPRICEFLOOR` of AEMO's `MARKET_PRICE_THRESHOLDS`.
+"""
 const MARKET_PRICE_FLOOR = -1000.0
 
 """
