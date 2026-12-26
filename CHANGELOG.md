@@ -263,8 +263,8 @@ against 0.1.3.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
 - An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
   sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
-- The NEMDE chapters list more of the known deviations from AEMO (joint-ramping rates, MNSP loss
-  violations, daily energy limits, run types), state that the published `ROP` comes from the
+- The NEMDE chapters list more of the known deviations from AEMO (joint-ramping rates, daily energy
+  limits, run types), state that the published `ROP` comes from the
   over-constrained dispatch re-run when there is one, and the roadmap orders the remaining work.
 - The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
   commercial licensing inquiries now go through the maintainer's GitHub profile.

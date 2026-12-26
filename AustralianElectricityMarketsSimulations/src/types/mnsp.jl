@@ -49,7 +49,7 @@ struct MNSPLinkDirectionVariable <: PSI.VariableType end
 """
     MNSPLinkLossVariable
 
-DC losses supplied by one directional MNSP link's sending area, per-unit of the system base.
+DC losses of one directional MNSP link, per-unit of the system base.
 Indexed `(interconnector name, "forward" | "reverse", t)`; the two directions sum to the
 interconnector's total loss, and only the active direction is nonzero.
 """

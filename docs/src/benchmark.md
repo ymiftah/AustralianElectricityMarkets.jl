@@ -36,8 +36,8 @@ metric's unit. Energy prices compare the regional original price (ROP) with the 
 | Interconnector losses (MW) | 5,724 | 98.45 % | 99.39 % | 99.88 % | 0.014 MW |
 
 The price errors are concentrated in two over-constrained intervals of 2025-01-15 (14:00 and
-14:05), where a generic constraint is violated and AEMO's over-constrained dispatch re-run, not
-yet modelled (see the [Roadmap](@ref)), sets the published price. Without those two intervals:
+14:05), where a generic constraint is violated and AEMO's over-constrained dispatch re-run, which
+was not modelled when this sample was run, sets the published price. Without those two intervals:
 
 | Metric | Values | Mean absolute error | Largest error |
 | --- | --- | --- | --- |

@@ -33,12 +33,6 @@ function _relaxed_set(row::_OCDViolation, by::Float64)
     return row.upper ? JuMP.MOI.Interval(set.lower, set.upper + by) : JuMP.MOI.Interval(set.lower - by, set.upper)
 end
 
-# The solved values of the variables keyed `key`: those kept before a pricing run, else the JuMP model's.
-function _solved_values(container::PSI.OptimizationContainer, key::PSI.VariableKey)
-    cached = container.primal_values_cache.variables_cache
-    return haskey(cached, key) ? cached[key] : PSI.jump_value.(PSI.get_variable(container, key))
-end
-
 """
     _ocd_violations(container) -> Vector{_OCDViolation}
 
@@ -88,51 +82,6 @@ function _ocd_priced(container::PSI.OptimizationContainer, sys::PSY.System)
     return any(>=(cap), values(prices))
 end
 
-# The dispatch outcome of `container`'s last solve, held apart from the re-runs that follow it.
-struct _DispatchOutcome
-    variables::Dict{PSI.VariableKey, AbstractArray}
-    expressions::Dict{PSI.ExpressionKey, AbstractArray}
-    aux_variables::Dict{PSI.AuxVarKey, AbstractArray}
-    duals::Dict{PSI.ConstraintKey, AbstractArray}
-    stats::PSI.OptimizerStats
-end
-
-function _DispatchOutcome(container::PSI.OptimizationContainer)
-    cache = container.primal_values_cache
-    solved(cached, all) = isempty(cached) ? Dict(k => PSI.jump_value.(v) for (k, v) in all) : copy(cached)
-    return _DispatchOutcome(
-        solved(cache.variables_cache, PSI.get_variables(container)),
-        solved(cache.expressions_cache, PSI.get_expressions(container)),
-        Dict(k => deepcopy(v) for (k, v) in PSI.get_aux_variables(container)),
-        Dict(k => deepcopy(v) for (k, v) in PSI.get_duals(container)),
-        deepcopy(PSI.get_optimizer_stats(container)),
-    )
-end
-
-# Puts the dispatch of `outcome` back as `container`'s solution, with its prices when `prices` is true. PSI writes
-# results and simulation state from the primal cache whenever it holds values.
-function _restore_dispatch!(container::PSI.OptimizationContainer, outcome::_DispatchOutcome; prices::Bool)
-    _clear_primal_cache!(container)
-    merge!(container.primal_values_cache.variables_cache, outcome.variables)
-    merge!(container.primal_values_cache.expressions_cache, outcome.expressions)
-    for (key, values) in outcome.aux_variables
-        copyto!(PSI.get_aux_variables(container)[key].data, values.data)
-    end
-    if prices
-        for (key, values) in outcome.duals
-            copyto!(PSI.get_duals(container)[key].data, values.data)
-        end
-    end
-    container.optimizer_stats = outcome.stats
-    return
-end
-
-function _clear_primal_cache!(container::PSI.OptimizationContainer)
-    empty!(container.primal_values_cache.variables_cache)
-    empty!(container.primal_values_cache.expressions_cache)
-    return
-end
-
 """
     _run_ocd!(model, integers)
 
@@ -167,24 +116,28 @@ function _run_ocd!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, integ
     original_sets = Dict{JuMP.ConstraintRef, MOI.AbstractSet}()
     relaxed_mw = Dict{String, Float64}()
     resolved = false
-    for _ in 1:OCD_MAX_RERUNS
-        for row in violated
-            get!(() -> MOI.get(jump_model, MOI.ConstraintSet(), row.constraint), original_sets, row.constraint)
-            by = row.violation + OCD_RELAXATION_MARGIN_MW / base_power
-            MOI.set(jump_model, MOI.ConstraintSet(), row.constraint, _relaxed_set(row, by))
-            relaxed_mw[row.name] = get(relaxed_mw, row.name, 0.0) + by * base_power
+    try
+        for _ in 1:OCD_MAX_RERUNS
+            for row in violated
+                get!(() -> MOI.get(jump_model, MOI.ConstraintSet(), row.constraint), original_sets, row.constraint)
+                by = row.violation + OCD_RELAXATION_MARGIN_MW / base_power
+                MOI.set(jump_model, MOI.ConstraintSet(), row.constraint, _relaxed_set(row, by))
+                relaxed_mw[row.name] = get(relaxed_mw, row.name, 0.0) + by * base_power
+            end
+            _clear_primal_cache!(container)
+            status = PSI.solve_impl!(container, sys)
+            (_restore_integers!(integers) || status != PSI.RunStatus.SUCCESSFULLY_FINALIZED) && break
+            violated = _ocd_violations(container)
+            resolved = isempty(violated) || !_ocd_priced(container, sys)
+            resolved && break
         end
-        _clear_primal_cache!(container)
-        status = PSI.solve_impl!(container, sys)
-        (_restore_integers!(integers) || status != PSI.RunStatus.SUCCESSFULLY_FINALIZED) && break
-        violated = _ocd_violations(container)
-        resolved = isempty(violated) || !_ocd_priced(container, sys)
-        resolved && break
+    finally
+        _restore_integers!(integers)
+        for (constraint, set) in original_sets
+            MOI.set(jump_model, MOI.ConstraintSet(), constraint, set)
+        end
+        _restore_dispatch!(container, outcome; prices = !resolved)
     end
-    for (constraint, set) in original_sets
-        MOI.set(jump_model, MOI.ConstraintSet(), constraint, set)
-    end
-    _restore_dispatch!(container, outcome; prices = !resolved)
 
     rows = join(("$name by $(round(mw; digits = 3)) MW" for (name, mw) in sort!(collect(relaxed_mw))), ", ")
     if resolved

@@ -42,50 +42,69 @@ function _solved_energy(frames)
     return (; net, out, charge)
 end
 
-# The mode and time in mode each fast-start unit ended an interval of the closed-loop run `results` in, by `(name, interval)`.
-function _solved_end_modes(results)
-    ended(A) = [k for k in PSI.list_aux_variable_keys(results) if IS.Optimization.get_entry_type(k) == A]
-    values = map((FastStartEndMode, FastStartEndTime)) do A
-        found = Dict{Tuple{String, DateTime}, Float64}()
-        for key in ended(A)
-            frame = PSI.read_realized_aux_variable(results, IS.Optimization.encode_key_as_string(key))
-            foreach(r -> found[(String(r.name), r.DateTime)] = r.value, eachrow(frame))
+# The FCAS parameters the model used, by `(name, meta, field, interval)`: offer and ramping limits in MW, slopes per-unit.
+const _FCAS_PARAMETER_TYPES = (FCASOfferLimitParameter, FCASUpperSlopeParameter, FCASLowerSlopeParameter, FCASRampingLimitParameter)
+const _FCAS_SLOPE_FIELDS = Dict{DataType, String}(FCASUpperSlopeParameter => "upper_slope", FCASLowerSlopeParameter => "lower_slope")
+
+# The frame of each key of `results`, the parameters of a solved model or the realized ones of a simulation.
+_read_parameter_frames(results::PSI.OptimizationProblemResults, keys) = Dict(key => PSI.read_parameter(results, key) for key in keys)
+function _read_parameter_frames(results::PSI.SimulationProblemResults, keys)
+    isempty(keys) && return Dict{PSI.ParameterKey, DataFrame}()
+    names = Dict(key => PSI.IS.Optimization.encode_key_as_string(key) for key in keys)
+    vals = PSI.read_realized_parameters(results, collect(values(names)))
+    return Dict(key => vals[name] for (key, name) in names)
+end
+
+# The long-format (`DateTime`, `name`, `name2`, `value`) frame of each FCAS parameter of `results`, flattened into one lookup.
+function _fcas_parameter_values(results)
+    params = [k for k in PSI.list_parameter_keys(results) if IS.Optimization.get_entry_type(k) in _FCAS_PARAMETER_TYPES]
+    lookup = Dict{Tuple{String, String, String, DateTime}, Float64}()
+    for (key, frame) in _read_parameter_frames(results, params)
+        slope = get(_FCAS_SLOPE_FIELDS, IS.Optimization.get_entry_type(key), nothing)
+        fields = isnothing(slope) ? frame.name2 : Iterators.repeated(slope)
+        for (name, field, t, value) in zip(frame.name, fields, frame.DateTime, frame.value)
+            lookup[(String(name), String(key.meta), String(field), t)] = value
         end
-        return found
     end
-    mode, time = values
-    return Dict(id => (Int(m), time[id]) for (id, m) in mode)
+    return lookup
 end
 
-# The effective offers and regulation limits `device` had in each market at `t`, per-unit, read from the System's series.
-function _written_fcas_values(device, service::BidType, sides, t::DateTime)
-    at(name) = only(PSY.get_time_series_values(PSY.SingleTimeSeries, device, name; start_time = t, len = 1))
-    offers = Dict(decremental => at(fcas_effective_series_name(service, decremental)) for decremental in sides)
-    ramping = service in FCAS_REGULATION_MARKETS ? at(fcas_ramping_series_name(service)) : nothing
-    return offers, ramping
+# The effective offer of `name` in `service` on one side at `t`, as `FCASOutcome` takes it.
+function _offer_tuple(lookup, name::String, service::BidType, decremental::Bool, t::DateTime)
+    meta = _fcas_offer_meta(service, decremental)
+    return (
+        lookup[(name, meta, "max_avail", t)], lookup[(name, meta, "enablement_min", t)], lookup[(name, meta, "enablement_max", t)],
+        lookup[(name, meta, "upper_slope", t)], lookup[(name, meta, "lower_slope", t)],
+    )
 end
 
-# The same for an interval that starts from the unit's solved `state`.
-function _carried_fcas_values(inputs, service::BidType, sides, t::DateTime, state::NEMUnitState)
-    (gen, load), ramping = AustralianElectricityMarkets.closed_loop_fcas_values(inputs, service, t, state)
-    return Dict(decremental => decremental ? load : gen for decremental in sides), ramping
+# The regulation ramping limits of `service` for `name` at `t`, in MW; `(NaN, Inf)` in a market without them.
+function _ramping_limits(lookup, name::String, service::BidType, t::DateTime)
+    service in FCAS_REGULATION_MARKETS || return (NaN, Inf)
+    meta = string(service)
+    return (lookup[(name, meta, "joint_ramping", t)], lookup[(name, meta, "bdu_ramping", t)])
+end
+
+# The energy target on the axis of `offer`, as `_fcas_energy_terms` models it.
+_offer_energy(::PSY.Device, ::_EnabledOffer, energy, id) = energy.net[id]
+function _offer_energy(::PSY.Storage, offer::_EnabledOffer, energy, id)
+    offer.service in FCAS_REGULATION_MARKETS || return energy.net[id]
+    return offer.decremental ? -energy.charge[id] : energy.out[id]
 end
 
 
 """
-    read_solved_fcas_dispatch(results, sys::PSY.System; closed_loop = false) -> DataFrame
+    read_solved_fcas_dispatch(results, sys::PSY.System) -> DataFrame
 
 Reads the FCAS enablement of each unit and its actual availability, the most the unit could have been enabled
 for in each market at its solved energy target
 ([`fcas_actual_availability`](@ref AustralianElectricityMarkets.fcas_actual_availability)), for every FCAS
-market `results` models.
+market `results` models. The offers and ramping limits are the values the model read from its parameters.
 
 # Arguments
 - `results`: `PSI.OptimizationProblemResults` of a model, or `PSI.SimulationProblemResults` of a simulation
   (its realized values).
 - `sys`: the `System` the model was built from.
-- `closed_loop`: `true` for the results of a [`NEMClosedLoopDispatchProblem`](@ref) simulation, whose intervals
-  after the first take their FCAS offers from the solved state.
 
 # Returns
 A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `BIDTYPE`, `TARGET` and `ACTUALAVAILABILITY` (MW), named as in
@@ -93,8 +112,7 @@ A `DataFrame` with `SETTLEMENTDATE`, `DUID`, `BIDTYPE`, `TARGET` and `ACTUALAVAI
 no FCAS market.
 """
 function read_solved_fcas_dispatch(
-        results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System;
-        closed_loop::Bool = false,
+        results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System,
     )
     keys_of(types) = [k for k in PSI.list_variable_keys(results) if IS.Optimization.get_entry_type(k) in types]
     targets = keys_of((FCASCapacityVariable, FCASSideCapacityVariable))
@@ -104,34 +122,22 @@ function read_solved_fcas_dispatch(
     isempty(targets) && return table
     dispatched = keys_of(keys(_DISPATCH_SIGNS))
     frames = _read_variable_frames(results, [targets; dispatched])
+    parameters = _fcas_parameter_values(results)
     devices = Dict{String, PSY.Device}(PSY.get_name(d) => d for d in nem_dispatch_devices(sys))
     offers = _enabled_offers((k => frames[k] for k in targets), sys, devices)
     energy = _solved_energy((k => frames[k] for k in dispatched))
-    ended = closed_loop ? _solved_end_modes(results) : Dict{Tuple{String, DateTime}, Tuple{Int, Float64}}()
-    base = PSY.get_base_power(sys)
     for (name, unit) in offers
         device = devices[name]
-        stamps = sort!(collect(keys(first(unit).target)))
-        inputs = closed_loop ? AustralianElectricityMarkets.closed_loop_inputs(device, base) : nothing
-        sides = Dict{BidType, Vector{Bool}}()
-        foreach(o -> push!(get!(() -> Bool[], sides, o.service), o.decremental), unit)
-        for (i, t) in enumerate(stamps)
-            values = if closed_loop && i > 1
-                id = (name, stamps[i - 1])
-                state = AustralianElectricityMarkets.closed_loop_unit_state(inputs, t, energy.net[id], get(ended, id, ())...)
-                Dict(service => _carried_fcas_values(inputs, service, s, t, state) for (service, s) in sides)
-            else
-                Dict(service => _written_fcas_values(device, service, s, t) for (service, s) in sides)
-            end
+        for t in sort!(collect(keys(first(unit).target)))
             outcomes = [
                 FCASOutcome(;
                     o.service, target = o.target[t],
-                    offer = _offer_mw(values[o.service][1][o.decremental], base),
+                    offer = _offer_tuple(parameters, name, o.service, o.decremental, t),
                     energy = _offer_energy(device, o, energy, (name, t)),
                 ) for o in unit
             ]
-            for service in keys(sides)
-                joint, bdu = something(values[service][2], (NaN, Inf)) .* base
+            for service in unique(o.service for o in unit)
+                joint, bdu = _ramping_limits(parameters, name, service, t)
                 available = fcas_actual_availability(
                     service, outcomes, energy.net[(name, t)], fcas_upper_regulation_service(device);
                     joint_ramping = joint, bdu_ramping = bdu,
@@ -142,14 +148,4 @@ function read_solved_fcas_dispatch(
         end
     end
     return sort!(table, [:SETTLEMENTDATE, :DUID, order(:BIDTYPE; by = string)])
-end
-
-# The trapezium of an effective offer in MW.
-_offer_mw(offer::NTuple{15, Float64}, base::Real) = (offer[1] * base, offer[2] * base, offer[3] * base, offer[4], offer[5])
-
-# The energy target on the axis of `offer`, as `_fcas_energy_terms` models it.
-_offer_energy(::PSY.Device, ::_EnabledOffer, energy, id) = energy.net[id]
-function _offer_energy(::PSY.Storage, offer::_EnabledOffer, energy, id)
-    offer.service in FCAS_REGULATION_MARKETS || return energy.net[id]
-    return offer.decremental ? -energy.charge[id] : energy.out[id]
 end

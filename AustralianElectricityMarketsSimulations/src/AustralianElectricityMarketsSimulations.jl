@@ -34,7 +34,7 @@ using AustralianElectricityMarkets: device_region, mnsp_bid, MNSP_DIRECTIONS, Bi
     NEMUnitState, has_fast_start_profile, fast_start_unit_inputs, fast_start_end_state, fast_start_next_state, fast_start_envelope,
     fast_start_ramp_up_limit, fast_start_ramp_exempt
 using Chain
-using DataFrames: DataFrame, ByRow, combine, disallowmissing!, eachrow, groupby, leftjoin, nrow, order, rename, select, sort!, transform
+using DataFrames: DataFrame, ByRow, combine, disallowmissing!, eachrow, groupby, innerjoin, leftjoin, nrow, order, rename, select, sort!, transform
 using Dates
 using HiGHS
 using JuMP

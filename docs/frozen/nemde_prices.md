@@ -1,4 +1,4 @@
-<!-- frozen source=d280ab1124b94bc4b6761e2a689fcd8d1074b09431e57e59c3206150ad99e992 -->
+<!-- frozen source=7b7f6c7304234ca36707fa587ec3de0bbe98a13529dd5b62702c52db136af431 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_prices.jl"
 ```
@@ -240,9 +240,11 @@ seven days that trigger a period are not part of a run.
 
 !!! note "Assumption in AustralianElectricityMarkets"
     **AEMO:** scales prices away from a region at the market floor price as well as from a
-    capped one. **AustralianElectricityMarkets:** mirrors the rule for capped regions. The rule
-    for capped regions reproduces the prices published in June 2022. No published interval was
-    used to check the one for the floor.
+    capped one. **AustralianElectricityMarkets:** mirrors the rule for capped regions.
+    The rule for capped regions reproduces the prices published in June 2022; no published
+    interval was used to check the rule for the floor. The average loss factor is limited to
+    between 1/1.5 and 1.5, the extreme ratio of those published prices. Only regulated
+    interconnectors count.
 
 **Intervention.** In an interval with an intervention AEMO publishes two runs. The physical run has
 the targets, and the pricing run removes the effect of the direction. `nem_system` reads the inputs

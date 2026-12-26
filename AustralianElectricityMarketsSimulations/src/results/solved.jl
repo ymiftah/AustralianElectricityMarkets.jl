@@ -13,32 +13,37 @@ end
 # The regulated interconnectors of `results` at each interval, as the price scaling reads them. A lossless run
 # scales by a factor of one, and a run without interchange has no links.
 function _price_scaling_links(results, sys::PSY.System)
-    links = Dict{DateTime, Vector{PriceScalingLink}}()
     flow_key = _interchange_key(results, PSI.FlowActivePowerVariable)
-    isnothing(flow_key) && return links
+    isnothing(flow_key) && return Dict{DateTime, Vector{PriceScalingLink}}()
     loss_key = _interchange_key(results, InterconnectorLossVariable)
     frames = _read_variable_frames(results, isnothing(loss_key) ? [flow_key] : [flow_key, loss_key])
-    losses = isnothing(loss_key) ? Dict{Tuple{String, DateTime}, Float64}() :
-        Dict((String(r.name), r.DateTime) => Float64(r.value) for r in eachrow(frames[loss_key]))
-    regulated = Dict{String, Tuple{String, String, Float64}}()
+    regulated = DataFrame(name = String[], from_region = String[], to_region = String[], from_region_loss_share = Float64[])
     for d in PSY.get_components(PSY.AreaInterchange, sys)
         (_is_registered_mnsp(d) || _has_mnsp_offers(d)) && continue
         models = PSY.get_supplemental_attributes(InterconnectorLossModel, d)::Vector{InterconnectorLossModel}
         share = isempty(models) ? 1.0 : only(models).from_region_loss_share
-        regulated[PSY.get_name(d)] = (PSY.get_name(PSY.get_from_area(d)), PSY.get_name(PSY.get_to_area(d)), share)
+        push!(regulated, (PSY.get_name(d), PSY.get_name(PSY.get_from_area(d)), PSY.get_name(PSY.get_to_area(d)), share))
     end
-    for r in eachrow(frames[flow_key])
-        haskey(regulated, r.name) || continue
-        from_region, to_region, share = regulated[r.name]
-        push!(
-            get!(() -> PriceScalingLink[], links, r.DateTime),
+    flow = select(frames[flow_key], :DateTime, :name => ByRow(String) => :name, :value => :flow)
+    loss = if isnothing(loss_key)
+        DataFrame(DateTime = DateTime[], name = String[], losses = Float64[])
+    else
+        select(frames[loss_key], :DateTime, :name => ByRow(String) => :name, :value => :losses)
+    end
+    table = @chain flow begin
+        innerjoin(regulated; on = :name, order = :left)
+        leftjoin(loss; on = [:DateTime, :name], order = :left)
+        transform(:losses => ByRow(l -> coalesce(l, 0.0)) => :losses)
+    end
+    return Dict{DateTime, Vector{PriceScalingLink}}(
+        k.DateTime => [
             PriceScalingLink(;
-                from_region, to_region, flow = r.value, losses = get(losses, (String(r.name), r.DateTime), 0.0),
-                from_region_loss_share = share,
-            ),
-        )
-    end
-    return links
+                from_region = r.from_region, to_region = r.to_region, flow = r.flow, losses = r.losses,
+                from_region_loss_share = r.from_region_loss_share,
+            ) for r in eachrow(g)
+        ]
+            for (k, g) in pairs(groupby(table, :DateTime))
+    )
 end
 
 
@@ -60,17 +65,17 @@ end
 function _energy_reference_prices(prices::DataFrame, results, sys::PSY.System, administered, market_price_cap)
     pairs = _administered_pairs(administered, :energy)
     rrp = Vector{Union{Missing, Float64}}(missing, nrow(prices))
-    rows = Dict{DateTime, Vector{Int}}()
-    foreach(i -> push!(get!(() -> Int[], rows, prices.SETTLEMENTDATE[i]), i), 1:nrow(prices))
     links = nothing
-    for (t, index) in rows
-        rop = Dict{String, Float64}(prices.REGIONID[i] => prices.ROP[i] for i in index)
+    for group in groupby(prices, :SETTLEMENTDATE)
+        index = parentindices(group)[1]
+        t = first(group.SETTLEMENTDATE)
+        rop = Dict{String, Float64}(zip(group.REGIONID, group.ROP))
         cap = _reference_price_cap(t, market_price_cap)
         isnothing(cap) && continue
         regions = [region for region in keys(rop) if (t, region) in pairs]
         apc = isempty(regions) ? Inf : administered_price_cap(t)
         if all(p -> MARKET_PRICE_FLOOR <= p <= cap, values(rop)) && isempty(regions)
-            rrp[index] = prices.ROP[index]
+            rrp[index] = group.ROP
             continue
         end
         links = @something links _price_scaling_links(results, sys)
@@ -78,7 +83,7 @@ function _energy_reference_prices(prices::DataFrame, results, sys::PSY.System, a
             rop, get(links, t, PriceScalingLink[]);
             market_price_cap = cap, administered_regions = regions, administered_price_cap = apc,
         )
-        foreach(i -> rrp[i] = scaled[prices.REGIONID[i]], index)
+        rrp[index] = [scaled[region] for region in group.REGIONID]
     end
     return rrp
 end

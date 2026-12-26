@@ -79,11 +79,11 @@ const FA_UNITS = Set(
     @test names(dispatch) == ["SETTLEMENTDATE", "DUID", "BIDTYPE", "TARGET", "ACTUALAVAILABILITY"]
 end
 
-@testset "a simulation's FCAS actual availability, open and closed loop" for (problem, closed_loop) in
-    ((NEMDispatchProblem, false), (NEMClosedLoopDispatchProblem, true))
+@testset "a simulation's FCAS actual availability, open and closed loop" for problem in
+    (NEMDispatchProblem, NEMClosedLoopDispatchProblem)
     sys = fcas_toy_system(; alta_ramp = [60.0, 60.0], batt_ramp = [36.0, 36.0])
     out = stock_simulate(sys; problem)
-    dispatch = read_solved_fcas_dispatch(out.results, sys; closed_loop)
+    dispatch = read_solved_fcas_dispatch(out.results, sys)
     @test nrow(dispatch) == 2 * length(FA_UNITS)
     @test issorted(dispatch.SETTLEMENTDATE)
     # The container holds the second interval.
@@ -95,7 +95,7 @@ end
     profile = AustralianElectricityMarkets.FastStartProfile((1.0, 1.0, 1.0, 10.0))
     sys = fcas_toy_system(; alta_fast_start = profile, alta_mode = 0, alta_ramp = [60.0, 60.0])
     out = stock_simulate(sys; problem = NEMClosedLoopDispatchProblem)
-    dispatch = read_solved_fcas_dispatch(out.results, sys; closed_loop = true)
+    dispatch = read_solved_fcas_dispatch(out.results, sys)
     fa_check(PSI.get_optimization_container(out.model), out.results, dispatch, last(STOCK_STEPS))
 end
 

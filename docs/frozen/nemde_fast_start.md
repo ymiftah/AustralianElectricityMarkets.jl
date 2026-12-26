@@ -1,4 +1,4 @@
-<!-- frozen source=17a9774aad1261f7fcedc21b8667f80e33e8935a0bc508b17dfb4d972e121fb6 -->
+<!-- frozen source=671c3da0d0051c3443ab0ee1bbecda26425656fd2a9366c5397d90ef3062a8b7 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_fast_start.jl"
 ```
@@ -42,7 +42,7 @@ it has spent in that mode. NEMDE receives both at the start of each interval.
 | 2 | Start up | ``T_2`` | Exactly ``M\,\tau/T_2`` |
 | 3 | Minimum loading | ``T_3`` | At least ``M`` |
 | 4 | Normal operation, first ``T_4`` minutes | ``T_4`` | At least ``M\,(1-\tau/T_4)`` |
-| 4 | Normal operation, after ``T_4`` | Until the target reaches zero | Unrestricted by the profile |
+| 4 | Normal operation, after ``T_4`` | Until the target is at most 0.005 MW | Unrestricted by the profile |
 
 In modes 1 and 2 the output is fixed: the unit follows its start-up and cannot be
 dispatched up or down. In modes 3 and 4 the profile is only a floor, and the unit can be
@@ -83,7 +83,7 @@ this with two solves in every interval.
    fast-start unit would produce if it were fully flexible.
 2. **Commitment.** Each unit's mode at the end of the interval is set from its mode at the
    start and its first-solve result.
-   - An offline unit is **started** if its first-solve target is positive. It then moves
+   - An offline unit is **started** if its first-solve target is above 0.005 MW. It then moves
      along its profile; if ``T_1+T_2`` is under five minutes it is already in mode 3 by the
      end of the interval.
    - A unit already on its profile **continues** along it.
@@ -119,7 +119,7 @@ unavailable or newly profiled running units to unrestricted mode 4.*
 ## A worked example
 
 Take the profile in the figure: ``M=40`` MW and durations of 2, 4, 3 and 4 minutes. The
-unit is offline, and the first solve gives it a target of 25 MW. That is positive, so the
+unit is offline, and the first solve gives it a target of 25 MW. That is above 0.005 MW, so the
 unit is started.
 
 | Interval end | Minutes since start | Mode | Constraint on the target |

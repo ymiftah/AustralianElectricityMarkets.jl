@@ -225,6 +225,12 @@ end
     published_market_price_cap(t::DateTime) -> Union{Float64, Nothing}
 
 [`financial_year_mpc`](@ref), or `nothing` where [`MARKET_PRICE_CAP_BY_FINANCIAL_YEAR`](@ref) has no cap for `t`.
+
+# Arguments
+- `t`: the end of the dispatch interval, a `SETTLEMENTDATE`.
+
+# Returns
+The cap in `\$/MWh`, or `nothing`.
 """
 function published_market_price_cap(t::DateTime)
     year_start = _financial_year_start(t)

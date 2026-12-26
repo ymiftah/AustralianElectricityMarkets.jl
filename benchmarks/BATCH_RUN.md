@@ -272,11 +272,12 @@ financial-year chunks finish before the next budget check.
 The scripts read existing local parquet data and do not download missing inputs.
 `benchmarks/runner/populate_cache.jl --first DATE --last DATE` downloads the months a period needs.
 The cache must contain all tables used by `NEMDEConfiguration`, including
-`DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used
-by `read_published_interval`. The half-open input range ends ten minutes after
-the final solved interval, so its five-minute input grid includes the following
-interval. To include June 30, retain July 1 inputs through 04:05 AEST,
-as well as the applicable July 1 static definitions, bids and penalty settings.
+`DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used by
+`read_published_interval`. The three MNSP offer tables (`MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD`
+and `DISPATCH_MNSPBIDTRK`) are needed only while a market interconnector is in service. The
+half-open input range ends ten minutes after the final solved interval, so its five-minute input
+grid includes the following interval. To include June 30, retain July 1 inputs through 04:05
+AEST, as well as the applicable July 1 static definitions, bids and penalty settings.
 Historical/as-of tables may require earlier effective records. The generic constraint
 definitions need every month from July 2009.
 
