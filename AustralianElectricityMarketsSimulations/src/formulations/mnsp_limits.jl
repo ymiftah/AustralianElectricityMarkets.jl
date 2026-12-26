@@ -9,16 +9,19 @@ const _MNSP_OPERATING_SERIES = (
     "reverse_fixed_load_invoked" => NEM_MNSP_FIXED_LOAD_SERIES.reverse_invoked,
 )
 
-# Directional `(meta_head, JuMP_label_prefix, cvp_factor)` and net-flow ramp `(meta, JuMP_label, cvp_factor)` specs.
+# `(meta_head, JuMP_label_prefix, cvp_factor)` of each slack of one link, and `(meta, JuMP_label, cvp_factor)` of each
+# slack of the interconnector. One link runs at a time, so one pair of loss slacks stands for AEMO's pair per link.
 const _MNSP_DIRECTIONAL_SLACKS = (
     ("max_avail", "MNSPMaxAvailSlack", MNSP_AVAILABILITY_CVP_FACTOR),
     ("offer", "MNSPOfferSlack", MNSP_OFFER_CVP_FACTOR),
     ("fixed_load|surplus", "MNSPFixedLoadSurplusSlack", FIXED_LOADING_CVP_FACTOR),
     ("fixed_load|deficit", "MNSPFixedLoadDeficitSlack", FIXED_LOADING_CVP_FACTOR),
 )
-const _MNSP_RAMP_SLACKS = (
+const _MNSP_NET_SLACKS = (
     ("ramp|up", "MNSPRampUpSlack", MNSP_RAMP_CVP_FACTOR),
     ("ramp|down", "MNSPRampDownSlack", MNSP_RAMP_CVP_FACTOR),
+    ("losses|surplus", "MNSPLossesSurplusSlack", MNSP_LOSSES_CVP_FACTOR),
+    ("losses|deficit", "MNSPLossesDeficitSlack", MNSP_LOSSES_CVP_FACTOR),
 )
 
 function PSI.get_multiplier_value(::MNSPOperatingParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss)
@@ -54,8 +57,8 @@ end
 """
     _add_mnsp_limit_variables!(container, devices)
 
-Allocates non-negative per-unit MW violations for MNSP commercial limits, fixed loading and
-net-flow ramping, as [`MNSPSlack`](@ref) variables keyed by their variant and, for the directional
+Allocates non-negative per-unit MW violations for MNSP commercial limits, fixed loading,
+net-flow ramping and losses, as [`MNSPSlack`](@ref) variables keyed by their variant and, for the directional
 variants, their link.
 
 # Returns
@@ -67,7 +70,7 @@ function _add_mnsp_limit_variables!(container, devices)
     for dir in MNSP_DIRECTIONS, (head, prefix, _) in _MNSP_DIRECTIONAL_SLACKS
         _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta = "$head|$dir", label = "$(prefix)_$dir")
     end
-    for (meta, label, _) in _MNSP_RAMP_SLACKS
+    for (meta, label, _) in _MNSP_NET_SLACKS
         _add_slack_variables!(container, MNSPSlack, PSY.AreaInterchange, names, steps; meta, label)
     end
     return
@@ -102,7 +105,6 @@ function _add_mnsp_operating_constraints!(container, devices)
         upper[name, t] = JuMP.@constraint(jm, flow[name, t] - up[name, t] <= (initial(name, t) + minutes * up_rate(name, t)) / base)
         lower[name, t] = JuMP.@constraint(jm, flow[name, t] + down[name, t] >= (initial(name, t) - minutes * down_rate(name, t)) / base)
     end
-    links = PSI.get_variable(container, MNSPLinkFlowVariable(), T)
     for dir in MNSP_DIRECTIONS
         target, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load")
         invoked, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load_invoked")
@@ -115,8 +117,9 @@ function _add_mnsp_operating_constraints!(container, devices)
             bound = _mnsp_link_bound(device, dir)
             for t in steps
                 relax = bound * (1.0 - invoked(name, t))
-                upper[name, t] = JuMP.@constraint(jm, links[name, dir, t] - surplus[name, t] <= target(name, t) / base + relax)
-                lower[name, t] = JuMP.@constraint(jm, links[name, dir, t] + deficit[name, t] >= target(name, t) / base - relax)
+                delivered = _mnsp_delivered_flow(container, name, dir, t)
+                upper[name, t] = JuMP.@constraint(jm, delivered - surplus[name, t] <= target(name, t) / base + relax)
+                lower[name, t] = JuMP.@constraint(jm, delivered + deficit[name, t] >= target(name, t) / base - relax)
             end
         end
     end
@@ -137,7 +140,7 @@ function _add_mnsp_limit_costs!(container, devices)
     for dir in MNSP_DIRECTIONS, (head, _, cvp) in _MNSP_DIRECTIONAL_SLACKS
         _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, cvp; meta = "$head|$dir")
     end
-    for (meta, _, cvp) in _MNSP_RAMP_SLACKS
+    for (meta, _, cvp) in _MNSP_NET_SLACKS
         _add_mpc_penalty!(container, MNSPSlack, PSY.AreaInterchange, names, cvp; meta)
     end
     return

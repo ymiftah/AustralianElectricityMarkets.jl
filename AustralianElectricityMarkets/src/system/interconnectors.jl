@@ -1,6 +1,3 @@
-# AEMO's `FROMREGIONLOSSSHARE` for Basslink is not well defined; nempy sets it to 1 to best match NEMDE.
-const _LOSS_SHARE_OVERRIDES = Dict("T-V-MNSP1" => 1.0)
-
 # Demand coefficients AEMO publishes but MMSDM LOSSFACTORMODEL omits. Used only where the table has
 # no value for that pair. V-SA NSW1 for FY2025-26: AEMO, 2025-26 Marginal Loss Factors report,
 # section 3 p. 56 and Table 25 p. 59.
@@ -62,7 +59,7 @@ function interconnector_loss_models(db; as_of::Union{Date, DateTime})
             interconnector = id,
             from_region = row.REGIONFROM,
             to_region = row.REGIONTO,
-            from_region_loss_share = get(_LOSS_SHARE_OVERRIDES, id, coalesce(row.FROMREGIONLOSSSHARE, 0.5)),
+            from_region_loss_share = coalesce(row.FROMREGIONLOSSSHARE, 0.5),
             loss_constant = coalesce(row.LOSSCONSTANT, 1.0),
             loss_flow_coefficient = coalesce(row.LOSSFLOWCOEFFICIENT, 0.0),
             demand_coefficients = row.demand_coefficients,

@@ -251,8 +251,9 @@ end #hide
 # 1. **Commitment run.** The full dispatch without profile rows. A fast-start unit that
 #    starts the interval in mode 0, 1 or 2 has no energy ramp rows and no joint ramping rows.
 # 2. **End state.** From the commitment run's target, `fast_start_end_state` commits a unit
-#    starting in mode 0 when that target is above 0 MW, then advances it through modes 1, 2
-#    and 3 by the five minutes of the interval. A unit never leaves mode 4 in the run.
+#    starting in mode 0 when that target is above 0.005 MW, AEMO's threshold, then advances it
+#    through modes 1, 2 and 3 by the five minutes of the interval. A unit never leaves mode 4 in
+#    the run.
 # 3. **Dispatch run.** The same dispatch with the profile rows of the end mode, elastic at the
 #    fast-start penalty factor of 1130 times the Market Price Cap (`FAST_START_CVP_FACTOR`).
 #    Its targets, prices and violations are the run's results.
@@ -304,22 +305,30 @@ end #hide
 # from ``M`` permits up to 52 MW instead of the 45 MW limit from standard ramping.*
 #
 # The starting mode and minutes in mode come from the previous interval's `DISPATCHMODE` and
-# `DISPATCHMODETIME` in `DISPATCHLOAD`, the minutes capped at the length of the mode and
-# adjusted by the two starting-mode reset rules above (`fast_start_reset_state`). The
+# `DISPATCHMODETIME` in `DISPATCHLOAD`, adjusted by the two starting-mode reset rules above
+# (`fast_start_reset_state`). In modes 2 to 4 the minutes are capped at the length of the mode. The
 # profile and ``M`` come from the latest `BIDDAYOFFER` version with `OFFERDATE` at or before
 # the `LASTCHANGED` of the interval's `BIDPEROFFER_D` row (falling back to `BIDDAYOFFER_D`
 # when no matching `BIDDAYOFFER` row exists), so a rebid during the day changes them. Pass
 # `fast_start = false` to `nem_dispatch_sequence`, or `--fast-start false` to the batch
 # runner, to solve one model per interval, without profiles.
 #
-# !!! note "Deviation in AustralianElectricityMarketsSimulations"
-#     **AEMO:** carries each unit's end state from the previous interval and applies profiles
-#     to every fast-start unit. **AustralianElectricityMarketsSimulations:**
-#     - in a closed-loop run, still starts each unit from AEMO's observed mode and minutes in
-#       mode, not from the end state of the previous solve;
-#     - gives batteries no profile rows; a battery with a profile keeps its usual rows;
-#     - decides the regulation joint ramping exemption from the starting mode in both runs; see
-#       [FCAS joint ramping](@ref nemde-fcas).
+# !!! note "Assumption in AustralianElectricityMarketsSimulations"
+#     **AEMO:** does not say what happens to a unit whose rebid changes `T1` to `T4` while it is
+#     starting.
+#     **AustralianElectricityMarketsSimulations:** applies the new profile from the published mode
+#     and minutes. In mode 1, minutes past a shortened `T1` count towards the next modes, as in all
+#     102 such rebids AEMO published from July 2024 to June 2026. In mode 2 this gives AEMO's state
+#     in 25 of 35 rebids. In mode 3 the minutes often differ from AEMO's, which does not
+#     change the profile rows until the unit reaches mode 4.
+#
+# In a closed-loop run each interval after the first starts a unit from the mode and minutes in
+# mode it ended the previous solve in, with the same two starting-mode resets, as AEMO carries
+# them from one interval to the next (`fast_start_next_state`). The solved mode and minutes are
+# the results `FastStartEndMode` and `FastStartEndTime` of the dispatch run.
+#
+# Batteries have no profile rows: a bidirectional unit cannot offer an inflexibility profile
+# ([Dispatch Procedure](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/power_system_ops/procedures/so_op_3705-dispatch.pdf), §2).
 #
 # ## References
 #

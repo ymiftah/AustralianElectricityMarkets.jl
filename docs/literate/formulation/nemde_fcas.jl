@@ -288,7 +288,7 @@ end #hide
 # together. The sloping sides keep their slopes.*
 #
 # The standard input workflow attaches telemetered scaling inputs to available generators,
-# batteries and interruptible loads. Missing AGC ramp inputs leave the corresponding joint
+# batteries and interruptible loads. Missing or zero AGC ramp inputs leave the corresponding joint
 # ramping rows inactive. See [Inspect FCAS and generic constraints](@ref inspect-fcas-constraints)
 # to read and inspect scaling inputs and effective offers from the cache.
 #
@@ -386,15 +386,20 @@ end #hide
 # A generator metered at 150 MW that can ramp up 30 MW in five minutes, and is sent to
 # 170 MW, has 10 MW left for raise regulation, whatever its trapezium allows.
 #
-# Units with a fast-start profile that begin the interval before reaching minimum load are
-# exempt from these two constraints; see [Fast-start dispatch](@ref nemde-fast-start).
+# ``R^{\mathrm{AGC}}`` is the ramp rate the unit's telemetry reports, which MMSDM does not publish.
 #
-# !!! note "Deviation in AustralianElectricityMarketsSimulations"
-#     **AEMO:** exempts fast-start units in modes 0, 1 and 2 from joint ramping.
-#     **AustralianElectricityMarketsSimulations:** decides the exemption from the mode the unit
-#     starts the interval in, and keeps it in both fast-start runs. A unit that starts in
-#     mode 0, 1 or 2, ends the interval in mode 3 or 4 and offers regulation therefore stays
-#     exempt in the dispatch run, where the end mode would no longer exempt it.
+# !!! note "Deviation in AustralianElectricityMarkets"
+#     **AEMO:** uses the telemetered rate. **AustralianElectricityMarkets:** estimates it as the
+#     `DISPATCHLOAD` ramp rate, the lesser of the telemetered and offered rates, raised where needed
+#     to the unit's published regulation availability. A unit that offers a lower rate than it
+#     reports can then be limited more tightly than in NEMDE. AEMO's 2025 targets never pass the
+#     estimate where the published rate is below the offered one. Where the two are equal, 1.1 %
+#     of the regulating unit-intervals do, mostly Eraring units and batteries.
+#
+# Fast-start units that begin the interval in mode 0, 1 or 2, before reaching minimum load, are
+# exempt from these two constraints in both fast-start runs
+# ([FCAS Model in NEMDE, §6.5, Table 3, note 11, p. 28](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf));
+# see [Fast-start dispatch](@ref nemde-fast-start).
 #
 # ### Batteries offer regulation on each side
 #
@@ -452,9 +457,16 @@ end #hide
 # *Constructed quantities. The requirement was met without using all of the unit's actual
 # availability.*
 #
-# !!! note "Deviation in AustralianElectricityMarketsSimulations"
-#     **AEMO:** publishes actual availability for every unit and service.
-#     **AustralianElectricityMarketsSimulations:** does not compute it. The published values can be read from the data for comparison.
+# `read_solved_fcas_dispatch(results, sys)` computes the actual availability of every unit and
+# service of a run, beside its enablement, with the columns of
+# [`read_fcas_dispatch`](@ref AustralianElectricityMarkets.read_fcas_dispatch), which reads the
+# published values.
+#
+# !!! note "Assumption in AustralianElectricityMarketsSimulations"
+#     **AEMO:** a battery's generation-side and consumption-side regulation offers are combined
+#     into one trapezium before its availability is computed. The published documents do not give
+#     the method. **AustralianElectricityMarketsSimulations:** adds what each side could provide,
+#     within the joint capacity, joint ramping and AGC ramp limits the two sides share.
 #
 # ## [FCAS prices](@id fcas-pricing)
 #

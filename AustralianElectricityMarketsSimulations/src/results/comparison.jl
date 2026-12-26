@@ -23,8 +23,7 @@ function compare_intervals(published::NamedTuple, solved::NamedTuple)
         [:SETTLEMENTDATE, key],
     )
     fcas_prices = leftjoin(
-        select(published.fcas_prices, :SETTLEMENTDATE, :REGIONID, :BIDTYPE, :ROP),
-        solved.fcas_prices; on = [:SETTLEMENTDATE, :REGIONID, :BIDTYPE], renamecols = "_published" => "_solved",
+        published.fcas_prices, solved.fcas_prices; on = [:SETTLEMENTDATE, :REGIONID, :BIDTYPE], renamecols = "_published" => "_solved",
     )
     return (;
         prices = _compare_table(:prices, :REGIONID),
@@ -40,8 +39,8 @@ end
 
 Summarises the paired solved and published values of each table of a [`compare_intervals`](@ref)
 result, one row per metric: `energy_price`, `dispatch_mw`, `interconnector_flow_mw`,
-`interconnector_losses_mw` and `fcas_price`. When the published prices carry `RRP`, `energy_price_rrp`
-compares the solved price with it too: unlike `ROP`, it includes AEMO's administered price adjustments.
+`interconnector_losses_mw` and `fcas_price`, the prices as `ROP`. When both sides carry `RRP`,
+`energy_price_rrp` and `fcas_price_rrp` compare the capped and scaled prices too.
 
 # Arguments
 - `comparison`: the named tuple returned by [`compare_intervals`](@ref).
@@ -62,8 +61,9 @@ function comparison_summary(comparison::NamedTuple)
         ("interconnector_losses_mw", :interconnectors, :MWLOSSES_solved, :MWLOSSES_published, 1.0e-2),
         ("fcas_price", :fcas_prices, :ROP_solved, :ROP_published, 1.0e-3),
     ]
-    "RRP_published" in names(comparison.prices) &&
-        insert!(metrics, 2, ("energy_price_rrp", :prices, :ROP_solved, :RRP_published, 1.0e-3))
+    has_rrp(table) = issubset(["RRP_solved", "RRP_published"], names(comparison[table]))
+    has_rrp(:prices) && insert!(metrics, 2, ("energy_price_rrp", :prices, :RRP_solved, :RRP_published, 1.0e-3))
+    has_rrp(:fcas_prices) && push!(metrics, ("fcas_price_rrp", :fcas_prices, :RRP_solved, :RRP_published, 1.0e-3))
     for (metric, table, solved, published, tolerance) in metrics
         frame = comparison[table]
         gaps = Float64[]

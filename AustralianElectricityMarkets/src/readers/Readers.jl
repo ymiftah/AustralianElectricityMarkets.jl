@@ -25,7 +25,7 @@ export read_interconnectors, read_interconnector_limits,
     read_interconnector_loss_breakpoints, read_interconnector_demand_coefficients,
     read_interconnector_loss_parameters
 export read_mnsp_offers, read_mnsp_links
-export read_dispatch_limits, read_unit_conditions, read_uigf, read_prices
+export read_dispatch_limits, read_unit_conditions, read_uigf, read_prices, read_administered_periods
 export read_published_interval
 export read_affine_heatrates, read_coal_prices, read_gas_prices, read_biomass_prices,
     read_isp_thermal_costs_parameters, read_isp_renewable_costs_parameters,

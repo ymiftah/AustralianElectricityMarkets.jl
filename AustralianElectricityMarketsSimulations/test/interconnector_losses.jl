@@ -601,7 +601,8 @@ function _solve_mnsp(sys; zero_flow::Bool = false)
     link(dir) = only(subset(links, :DateTime => ByRow(==(t1)), :name2 => ByRow(==(dir)))).value
     # The two links never circulate: at most one carries flow.
     @test min(link("forward"), link("reverse")) ≈ 0.0 atol = 1.0e-6
-    return (flow = flow, forward = link("forward"), reverse = link("reverse"), dual1 = dual("1"), dual2 = dual("2"))
+    bands = [first_value(PSI.read_variable(res, "MNSPLinkBandVariable__AreaInterchange__$dir")) for dir in ("forward", "reverse")]
+    return (flow = flow, forward = link("forward"), reverse = link("reverse"), dual1 = dual("1"), dual2 = dual("2"), bands)
 end
 
 @testset "_check_mnsp_offers requires complete inputs for an MNSP or a partial offer set" begin
@@ -698,15 +699,16 @@ end
         @test marginal ≈ PSY.get_base_power(sys) * 10.0 rtol = 1.0e-6
     end
 
-    @testset "DC losses follow the sending end in either direction" begin
-        for reverse in (false, true)
+    @testset "the starting flow, not the dispatched one, sets the area that supplies DC losses" begin
+        # AEMO's dispatch counts a link starting from zero as leaving the from area, whichever way it then runs.
+        for reverse in (false, true), initial in (-50.0, 0.0, 50.0)
             sys = _loss_test_system(;
                 loss_constant = 1.0, loss_flow_coefficient = 0.0001,
                 breakpoints = [-1000.0, 0.0, 1000.0], priced_supply_only = true,
             )
             ic = _attach_mnsp_offers!(
                 sys; forward = (500.0, [(500.0, 10.0)]), reverse = (500.0, [(500.0, 10.0)]),
-                forward_tlfs = (1.1, 0.9), reverse_tlfs = (1.1, 0.9),
+                forward_tlfs = (1.1, 0.9), reverse_tlfs = (1.1, 0.9), operating = (; initial),
             )
             if reverse
                 from, to = PSY.get_from_area(ic), PSY.get_to_area(ic)
@@ -714,10 +716,16 @@ end
                 PSY.set_to_area!(ic, from)
             end
             out = _solve_mnsp(sys)
-            @test out.flow ≈ (reverse ? -1 : 1) * load2 / 0.9 atol = 1.0e-6
+            # The interconnector's from area is the sender when forward and the receiver when reversed.
+            sender_supplies = (initial >= 0.0) != reverse
             # On either side of zero, the chord loss is 0.05 times the magnitude of flow.
-            marginal = 0.9 * out.dual2 - 1.1 * 1.05 * out.dual1
-            @test marginal ≈ PSY.get_base_power(sys) * 10.0 rtol = 1.0e-6
+            sent, delivered = sender_supplies ? (1.1 * 1.05, 0.9) : (1.1, 0.9 * 0.95)
+            @test out.flow ≈ (reverse ? -1 : 1) * load2 / delivered atol = 1.0e-6
+            marginal = delivered * out.dual2 - sent * out.dual1
+            # The offer prices the MW delivered: the flow, less losses the receiver supplies.
+            offered = sender_supplies ? 1.0 : 0.95
+            @test marginal ≈ PSY.get_base_power(sys) * 10.0 * offered rtol = 1.0e-6
+            @test sum(out.bands) ≈ abs(out.flow) * offered atol = 1.0e-6
         end
     end
 
@@ -732,6 +740,29 @@ end
         @test out.forward ≈ 0.0 atol = 1.0e-6
         @test out.reverse ≈ 0.0 atol = 1.0e-6
     end
+end
+
+@testset "loss gaps price an MNSP's losses in the region that supplies them" begin
+    share = 0.4
+    sys = _loss_test_system(; from_region_loss_share = share, breakpoints = [-1000.0, 1000.0])
+    ic1 = PSY.get_component(PSY.AreaInterchange, sys, "IC1")
+    stamps = first(PSY.get_time_series_timestamps(PSY.SingleTimeSeries, ic1, "loss_demand_coefficient"), 2)
+    frame(values) = DataFrame(name = "IC1", DateTime = stamps, value = values)
+    # The to area supplies the second interval's loss, over the rows of both links.
+    to_losses = vcat(frame([0.0, 1.0]), frame([0.0, 0.0]))
+    shares() = first(AEMS._interconnector_loss_rows(sys, frame([50.0, -50.0]), frame([1.0, 1.0]), to_losses)).share
+    @test shares() == [share, share]  # regulated: the published share, whatever the direction
+    _attach_mnsp_offers!(sys; forward = (500.0, [(500.0, 10.0)]), reverse = (500.0, [(500.0, 10.0)]))
+    @test shares() == [1.0, 0.0]
+
+    model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
+    @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
+    @test PSI.solve!(model) == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+    res = PSI.OptimizationProblemResults(model)
+    gaps = read_interconnector_loss_gaps(res, sys)
+    @test all(>(0), gaps.flow_mw)
+    prices = subset(AEMS.read_solved_prices(res, sys), :REGIONID => ByRow(==("1")))
+    @test gaps.weighted_loss_price ≈ prices.ROP
 end
 
 @testset "zero-referenced quadratic losses solve without a gap" begin

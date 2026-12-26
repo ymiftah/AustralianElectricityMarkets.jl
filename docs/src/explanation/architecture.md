@@ -79,5 +79,5 @@ after `nem_system`.
   runs suitable for direct comparison against published NEMDE outcomes.
 - **`NEMClosedLoopDispatchProblem` (closed-loop):** Only the first interval starts from
   metered state; each subsequent interval carries forward the previous interval's solved
-  dispatch and interconnector flows, recomputing state-dependent ramp and FCAS inputs at
+  dispatch, interconnector flows and fast-start modes, recomputing state-dependent ramp and FCAS inputs at
   each step.

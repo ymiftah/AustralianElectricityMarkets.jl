@@ -47,8 +47,8 @@ close(db)
 Between consecutive intervals, `NEMClosedLoopDispatchProblem` carries forward unit
 injection (`NEMInitialPower`) and interconnector flow (`NEMInitialFlow`), and recomputes
 state-dependent inputs (ramp bounds, effective FCAS trapeziums and stranding checks, and
-regulation joint-ramping limits) from the previous solved state. Fast-start starting modes
-still use AEMO's observed modes rather than carried-over end states (see
+regulation joint-ramping limits) from the previous solved state. Each fast-start unit starts in
+the dispatch mode it ended the previous solve in (see
 [Fast-start dispatch](@ref nemde-fast-start)).
 
 ## Chunk multi-day horizons and control memory
@@ -118,6 +118,8 @@ published = read_published_interval(db, steps; intervention = 1)
 
 - **Market Price Cap override:** pass `market_price_cap = 17500.0` (`$/MWh`) to override the
   financial-year cap resolved from `MARKET_PRICE_CAP_BY_FINANCIAL_YEAR`.
+- **Over-constrained re-run:** pass `ocd_rerun = false` to keep the prices of the first solve in
+  an over-constrained interval (see [From the solution to prices](@ref nemde-prices)).
 - **Area-balance slacks:** `area_balance_slacks = true` (default) replaces PSI's default
   balance slacks with [`AreaBalanceSlack`](@ref AustralianElectricityMarketsSimulations.AreaBalanceSlack) priced at `150 * MPC`.
 - **Single-pass vs. fast-start two-pass:** pass `fast_start = false` to solve one model per

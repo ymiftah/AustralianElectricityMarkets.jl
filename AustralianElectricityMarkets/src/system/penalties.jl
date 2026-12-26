@@ -210,13 +210,32 @@ earlier year's cap.
 A `\$/MWh` value.
 """
 function financial_year_mpc(t::DateTime)
-    year_start = _financial_year_start(t)
-    idx = findfirst(p -> p[1] == year_start, MARKET_PRICE_CAP_BY_FINANCIAL_YEAR)
-    isnothing(idx) && throw(
+    cap = published_market_price_cap(t)
+    isnothing(cap) && throw(
         ArgumentError(
             "No published Market Price Cap covers $t; extend MARKET_PRICE_CAP_BY_FINANCIAL_YEAR " *
                 "or supply a market_price_cap override.",
         ),
     )
-    return MARKET_PRICE_CAP_BY_FINANCIAL_YEAR[idx][2]
+    return cap
 end
+
+
+"""
+    published_market_price_cap(t::DateTime) -> Union{Float64, Nothing}
+
+[`financial_year_mpc`](@ref), or `nothing` where [`MARKET_PRICE_CAP_BY_FINANCIAL_YEAR`](@ref) has no cap for `t`.
+"""
+function published_market_price_cap(t::DateTime)
+    year_start = _financial_year_start(t)
+    index = findfirst(p -> first(p) == year_start, MARKET_PRICE_CAP_BY_FINANCIAL_YEAR)
+    return isnothing(index) ? nothing : last(MARKET_PRICE_CAP_BY_FINANCIAL_YEAR[index])
+end
+
+
+"""
+    MNSP_LOSSES_CVP_FACTOR
+
+AEMO MNSP losses CVP factor (365), item 17 of the Schedule of Constraint Violation Penalty Factors v8.0.
+"""
+const MNSP_LOSSES_CVP_FACTOR = 365.0

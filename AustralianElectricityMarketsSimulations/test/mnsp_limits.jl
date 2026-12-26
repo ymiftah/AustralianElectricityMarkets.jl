@@ -1,11 +1,13 @@
-function _mnsp_limit_case(; forward = (10.0, [(5.0, 10.0)]), reverse = (100.0, [(100.0, 10.0)]), operating...)
-    sys = _loss_test_system(; loss_constant = 1.0, breakpoints = [-1000.0, 1000.0], priced_supply_only = true)
+function _mnsp_limit_case(;
+        forward = (10.0, [(5.0, 10.0)]), reverse = (100.0, [(100.0, 10.0)]), curve = (; breakpoints = [-1000.0, 1000.0]), operating...,
+    )
+    sys = _loss_test_system(; loss_constant = 1.0, priced_supply_only = true, curve...)
     PSY.set_available!(PSY.get_component(PSY.ThermalStandard, sys, "Solitude"), true)
     _attach_mnsp_offers!(sys; forward, reverse, operating)
     return sys
 end
 
-function _solve_mnsp_limit_case(sys; target = nothing)
+function _solve_mnsp_limit_case(sys; target = nothing, losses = nothing)
     model = _decision_model(_loss_template(sys), sys; optimizer = HiGHS.Optimizer, horizon = Hour(2))
     @test PSI.build!(model; output_dir = mktempdir()) == PSI.ModelBuildStatus.BUILT
     container = PSI.get_optimization_container(model)
@@ -13,6 +15,13 @@ function _solve_mnsp_limit_case(sys; target = nothing)
         flow = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
         for t in PSI.get_time_steps(container)
             PSI.JuMP.@constraint(PSI.get_jump_model(container), flow["IC1", t] == target / PSY.get_base_power(sys))
+        end
+    end
+    if !isnothing(losses)
+        link, mw = losses
+        loss = PSI.get_variable(container, AEMS.MNSPLinkLossVariable(), PSY.AreaInterchange)
+        for t in PSI.get_time_steps(container)
+            PSI.JuMP.@constraint(PSI.get_jump_model(container), loss["IC1", link, t] == mw / PSY.get_base_power(sys))
         end
     end
     status = PSI.solve!(model)
@@ -82,6 +91,30 @@ end
     out = _solve_mnsp_limit_case(_mnsp_limit_case(; forward = (0.0, [(100.0, 10.0)]), fixed_forward = 30.0))
     @test _mnsp_limit_value(out, "max_avail|forward") ≈ 30.0 atol = 1.0e-6
     @test _mnsp_limit_value(out, "fixed_load|deficit|forward") ≈ 0.0 atol = 1.0e-6
+end
+
+@testset "MNSP losses are elastic about the loss curve at the solved flow" begin
+    # The curve loses 0.2 MW per MW in either direction, so 4 MW at 20 MW.
+    curve = (; breakpoints = [-1000.0, 0.0, 1000.0], loss_flow_coefficient = 4.0e-4)
+    open_case() = _mnsp_limit_case(; forward = (100.0, [(100.0, 10.0)]), curve)
+    curve_mw(out) = first(PSI.read_variable(out.results, PSI.VariableKey(AEMS.InterconnectorLossVariable, PSY.AreaInterchange)).value)
+    link_mw(out, link) = first(filter(:name2 => ==(link), PSI.read_variable(out.results, PSI.VariableKey(AEMS.MNSPLinkLossVariable, PSY.AreaInterchange))).value)
+    for (target, link) in ((20.0, "forward"), (-20.0, "reverse"))
+        free = _solve_mnsp_limit_case(open_case(); target)
+        @test isempty(free.violations)
+        solved = curve_mw(free)
+        @test solved ≈ 4.0 atol = 1.0e-6
+        @test link_mw(free, link) ≈ solved atol = 1.0e-6
+        # Losses held 1 MW above and below the curve, which does not move with them.
+        for (step, meta, other, direction) in ((1.0, "losses|surplus", "losses|deficit", "up"), (-1.0, "losses|deficit", "losses|surplus", "down"))
+            out = _solve_mnsp_limit_case(open_case(); target, losses = (link, solved + step))
+            @test curve_mw(out) ≈ solved atol = 1.0e-6
+            @test _mnsp_limit_value(out, meta) ≈ 1.0 atol = 1.0e-6
+            @test _mnsp_limit_value(out, other) ≈ 0.0 atol = 1.0e-6
+            @test Set(out.violations.family) == Set(["mnsp_losses"])
+            @test all(==(direction), out.violations.direction)
+        end
+    end
 end
 
 @testset "a missing derived MNSP fixed loading is named before the parameters are added" begin

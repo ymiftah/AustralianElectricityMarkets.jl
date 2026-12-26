@@ -22,6 +22,7 @@ include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "
 include(joinpath(@__DIR__, "..", "..", "AustralianElectricityMarkets", "test", "fixtures", "input_builders.jl"))
 include(joinpath(@__DIR__, "template_helpers.jl"))
 include(joinpath(@__DIR__, "toy_fixture.jl"))
+include(joinpath(@__DIR__, "stock_helpers.jl"))
 
 # Test groups, in run order: name => (testset title, file). Pass group names as arguments to run
 # only those, e.g. `julia --project=test test/runtests.jl fcas_market pipeline`.
@@ -47,6 +48,9 @@ const TEST_GROUPS = [
     "recurrent_objective_cache" => ("Recurrent objective forecast cache", "recurrent_objective_cache.jl"),
     "stock_simulation" => ("Stock simulation run", "stock_simulation.jl"),
     "fast_start" => ("Two-run fast-start dispatch", "fast_start.jl"),
+    "ocd_rerun" => ("Over-constrained dispatch re-run", "ocd_rerun.jl"),
+    "solved_prices" => ("Regional reference prices of a run", "solved_prices.jl"),
+    "fcas_availability" => ("FCAS actual availability of a run", "fcas_availability.jl"),
     "problem_workflow" => ("Run workflow on the mock cache", "problem_workflow.jl"),
 ]
 

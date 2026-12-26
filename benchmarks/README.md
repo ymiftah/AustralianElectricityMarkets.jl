@@ -9,7 +9,7 @@ and output schemas for `runner/batch_run.jl` and `statistics/simulation_statisti
 
 | Folder | Contents |
 | --- | --- |
-| `runner/` | Batch runner (`batch_run.jl`, `batch_run_support.jl`, `batch_run_worker.jl`, `ldc_sample.jl`) |
+| `runner/` | Cache download (`populate_cache.jl`) and batch runner (`batch_run.jl`, `batch_run_support.jl`, `batch_run_worker.jl`, `ldc_sample.jl`) |
 | `nempy/` | End-to-end nempy-style benchmark (`nempy_benchmark.jl`) and accuracy gate (`check_thresholds.jl`) |
 | `statistics/` | Run summariser (`simulation_statistics.jl`) and accuracy, timing, I/O, and report helpers |
 | `diagnosis/` | Discrepancy diagnosis scripts (`binding_constraints.jl`, `fcas_units.jl`, `dual_range_probe.jl`) |

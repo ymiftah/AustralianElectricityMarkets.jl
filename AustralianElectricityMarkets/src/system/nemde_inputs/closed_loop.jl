@@ -90,6 +90,12 @@ struct _ClosedLoopFixedLoad
     load::Vector{Float64}
 end
 
+# The fast-start profile of one device and the `MAXAVAIL` of the bid carrying it, in MW, over the System's range.
+struct _ClosedLoopFastStart
+    profiles::Vector{Union{Nothing, FastStartProfile}}
+    max_avail::Vector{Float64}
+end
+
 
 """
     ClosedLoopInputs
@@ -108,6 +114,7 @@ mutable struct ClosedLoopInputs{D <: PSY.Device}
     observed::Union{Nothing, Vector{NEMUnitState}}
     ramp::Union{Nothing, _ClosedLoopRamp}
     fixed_load::Union{Nothing, _ClosedLoopFixedLoad}
+    fast_start::Union{Nothing, _ClosedLoopFastStart}
     fcas_window::Union{Nothing, _FCASWindow}
     fcas::Dict{BidType, Union{Nothing, _FCASMarket}}
 end
@@ -136,7 +143,7 @@ function closed_loop_inputs(device::D, base::Real) where {D <: PSY.Device}
     index = Dict(t => i for (i, t) in enumerate(stamps))
     return ClosedLoopInputs{D}(
         device, IS.get_uuid(device), Float64(base), stamps, Dates.Millisecond(resolution), index,
-        nothing, nothing, nothing, nothing,
+        nothing, nothing, nothing, nothing, nothing,
         Dict{BidType, Union{Nothing, _FCASMarket}}(),
     )
 end
@@ -148,10 +155,46 @@ function _observed_states!(inputs::ClosedLoopInputs)
 end
 
 
-# The state of the device at interval `i` for `initial_mw` (MW), with its observed dispatch mode and time in mode.
-function _closed_loop_state(inputs::ClosedLoopInputs, i::Int, initial_mw::Real)
-    observed = _observed_states!(inputs)[i]
+function _fast_start_inputs!(inputs::ClosedLoopInputs)
+    if isnothing(inputs.fast_start)
+        inputs.fast_start = _ClosedLoopFastStart(
+            _fast_start_profile_window(inputs.device, inputs.stamps), _fast_start_max_avail(inputs.device, inputs.stamps),
+        )
+    end
+    return inputs.fast_start
+end
+
+
+"""
+    closed_loop_unit_state(inputs::ClosedLoopInputs, t::DateTime, initial_mw) -> NEMUnitState
+    closed_loop_unit_state(inputs::ClosedLoopInputs, t::DateTime, initial_mw, mode, time_in_mode) -> NEMUnitState
+
+The state a unit starts the interval at `t` in when the previous interval dispatched it to `initial_mw`. With
+the dispatch `mode` and `time_in_mode` the previous interval ended in, the state goes through AEMO's
+pre-processing of fast-start parameters ([`fast_start_time_in_mode`](@ref), [`fast_start_reset_state`](@ref))
+for the offer of the interval; without them it has the observed mode and time in mode.
+
+# Arguments
+- `inputs`: the device's [`ClosedLoopInputs`](@ref).
+- `t`: the first timestamp of the interval.
+- `initial_mw`: the unit's starting output, MW.
+- `mode`, `time_in_mode`: the dispatch mode, from 0 to 4, and the minutes in it at the end of the previous
+  interval ([`fast_start_next_state`](@ref)).
+
+# Returns
+A [`NEMUnitState`](@ref), in MW.
+"""
+function closed_loop_unit_state(inputs::ClosedLoopInputs, t::DateTime, initial_mw::Real)
+    observed = _observed_states!(inputs)[inputs.index[t]]
     return NEMUnitState(Float64(initial_mw), observed.dispatch_mode, observed.time_in_mode)
+end
+
+function closed_loop_unit_state(inputs::ClosedLoopInputs, t::DateTime, initial_mw::Real, mode::Integer, time_in_mode::Real)
+    (; profiles, max_avail) = _fast_start_inputs!(inputs)
+    i = inputs.index[t]
+    time = fast_start_time_in_mode(mode, time_in_mode, profiles[i])
+    m, minutes = fast_start_reset_state(mode, time, profiles[i], initial_mw, initial_mw, max_avail[i])
+    return NEMUnitState(Float64(initial_mw), m, minutes)
 end
 
 
@@ -189,39 +232,38 @@ end
 
 
 """
-    closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t, initial_mw) -> Union{Nothing, Tuple}
+    closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t, state::NEMUnitState) -> Union{Nothing, Tuple}
 
 The effective FCAS offers `(gen, load)` and the regulation ramping limits of the device in the market `bid_type`, at
-the interval beginning at `t` when it starts the interval at `initial_mw`. One call serves both offer sides and the
+the interval beginning at `t` when it starts the interval in `state`. One call serves both offer sides and the
 ramping limits; [`closed_loop_fcas_select`](@ref) picks one series from the result.
 
 # Arguments
 - `inputs`: the device's [`ClosedLoopInputs`](@ref).
 - `bid_type`: the FCAS market.
 - `t`: the first timestamp of the interval.
-- `initial_mw`: the unit's starting output, MW.
+- `state`: the unit's starting [`NEMUnitState`](@ref), in MW ([`closed_loop_unit_state`](@ref)).
 
 # Returns
 `((gen, load), ramping)`, or `nothing` when the device does not offer the market.
 """
-function closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t::DateTime, initial_mw::Real)
+function closed_loop_fcas_values(inputs::ClosedLoopInputs, bid_type::BidType, t::DateTime, state::NEMUnitState)
     i = inputs.index[t]
     market = _fcas_inputs!(inputs, bid_type)
     isnothing(market) && return nothing
-    state = _closed_loop_state(inputs, i, initial_mw)
     gen, load, ramping = _fcas_values_at(market, i, NEMUnitState(state.initial_mw / inputs.base, state.dispatch_mode, state.time_in_mode))
     return (gen, load), ramping
 end
 
 
 """
-    closed_loop_input(inputs::ClosedLoopInputs, series_name, t, initial_mw) -> Union{Nothing, Any}
+    closed_loop_input(inputs::ClosedLoopInputs, series_name, t, state::NEMUnitState) -> Union{Nothing, Any}
+    closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t, state::NEMUnitState) -> Union{Nothing, Any}
     closed_loop_input(device, series_name, t, initial_mw, base) -> Union{Nothing, Any}
-    closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t, initial_mw) -> Union{Nothing, Any}
 
-Evaluates the state-dependent NEMDE input `series_name` (or `family`) at interval `t` for
-starting output `initial_mw` and the device's observed dispatch mode and time in mode, in the
-units and element type written by [`nem_system`](@ref).
+Evaluates the state-dependent NEMDE input `series_name` (or `family`) at interval `t` for a unit starting it in
+`state`, or at `initial_mw` with its observed dispatch mode and time in mode, in the units and element type
+written by [`nem_system`](@ref).
 
 # Arguments
 - `inputs`: precomputed [`ClosedLoopInputs`](@ref) of the device.
@@ -229,6 +271,7 @@ units and element type written by [`nem_system`](@ref).
 - `series_name`: name of the NEMDE input series (see [`is_state_dependent_input`](@ref)).
 - `family`: [`ClosedLoopFamily`](@ref) of the series.
 - `t`: first timestamp of the interval.
+- `state`: the unit's starting [`NEMUnitState`](@ref), in MW ([`closed_loop_unit_state`](@ref)).
 - `initial_mw`: starting output of the unit, MW.
 - `base`: system base power, MVA.
 
@@ -236,24 +279,23 @@ units and element type written by [`nem_system`](@ref).
 The series value, or `nothing` when the series is not state-dependent for the device (such as
 ramp rates on a non-storage device, an unrelated series name, or an unoffered FCAS market).
 """
-function closed_loop_input(inputs::ClosedLoopInputs, series_name::AbstractString, t::DateTime, initial_mw::Real)
+function closed_loop_input(inputs::ClosedLoopInputs, series_name::AbstractString, t::DateTime, state::NEMUnitState)
     family = closed_loop_family(series_name)
     isnothing(family) && return nothing
-    return closed_loop_input(inputs, family, t, initial_mw)
+    return closed_loop_input(inputs, family, t, state)
 end
 
-function closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t::DateTime, initial_mw::Real)
+function closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t::DateTime, state::NEMUnitState)
     kind = family.kind
     device = inputs.device
     i = inputs.index[t]
     if kind == :ramp
         device isa PSY.Storage || return nothing
-        up, down = _storage_ramp_at(_ramp_inputs!(inputs), i, initial_mw)
+        up, down = _storage_ramp_at(_ramp_inputs!(inputs), i, state.initial_mw)
         value = family.flag ? up : down
         return isnan(value) ? 0.0 : value / 60 / inputs.base
     end
     if kind == :fixed_load
-        state = _closed_loop_state(inputs, i, initial_mw)
         fixed = _fixed_load_inputs!(inputs)
         step = _fixed_load_step_at(fixed.gen[i], fixed.load[i], state, device isa PSY.Storage)
         if family.flag
@@ -264,7 +306,7 @@ function closed_loop_input(inputs::ClosedLoopInputs, family::ClosedLoopFamily, t
             return 0.0
         end
     end
-    return closed_loop_fcas_select(closed_loop_fcas_values(inputs, family.bid_type, t, initial_mw), family)
+    return closed_loop_fcas_select(closed_loop_fcas_values(inputs, family.bid_type, t, state), family)
 end
 
 """
@@ -289,5 +331,6 @@ end
 function closed_loop_input(
         device, series_name::AbstractString, t::DateTime, initial_mw::Real, base::Real,
     )
-    return closed_loop_input(closed_loop_inputs(device, base), series_name, t, initial_mw)
+    inputs = closed_loop_inputs(device, base)
+    return closed_loop_input(inputs, series_name, t, closed_loop_unit_state(inputs, t, initial_mw))
 end

@@ -6,7 +6,7 @@ const _NATURAL_UNIT_QUANTITIES = Union{
     FCASSlack,
     AreaBalanceSlack,
     InterconnectorLossVariable, InterconnectorLossSegmentVariable,
-    MNSPLinkFlowVariable, MNSPLinkLossVariable, MNSPLinkBandVariable,
+    MNSPLinkFlowVariable, MNSPLinkLossVariable, MNSPToAreaLossVariable, MNSPLinkBandVariable,
     EnergyOfferBandVariable, FCASCapacityVariable, FCASSideCapacityVariable, FCASOfferBandVariable,
     EnergyLimitTimeSeriesParameter, FixedLoadTimeSeriesParameter, InitialPowerTimeSeriesParameter,
     FCASOfferLimitParameter, FCASBandWidthParameter, FCASRampingLimitParameter,

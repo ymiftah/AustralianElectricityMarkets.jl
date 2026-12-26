@@ -77,6 +77,11 @@ function PSI._unwrap_for_param(::MNSPBandWidthParameter, curve::IS.PiecewiseStep
     return _unwrap_band_widths(curve, expected_axs, "MNSP")
 end
 
+# A starting flow of zero counts as leaving the from area, as in AEMO's dispatch.
+function PSI._unwrap_for_param(::MNSPLossAreaParameter, initial_flow::Float64, _)
+    return Float64(initial_flow >= 0.0)
+end
+
 function PSI._unwrap_for_param(::EnergyBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
     return _unwrap_band_widths(curve, expected_axs, "energy"; require_zero_origin = true)
 end

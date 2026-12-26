@@ -131,7 +131,7 @@ function _run_chunk(
 
     on_phase(:compare)
     t3 = time()
-    solved = read_solved_interval(results, sys)
+    solved = read_solved_interval(results, sys; administered = _administered_periods(db, steps))
     comparison = compare_intervals(read_published_interval(db, steps), solved)
     violations = read_constraint_violations(results, sys)
     ramp = _ramp_violations(violations)
@@ -219,6 +219,10 @@ function _dispatch_intervals(
     return _stack_chunks(outs, chunks, folders, length.(chunks))
 end
 
+# AEMO's administered price periods from the first to the last of `intervals`, which cap the solved RRP.
+_administered_periods(db, intervals) =
+    read_administered_periods(db, first(intervals):DISPATCH_INTERVAL:(last(intervals) + DISPATCH_INTERVAL))
+
 # Solves each of `intervals` as a one-step simulation of the run sequence on one shared system, keeping their
 # comparison rows.
 function _sampled_chunk(
@@ -237,6 +241,7 @@ function _sampled_chunk(
     # PSI resets its timers on every build and execute, so they are summed over the intervals here.
     build_timer, execute_timer = PSI.TimerOutputs.TimerOutput(), PSI.TimerOutputs.TimerOutput()
     timing_rows = _TimingRow[]
+    administered = _administered_periods(db, intervals)
     parts = map(intervals) do t
         built = @timed begin
             sequence = nem_dispatch_sequence(
@@ -268,7 +273,7 @@ function _sampled_chunk(
             simulation_results = PSI.SimulationResults(simulation)
             results = PSI.get_decision_problem_results(simulation_results, _DECISION_NAME)
             (;
-                solved = read_solved_interval(results, sys), violations = read_constraint_violations(results, sys),
+                solved = read_solved_interval(results, sys; administered), violations = read_constraint_violations(results, sys),
                 stats = _solver_stats_table(results, [t], k, _commitment_solve_times(simulation_results, commitment, 1)),
                 rows = _interval_timing_rows(simulation, dispatch, results),
             )

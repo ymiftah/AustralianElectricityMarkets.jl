@@ -182,3 +182,84 @@ function fcas_ramping_limits(
     bdu = iszero(bdu_capability) ? inactive : bdu_capability
     return (joint, bdu)
 end
+
+
+"""
+    FCASOutcome(; service, offer, energy, target)
+
+One side of a unit's FCAS offer and what a dispatch made of it in one interval, in any one unit (MW or
+per-unit), as [`fcas_actual_availability`](@ref) reads it.
+
+# Fields
+- `service`: the FCAS market.
+- `offer`: `(MaxAvail, EnablementMin, EnablementMax, UpperSlopeCoeff, LowerSlopeCoeff)` of the effective
+  offer, the first five values of [`fcas_effective_offer`](@ref).
+- `energy`: the energy target on the offer's axis: the net output of the unit, or one side's own output for a
+  regulation offer of a bidirectional unit.
+- `target`: the amount enabled.
+"""
+Base.@kwdef struct FCASOutcome
+    service::BidType
+    offer::NTuple{5, Float64}
+    energy::Float64
+    target::Float64
+end
+
+
+# The room `limit` leaves on a trapezium slope of `coefficient`, `Inf` for a vertical side.
+_slope_room(room::Float64, coefficient::Float64) = iszero(coefficient) ? Inf : room / coefficient
+
+
+"""
+    fcas_actual_availability(service, outcomes, energy, upper_service; joint_ramping = NaN, bdu_ramping = Inf) -> Float64
+
+The most a unit could have been enabled for in `service` at its energy target, with its other services as
+enabled (AEMO *FCAS Model in NEMDE* §7.1). It is zero when `service` is not offered, and the least of:
+
+1. the effective `MaxAvail`;
+2. the two slopes of the effective trapezium, less the regulation enabled for a contingency service;
+3. for a regulation service, what each contingency offer leaves within its joint capacity constraint;
+4. for a regulation service, the joint ramping limit.
+
+A regulation service offered on both sides of a bidirectional unit has the sum of what 1 and 2 leave on each
+side, within the shared limits 3, 4 and `bdu_ramping`.
+
+# Arguments
+- `service`: the FCAS market.
+- `outcomes`: the [`FCASOutcome`](@ref)s of the unit in every market it offers.
+- `energy`: the unit's net energy target; consumption for a scheduled load.
+- `upper_service`: the regulation market of the unit's upper slopes ([`fcas_upper_regulation_service`](@ref)).
+- `joint_ramping`: the joint ramping limit of `service` ([`fcas_ramping_limits`](@ref)), `NaN` without one.
+- `bdu_ramping`: the AGC ramping capability both sides of a bidirectional unit share, `Inf` without one.
+
+# Returns
+A `Float64` in the unit of `outcomes`.
+"""
+function fcas_actual_availability(
+        service::BidType, outcomes::AbstractVector{FCASOutcome}, energy::Float64, upper_service::BidType;
+        joint_ramping::Float64 = NaN, bdu_ramping::Float64 = Inf,
+    )
+    regulation = service in FCAS_REGULATION_MARKETS
+    enabled(market) = sum(o.target for o in outcomes if o.service == market; init = 0.0)
+    above, below = regulation ? (0.0, 0.0) : (enabled(upper_service), enabled(other_regulation(upper_service)))
+    available = 0.0
+    for o in outcomes
+        o.service == service || continue
+        max_avail, enablement_min, enablement_max, upper_slope, lower_slope = o.offer
+        side = min(
+            max_avail, _slope_room(enablement_max - o.energy - above, upper_slope),
+            _slope_room(o.energy - enablement_min - below, lower_slope),
+        )
+        available += max(side, 0.0)
+    end
+    (regulation && available > 0.0) || return available
+    upper = service == upper_service
+    for o in outcomes
+        o.service in FCAS_REGULATION_MARKETS && continue
+        _, enablement_min, enablement_max, upper_slope, lower_slope = o.offer
+        room = upper ? enablement_max - energy - upper_slope * o.target : energy - enablement_min - lower_slope * o.target
+        available = min(available, room)
+    end
+    isnan(joint_ramping) || (available = min(available, upper ? joint_ramping - energy : energy - joint_ramping))
+    return max(min(available, bdu_ramping), 0.0)
+end
