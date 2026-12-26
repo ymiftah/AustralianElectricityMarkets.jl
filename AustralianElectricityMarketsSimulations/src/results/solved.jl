@@ -38,52 +38,60 @@ function _price_scaling_links(results, sys::PSY.System)
     return Dict{DateTime, Vector{PriceScalingLink}}(
         k.DateTime => [
             PriceScalingLink(;
-                from_region = r.from_region, to_region = r.to_region, flow = r.flow, losses = r.losses,
-                from_region_loss_share = r.from_region_loss_share,
-            ) for r in eachrow(g)
+                from_region, to_region, flow, losses, from_region_loss_share,
+            ) for (from_region, to_region, flow, losses, from_region_loss_share) in zip(
+                    g.from_region, g.to_region, g.flow, g.losses, g.from_region_loss_share,
+                )
         ]
             for (k, g) in pairs(groupby(table, :DateTime))
     )
 end
 
 
+function _collect_administered_pairs!(pairs::Set{Tuple{DateTime, String}}, stamps, regions, active)
+    for (t, region, flag) in zip(stamps, regions, active)
+        flag && push!(pairs, (t, String(region)))
+    end
+    return pairs
+end
+
 # The `(SETTLEMENTDATE, REGIONID)` pairs of `administered`, from `read_administered_periods`, where `market` holds.
 function _administered_pairs(administered::Union{Nothing, DataFrame}, market::Symbol)
-    isnothing(administered) && return Set{Tuple{DateTime, String}}()
-    return Set((r.SETTLEMENTDATE, String(r.REGIONID)) for r in eachrow(administered) if r[market])
+    pairs = Set{Tuple{DateTime, String}}()
+    isnothing(administered) && return pairs
+    return _collect_administered_pairs!(pairs, administered.SETTLEMENTDATE, administered.REGIONID, administered[!, market])
 end
 
 
-# The Market Price Cap of `RRP` at `t`: the one given, or the published one, `nothing` where AEMO's table has none.
-function _reference_price_cap(t::DateTime, market_price_cap)
-    isnothing(market_price_cap) && return published_market_price_cap(t)
-    return _checked_market_price_cap(market_price_cap)
-end
+# The Market Price Cap of `RRP` at `t`: `checked_cap` when given, or the published one, `nothing` where none exists.
+_reference_price_cap(t::DateTime, ::Nothing) = published_market_price_cap(t)
+_reference_price_cap(::DateTime, checked_cap::Float64) = checked_cap
 
 
 # The `RRP` of each row of `prices`, AEMO's processing of the solved `ROP`. `missing` where no cap is known.
 function _energy_reference_prices(prices::DataFrame, results, sys::PSY.System, administered, market_price_cap)
+    checked_cap = isnothing(market_price_cap) ? nothing : _checked_market_price_cap(market_price_cap)
     pairs = _administered_pairs(administered, :energy)
     rrp = Vector{Union{Missing, Float64}}(missing, nrow(prices))
     links = nothing
     for group in groupby(prices, :SETTLEMENTDATE)
         index = parentindices(group)[1]
         t = first(group.SETTLEMENTDATE)
-        rop = Dict{String, Float64}(zip(group.REGIONID, group.ROP))
-        cap = _reference_price_cap(t, market_price_cap)
+        cap = _reference_price_cap(t, checked_cap)
         isnothing(cap) && continue
-        regions = [region for region in keys(rop) if (t, region) in pairs]
-        apc = isempty(regions) ? Inf : administered_price_cap(t)
-        if all(p -> MARKET_PRICE_FLOOR <= p <= cap, values(rop)) && isempty(regions)
+        regions = isempty(pairs) ? String[] : String[region for region in group.REGIONID if (t, region) in pairs]
+        if isempty(regions) && all(p -> MARKET_PRICE_FLOOR <= p <= cap, group.ROP)
             rrp[index] = group.ROP
             continue
         end
+        rop = Dict{String, Float64}(zip(group.REGIONID, group.ROP))
+        apc = isempty(regions) ? Inf : administered_price_cap(t)
         links = @something links _price_scaling_links(results, sys)
         scaled = regional_reference_prices(
             rop, get(links, t, PriceScalingLink[]);
             market_price_cap = cap, administered_regions = regions, administered_price_cap = apc,
         )
-        rrp[index] = [scaled[region] for region in group.REGIONID]
+        rrp[index] = Float64[scaled[region] for region in group.REGIONID]
     end
     return rrp
 end
@@ -199,18 +207,22 @@ function read_solved_fcas_prices(
         append!(out_services, fill(service, length(stamps)))
         append!(out_rops, rops)
     end
+    checked_cap = isnothing(market_price_cap) ? nothing : _checked_market_price_cap(market_price_cap)
     pairs = _administered_pairs(administered, :fcas)
-    out_rrps = map(out_stamps, out_regions, out_rops) do t, region, rop
-        cap = _reference_price_cap(t, market_price_cap)
-        isnothing(cap) && return missing
-        return fcas_reference_price(
-            rop; market_price_cap = cap,
-            administered_price_cap = (t, region) in pairs ? administered_price_cap(t) : Inf,
-        )
+    out_rrps = Vector{Union{Missing, Float64}}(undef, length(out_rops))
+    for i in eachindex(out_stamps, out_regions, out_rops)
+        t = out_stamps[i]
+        cap = _reference_price_cap(t, checked_cap)
+        if isnothing(cap)
+            out_rrps[i] = missing
+        else
+            apc = (t, out_regions[i]) in pairs ? administered_price_cap(t) : Inf
+            out_rrps[i] = fcas_reference_price(out_rops[i]; market_price_cap = cap, administered_price_cap = apc)
+        end
     end
     fcas_prices = DataFrame(;
         SETTLEMENTDATE = out_stamps, REGIONID = out_regions, BIDTYPE = out_services, ROP = out_rops,
-        RRP = Vector{Union{Missing, Float64}}(out_rrps),
+        RRP = out_rrps,
     )
     return disallowmissing!(fcas_prices, :RRP; error = false)
 end

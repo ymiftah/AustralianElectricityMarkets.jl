@@ -1,3 +1,6 @@
+const _RAISEREG = BidType.RAISEREG
+const _LOWERREG = BidType.LOWERREG
+
 """
     other_regulation(bid_type::BidType) -> BidType
 
@@ -9,7 +12,7 @@ The other regulation market: `LOWERREG` for `RAISEREG` and `RAISEREG` for `LOWER
 # Returns
 `BidType`.
 """
-other_regulation(bid_type::BidType) = bid_type == BidType.RAISEREG ? BidType.LOWERREG : BidType.RAISEREG
+other_regulation(bid_type::BidType) = bid_type == _RAISEREG ? _LOWERREG : _RAISEREG
 
 
 """
@@ -236,9 +239,12 @@ side, within the shared limits 3, 4 and `bdu_ramping`.
 A `Float64` in the unit of `outcomes`.
 """
 function fcas_actual_availability(
-        service::BidType, outcomes::AbstractVector{FCASOutcome}, energy::Float64, upper_service::BidType;
-        joint_ramping::Float64 = NaN, bdu_ramping::Float64 = Inf,
+        service::BidType, outcomes::AbstractVector{FCASOutcome}, energy::Real, upper_service::BidType;
+        joint_ramping::Real = NaN, bdu_ramping::Real = Inf,
     )
+    net = Float64(energy)
+    joint = Float64(joint_ramping)
+    bdu = Float64(bdu_ramping)
     regulation = service in FCAS_REGULATION_MARKETS
     enabled(market) = sum(o.target for o in outcomes if o.service == market; init = 0.0)
     above, below = regulation ? (0.0, 0.0) : (enabled(upper_service), enabled(other_regulation(upper_service)))
@@ -257,9 +263,9 @@ function fcas_actual_availability(
     for o in outcomes
         o.service in FCAS_REGULATION_MARKETS && continue
         _, enablement_min, enablement_max, upper_slope, lower_slope = o.offer
-        room = upper ? enablement_max - energy - upper_slope * o.target : energy - enablement_min - lower_slope * o.target
+        room = upper ? enablement_max - net - upper_slope * o.target : net - enablement_min - lower_slope * o.target
         available = min(available, room)
     end
-    isnan(joint_ramping) || (available = min(available, upper ? joint_ramping - energy : energy - joint_ramping))
-    return max(min(available, bdu_ramping), 0.0)
+    isnan(joint) || (available = min(available, upper ? joint - net : net - joint))
+    return max(min(available, bdu), 0.0)
 end

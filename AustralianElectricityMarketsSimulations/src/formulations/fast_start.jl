@@ -164,7 +164,8 @@ function _set_fast_start_modes!(model::PSI.DecisionModel, ::Type{T}, state::PSI.
     PSI.get_execution_count(model) < 1 && return _set_observed_modes!(modes, t)
     modes.time = t
     base = PSI.get_base_power(container)
-    output, mode = _solved_output(state, T), _solved_mode(state, T)
+    output = _solved_output(state, T)
+    mode = _solved_mode!(_closed_loop_cache!(model, t), state, T)
     for (i, device) in enumerate(modes.devices)
         start = _carried_state(_closed_loop_inputs!(model, device, base), t, modes.names[i], output, mode, base)
         modes.start[i] = (start.dispatch_mode, start.time_in_mode)

@@ -67,7 +67,7 @@ module CachePopulation
     One `table => months` pair per table with a missing month.
     """
     function uncached_months(db, plan)
-        pending = [
+        pending = Pair{Symbol, Vector{Date}}[
             table => setdiff(months, AustralianElectricityMarketsData.cached_months(get_table(db, table)))
                 for (table, months) in plan
         ]
@@ -90,8 +90,8 @@ module CachePopulation
     function populate_plan!(db, plan)
         pending = uncached_months(db, plan)
         # One call for every table opens each pre-2015 monthly archive once.
-        legacy = [table for (table, months) in pending if first(months) < FIRST_TABLE_ARCHIVE]
-        legacy_months = [month for (_, months) in pending for month in months if month < FIRST_TABLE_ARCHIVE]
+        legacy = Symbol[table for (table, months) in pending if first(months) < FIRST_TABLE_ARCHIVE]
+        legacy_months = Date[month for (_, months) in pending for month in months if month < FIRST_TABLE_ARCHIVE]
         isempty(legacy) || populate_legacy_archive(
             db; tables = legacy, start_date = minimum(legacy_months), end_date = maximum(legacy_months),
         )
@@ -114,7 +114,7 @@ module CachePopulation
         options = Dict("first" => "", "last" => "", "hive" => joinpath(homedir(), ".nemdb_cache"), "dry-run" => "false")
         iseven(length(args)) || throw(ArgumentError("options require --name value pairs; use --help"))
         for i in 1:2:length(args)
-            key = startswith(args[i], "--") ? args[i][3:end] : ""
+            key = startswith(args[i], "--") ? chopprefix(args[i], "--") : ""
             haskey(options, key) || throw(ArgumentError("unknown option $(args[i]); use --help"))
             options[key] = args[i + 1]
         end

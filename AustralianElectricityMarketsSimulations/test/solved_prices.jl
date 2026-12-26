@@ -33,6 +33,8 @@ end
     @test prices[(t1, "2")].RRP == administered_price_cap(t1) == 600.0
     @test 500.0 < prices[(t1, "1")].RRP < 600.0
     @test prices[(t2, "2")].RRP == prices[(t2, "2")].ROP
+    empty_admin = DataFrame(SETTLEMENTDATE = DateTime[], REGIONID = String[], energy = Bool[], fcas = Bool[])
+    @test AEMS._administered_pairs(empty_admin, :energy) isa Set{Tuple{DateTime, String}}
 end
 
 @testset "FCAS RRP is capped by the Market Price Cap and by an administered period" begin

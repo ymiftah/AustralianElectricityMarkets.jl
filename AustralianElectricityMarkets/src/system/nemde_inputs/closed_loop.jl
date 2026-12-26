@@ -150,18 +150,24 @@ end
 
 
 function _observed_states!(inputs::ClosedLoopInputs)
-    isnothing(inputs.observed) && (inputs.observed = observed_unit_states(inputs.device, inputs.stamps))
-    return inputs.observed
+    observed = inputs.observed
+    if isnothing(observed)
+        observed = observed_unit_states(inputs.device, inputs.stamps)
+        inputs.observed = observed
+    end
+    return observed
 end
 
 
 function _fast_start_inputs!(inputs::ClosedLoopInputs)
-    if isnothing(inputs.fast_start)
-        inputs.fast_start = _ClosedLoopFastStart(
+    fast_start = inputs.fast_start
+    if isnothing(fast_start)
+        fast_start = _ClosedLoopFastStart(
             _fast_start_profile_window(inputs.device, inputs.stamps), _fast_start_max_avail(inputs.device, inputs.stamps),
         )
+        inputs.fast_start = fast_start
     end
-    return inputs.fast_start
+    return fast_start
 end
 
 
@@ -199,22 +205,26 @@ end
 
 
 function _ramp_inputs!(inputs::ClosedLoopInputs)
-    if isnothing(inputs.ramp)
+    ramp = inputs.ramp
+    if isnothing(ramp)
         hours = Dates.value(Millisecond(inputs.resolution)) / 3_600_000
-        inputs.ramp = _ClosedLoopRamp(_storage_ramp_inputs(inputs.device, inputs.stamps, hours))
+        ramp = _ClosedLoopRamp(_storage_ramp_inputs(inputs.device, inputs.stamps, hours))
+        inputs.ramp = ramp
     end
-    return inputs.ramp
+    return ramp
 end
 
 
 function _fixed_load_inputs!(inputs::ClosedLoopInputs)
-    if isnothing(inputs.fixed_load)
-        inputs.fixed_load = _ClosedLoopFixedLoad(
+    fixed_load = inputs.fixed_load
+    if isnothing(fixed_load)
+        fixed_load = _ClosedLoopFixedLoad(
             _energy_bid_values(inputs.device, OfferSide.GEN, :fixed_load, inputs.stamps),
             _energy_bid_values(inputs.device, OfferSide.LOAD, :fixed_load, inputs.stamps),
         )
+        inputs.fixed_load = fixed_load
     end
-    return inputs.fixed_load
+    return fixed_load
 end
 
 

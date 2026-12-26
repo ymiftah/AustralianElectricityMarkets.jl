@@ -96,21 +96,33 @@ function _solved_output(state::PSI.SimulationState, ::Type{T}) where {T <: PSY.C
     return name -> power[name]
 end
 
+# Lookup of each fast-start unit's end-of-interval `(mode, time_in_mode)` from the system state.
+struct _SolvedModeLookup{M}
+    mode::M
+    time::M
+    names::Set{String}
+end
+
+function (lookup::_SolvedModeLookup)(name::AbstractString)
+    name in lookup.names || return nothing
+    return (Int(lookup.mode[name]), Float64(lookup.time[name]))
+end
+
 # The dispatch mode and time in mode each fast-start unit of type `T` ended the last solved interval with, by name;
-# `nothing` for a unit without a fast-start profile.
+# `nothing` when no unit of `T` carries a fast-start profile.
 function _solved_mode(state::PSI.SimulationState, ::Type{T}) where {T <: PSY.Component}
     states = PSI.get_system_states(state)
-    PSI.has_dataset(states, PSI.AuxVarKey(FastStartEndMode, T)) || return _ -> nothing
+    PSI.has_dataset(states, PSI.AuxVarKey(FastStartEndMode, T)) || return nothing
     mode = PSI.get_system_state_value(state, FastStartEndMode(), T)
     time = PSI.get_system_state_value(state, FastStartEndTime(), T)
-    names = Set(axes(mode)[1])
-    return name -> name in names ? (Int(mode[name]), Float64(time[name])) : nothing
+    return _SolvedModeLookup(mode, time, Set{String}(String.(axes(mode, 1))))
 end
 
 # The state the unit of `inputs` starts the interval at `t` in, in MW, from its solved output (per-unit) and mode at the
 # last solved interval.
 function _carried_state(inputs, t::DateTime, name::AbstractString, output, mode, base::Float64)
-    mw, ended = output(name) * base, mode(name)
+    mw = output(name) * base
+    ended = isnothing(mode) ? nothing : mode(name)
     isnothing(ended) && return AustralianElectricityMarkets.closed_loop_unit_state(inputs, t, mw)
     return AustralianElectricityMarkets.closed_loop_unit_state(inputs, t, mw, ended...)
 end
@@ -254,6 +266,7 @@ const _FCASStepValues = Union{
 mutable struct _ClosedLoopStepCache
     time::DateTime
     fcas::Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}
+    modes::Dict{DataType, Union{Nothing, _SolvedModeLookup}}
 end
 
 # Per-container stores: a rebuilt model starts with empty stores.
@@ -261,14 +274,22 @@ function _closed_loop_cache!(model, t::DateTime)
     runtime = _runtime_state(PSI.get_optimization_container(model))
     cache = runtime.closed_loop_cache
     if isnothing(cache)
-        cache = _ClosedLoopStepCache(t, Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}())
+        cache = _ClosedLoopStepCache(
+            t, Dict{Tuple{Base.UUID, BidType}, _FCASStepValues}(),
+            Dict{DataType, Union{Nothing, _SolvedModeLookup}}(),
+        )
         runtime.closed_loop_cache = cache
     end
     if cache.time != t
         empty!(cache.fcas)
+        empty!(cache.modes)
         cache.time = t
     end
     return cache
+end
+
+function _solved_mode!(cache::_ClosedLoopStepCache, state::PSI.SimulationState, ::Type{T}) where {T <: PSY.Component}
+    return get!(() -> _solved_mode(state, T), cache.modes, T)
 end
 
 # Each device's prepared closed-loop inputs, read once per build of the model.
@@ -331,8 +352,8 @@ function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKe
         container = PSI.get_optimization_container(model)
         t = PSI.get_current_time(model)
         base = PSI.get_base_power(container)
-        output, mode = _solved_output(state, T), _solved_mode(state, T)
         cache = _closed_loop_cache!(model, t)
+        output, mode = _solved_output(state, T), _solved_mode!(cache, state, T)
         attributes = PSI.get_attributes(param_container)
         lookup = PSI.get_parameter_array(param_container).lookup[1]
         device_model = PSI.get_model(PSI.get_template(model), T)
@@ -363,8 +384,8 @@ function _update_state_dependent_parameter!(
     axes_ = PSI.lookup_additional_axes(array)
     t = PSI.get_current_time(model)
     base = PSI.get_base_power(container)
-    output, mode = _solved_output(state, T), _solved_mode(state, T)
     cache = _closed_loop_cache!(model, t)
+    output, mode = _solved_output(state, T), _solved_mode!(cache, state, T)
     for entry in entries
         value = _step_value(cache, entry.inputs, family, t, output, mode, entry.name, base)::V
         entry.last = value

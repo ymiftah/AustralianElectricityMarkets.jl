@@ -31,6 +31,7 @@ end
     # A fully cached plan downloads nothing, so check it is one before running it.
     cached = plan[2:2]
     @test isempty(uncached_months(db, cached)) && isempty(populate_plan!(db, cached))
+    @test uncached_months(db, Pair{Symbol, Vector{Date}}[]) isa Vector{Pair{Symbol, Vector{Date}}}
 end
 
 @testset "the download command validates its options" begin

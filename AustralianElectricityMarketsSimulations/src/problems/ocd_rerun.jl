@@ -33,6 +33,17 @@ function _relaxed_set(row::_OCDViolation, by::Float64)
     return row.upper ? JuMP.MOI.Interval(set.lower, set.upper + by) : JuMP.MOI.Interval(set.lower - by, set.upper)
 end
 
+function _collect_ocd_violations!(
+        rows::Vector{_OCDViolation}, slack, constraints, base_power::Float64, upper::Bool,
+    )
+    for name in axes(slack, 1), t in axes(slack, 2)
+        value = Float64(slack[name, t])
+        value * base_power > OCD_VIOLATION_TOLERANCE_MW || continue
+        push!(rows, _OCDViolation(String(name), constraints[name, t], upper, value))
+    end
+    return
+end
+
 """
     _ocd_violations(container) -> Vector{_OCDViolation}
 
@@ -46,12 +57,27 @@ function _ocd_violations(container::PSI.OptimizationContainer)
         PSI.has_container_key(container, slack_type, component, slack_meta) || continue
         slack = _solved_values(container, PSI.VariableKey(slack_type, component, slack_meta))
         constraints = PSI.get_constraint(container, constraint_type(), component, constraint_meta)
-        for name in axes(slack, 1), t in axes(slack, 2)
-            slack[name, t] * base_power > OCD_VIOLATION_TOLERANCE_MW || continue
-            push!(rows, _OCDViolation(name, constraints[name, t], upper, slack[name, t]))
-        end
+        _collect_ocd_violations!(rows, slack, constraints, base_power, upper)
     end
     return rows
+end
+
+function _energy_at_limit(energy, scale::Float64, cap::Float64, floor::Float64)
+    return any(v -> v / scale >= cap || v / scale <= floor, energy.data)
+end
+
+function _fcas_at_cap(fcas, sys::PSY.System, scale::Float64, cap::Float64)
+    any(!iszero, fcas.data) || return false
+    prices = Dict{Tuple{String, BidType, Int}, Float64}()
+    for name in axes(fcas, 1), t in axes(fcas, 2)
+        dual = fcas[name, t]
+        iszero(dual) && continue
+        for requirement in get_fcas_requirements(_required_component(GenericConstraint, sys, name))
+            id = (get_region(requirement), get_service(requirement), t)
+            prices[id] = get(prices, id, 0.0) + dual / scale
+        end
+    end
+    return any(>=(cap), values(prices))
 end
 
 """
@@ -68,18 +94,9 @@ function _ocd_priced(container::PSI.OptimizationContainer, sys::PSY.System)
     cap = _container_market_price_cap(container, PSI.get_initial_time(container)) * (1.0 - 1.0e-9)
     floor = MARKET_PRICE_FLOOR * (1.0 - 1.0e-9)
     energy = get(duals, PSI.ConstraintKey(PSI.CopperPlateBalanceConstraint, PSY.Area), nothing)
-    !isnothing(energy) && any(v -> v / scale >= cap || v / scale <= floor, energy.data) && return true
+    !isnothing(energy) && _energy_at_limit(energy, scale, cap, floor) && return true
     fcas = get(duals, PSI.ConstraintKey(NEMConstraintLimit, GenericConstraint), nothing)
-    isnothing(fcas) && return false
-    prices = Dict{Tuple{String, BidType, Int}, Float64}()
-    for name in axes(fcas, 1), t in axes(fcas, 2)
-        iszero(fcas[name, t]) && continue
-        for requirement in get_fcas_requirements(_required_component(GenericConstraint, sys, name))
-            id = (get_region(requirement), get_service(requirement), t)
-            prices[id] = get(prices, id, 0.0) + fcas[name, t] / scale
-        end
-    end
-    return any(>=(cap), values(prices))
+    return !isnothing(fcas) && _fcas_at_cap(fcas, sys, scale, cap)
 end
 
 """
@@ -104,9 +121,10 @@ function _run_ocd!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, integ
     ext = PSI.get_ext(PSI.get_settings(container))
     # Commitment precedes the pricing run and is never re-run.
     (get(ext, "ocd_rerun", true) && get(ext, "fast_start_run", "") != "commitment") || return
-    violated = _ocd_violations(container)
     sys = PSI.get_system(model)
-    (isempty(violated) || !_ocd_priced(container, sys)) && return
+    _ocd_priced(container, sys) || return
+    violated = _ocd_violations(container)
+    isempty(violated) && return
 
     label = "Over-constrained dispatch at $(PSI.get_current_timestamp(model))"
     base_power = PSI.get_base_power(container)
@@ -127,8 +145,11 @@ function _run_ocd!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem}, integ
             _clear_primal_cache!(container)
             status = PSI.solve_impl!(container, sys)
             (_restore_integers!(integers) || status != PSI.RunStatus.SUCCESSFULLY_FINALIZED) && break
-            violated = _ocd_violations(container)
-            resolved = isempty(violated) || !_ocd_priced(container, sys)
+            resolved = !_ocd_priced(container, sys)
+            if !resolved
+                violated = _ocd_violations(container)
+                resolved = isempty(violated)
+            end
             resolved && break
         end
     finally

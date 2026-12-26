@@ -159,4 +159,5 @@ end
     @test available() ≈ 6.0 + 8.0
     @test available(; bdu_ramping = 12.0) ≈ 12.0
     @test available(; bdu_ramping = 12.0, joint_ramping = 15.0) ≈ 9.0
+    @test fcas_actual_availability(BidType.RAISEREG, sides, 6, BidType.RAISEREG; bdu_ramping = 12, joint_ramping = 15) ≈ 9.0
 end

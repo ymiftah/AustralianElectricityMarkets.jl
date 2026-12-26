@@ -26,6 +26,18 @@ function _enabled_offers(frames, sys::PSY.System, devices::Dict{String, PSY.Devi
     return offers
 end
 
+function _accumulate_energy!(
+        net::Dict{Tuple{String, DateTime}, Float64}, side::Union{Nothing, Dict{Tuple{String, DateTime}, Float64}},
+        names, stamps, values, sign::Float64,
+    )
+    for (name, t, value) in zip(names, stamps, values)
+        id = (String(name), t)
+        net[id] = get(net, id, 0.0) + sign * value
+        isnothing(side) || (side[id] = value)
+    end
+    return
+end
+
 # The solved MW of each unit by `(name, interval)`: `net` as `DISPATCHLOAD` reports it, with consumption positive for a
 # load, and the output `out` and charge `in` of a battery.
 function _solved_energy(frames)
@@ -33,11 +45,9 @@ function _solved_energy(frames)
     sides = Dict(PSI.ActivePowerOutVariable => out, PSI.ActivePowerInVariable => charge)
     for (key, frame) in frames
         entry = IS.Optimization.get_entry_type(key)
-        for r in eachrow(frame)
-            id = (String(r.name), r.DateTime)
-            net[id] = get(net, id, 0.0) + _DISPATCH_SIGNS[entry] * r.value
-            haskey(sides, entry) && (sides[entry][id] = r.value)
-        end
+        sign = _DISPATCH_SIGNS[entry]
+        side = get(sides, entry, nothing)
+        _accumulate_energy!(net, side, frame.name, frame.DateTime, frame.value, sign)
     end
     return (; net, out, charge)
 end
@@ -47,12 +57,14 @@ const _FCAS_PARAMETER_TYPES = (FCASOfferLimitParameter, FCASUpperSlopeParameter,
 const _FCAS_SLOPE_FIELDS = Dict{DataType, String}(FCASUpperSlopeParameter => "upper_slope", FCASLowerSlopeParameter => "lower_slope")
 
 # The frame of each key of `results`, the parameters of a solved model or the realized ones of a simulation.
-_read_parameter_frames(results::PSI.OptimizationProblemResults, keys) = Dict(key => PSI.read_parameter(results, key) for key in keys)
+function _read_parameter_frames(results::PSI.OptimizationProblemResults, keys)
+    return Dict{PSI.ParameterKey, DataFrame}(key => PSI.read_parameter(results, key) for key in keys)
+end
 function _read_parameter_frames(results::PSI.SimulationProblemResults, keys)
     isempty(keys) && return Dict{PSI.ParameterKey, DataFrame}()
-    names = Dict(key => PSI.IS.Optimization.encode_key_as_string(key) for key in keys)
+    names = Dict(key => IS.Optimization.encode_key_as_string(key) for key in keys)
     vals = PSI.read_realized_parameters(results, collect(values(names)))
-    return Dict(key => vals[name] for (key, name) in names)
+    return Dict{PSI.ParameterKey, DataFrame}(key => vals[name] for (key, name) in names)
 end
 
 # The long-format (`DateTime`, `name`, `name2`, `value`) frame of each FCAS parameter of `results`, flattened into one lookup.
@@ -71,7 +83,7 @@ end
 
 # The effective offer of `name` in `service` on one side at `t`, as `FCASOutcome` takes it.
 function _offer_tuple(lookup, name::String, service::BidType, decremental::Bool, t::DateTime)
-    meta = _fcas_offer_meta(service, decremental)
+    meta = _fcas_offer_meta(service, decremental)::String
     return (
         lookup[(name, meta, "max_avail", t)], lookup[(name, meta, "enablement_min", t)], lookup[(name, meta, "enablement_max", t)],
         lookup[(name, meta, "upper_slope", t)], lookup[(name, meta, "lower_slope", t)],
@@ -81,7 +93,7 @@ end
 # The regulation ramping limits of `service` for `name` at `t`, in MW; `(NaN, Inf)` in a market without them.
 function _ramping_limits(lookup, name::String, service::BidType, t::DateTime)
     service in FCAS_REGULATION_MARKETS || return (NaN, Inf)
-    meta = string(service)
+    meta = string(service)::String
     return (lookup[(name, meta, "joint_ramping", t)], lookup[(name, meta, "bdu_ramping", t)])
 end
 
@@ -116,10 +128,17 @@ function read_solved_fcas_dispatch(
     )
     keys_of(types) = [k for k in PSI.list_variable_keys(results) if IS.Optimization.get_entry_type(k) in types]
     targets = keys_of((FCASCapacityVariable, FCASSideCapacityVariable))
-    table = DataFrame(
-        SETTLEMENTDATE = DateTime[], DUID = String[], BIDTYPE = BidType[], TARGET = Float64[], ACTUALAVAILABILITY = Float64[],
-    )
-    isempty(targets) && return table
+    out_stamps = DateTime[]
+    out_duids = String[]
+    out_services = BidType[]
+    out_targets = Float64[]
+    out_avail = Float64[]
+    if isempty(targets)
+        return DataFrame(;
+            SETTLEMENTDATE = out_stamps, DUID = out_duids, BIDTYPE = out_services,
+            TARGET = out_targets, ACTUALAVAILABILITY = out_avail,
+        )
+    end
     dispatched = keys_of(keys(_DISPATCH_SIGNS))
     frames = _read_variable_frames(results, [targets; dispatched])
     parameters = _fcas_parameter_values(results)
@@ -128,6 +147,8 @@ function read_solved_fcas_dispatch(
     energy = _solved_energy((k => frames[k] for k in dispatched))
     for (name, unit) in offers
         device = devices[name]
+        upper_service = fcas_upper_regulation_service(device)
+        unit_services = unique(o.service for o in unit)
         for t in sort!(collect(keys(first(unit).target)))
             outcomes = [
                 FCASOutcome(;
@@ -136,16 +157,24 @@ function read_solved_fcas_dispatch(
                     energy = _offer_energy(device, o, energy, (name, t)),
                 ) for o in unit
             ]
-            for service in unique(o.service for o in unit)
+            for service in unit_services
                 joint, bdu = _ramping_limits(parameters, name, service, t)
                 available = fcas_actual_availability(
-                    service, outcomes, energy.net[(name, t)], fcas_upper_regulation_service(device);
+                    service, outcomes, energy.net[(name, t)], upper_service;
                     joint_ramping = joint, bdu_ramping = bdu,
                 )
                 target = sum(o.target for o in outcomes if o.service == service)
-                push!(table, (t, name, service, target, available))
+                push!(out_stamps, t)
+                push!(out_duids, name)
+                push!(out_services, service)
+                push!(out_targets, target)
+                push!(out_avail, available)
             end
         end
     end
+    table = DataFrame(;
+        SETTLEMENTDATE = out_stamps, DUID = out_duids, BIDTYPE = out_services,
+        TARGET = out_targets, ACTUALAVAILABILITY = out_avail,
+    )
     return sort!(table, [:SETTLEMENTDATE, :DUID, order(:BIDTYPE; by = string)])
 end

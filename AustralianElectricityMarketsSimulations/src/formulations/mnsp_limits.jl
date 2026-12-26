@@ -105,6 +105,9 @@ function _add_mnsp_operating_constraints!(container, devices)
         upper[name, t] = JuMP.@constraint(jm, flow[name, t] - up[name, t] <= (initial(name, t) + minutes * up_rate(name, t)) / base)
         lower[name, t] = JuMP.@constraint(jm, flow[name, t] + down[name, t] >= (initial(name, t) - minutes * down_rate(name, t)) / base)
     end
+    link_var = PSI.get_variable(container, MNSPLinkFlowVariable(), T)
+    link_loss = PSI.get_variable(container, MNSPLinkLossVariable(), T)
+    to_loss = PSI.get_variable(container, MNSPToAreaLossVariable(), T)
     for dir in MNSP_DIRECTIONS
         target, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load")
         invoked, _ = _mnsp_input_accessor(container, "$(dir)_fixed_load_invoked")
@@ -117,7 +120,7 @@ function _add_mnsp_operating_constraints!(container, devices)
             bound = _mnsp_link_bound(device, dir)
             for t in steps
                 relax = bound * (1.0 - invoked(name, t))
-                delivered = _mnsp_delivered_flow(container, name, dir, t)
+                delivered = _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir, t)
                 upper[name, t] = JuMP.@constraint(jm, delivered - surplus[name, t] <= target(name, t) / base + relax)
                 lower[name, t] = JuMP.@constraint(jm, delivered + deficit[name, t] >= target(name, t) / base - relax)
             end

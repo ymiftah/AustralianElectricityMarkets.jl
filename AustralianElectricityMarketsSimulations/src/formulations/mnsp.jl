@@ -292,11 +292,11 @@ end
 
 # The MW a link delivers, which its offer, availability and fixed loading refer to: its flow, less its losses where
 # the receiving area supplies them. The flow already leaves out losses the sending area supplies.
-function _mnsp_delivered_flow(container::PSI.OptimizationContainer, name, dir::AbstractString, t)
-    flow = PSI.get_variable(container, MNSPLinkFlowVariable(), PSY.AreaInterchange)[name, dir, t]
-    to_part = PSI.get_variable(container, MNSPToAreaLossVariable(), PSY.AreaInterchange)[name, dir, t]
+function _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir::AbstractString, t)
+    flow = link_var[name, dir, t]
+    to_part = to_loss[name, dir, t]
     dir == "forward" && return flow - to_part
-    return flow - (PSI.get_variable(container, MNSPLinkLossVariable(), PSY.AreaInterchange)[name, dir, t] - to_part)
+    return flow - (link_loss[name, dir, t] - to_part)
 end
 
 
@@ -373,7 +373,7 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
             forward_on = direction_var[name, t]
             for dir in MNSP_DIRECTIONS
                 q = link_var[name, dir, t]
-                delivered = _mnsp_delivered_flow(container, name, dir, t)
+                delivered = _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir, t)
                 bands = band_var[dir]
                 wctx = width_ctxs[dir]
                 param_row, mult_row = width_rows[dir]

@@ -107,6 +107,8 @@ end
     @test fcas_reference_price(-1.0; market_price_cap = 100.0) == 0.0
     @test fcas_reference_price(150.0; market_price_cap = 100.0) == 100.0
     @test fcas_reference_price(80.0; market_price_cap = 100.0, administered_price_cap = 60.0) == 60.0
+    @test fcas_reference_price(150; market_price_cap = 100) === 100.0
+    @test regional_reference_prices(Dict(SubString("A") => 200), PriceScalingLink[]; market_price_cap = 100) == Dict("A" => 100.0)
 end
 
 @testset "read_administered_periods runs from the first binding cap to the end of the trading day" begin

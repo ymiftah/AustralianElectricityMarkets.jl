@@ -57,7 +57,7 @@ end
 
 
 # The net MW `region` receives over `links`, losses included.
-function _net_receipt(links, region::String)
+function _net_receipt(links, region::AbstractString)
     received = 0.0
     for link in links
         received += region == link.from_region ? -link.flow - link.from_region_loss_share * link.losses :
@@ -69,7 +69,7 @@ end
 
 # The average loss factor of the flow `sender` exports to `receiver` over `links`: MW sent per MW received,
 # within `PRICE_SCALING_FACTOR_LIMIT`. `nothing` when `receiver` receives nothing.
-function _average_loss_factor(links, sender::String, receiver::String)
+function _average_loss_factor(links, sender::AbstractString, receiver::AbstractString)
     received = _net_receipt(links, receiver)
     received > 0.0 || return nothing
     sent = -_net_receipt(links, sender)
@@ -88,7 +88,9 @@ function _scale_neighbours!(prices, neighbours, region::String, price::Float64, 
         bound = capped ? price / factor : price * factor
         (capped ? prices[other] > bound : prices[other] < bound) || continue
         prices[other] = bound
-        _scale_neighbours!(prices, neighbours, other, bound, [path; other], capped)
+        push!(path, other)
+        _scale_neighbours!(prices, neighbours, other, bound, path, capped)
+        pop!(path)
     end
     return
 end
@@ -117,24 +119,27 @@ as AEMO processes them:
 A `Dict` of `REGIONID => \$/MWh`.
 """
 function regional_reference_prices(
-        rop::AbstractDict{String, Float64}, links;
-        market_price_cap::Float64, administered_regions = (), administered_price_cap::Float64 = Inf,
+        rop::AbstractDict{<:AbstractString, <:Real}, links;
+        market_price_cap::Real, administered_regions = (), administered_price_cap::Real = Inf,
     )
+    mpc = Float64(market_price_cap)
+    apc = Float64(administered_price_cap)
     prices = Dict{String, Float64}()
     capped, floored = String[], String[]
-    for (region, price) in rop
+    for (raw_region, raw_price) in rop
+        region, price = String(raw_region), Float64(raw_price)
         administered = region in administered_regions
-        cap = administered ? min(market_price_cap, administered_price_cap) : market_price_cap
-        floor = administered ? max(MARKET_PRICE_FLOOR, -administered_price_cap) : MARKET_PRICE_FLOOR
+        cap = administered ? min(mpc, apc) : mpc
+        floor = administered ? max(MARKET_PRICE_FLOOR, -apc) : MARKET_PRICE_FLOOR
         price > cap && push!(capped, region)
         price < floor && push!(floored, region)
         prices[region] = clamp(price, floor, cap)
     end
     (isempty(capped) && isempty(floored)) && return prices
 
-    neighbours = Dict(region => Dict{String, Vector{PriceScalingLink}}() for region in keys(rop))
+    neighbours = Dict(region => Dict{String, Vector{PriceScalingLink}}() for region in keys(prices))
     for link in links
-        haskey(rop, link.from_region) && haskey(rop, link.to_region) || continue
+        haskey(prices, link.from_region) && haskey(prices, link.to_region) || continue
         push!(get!(() -> PriceScalingLink[], neighbours[link.from_region], link.to_region), link)
         push!(get!(() -> PriceScalingLink[], neighbours[link.to_region], link.from_region), link)
     end
@@ -146,7 +151,7 @@ end
 
 
 """
-    fcas_reference_price(rop::Float64; market_price_cap, administered_price_cap = Inf) -> Float64
+    fcas_reference_price(rop; market_price_cap, administered_price_cap = Inf) -> Float64
 
 The FCAS `RRP` of one region and market from its solved price: no lower than zero, and no higher than the
 Market Price Cap or, in an administered price period, the administered price cap.
@@ -159,6 +164,6 @@ Market Price Cap or, in an administered price period, the administered price cap
 # Returns
 A `Float64`.
 """
-function fcas_reference_price(rop::Float64; market_price_cap::Float64, administered_price_cap::Float64 = Inf)
-    return clamp(rop, 0.0, min(market_price_cap, administered_price_cap))
+function fcas_reference_price(rop::Real; market_price_cap::Real, administered_price_cap::Real = Inf)
+    return clamp(Float64(rop), 0.0, min(Float64(market_price_cap), Float64(administered_price_cap)))
 end
