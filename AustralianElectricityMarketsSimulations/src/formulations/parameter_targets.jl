@@ -20,21 +20,20 @@ function _parameter_eltype(container::PSI.OptimizationContainer, ::Type{T}) wher
     return float ? Float64 : JuMP.VariableRef
 end
 
-# Checks the parameter array of `key` and returns it with the rows of `name` and time step `t`.
+# Checks the 2D parameter array of `key` and returns it with the rows of `name` and time step `t`.
 function _target_rows(
-        container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, t::Int;
-        expected_dims::Int = 2,
+        container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, t::Int,
     ) where {T, U}
-    if !(T <: AbstractNEMVariableUpperBoundParameter) && PSI.get_rebuild_model(PSI.get_settings(container))
+    if PSI.get_rebuild_model(PSI.get_settings(container))
         throw(
             ArgumentError("$T does not support models built with rebuild_model = true: its coefficients and bounds are set in place between steps."),
         )
     end
     param_container = PSI.get_parameter(container, key)
     param_array = PSI.get_parameter_array(param_container)
-    (param_array isa JuMP.Containers.DenseAxisArray && ndims(param_array) == expected_dims) ||
-        throw(ArgumentError("$T requires a dense $(expected_dims)D parameter array"))
-    1 <= t <= size(param_array, expected_dims) ||
+    (param_array isa JuMP.Containers.DenseAxisArray && ndims(param_array) == 2) ||
+        throw(ArgumentError("$T requires a dense 2D parameter array"))
+    1 <= t <= size(param_array, 2) ||
         throw(ArgumentError("Time step $t is outside the time steps of $T"))
     param_row = param_array.lookup[1][_psi_get_ts_uuid(PSI.get_attributes(param_container), name)]
     multiplier_row = PSI.get_multiplier_array(param_container).lookup[1][name]
@@ -71,35 +70,6 @@ function _add_coefficient_target!(
     return
 end
 
-"""
-    _add_bound_target!(container, key, name, t, constraint, active)
-
-Register the interval bounds `active` of `constraint` as driven by cell `(name, t)` of the
-constraint-bound parameter under `key`: the row is free where the parameter value times its multiplier
-is zero and has bounds `active` elsewhere. Each call adds a target, so repeated calls for one cell duplicate it.
-
-# Arguments
-  - `container::PSI.OptimizationContainer`: container holding the parameter.
-  - `key::PSI.ParameterKey`: key of a parameter with `T <: AbstractNEMConstraintBoundParameter`.
-  - `name::String`: component name on the parameter's first axis.
-  - `t::Int`: time step.
-  - `constraint::JuMP.ConstraintRef`: constraint built as a `MOI.Interval` row.
-  - `active::NTuple{2, Float64}`: lower and upper bound of the row when it is active.
-
-# Returns
-`nothing`.
-"""
-function _add_bound_target!(
-        container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, t::Int,
-        constraint::_IntervalCRef, active::NTuple{2, Float64},
-    ) where {T <: AbstractNEMConstraintBoundParameter, U}
-    param_container, param_row, multiplier_row = _target_rows(container, key, name, t)
-    target = _BoundTarget(constraint, active[1], active[2], param_row, multiplier_row, t, Int8(-1))
-    push!(_targets(T, container, key), target)
-    _apply_target!(PSI.get_parameter_array_data(param_container), PSI.get_multiplier_array_data(param_container), target)
-    return
-end
-
 # Hoists per-key lookups once before registering upper-bound targets across a device's bands and time steps.
 function _upper_bound_target_context(
         container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U},
@@ -122,6 +92,12 @@ function _upper_bound_target_context(
     )
 end
 
+_upper_bound_label_indices(ctx, labels) = Int[ctx.label_lookup[label] for label in labels]
+
+function _upper_bound_rows(ctx, name::String)
+    return ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)], ctx.mult_lookup[name]
+end
+
 function _register_upper_bound_target!(
         ctx, param_row::Int, mult_row::Int, additional_index::Int, t::Int,
         variable::JuMP.VariableRef, scale::Float64,
@@ -140,27 +116,6 @@ function _register_upper_bound_target!(
     target = _UpperBoundTarget(variable, scale, param_row, mult_row, additional_index, t, NaN)
     push!(ctx.targets, target)
     _apply_target!(ctx.param_data, ctx.mult_data, target)
-    return
-end
-
-"""
-    _add_upper_bound_target!(container, key, name, label, t, variable, scale)
-
-Register the upper bound of `variable` as driven by cell `(name, label, t)` of the 3D variable-bound
-parameter under `key`, setting it to `scale * value * multiplier` from the current parameter values.
-
-# Returns
-`nothing`.
-"""
-function _add_upper_bound_target!(
-        container::PSI.OptimizationContainer, key::PSI.ParameterKey{T, U}, name::String, label::String, t::Int,
-        variable::JuMP.VariableRef, scale::Float64,
-    ) where {T <: AbstractNEMVariableUpperBoundParameter, U}
-    ctx = _upper_bound_target_context(container, key)
-    param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)]
-    mult_row = ctx.mult_lookup[name]
-    additional_index = ctx.label_lookup[label]
-    _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, variable, scale)
     return
 end
 

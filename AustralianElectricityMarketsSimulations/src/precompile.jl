@@ -39,8 +39,8 @@ function _precompile_workload()
         results = PSI.get_decision_problem_results(PSI.SimulationResults(simulation), "dispatch")
         # Realized reads of the dispatch variable and the area balance dual, as the run results do.
         variable_names = [
-            PSI.IS.Optimization.encode_key_as_string(k) for k in PSI.list_variable_keys(results)
-                if PSI.IS.Optimization.get_entry_type(k) == PSI.ActivePowerVariable
+            IS.Optimization.encode_key_as_string(k) for k in PSI.list_variable_keys(results)
+                if IS.Optimization.get_entry_type(k) == PSI.ActivePowerVariable
         ]
         PSI.read_realized_variables(results, variable_names)
         PSI.read_realized_duals(results, [PSI.ConstraintKey(PSI.CopperPlateBalanceConstraint, PSY.Area)])

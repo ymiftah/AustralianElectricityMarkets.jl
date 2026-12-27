@@ -4,7 +4,7 @@ const _VIOLATION_TOLERANCE_MW = 1.0e-6
 
 # The slack families keyed by their own variable type, as `slack variable type => (family, direction)`. `direction` is
 # `"up"` for a slack that relaxes a `<=` row and `"down"` for one that relaxes a `>=` row.
-const _VIOLATION_FAMILIES = (
+const _VIOLATION_FAMILIES = Dict{DataType, Tuple{String, String}}(
     GenericConstraintSlackUp => ("generic_constraint", "up"),
     GenericConstraintSlackDown => ("generic_constraint", "down"),
     PSI.SystemBalanceSlackUp => ("area_balance", "up"),
@@ -21,6 +21,8 @@ const _MNSP_VIOLATION_FAMILIES = Dict(
     "ramp|down" => ("mnsp_ramp", "down"),
     "fixed_load|surplus" => ("mnsp_fixed_load", "up"),
     "fixed_load|deficit" => ("mnsp_fixed_load", "down"),
+    "losses|surplus" => ("mnsp_losses", "up"),
+    "losses|deficit" => ("mnsp_losses", "down"),
 )
 
 const _FCAS_VIOLATION_FAMILIES = Dict(
@@ -30,7 +32,7 @@ const _FCAS_VIOLATION_FAMILIES = Dict(
     "bdu_ramping" => ("fcas_bdu_ramping", "up"),
 )
 
-# Splits a directional `MNSPSlack` meta into `(variant_head, link)`; ramp metas have an empty link.
+# Splits an `MNSPSlack` meta into `(variant_head, link)`; the ramp and losses metas have an empty link.
 function _split_mnsp_slack_meta(meta::AbstractString)
     for dir in MNSP_DIRECTIONS
         suffix = "|$dir"
@@ -115,7 +117,7 @@ Rows are sorted by `DateTime`, `family`, `name`, `variable` and `direction`.
 A `DataFrame` with columns `family`, `name`, `DateTime`, `MW`, `direction` and `variable` (PSI's
 encoded variable key, suffixed with `"__<constraint>"` for generic constraints):
 - `family`: one of `"energy_offer"`, `"energy_max_avail"`, `"energy_uigf"`, `"fixed_load"`,
-  `"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"unit_ramp"`,
+  `"mnsp_max_avail"`, `"mnsp_offer"`, `"mnsp_ramp"`, `"mnsp_fixed_load"`, `"mnsp_losses"`, `"unit_ramp"`,
   `"fast_start_profile"`, `"interconnector_flow"`, `"fcas_max_avail"`, `"fcas_bdu_ramping"`,
   `"fcas_joint_ramping"`, `"fcas_enablement"`, `"generic_constraint"` and `"area_balance"`.
 - `direction`: `"up"` (`<=` relaxation, or deficit for `"area_balance"`) or `"down"` (`>=`
@@ -126,18 +128,17 @@ encoded variable key, suffixed with `"__<constraint>"` for generic constraints):
 function read_constraint_violations(
         results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System,
     )
-    kinds = Dict(_VIOLATION_FAMILIES)
-    is_slack(type) = type in _META_SLACK_TYPES || haskey(kinds, type)
+    is_slack(type) = type in _META_SLACK_TYPES || haskey(_VIOLATION_FAMILIES, type)
     rows = NamedTuple{
         (:family, :name, :DateTime, :MW, :direction, :variable),
         Tuple{String, String, DateTime, Float64, String, String},
     }[]
-    slack_keys = [key for key in PSI.list_variable_keys(results) if is_slack(PSI.IS.Optimization.get_entry_type(key))]
+    slack_keys = [key for key in PSI.list_variable_keys(results) if is_slack(IS.Optimization.get_entry_type(key))]
     frames = _read_variable_frames(results, slack_keys)
     invoked = Dict{String, Set{DateTime}}()
     for key in slack_keys
         type = IS.Optimization.get_entry_type(key)
-        kind = _violation_kind(kinds, type, key.meta)
+        kind = _violation_kind(_VIOLATION_FAMILIES, type, key.meta)
         family, default_dir = kind
         is_gc = family == "generic_constraint"
         base_variable = IS.Optimization.encode_key_as_string(key)

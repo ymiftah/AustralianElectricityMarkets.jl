@@ -44,10 +44,8 @@ function PSI.get_multiplier_value(
 end
 
 
-# The System is unchanged during one build, so one lookup serves every constraint's terms and
-# diagnostics. `devices` maps each device name to its device, so an abstract `PSY.Device` lookup
-# does not scan every concrete type; a name shared by several device types is in `ambiguous` and
-# resolves through `PSY.get_component`, which throws.
+# One lookup serves every constraint in a build; names shared across device types sit in
+# `ambiguous` and fall back to `PSY.get_component`, which throws.
 struct _ConstraintComponentLookup
     system::PSY.System
     components::Dict{Tuple{DataType, String}, Union{Nothing, PSY.Component}}
@@ -100,8 +98,6 @@ function _constraint_component(::Type{T}, lookup::_ConstraintComponentLookup, na
     return component::Union{Nothing, T}
 end
 
-_constraint_system(lookup::_ConstraintComponentLookup) = lookup.system
-
 
 # --- Term validation: fail loudly, never a partial LHS ---
 
@@ -127,6 +123,25 @@ function _energy_modeled(container::PSI.OptimizationContainer, device::PSY.Devic
 end
 
 
+function _require_constraint_device(
+        container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup,
+        gc::GenericConstraint, dname::String, missing_prefix::AbstractString, unmodeled_prefix::AbstractString,
+    )
+    name = PSY.get_name(gc)
+    device = _constraint_component(PSY.Device, sys, dname)
+    isnothing(device) && throw(
+        ArgumentError("GenericConstraint \"$name\": $missing_prefix has no matching component in `sys`."),
+    )
+    PSY.get_available(device) && !_energy_modeled(container, device) && throw(
+        ArgumentError(
+            "GenericConstraint \"$name\": $unmodeled_prefix ($(typeof(device))) has no energy variables in " *
+                "this template; the template must model $(typeof(device)).",
+        ),
+    )
+    return device
+end
+
+
 """
     _checked_device(container, sys, gc, term::UnitTerm) -> PSY.Device
 
@@ -140,22 +155,10 @@ The resolved `PSY.Device`.
 function _checked_device(
         container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::UnitTerm,
     )
-    name = PSY.get_name(gc)
-    device = _constraint_component(PSY.Device, sys, get_duid(term))
-    isnothing(device) && throw(
-        ArgumentError(
-            "GenericConstraint \"$name\": UnitTerm's DUID \"$(get_duid(term))\" has no matching " *
-                "component in `sys`.",
-        ),
+    duid = get_duid(term)
+    return _require_constraint_device(
+        container, sys, gc, duid, "UnitTerm's DUID \"$duid\"", "UnitTerm's device \"$duid\"",
     )
-    PSY.get_available(device) && !_energy_modeled(container, device) && throw(
-        ArgumentError(
-            "GenericConstraint \"$name\": UnitTerm's device \"$(get_duid(term))\" " *
-                "($(typeof(device))) has no energy variables in this template; the template " *
-                "must model $(typeof(device)).",
-        ),
-    )
-    return device
 end
 
 
@@ -172,26 +175,14 @@ A `Vector{PSY.Device}`.
 function _checked_devices(
         container::PSI.OptimizationContainer, sys::_ConstraintComponentLookup, gc::GenericConstraint, term::RegionTerm,
     )
-    name = PSY.get_name(gc)
-    devices = PSY.Device[]
-    for dname in get_devices(term)
-        device = _constraint_component(PSY.Device, sys, dname)
-        isnothing(device) && throw(
-            ArgumentError(
-                "GenericConstraint \"$name\": RegionTerm on region \"$(get_region(term))\" " *
-                    "names device \"$dname\", which has no matching component in `sys`.",
-            ),
-        )
-        PSY.get_available(device) && !_energy_modeled(container, device) && throw(
-            ArgumentError(
-                "GenericConstraint \"$name\": RegionTerm on region \"$(get_region(term))\" " *
-                    "device \"$dname\" ($(typeof(device))) has no energy variables in this " *
-                    "template; the template must model $(typeof(device)).",
-            ),
-        )
-        push!(devices, device)
-    end
-    return devices
+    region = get_region(term)
+    return PSY.Device[
+        _require_constraint_device(
+            container, sys, gc, dname,
+            "RegionTerm on region \"$region\" names device \"$dname\", which",
+            "RegionTerm on region \"$region\" device \"$dname\"",
+        ) for dname in get_devices(term)
+    ]
 end
 
 
@@ -295,8 +286,6 @@ Later calls in the same build are silent.
 """
 function _warn_absent_fcas_services(container::PSI.OptimizationContainer, lookup::_ConstraintComponentLookup, sys::PSY.System)
     scratch = _build_stage_state(container)
-    scratch.absent_fcas_warned && return
-    scratch.absent_fcas_warned = true
     union_names = Set{String}()
     affected = 0
     for row in scratch.constraint_parameters
@@ -388,6 +377,12 @@ function _add_constraint_term!(
 end
 
 
+const _GENERIC_CONSTRAINT_SLACKS = (
+    (GenericConstraintSlackUp, ConstraintSense.LE, -1.0),
+    (GenericConstraintSlackDown, ConstraintSense.GE, 1.0),
+)
+
+
 """
     _add_gc_slack_variables!(container, gc, model)
 
@@ -406,10 +401,7 @@ function _add_gc_slack_variables!(
     expr = PSI.get_expression(container, NEMConstraintLHS(), GenericConstraint)
     sense = get_sense(gc)
     jm = PSI.get_jump_model(container)
-    for (var_type, side, coefficient) in (
-            (GenericConstraintSlackUp, ConstraintSense.LE, -1.0),
-            (GenericConstraintSlackDown, ConstraintSense.GE, 1.0),
-        )
+    for (var_type, side, coefficient) in _GENERIC_CONSTRAINT_SLACKS
         sense in (side, ConstraintSense.EQ) || continue
         slack = PSI.get_variable(container, var_type(), GenericConstraint)
         for t in time_steps
@@ -581,9 +573,7 @@ function _add_generic_constraint_containers!(
     PSI.add_constraints_container!(container, NEMConstraintLimit(), GenericConstraint, names, time_steps)
     slacked_gcs = GenericConstraint[gc for (gc, r) in zip(gcs, stash) if r.use_slacks]
     if !isempty(slacked_gcs)
-        for (var_type, side) in (
-                (GenericConstraintSlackUp, ConstraintSense.LE), (GenericConstraintSlackDown, ConstraintSense.GE),
-            )
+        for (var_type, side, _) in _GENERIC_CONSTRAINT_SLACKS
             slack_names = _slack_names(slacked_gcs, side)
             isempty(slack_names) || PSI.add_variable_container!(container, var_type(), GenericConstraint, slack_names, time_steps)
         end
@@ -602,16 +592,14 @@ end
 
 # --- construct_service!: argument + model stages ---
 
-# The argument stage creates the constraint's parameter values; the first model stage adds the shared
-# containers, and each model stage then fills the rows of its own constraint, so variables and rows keep the
-# order PSI visits the service models in.
+# Argument stage stashes parameters; the first model stage creates shared containers, then each fills its own rows.
 function PSI.construct_service!(
         container::PSI.OptimizationContainer,
         sys::PSY.System,
         ::PSI.ArgumentConstructStage,
         model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit},
-        devices_template::Dict{Symbol, PSI.DeviceModel},
-        incompatible_device_types::Set{<:DataType},
+        ::Dict{Symbol, PSI.DeviceModel},
+        ::Set{<:DataType},
         network_model::PSI.NetworkModel,
     )
     _add_area_balance_slacks!(container, sys, network_model)
@@ -626,12 +614,13 @@ function PSI.construct_service!(
         sys::PSY.System,
         ::PSI.ModelConstructStage,
         model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit},
-        devices_template::Dict{Symbol, PSI.DeviceModel},
-        incompatible_device_types::Set{<:DataType},
-        network_model::PSI.NetworkModel,
+        ::Dict{Symbol, PSI.DeviceModel},
+        ::Set{<:DataType},
+        ::PSI.NetworkModel,
     )
     scratch = _build_stage_state(container)
-    if !scratch.constraints_built
+    first_build = !scratch.constraints_built
+    if first_build
         scratch.constraints_built = true
         _add_generic_constraint_containers!(container, sys, scratch.constraint_parameters, model)
     end
@@ -641,7 +630,7 @@ function PSI.construct_service!(
     for term in get_terms(gc)
         _add_constraint_term!(container, expr, gc, term, lookup)
     end
-    _warn_absent_fcas_services(container, lookup, sys)
+    first_build && _warn_absent_fcas_services(container, lookup, sys)
     # Before add_constraints! reads NEMConstraintLHS: a slack must already be merged in for the
     # constraint it relaxes to be built with it, not around it.
     _add_gc_slack_variables!(container, gc, model)
@@ -655,10 +644,10 @@ end
 
 # PSI's service update reads one service named by the key's meta; these containers hold every constraint,
 # so each constraint's series is read in turn, and the invocation rows are reset once all are read.
-function _update_constraint_parameters!(
+function PSI.update_container_parameter_values!(
         container::PSI.OptimizationContainer, model::PSI.OperationModel,
         key::PSI.ParameterKey{T, GenericConstraint}, input::PSI.DatasetContainer{PSI.InMemoryDataset},
-    ) where {T}
+    ) where {T <: Union{NEMConstraintRHSParameter, GenericConstraintInvocationParameter}}
     param_container = PSI.get_parameter(container, key)
     array = PSI.get_parameter_array(param_container)
     attributes = PSI.get_attributes(param_container)
@@ -671,22 +660,6 @@ function _update_constraint_parameters!(
         _psi_update_parameter_values!(array, T(), attributes, gc, model, input)
     end
     _apply_targets!(container, key)
-    return
-end
-
-function PSI.update_container_parameter_values!(
-        container::PSI.OptimizationContainer, model::PSI.OperationModel,
-        key::PSI.ParameterKey{NEMConstraintRHSParameter, GenericConstraint}, input::PSI.DatasetContainer{PSI.InMemoryDataset},
-    )
-    _update_constraint_parameters!(container, model, key, input)
-    return
-end
-
-function PSI.update_container_parameter_values!(
-        container::PSI.OptimizationContainer, model::PSI.OperationModel,
-        key::PSI.ParameterKey{GenericConstraintInvocationParameter, GenericConstraint}, input::PSI.DatasetContainer{PSI.InMemoryDataset},
-    )
-    _update_constraint_parameters!(container, model, key, input)
     return
 end
 
@@ -707,22 +680,11 @@ function PSI.objective_function!(
         model::PSI.ServiceModel{GenericConstraint, LinearFactorLimit},
     )
     PSI.get_use_slacks(model) || return
-    name = PSY.get_name(gc)
-    time_steps = PSI.get_time_steps(container)
-    resolution = PSI.get_resolution(container)
-    base_power = PSI.get_base_power(container)
+    names = (PSY.get_name(gc),)
     weight = constraint_cvp_factor(gc)
-    mpc = _container_market_price_cap(container, PSI.get_initial_time(container))
-    scale = base_power * interval_cost_coefficient(weight, resolution) * mpc
-    invariant = _invariant_objective(container)
-    for (var_type, side) in (
-            (GenericConstraintSlackUp, ConstraintSense.LE), (GenericConstraintSlackDown, ConstraintSense.GE),
-        )
+    for (var_type, side, _) in _GENERIC_CONSTRAINT_SLACKS
         get_sense(gc) in (side, ConstraintSense.EQ) || continue
-        slack = PSI.get_variable(container, var_type(), GenericConstraint)
-        for t in time_steps
-            JuMP.add_to_expression!(invariant, scale, slack[name, t])
-        end
+        _add_mpc_penalty!(container, var_type, GenericConstraint, names, weight)
     end
     return
 end

@@ -17,17 +17,21 @@ using CairoMakie #hide
 # | `V-SA` | Victoria and South Australia | Heywood |
 # | `V-S-MNSP1` | Victoria and South Australia | Murraylink |
 # | `T-V-MNSP1` | Tasmania and Victoria | Basslink |
+# | `NSW1-SA1` | New South Wales and South Australia | Project EnergyConnect, from 1 October 2026 |
+#
+# With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The published
+# [benchmark](@ref benchmark) covers 2025, before the loop existed.
 #
 # Each interconnector has a defined direction, from one region to the other. Its flow
 # ``x_i`` is positive in that direction and negative against it.
 #
 # Most interconnectors are **regulated**: they earn a regulated revenue, offer nothing into
 # the market, and NEMDE is free to set their flow. A **market network service provider
-# (MNSP)** instead offers transfer capacity at a price, like a generator. Basslink has been
-# the only interconnector to do so. Terranora and Murraylink carry "MNSP" in their
-# identifiers for historical reasons and are regulated. AEMO's 2026-27 loss factor report
-# records Basslink's notice to stop operating as an MNSP from 1 July 2026, at which point
-# all interconnectors in the NEM would be **regulated**.
+# (MNSP)** instead offers transfer capacity at a price, like a generator. Terranora and
+# Murraylink carry "MNSP" in their identifiers for historical reasons and are regulated.
+# Basslink was the last MNSP. `INTERCONNECTORCONSTRAINT` records it as regulated from
+# 1 July 2026, and every interconnector has been regulated since. The kind in force over a
+# run is read from that table, so earlier runs still model Basslink's offers.
 #
 # ## Flow limits
 #
@@ -118,15 +122,19 @@ end #hide
 #
 # !!! note "Assumption in AustralianElectricityMarketsSimulations"
 #     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
+#     NEMDE's solver files (`NemSpdOutputs`) set `UseSOS2LossModel`: at most two adjacent
+#     breakpoints are active, which keeps the loss on the curve.
 #     **AustralianElectricityMarketsSimulations:** binary segment-fill variables (`InterconnectorLossSegmentFullVariable`)
-#     force the segments to fill in order, making the problem a mixed-integer programme. Even
-#     though the curves are convex, negative regional prices require ordering constraints.
-#     Prices are taken from a second solve with those binaries fixed.
+#     force the segments to fill in order, making the problem a mixed-integer programme with
+#     the same feasible points. Even though the curves are convex, negative regional prices
+#     require ordering constraints. Prices are taken from a second solve with those binaries fixed.
 #
-# !!! note "Deviation in AustralianElectricityMarketsSimulations"
-#     **AEMO:** an interconnector's flow limits can be violated at a penalty.
-#     **AustralianElectricityMarketsSimulations:** the first and last breakpoints also bound the flow as hard
-#     limits, whatever the flow-limit slacks allow.
+# !!! note "Assumption in AustralianElectricityMarketsSimulations"
+#     **AEMO:** an interconnector's flow limits can be violated at a penalty. The published
+#     documents do not say whether a flow can then leave the range of the loss breakpoints.
+#     **AustralianElectricityMarketsSimulations:** the first and last breakpoints bound the flow,
+#     whatever the flow-limit slacks allow. In the loss model that NEMDE's solver files name
+#     (`UseSOS2LossModel`) a flow lies between two breakpoints too.
 
 let #hide
     bps = [0.0, 100.0, 200.0, 300.0] #hide
@@ -176,7 +184,8 @@ end #hide
 #
 # The sending region gives up the flow and its share of the loss. The receiving region gains
 # the flow less its share. The two terms sum to ``-L_i``: the interconnector consumes its
-# losses.
+# losses. The share is the one AEMO publishes. For the regulated Basslink it is 0, so Victoria
+# supplies all of its losses in either direction.
 #
 # ### What losses do to prices
 #
@@ -263,8 +272,8 @@ end #hide
 # I_{\mathrm{recv},i}=\mathrm{LF}^{\mathrm{recv}}_i\,q^d_i.
 # ```
 #
-# When the flow reverses, the sending and receiving regions swap, so the loss always falls
-# on the region that is exporting. AEMO describes this convention in its
+# When the flow reverses, the sending and receiving regions swap, so the loss falls on the
+# region that is exporting. AEMO describes this convention in its
 # [Marginal Loss Factors for 2025-26, §5.1, p. 63](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/loss_factors_and_regional_boundaries/2025-26-marginal-loss-factors/marginal-loss-factors-for-the-2025-26-fin-year.pdf?la=en).
 
 let #hide
@@ -316,6 +325,26 @@ end #hide
 # TLF scaling). Right: an MNSP clears bands whose offer price is below the inter-regional
 # price spread.*
 #
+# AEMO's dispatch fixes that region before it solves, from the flow the interval starts with:
+# the from region when the metered flow ``x^0_i`` is zero or positive, the to region when it is
+# negative. The rule differs from the exporting region only when a link leaves zero flow in
+# reverse. The receiving region then supplies the loss, the flow is measured at the sending
+# end, and the offer still refers to the MW delivered:
+#
+# ```math
+# I_{\mathrm{send},i}=-\mathrm{LF}^{\mathrm{send}}_i\,q^d_i,\qquad
+# I_{\mathrm{recv},i}=\mathrm{LF}^{\mathrm{recv}}_i\,(q^d_i-L_i),\qquad
+# \sum_bq^d_{i,b}=q^d_i-L_i\le A^d_i.
+# ```
+#
+# !!! note "Assumption in AustralianElectricityMarketsSimulations"
+#     **AEMO:** the loss-factor report charges the loss to the exporting region and does not
+#     mention the starting flow.
+#     **AustralianElectricityMarketsSimulations:** follows AEMO's published dispatch. In
+#     Tasmania's published energy balance from July 2024 to June 2026, all 2,747 intervals that
+#     start at zero and run in reverse charge the loss to Tasmania, the receiving region. In no
+#     interval do the starting and dispatched flows have opposite signs.
+#
 # AEMO's penalty schedule also gives an MNSP a ramp-rate limit (item 4, factor 1155), and
 # priced violations of its total offer (item 9, factor 1135), its availability (item 16,
 # factor 365) and its loss equations (item 17, factor 365).
@@ -329,14 +358,23 @@ end #hide
 #     loading. It assumes a binary variable that allows only one direction to flow in an
 #     interval.
 #
-# !!! note "Assumption in AustralianElectricityMarkets"
-#     **AEMO:** the from-region loss share it publishes for Basslink (`T-V-MNSP1`) is not
-#     well defined. **AustralianElectricityMarkets:** assumes all of Basslink's losses are assigned
-#     to its from region, Tasmania, and always sets the share to 1.0.
+# The loss equations of an MNSP are elastic too: the losses of its two directions can exceed the
+# loss at its flow, or fall short of it, at the item 17 penalty. AEMO lists a pair of variables for
+# each direction. Only one direction flows in an interval, so the model has one pair. The loss
+# equations of a regulated interconnector are hard constraints.
 #
-# !!! note "Deviation in AustralianElectricityMarkets"
-#     **AEMO:** Basslink has fixed converter losses and cannot operate in a band of low flows
-#     around zero. **AustralianElectricityMarkets:** neither is modelled.
+# Basslink's physical link cannot operate in a band of low flows around zero, its **no-go zone**,
+# and its converters have fixed losses. NEMDE models neither. It "will attempt to produce Dispatch
+# Targets anywhere in the no-go zone"
+# ([Dispatch Procedure, §5.2](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/power_system_ops/procedures/so_op_3705-dispatch.pdf)),
+# and the losses in its solver files are the loss curve at the flow, with nothing added.
+#
+# !!! note "Deviation in AustralianElectricityMarketsSimulations"
+#     **AEMO:** solves each interval twice, once with Basslink's frequency controller as
+#     telemetered and once with it off, and keeps the cheaper run (§5.2). The controller decides
+#     whether Tasmania's FCAS requirements can be met from the mainland.
+#     **AustralianElectricityMarketsSimulations:** solves once, with the generic constraints and
+#     right-hand sides AEMO published for the interval.
 #
 # ## A worked example
 #
@@ -374,6 +412,7 @@ end #hide
 # | ``c^d_{i,b}`` | MNSP band prices | `MNSP_DAYOFFER` | `LINKID`, `PRICEBAND1` to `PRICEBAND10` | Trading day | Input |
 # | ``Q^d_{i,b}``, ``A^d_i`` | MNSP band quantities and availability | `MNSP_BIDOFFERPERIOD` | `LINKID`, `PERIODID`, `BANDAVAIL1` to `BANDAVAIL10`, `MAXAVAIL` | Trading day and period (`TRADINGDATE`, `PERIODID`) | Input |
 # | ``\mathrm{LF}^{\mathrm{send}}_i``, ``\mathrm{LF}^{\mathrm{recv}}_i`` | MNSP loss factors at each end | `MNSP_INTERCONNECTOR` | `LINKID`, `FROM_REGION_TLF`, `TO_REGION_TLF` | Effective date | Input |
+# | ``x^0_i`` | Metered flow at the start of the interval | `DISPATCHINTERCONNECTORRES` | `METEREDMWFLOW` | Interval end | Input |
 # | ``x_i``, ``L_i`` | Flow and losses | `DISPATCHINTERCONNECTORRES` | `MWFLOW`, `MWLOSSES` | Interval end | Result |
 #
 # An MNSP's two directions are stored as two **links**, each with its own `LINKID` and its

@@ -21,7 +21,7 @@ end
 
 
 """
-    _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _get_archive) -> Nothing
+    _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _get_archive, conn = nothing) -> Nothing
 
 Download the NEMWEB archive for the given month and write it to the Hive-partitioned parquet
 cache, replacing the month's local partition. A month AEMO does not publish is logged and
@@ -31,6 +31,7 @@ skipped; any other failure is rethrown.
 - `source::DataSource`: The table to fetch and where to write it.
 - `year::Int`, `month::Int`: The archive month.
 - `fetch_archive`: `fetch_archive(table_name, year, month)` returns the downloaded ZIP path(s).
+- `conn`: Optional DuckDB connection to reuse instead of opening a new one.
 
 # Returns
 - `Nothing`.
@@ -45,8 +46,6 @@ function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _g
         d_only_path, available_cols = try
             _extract_d_lines(zip_paths; month_filter_column = source.month_filter_column, lo, hi)
         finally
-            # Every part's zip is deleted as soon as the combined D-lines-only
-            # CSV has been extracted from it.
             foreach(p -> rm(p; force = true), zip_paths)
         end
 
@@ -67,15 +66,11 @@ function _add_data(source::DataSource, year::Int, month::Int; fetch_archive = _g
                 own_conn && DBInterface.close!(active_conn)
             end
         finally
-            # Delete the csv file
             rm(d_only_path; force = true)
         end
 
     catch e
         if isa(e, MissingDataError)
-            # 404 under every known URL pattern: AEMO does not publish this month, so
-            # skipping is correct. A TransientDownloadError is NOT caught here - it must
-            # abort rather than leave a silent hole (see errors.jl).
             @error "No data available (not published by AEMO)" table = source.table_name year month
         else
             rethrow(e)

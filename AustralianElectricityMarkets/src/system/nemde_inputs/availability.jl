@@ -58,8 +58,10 @@ function check_nemde_availability(sys::PSY.System)
     before == now && return
     label(rows) = join(sort!(["$(t) $(n)" for (t, n) in rows]), ", ")
     changes = String[]
-    isempty(setdiff(now, before)) || push!(changes, "made unavailable: $(label(setdiff(now, before)))")
-    isempty(setdiff(before, now)) || push!(changes, "made available: $(label(setdiff(before, now)))")
+    made_unavailable = setdiff(now, before)
+    made_available = setdiff(before, now)
+    isempty(made_unavailable) || push!(changes, "made unavailable: $(label(made_unavailable))")
+    isempty(made_available) || push!(changes, "made available: $(label(made_available))")
     throw(
         ArgumentError(
             "the availability of the system changed after its NEMDE inputs were written ($(join(changes, "; "))). " *

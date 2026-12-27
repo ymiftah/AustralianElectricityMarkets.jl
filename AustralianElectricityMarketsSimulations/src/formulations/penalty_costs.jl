@@ -52,7 +52,7 @@ Returns the `"market_price_cap"` entry from `PSI.get_ext(PSI.get_settings(contai
 # Returns
 A finite, strictly positive `\$/MWh` value. Throws `ArgumentError` if the override is invalid.
 """
-function _container_market_price_cap(container::PSI.OptimizationContainer, t::DateTime)
+function _container_market_price_cap(container::PSI.OptimizationContainer, t::DateTime)::Float64
     rate = get(PSI.get_ext(PSI.get_settings(container)), "market_price_cap", nothing)
     return _checked_market_price_cap(isnothing(rate) ? financial_year_mpc(t) : rate)
 end

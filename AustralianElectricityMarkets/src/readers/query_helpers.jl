@@ -8,18 +8,12 @@ _query(db::AEMDB, sql::String) = DataFrame(DuckDB.execute(db.db, sql))
 
 _query(db::AEMDB, sql::String, params) = DataFrame(DuckDB.execute(db.db, sql, params))
 
-# Only 0 (pricing run) and 1 (physical run, pricing run where the interval has none) are runs.
-function _check_intervention(intervention::Integer)
-    intervention in (0, 1) || throw(
-        ArgumentError("intervention must be 0 (pricing run) or 1 (physical run), got $intervention"),
-    )
-    return
-end
-
 # SQL filter for the pricing run (`0`, pushed directly into the Parquet scan without a window sort)
 # or the physical run where present else the pricing run (`1`).
 function _intervention_filter(intervention::Integer)
-    _check_intervention(intervention)
+    intervention in (0, 1) || throw(
+        ArgumentError("intervention must be 0 (pricing run) or 1 (physical run), got $intervention"),
+    )
     if intervention == 0
         return "AND COALESCE(INTERVENTION, 0) = 0"
     else
@@ -58,7 +52,6 @@ function _require_cached(db, table_name::Symbol; context::AbstractString = "")
             "$table_name is not cached: run `populate(db, :$table_name, <from>, <to>)` first.$suffix",
         ),
     )
-    return
 end
 
 

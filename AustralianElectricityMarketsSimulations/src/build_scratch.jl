@@ -1,14 +1,11 @@
-# Per-container sidecar state kept outside `Settings.ext` (which PSI copies and serializes).
-# Split into transient build-stage state (dropped when `PSI.build_model!` completes) and persistent
-# runtime state (retained across simulation steps). Both registries stay `WeakKeyDict`s so stock
-# `DecisionModel`/`EmulationModel` runs and `rebuild_model = true` builds never leak containers.
+# Per-container sidecar state kept outside `Settings.ext`, split into transient build-stage
+# state (dropped after `build_model!`) and persistent runtime state (`WeakKeyDict`s prevent leaks).
 
 mutable struct _BuildStageState
-    # Generic constraints: shared component lookup, staged parameter series, and two build flags.
+    # Generic constraints: shared component lookup, staged parameter series, and build flag.
     component_lookup::Union{Nothing, _ConstraintComponentLookup}
     constraint_parameters::Vector{_ConstraintParameterRow}
     constraints_built::Bool
-    absent_fcas_warned::Bool
     loss_models::Union{Nothing, Dict{String, InterconnectorLossModel}}
     # Energy offers, MNSP links, and FCAS offer groups used across argument and model stages.
     energy_band_count::Int
@@ -19,13 +16,15 @@ end
 
 function _BuildStageState()
     return _BuildStageState(
-        nothing, _ConstraintParameterRow[], false, false, nothing, 0, Set{String}(), nothing,
+        nothing, _ConstraintParameterRow[], false, nothing, 0, Set{String}(), nothing,
         Dict{String, Vector{_FCASOfferGroup}}(),
     )
 end
 
 mutable struct _RuntimeContainerState
     fast_start_rows::Dict{DataType, _FastStartRows}
+    # Closed-loop runs: the fast-start units whose end-of-interval modes the model computes.
+    fast_start_modes::Dict{DataType, _FastStartModes}
     # Parameter targets updated in place between simulation steps.
     coefficient_targets::Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}
     bound_targets::Dict{PSI.ParameterKey, Vector{_BoundTarget}}
@@ -39,6 +38,7 @@ end
 function _RuntimeContainerState()
     return _RuntimeContainerState(
         Dict{DataType, _FastStartRows}(),
+        Dict{DataType, _FastStartModes}(),
         Dict{PSI.ParameterKey, Vector{_CoefficientTarget}}(),
         Dict{PSI.ParameterKey, Vector{_BoundTarget}}(),
         Dict{PSI.ParameterKey, Vector{_UpperBoundTarget}}(),

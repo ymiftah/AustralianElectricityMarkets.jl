@@ -9,10 +9,16 @@ _fs_end(mode, time, since = nothing) = _FS.FastStartEndState(mode, Float64(time)
     @test _FS.is_fast_start(_fs_profile(2, 3, 4, 5))
 end
 
-@testset "fast_start_time_in_mode caps the published mode time at the mode's length" begin
+@testset "fast_start_time_in_mode caps the published mode time past mode 1" begin
     p = _fs_profile(2, 3, 4, 5)
     @test _FS.fast_start_time_in_mode(0, 7.0, p) == 0.0
-    @test _FS.fast_start_time_in_mode(1, 7.0, p) == 2.0
+    # A rebid that cuts T1 mid-start keeps the time already spent, which then counts towards modes 2 to 4:
+    # AGLHAL, 2025-02-18 07:10, 10 minutes into mode 1 when T1 went from 10 to 1, was published in mode 4 at 1 minute.
+    @test _FS.fast_start_time_in_mode(1, 7.0, p) == 7.0
+    rebid = _fs_profile(1, 3, 10, 2)
+    cut = _FS.fast_start_end_state(1, _FS.fast_start_time_in_mode(1, 10.0, rebid), rebid, 0.0)
+    @test (cut.mode, cut.time_in_mode) == (4, 1.0)
+    @test _FS.fast_start_time_in_mode(2, 7.0, p) == 3.0
     @test _FS.fast_start_time_in_mode(2, 1.5, p) == 1.5
     @test _FS.fast_start_time_in_mode(3, 4.0, p) == 4.0
     @test _FS.fast_start_time_in_mode(4, 99.0, p) == 5.0
@@ -46,16 +52,17 @@ end
     @test reset(2, 90.0, 120.0, NaN; time = 3.0) == (2, 3.0)
 end
 
-# The cases follow nempy's `UnitData._update_modes` step by step: commit above 0.0 MW, then modes 1, 2 and 3
-# advance once each while `T_k - time_in_mode < time_left`, mode 0 ends at 0 minutes and mode 4 is capped at T4.
+# The cases follow nempy's `UnitData._update_modes` step by step: commit, then modes 1, 2 and 3 advance once each
+# while `T_k - time_in_mode < time_left`, mode 0 ends at 0 minutes and mode 4 is capped at T4. The commitment
+# threshold is AEMO's (*Fast Start Inflexibility Profile*, section 5.2); nempy commits above 0 MW.
 @testset "fast_start_end_state follows nempy's _update_modes" begin
     p = _fs_profile(2, 3, 4, 5)
     @testset "commitment from mode 0" begin
         @test _FS.fast_start_end_state(0, 0.0, p, 0.0) == _fs_end(0, 0.0)
         @test _FS.fast_start_end_state(0, 0.0, p, -5.0) == _fs_end(0, 0.0)
         @test _FS.fast_start_end_state(0, 0.0, p, NaN) == _fs_end(0, 0.0)
-        # Any positive target commits: nempy has no threshold.
-        @test _FS.fast_start_end_state(0, 0.0, p, 1.0e-9) == _fs_end(2, 3.0)
+        @test _FS.fast_start_end_state(0, 0.0, p, 0.005) == _fs_end(0, 0.0)
+        @test _FS.fast_start_end_state(0, 0.0, p, 0.006) == _fs_end(2, 3.0)
         @test _FS.fast_start_end_state(0, 0.0, p, 10.0) == _fs_end(2, 3.0)
         # The run-1 target does not matter once committed.
         @test _FS.fast_start_end_state(2, 1.0, p, 0.0; interval_minutes = 2.0) == _fs_end(2, 3.0)
@@ -88,6 +95,15 @@ end
         @test _FS.fast_start_end_state(1, 0.0, _fs_profile(1, 1, 1, 10), 0.0) == _fs_end(4, 2.0, 3.0)
     end
     @test_throws ArgumentError _FS.fast_start_end_state(5, 0.0, _fs_profile(1, 1, 1, 10), 1.0)
+end
+
+@testset "fast_start_next_state takes a unit past T4 with no target back to mode 0" begin
+    p = _fs_profile(2, 3, 4, 5)
+    @test _FS.fast_start_next_state(_fs_end(4, 5.0), p, 0.005) == (0, 0.0)
+    @test _FS.fast_start_next_state(_fs_end(4, 5.0), p, 0.006) == (4, 5.0)
+    @test _FS.fast_start_next_state(_fs_end(4, 4.9), p, 0.0) == (4, 4.9)
+    @test _FS.fast_start_next_state(_fs_end(1, 2.0), p, 0.0) == (1, 2.0)
+    @test _FS.fast_start_next_state(_fs_end(0, 0.0), p, 0.0) == (0, 0.0)
 end
 
 # nempy's `SpotMarket.set_fast_start_constraints` doctest: A to E end in modes 0 to 4 and its rows are

@@ -1,6 +1,3 @@
-# AEMO's `FROMREGIONLOSSSHARE` for Basslink is not well defined; nempy sets it to 1 to best match NEMDE.
-const _LOSS_SHARE_OVERRIDES = Dict("T-V-MNSP1" => 1.0)
-
 # Demand coefficients AEMO publishes but MMSDM LOSSFACTORMODEL omits. Used only where the table has
 # no value for that pair. V-SA NSW1 for FY2025-26: AEMO, 2025-26 Marginal Loss Factors report,
 # section 3 p. 56 and Table 25 p. 59.
@@ -62,7 +59,7 @@ function interconnector_loss_models(db; as_of::Union{Date, DateTime})
             interconnector = id,
             from_region = row.REGIONFROM,
             to_region = row.REGIONTO,
-            from_region_loss_share = get(_LOSS_SHARE_OVERRIDES, id, coalesce(row.FROMREGIONLOSSSHARE, 0.5)),
+            from_region_loss_share = coalesce(row.FROMREGIONLOSSSHARE, 0.5),
             loss_constant = coalesce(row.LOSSCONSTANT, 1.0),
             loss_flow_coefficient = coalesce(row.LOSSFLOWCOEFFICIENT, 0.0),
             demand_coefficients = row.demand_coefficients,
@@ -110,8 +107,7 @@ function attach_interconnector_losses!(sys, db; as_of::Union{Date, DateTime})
             skipped[name] = :no_loss_model
             continue
         end
-        # SupplementalAttribute is never stamped with units_info, so unlike GenericConstraint
-        # this per-unitizes once here rather than converting on every read.
+        # Per-unitize once on attachment rather than on every read.
         for old in PSY.get_supplemental_attributes(InterconnectorLossModel, area_interchange)
             PSY.remove_supplemental_attribute!(sys, area_interchange, old)
         end
@@ -156,7 +152,7 @@ function attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
             ) for d in get_components(AreaInterchange, sys)
         ]
     )
-    # A static limit of zero or less is kept as published, as a fraction of it would be.
+    # Keep a non-positive static limit as-is instead of taking the published bound.
     limit_or_static(limit, static) = static > 0 ? limit : static
     # Signed bounds, ordered and clamped into the static envelope [-MAXMWIN, MAXMWOUT].
     function bounds(static, import_limit, export_limit)

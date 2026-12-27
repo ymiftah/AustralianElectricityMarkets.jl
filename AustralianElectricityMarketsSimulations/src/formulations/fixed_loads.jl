@@ -18,7 +18,7 @@ fixed-loading surplus and deficit slacks for the devices in `devices` with a fix
 # Returns
 `nothing`.
 """
-function _add_fixed_load_arguments!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T, D}) where {T, D}
+function _add_fixed_load_arguments!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel)
     fixed = _fixed_load_devices(devices)
     isempty(fixed) && return
     _add_time_series_parameters!(container, FixedLoadTimeSeriesParameter, fixed, model; time_series_name = NEM_STATE_INPUT_SERIES.fixed_load)
@@ -63,8 +63,7 @@ function PSI.add_constraints!(
     inactive = _FIXED_LOAD_INACTIVE_MW / PSI.get_base_power(container)
     jm = PSI.get_jump_model(container)
     vars = [(PSI.get_variable(container, V(), T), m) for (V, m) in _energy_variables(first(fixed))]
-    for device in fixed, t in steps
-        name = PSY.get_name(device)
+    for name in names, t in steps
         relax = inactive * (1.0 - invoked(name, t))
         net = sum(m * var[name, t] for (var, m) in vars)
         upper[name, t] = JuMP.@constraint(jm, net - surplus[name, t] <= target(name, t) + relax)
@@ -75,11 +74,11 @@ end
 
 
 "Prices the fixed-loading slacks of `devices` at [`FIXED_LOADING_CVP_FACTOR`](@ref) times the Market Price Cap of the build's initial interval."
-function _add_fixed_load_costs!(container::PSI.OptimizationContainer, devices, ::Type{T}) where {T}
-    names = PSY.get_name.(_fixed_load_devices(devices))
-    isempty(names) && return
+function _add_fixed_load_costs!(container::PSI.OptimizationContainer, devices)
+    fixed = _fixed_load_devices(devices)
+    isempty(fixed) && return
     for meta in ("fixed_load|surplus", "fixed_load|deficit")
-        _add_unit_slack_penalty!(container, meta, T, names)
+        _add_device_unit_slack_costs!(container, meta, fixed)
     end
     return
 end

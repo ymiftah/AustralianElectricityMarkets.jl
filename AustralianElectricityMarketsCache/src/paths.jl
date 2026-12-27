@@ -49,5 +49,5 @@ doubling them.
 - `String`: The quoted SQL string literal.
 """
 function sql_quote(s::AbstractString)::String
-    return "'" * replace(s, "'" => "''") * "'"
+    return string("'", replace(String(s), "'" => "''"), "'")
 end

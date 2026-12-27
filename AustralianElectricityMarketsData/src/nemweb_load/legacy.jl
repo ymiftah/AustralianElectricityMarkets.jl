@@ -119,6 +119,19 @@ function _get_legacy_archive(
 end
 
 
+function _check_legacy_date_range(start_date::Date, end_date::Date)
+    if start_date < LEGACY_ARCHIVE_FIRST_MONTH || Dates.firstdayofmonth(end_date) > LEGACY_ARCHIVE_LAST_MONTH
+        throw(
+            ArgumentError(
+                "populate_legacy_archive covers $(LEGACY_ARCHIVE_FIRST_MONTH) to $(LEGACY_ARCHIVE_LAST_MONTH); " *
+                    "use `populate` from 2015-01"
+            )
+        )
+    end
+    return
+end
+
+
 """
     populate_legacy_archive(db::AEMDB, table_name::Symbol, start_date::Date, end_date::Date; force_new::Bool=false)
     populate_legacy_archive(db::AEMDB; tables=CONSTRAINT_DEFINITION_TABLES, start_date=Date(2009, 7, 1),
@@ -146,14 +159,7 @@ function populate_legacy_archive(
         db::AEMDB, table_name::Symbol, start_date::Date, end_date::Date;
         force_new::Bool = false,
     )
-    if start_date < LEGACY_ARCHIVE_FIRST_MONTH || Dates.firstdayofmonth(end_date) > LEGACY_ARCHIVE_LAST_MONTH
-        throw(
-            ArgumentError(
-                "populate_legacy_archive covers $(LEGACY_ARCHIVE_FIRST_MONTH) to $(LEGACY_ARCHIVE_LAST_MONTH); " *
-                    "use `populate` from 2015-01"
-            )
-        )
-    end
+    _check_legacy_date_range(start_date, end_date)
     source = get_table(db, table_name)
     months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
     return populate(source, months; force_new, fetch_archive = _get_legacy_archive)
@@ -164,14 +170,7 @@ function populate_legacy_archive(
         start_date::Date = LEGACY_ARCHIVE_FIRST_MONTH, end_date::Date = LEGACY_ARCHIVE_LAST_MONTH,
         force_new::Bool = false,
     )
-    if start_date < LEGACY_ARCHIVE_FIRST_MONTH || Dates.firstdayofmonth(end_date) > LEGACY_ARCHIVE_LAST_MONTH
-        throw(
-            ArgumentError(
-                "populate_legacy_archive covers $(LEGACY_ARCHIVE_FIRST_MONTH) to $(LEGACY_ARCHIVE_LAST_MONTH); " *
-                    "use `populate` from 2015-01"
-            )
-        )
-    end
+    _check_legacy_date_range(start_date, end_date)
     months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
     sources = [(t, get_table(db, t)) for t in tables]
     cached_by_table = Dict(t => (force_new ? Date[] : cached_months(src)) for (t, src) in sources)

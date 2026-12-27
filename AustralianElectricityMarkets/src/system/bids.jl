@@ -104,7 +104,7 @@ end
 
 
 """
-    _write_energy_bid!(sys, device, direction, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device)) -> NEMEnergyBid
+    _write_energy_bid!(sys, device, direction, on_grid, timestamps, resolution, offer_cost) -> NEMEnergyBid
 
 Writes the energy bid series of `device` in `direction` from grid-aligned offer rows `on_grid` and
 records the resulting [`NEMEnergyBid`](@ref) in `offer_cost`. Optional fields that are `missing` on
@@ -112,7 +112,7 @@ every present row are stored as `nothing` (`fixed_load` also when all zero); mis
 zero-filled except `fixed_load`, which uses `NaN`. Throws an `ArgumentError` if any present
 `MAXAVAIL` is missing or non-finite.
 """
-function _write_energy_bid!(sys::PSY.System, device::PSY.Component, direction::BidDirection, on_grid, timestamps, resolution, offer_cost = nem_offer_cost(device))
+function _write_energy_bid!(sys::PSY.System, device::PSY.Component, direction::BidDirection, on_grid, timestamps, resolution, offer_cost)
     name = get_name(device)
     rows = view(on_grid, on_grid.HAS_ROW, :)
     bad = findfirst(x -> ismissing(x) || !isfinite(x), rows.MAXAVAIL)
@@ -301,17 +301,13 @@ function set_market_bids!(
         sys, db, date_range;
         markets = NEM_MARKETS, resolution::Dates.Period = Minute(5),
     )
-    if !_is_nemde_system(sys)
+    if !any(has_nem_unit_data, get_components(Device, sys))
         offers = read_offers(db, date_range; markets = (BidType.ENERGY,))
         factors = read_loss_factors(db, date_range)
         return _set_regional_market_bids!(sys, offers, factors, date_range; resolution)
     end
     return _set_market_bids!(sys, read_offers(db, date_range; markets), date_range; markets, resolution)
 end
-
-
-# Whether any device of `sys` carries NEM unit data, as a NEMDE system's devices do.
-_is_nemde_system(sys) = any(has_nem_unit_data, get_components(Device, sys))
 
 
 # The energy offer curve of each stamp of `on_grid` (one bid in `direction` on the dispatch grid), with its prices
@@ -346,7 +342,7 @@ function _set_regional_market_bids!(sys::PSY.System, offers::DataFrame, factors:
     loss_factor = Dict(String(r.DUID) => (gen = Float64(r.GEN_LOSS_FACTOR), load = Float64(r.LOAD_LOSS_FACTOR)) for r in eachrow(factors))
     unbid = String[]
     for device in _bidding_devices(sys)
-        device isa ControllableLoad && is_non_scheduled_load(device) && continue
+        is_non_scheduled_load(device) && continue
         name = get_name(device)
         required = _bid_direction.(energy_offer_sides(device))
         rows = [get(groups, (name, string(direction)), nothing) for direction in required]

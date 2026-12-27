@@ -72,10 +72,12 @@ end
 """
     PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
 
-Solves `model` for its current step, as `PowerSimulations` does for any operation model, with two
+Solves `model` for its current step, as `PowerSimulations` does for any operation model, with three
 differences. A model exported or dumped as JSON has its rows with an infinite bound written one-sided
 or left out. A solve whose pricing run fails is a failed solve, and its integer variables are made integer
-again, so a later solve of the model is not a solve of the relaxed one.
+again, so a later solve of the model is not a solve of the relaxed one. An interval that violates a network,
+FCAS or interconnector constraint with a price at the Market Price Cap or the market floor price takes its
+prices from AEMO's over-constrained dispatch re-run, unless the model was built with `ocd_rerun = false`.
 
 # Arguments
 - `model`: the built NEM dispatch `PSI.DecisionModel`.
@@ -101,6 +103,8 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
     end
 
     integers = _integer_variables(jump_model)
+    # An over-constrained dispatch re-run of an earlier step may have left its dispatch here.
+    _clear_primal_cache!(container)
     status = PSI.solve_impl!(container, PSI.get_system(model))
     # PSI's pricing run of an integer model returns early when its linear program fails, with the integer
     # variables still relaxed and fixed, and reports the solve as successful.
@@ -109,7 +113,10 @@ function PSI.solve_impl!(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
         status = PSI.RunStatus.FAILED
     end
     PSI.set_run_status!(model, status)
-    status == PSI.RunStatus.SUCCESSFULLY_FINALIZED && return
+    if status == PSI.RunStatus.SUCCESSFULLY_FINALIZED
+        _run_ocd!(model, integers)
+        return
+    end
 
     dump = joinpath(_output_dir(model), "infeasible_$name.json")
     @error "Serializing the failed model of $name at $dump"

@@ -21,9 +21,10 @@ struct NEMDispatchProblem <: AbstractNEMDispatchProblem end
 
 Closed-loop NEM dispatch problem: the first interval starts from AEMO's observed state and each
 subsequent `Simulation` interval starts from the previous solved output via
-[`NEMInitialPower`](@ref) and [`NEMInitialFlow`](@ref). State-dependent inputs (battery ramp
-rates, fixed loadings, effective FCAS offers and regulation ramping limits) are recomputed each
-step, while fast-start dispatch modes retain their observed values.
+[`NEMInitialPower`](@ref) and [`NEMInitialFlow`](@ref), and each fast-start unit in the dispatch mode it
+ended that interval in ([`FastStartEndMode`](@ref), [`FastStartEndTime`](@ref)). State-dependent inputs
+(battery ramp rates, fixed loadings, effective FCAS offers and regulation ramping limits) are recomputed
+each step.
 """
 struct NEMClosedLoopDispatchProblem <: AbstractNEMDispatchProblem end
 
@@ -47,7 +48,7 @@ end
 const _FIXED_TIME_SETTINGS = (:horizon, :interval, :resolution)
 
 """
-    PSI.DecisionModel{M}(template, sys, jump_model = nothing; name = "dispatch", market_price_cap = nothing, fast_start_run = nothing, area_balance_slacks = true, kwargs...) where {M <: AbstractNEMDispatchProblem} -> PSI.DecisionModel{M}
+    PSI.DecisionModel{M}(template, sys, jump_model = nothing; name = "dispatch", market_price_cap = nothing, fast_start_run = nothing, area_balance_slacks = true, ocd_rerun = true, kwargs...) where {M <: AbstractNEMDispatchProblem} -> PSI.DecisionModel{M}
 
 Constructs a single-interval NEM dispatch model of `template` on `sys` with horizon, resolution
 and interval fixed to one dispatch interval. Extra keyword arguments are forwarded to
@@ -64,6 +65,8 @@ linear program that prices a model with integer variables is solved without prim
   [`nem_dispatch_sequence`](@ref)), or `nothing` for a single run.
 - `area_balance_slacks`: when `true` and `AreaBalancePowerModel` is used, replaces PSI's balance
   slacks with [`AreaBalanceSlack`](@ref) priced at the Market Price Cap.
+- `ocd_rerun`: whether an over-constrained interval takes its prices from AEMO's over-constrained dispatch
+  re-run. The `:commitment` run is never re-run.
 - `kwargs...`: keyword arguments for `PSI.Settings`; passing `ext`, `horizon`, `interval`,
   `resolution` or `check_numerical_bounds = true` throws `ArgumentError`.
 
@@ -74,7 +77,7 @@ A `PSI.DecisionModel{M}`. Throws `ArgumentError` on invalid `market_price_cap` o
 function PSI.DecisionModel{M}(
         template::PSI.AbstractProblemTemplate, sys::PSY.System, jump_model::Union{Nothing, JuMP.Model} = nothing;
         name = "dispatch", market_price_cap = nothing, fast_start_run::Union{Nothing, Symbol} = nothing,
-        area_balance_slacks::Bool = true, kwargs...,
+        area_balance_slacks::Bool = true, ocd_rerun::Bool = true, kwargs...,
     ) where {M <: AbstractNEMDispatchProblem}
     haskey(kwargs, :ext) &&
         throw(ArgumentError("DecisionModel{$M}: `ext` is reserved for NEM dispatch settings; pass the Market Price Cap with `market_price_cap`"))
@@ -90,6 +93,7 @@ function PSI.DecisionModel{M}(
     ext = Dict{String, Any}(
         "closed_loop" => M <: NEMClosedLoopDispatchProblem,
         "area_balance_slacks" => area_balance_slacks,
+        "ocd_rerun" => ocd_rerun,
     )
     isnothing(market_price_cap) || (ext["market_price_cap_override"] = _checked_market_price_cap(market_price_cap))
     if !isnothing(fast_start_run)

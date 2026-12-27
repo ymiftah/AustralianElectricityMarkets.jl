@@ -58,11 +58,15 @@ Use the focused result readers on either a single-interval `PSI.OptimizationProb
 or a multi-interval `PSI.SimulationProblemResults`:
 
 ```julia
-# Energy ROPs ($/MWh)
-energy_prices = read_solved_prices(results, sys)
+# Energy ROP and RRP ($/MWh); `administered` is needed in administered price periods only
+administered = read_administered_periods(db, date_range)
+energy_prices = read_solved_prices(results, sys; administered)
 
-# FCAS ROPs ($/MWh); pass `resolution = DISPATCH_INTERVAL` for single-interval OptimizationProblemResults
+# FCAS ROP and RRP ($/MWh); pass `resolution = DISPATCH_INTERVAL` for single-interval OptimizationProblemResults
 fcas_prices = read_solved_fcas_prices(results, sys; resolution = DISPATCH_INTERVAL)
+
+# FCAS enablement and actual availability per unit and service
+fcas_dispatch = read_solved_fcas_dispatch(results, sys)
 
 # All solved tables together (prices, dispatch, interconnectors, fcas_prices)
 solved = read_solved_interval(results, sys)
@@ -76,17 +80,18 @@ loss_gaps = read_interconnector_loss_gaps(results, sys)
 
 When solved prices or dispatch diverge from published NEMDE outcomes:
 
-1. **Check `read_constraint_violations(results, sys)` first.** A violated constraint injects
-   a CVP penalty price into the duals, moving solved ROPs away from published RRPs (NEMDE
-   runs an over-constrained dispatch re-solve to remove penalty prices from RRP).
+1. **Check `read_constraint_violations(results, sys)` first.** In an over-constrained interval
+   the prices come from a re-run with the violated constraints relaxed. A violation that differs
+   from AEMO's therefore changes them. A warning in the log names an interval whose re-runs did not
+   resolve it. Its prices still contain penalty prices.
 2. **Check `read_interconnector_loss_gaps(results, sys)`.** Under full breakpoints, `gap_mw`
    should be near zero. Non-zero gaps indicate a thinned loss curve (`loss_breakpoints`) or
    a MIP tolerance issue (`nemde_optimizer()` sets `mip_rel_gap = 1e-9`).
 3. **Check `template_skipped_constraints(sys, template)`.** Constraints skipped under a
    reduced preset (such as `template_constraints()` omitting FCAS constraints) explain
    differences from the full `template_nemde()`.
-4. **Check `INTERVENTION` and `APCFLAG`.** Compare against `ROP`, not `RRP`; during
-   intervention intervals, pass `intervention = 1` if comparing physical dispatch rather
+4. **Check `INTERVENTION` and `APCFLAG`.** Compare `ROP` with `ROP` and `RRP` with `RRP`. Pass
+   `administered` for the `RRP` of an administered price period. During intervention intervals, pass `intervention = 1` if comparing physical dispatch rather
    than pricing runs.
 
 ## Common errors and fixes
@@ -98,4 +103,4 @@ When solved prices or dispatch diverge from published NEMDE outcomes:
 | Missing registration rows for an older month | Registration tables (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`, `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, `INTERCONNECTORCONSTRAINT`) are read from the archive of `date_range` rather than the newest archive on disk. | Populate those tables for the archive month of `date_range`. |
 | Missing `GENCONDATA` or `SPD*CONSTRAINT` definitions | Constraint was last modified before 2015. | Run `populate_legacy_archive(db)` once to cache pre-2015 definitions. |
 | `read_solved_fcas_prices` throws `ArgumentError` about `resolution` | Single-interval `OptimizationProblemResults` does not record a step resolution. | Pass `resolution = DISPATCH_INTERVAL` explicitly. |
-| `DecisionModel` rejects `horizon`, `interval`, `resolution`, or `ext` | NEM dispatch problems fix step timing to one 5-minute interval and manage `ext` internally. | Omit `horizon`/`interval`/`resolution`; pass `market_price_cap`, `area_balance_slacks`, or `fast_start` via `nem_dispatch_sequence`. |
+| `DecisionModel` rejects `horizon`, `interval`, `resolution`, or `ext` | NEM dispatch problems fix step timing to one 5-minute interval and manage `ext` internally. | Omit `horizon`/`interval`/`resolution`; pass `market_price_cap`, `area_balance_slacks`, `ocd_rerun`, or `fast_start` via `nem_dispatch_sequence`. |

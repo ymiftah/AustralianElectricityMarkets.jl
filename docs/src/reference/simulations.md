@@ -20,6 +20,7 @@ Modules = [AustralianElectricityMarketsSimulations]
 Pages = [
     "problems/nem_dispatch.jl",
     "problems/dispatch_sequence.jl",
+    "problems/ocd_rerun.jl",
     "problems/optimizer.jl",
     "time_basis.jl",
 ]
@@ -40,6 +41,7 @@ Private = false
 Modules = [AustralianElectricityMarketsSimulations]
 Pages = [
     "results/solved.jl",
+    "results/fcas_availability.jl",
     "results/violations.jl",
     "results/comparison.jl",
     "results/interconnector_losses.jl",

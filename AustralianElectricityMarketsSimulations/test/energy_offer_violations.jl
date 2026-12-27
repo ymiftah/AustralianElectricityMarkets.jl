@@ -150,6 +150,8 @@ end
         (AEMS.MNSPSlack, "ramp|down") => ("mnsp_ramp", "down"),
         (AEMS.MNSPSlack, "fixed_load|surplus|forward") => ("mnsp_fixed_load", "up"),
         (AEMS.MNSPSlack, "fixed_load|deficit|reverse") => ("mnsp_fixed_load", "down"),
+        (AEMS.MNSPSlack, "losses|surplus") => ("mnsp_losses", "up"),
+        (AEMS.MNSPSlack, "losses|deficit") => ("mnsp_losses", "down"),
         (AEMS.FCASSlack, "joint_capacity|NSW1_RAISEREG") => ("fcas_enablement", "up"),
         (AEMS.FCASSlack, "joint_ramping|NSW1_RAISEREG") => ("fcas_joint_ramping", "up"),
         (AEMS.FCASSlack, "max_avail|NSW1_RAISEREG") => ("fcas_max_avail", "up"),

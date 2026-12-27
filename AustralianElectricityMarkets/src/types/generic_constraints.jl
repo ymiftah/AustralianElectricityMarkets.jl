@@ -1,7 +1,3 @@
-# NEM generic constraints are `LHS <op> RHS`, where LHS terms come from
-# SPDCONNECTIONPOINTCONSTRAINT / SPDREGIONCONSTRAINT / SPDINTERCONNECTORCONSTRAINT and RHS
-# from GENCONDATA/DISPATCHCONSTRAINT. Scoped enum matching AEMO's CONSTRAINTTYPE ('<=', '>=',
-# '=').
 IS.@scoped_enum(ConstraintSense, LE = 1, GE = 2, EQ = 3)
 
 @doc """
@@ -20,6 +16,11 @@ hold component names, and factors are AEMO's `FACTOR` values, not per-unitized.
 abstract type ConstraintTerm <: PSY.DeviceParameter end
 
 
+"""
+    get_factor(term::ConstraintTerm) -> Float64
+
+The left-hand-side coefficient of a generic-constraint [`ConstraintTerm`](@ref).
+"""
 get_factor(t::ConstraintTerm) = t.factor
 
 
@@ -30,12 +31,16 @@ struct UnitTerm <: ConstraintTerm
     factor::Float64
 end
 
-# Keyword constructor: `IS.deserialize_struct` always calls `T(; vals...)`, so any
-# `DeviceParameter` that round-trips through JSON needs one (see `FCASTrapezium`).
+# `IS.deserialize_struct` always calls `T(; vals...)`, so JSON-serialized `DeviceParameter`s need a keyword constructor.
 function UnitTerm(; duid::AbstractString, bid_type::BidType, factor::Float64)
     return UnitTerm(String(duid), bid_type, factor)
 end
 
+"""
+    get_duid(term::UnitTerm) -> String
+
+The `DUID` of the unit a [`UnitTerm`](@ref) refers to.
+"""
 get_duid(t::UnitTerm) = t.duid
 
 get_bid_type(t::UnitTerm) = t.bid_type
@@ -51,6 +56,11 @@ function InterconnectorTerm(; interconnector::AbstractString, factor::Float64)
     return InterconnectorTerm(String(interconnector), factor)
 end
 
+"""
+    get_interconnector(term::InterconnectorTerm) -> String
+
+The `INTERCONNECTORID` an [`InterconnectorTerm`](@ref) refers to.
+"""
 get_interconnector(t::InterconnectorTerm) = t.interconnector
 
 
@@ -108,6 +118,11 @@ end
 
 get_region(v::FCASRequirement) = v.region
 
+"""
+    get_service(req::FCASRequirement) -> BidType
+
+The FCAS market of an [`FCASRequirement`](@ref).
+"""
 get_service(v::FCASRequirement) = v.service
 
 
@@ -197,14 +212,14 @@ function GenericConstraint(;
     id = (ismissing(gencon_id) || isnothing(gencon_id)) ? first(split(String(name), "@")) : String(gencon_id)
     return GenericConstraint(
         String(name), available, sense, _bid_number(rhs), invoked, constraint_weight, String(description),
-        id, _constraint_text(limit_type), _constraint_text(source), _constraint_time(effective_date),
+        id, _nullable_text(limit_type), _nullable_text(source), _constraint_time(effective_date),
         _constraint_version(version_no), Vector{Union{UnitTerm, InterconnectorTerm, RegionTerm}}(terms), fcas_requirements, ext, internal,
     )
 end
 
-# A nullable GENCONDATA text value as a typed field: `missing` and `nothing` both mean absent.
-_constraint_text(x::AbstractString) = String(x)
-_constraint_text(::Any) = nothing
+# Coerce a nullable NEMWEB text value: `missing` and `nothing` both mean absent.
+_nullable_text(x::AbstractString) = String(x)
+_nullable_text(::Any) = nothing
 
 # GENCONDATA publishes the effective date as a `Date`; the field is a `DateTime` at midnight.
 _constraint_time(x::DateTime) = x
@@ -260,6 +275,11 @@ PSY.set_available!(value::GenericConstraint, val) = value.available = val
 
 PSY.supports_time_series(::GenericConstraint) = true
 
+"""
+    get_sense(constraint::GenericConstraint) -> ConstraintSense
+
+The [`ConstraintSense`](@ref) of a [`GenericConstraint`](@ref): `LE`, `GE` or `EQ`.
+"""
 get_sense(value::GenericConstraint) = value.sense
 
 """
@@ -280,6 +300,11 @@ PSY.get_description(value::GenericConstraint) = value.description
 
 PSY.set_description!(value::GenericConstraint, val) = value.description = val
 
+"""
+    get_terms(constraint::GenericConstraint)
+
+The left-hand-side [`ConstraintTerm`](@ref)s of a [`GenericConstraint`](@ref).
+"""
 get_terms(value::GenericConstraint) = value.terms
 
 """

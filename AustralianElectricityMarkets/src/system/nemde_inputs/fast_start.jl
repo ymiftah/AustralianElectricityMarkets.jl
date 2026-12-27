@@ -20,7 +20,7 @@ function _fast_start_bid_uncached(device)
 end
 
 # Whether a profile held as a static value or a series key is fast-start at some stamp.
-_any_fast_start(device, profile::FastStartProfile) = is_fast_start(profile)
+_any_fast_start(_, profile::FastStartProfile) = is_fast_start(profile)
 function _any_fast_start(device, key::IS.StaticTimeSeriesKey)
     raw = IS.get_time_series_values(device, key)::Vector{NTuple{4, Float64}}
     return any(t -> is_fast_start(FastStartProfile(t)), raw)
@@ -164,7 +164,7 @@ end
 
 
 """
-    _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
+    _set_fast_start_inputs!(sys::PSY.System, grid; observed_cache) -> Nothing
 
 Attaches or replaces the [`NEM_FAST_START_SERIES`](@ref) time series on `grid` (fast-start flag,
 starting mode and capped time in mode) for each NEM dispatch device of `sys` with
@@ -172,12 +172,13 @@ starting mode and capped time in mode) for each NEM dispatch device of `sys` wit
 
 # Arguments
 - `sys`: the `System` to update.
-- `grid`: the shared single-time-series timestamps; read from `sys` by default.
+- `grid`: the shared single-time-series timestamps.
+- `observed_cache`: cache of observed unit states shared across `nemde_inputs` writers.
 
 # Returns
 `nothing`.
 """
-function _set_fast_start_inputs!(sys::PSY.System, grid = _nemde_grid(sys); observed_cache = nothing)
+function _set_fast_start_inputs!(sys::PSY.System, grid; observed_cache)
     stamps = collect(grid)
     res = step(grid)
     _foreach_nem_dispatch_device(sys) do device

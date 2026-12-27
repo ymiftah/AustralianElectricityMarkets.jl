@@ -5,9 +5,9 @@
     _set_loss_demand_coefficients!(sys::PSY.System, grid = _nemde_grid(sys)) -> Nothing
 
 Attaches the [`NEM_SERIES`](@ref)`.loss_demand_coefficient` time series on `grid` to each
-`PowerSystems.AreaInterchange` carrying a single [`InterconnectorLossModel`](@ref), evaluated
-with [`loss_demand_coefficient`](@ref) from summed available `PowerLoad` `"loss_demand"` series
-per area in system-base per-unit. Systems with no loss-modelled interchange are left unchanged.
+`PowerSystems.AreaInterchange` carrying a single [`InterconnectorLossModel`](@ref), summed from
+available `PowerLoad` `"loss_demand"` series per area weighted by `model.demand_coefficients`
+in system-base per-unit. Systems with no loss-modelled interchange are left unchanged.
 
 # Arguments
 - `sys`: the `System` to update.

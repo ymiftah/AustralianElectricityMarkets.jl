@@ -27,9 +27,9 @@ end
 function _check_energy_limit_series(sys, model::PSI.DeviceModel, initial_time, n_intervals)
     for d in PSI.get_available_components(model, sys)
         name = PSY.get_name(d)
-        names, uigf, remedy = _energy_limit_series(d)
+        names, uigf = _energy_limit_series(d)
         for key in names
-            PSY.has_time_series(d, PSY.SingleTimeSeries, key) || throw(ArgumentError("$name: missing $key; $remedy"))
+            PSY.has_time_series(d, PSY.SingleTimeSeries, key) || throw(ArgumentError("$name: missing $key; $_SETTER_REMEDY"))
             values = PSY.get_time_series_values(PSY.SingleTimeSeries, d, key; start_time = initial_time, len = n_intervals, ignore_scaling_factors = true)
             _require_valid_input(name, values, key)
         end
@@ -53,22 +53,21 @@ function _require_valid_input(name::AbstractString, values, label::AbstractStrin
 end
 
 
-# The energy-availability series names a device's dispatch reads, its UIGF key (`nothing` unless
-# semi-scheduled), and the remedy for a missing series.
+# The energy-availability series names a device's dispatch reads and its UIGF key (`nothing` unless semi-scheduled).
 function _energy_limit_series(d::PSY.Storage)
     names = [
         _availability_series_name(d, PSI.ActivePowerOutTimeSeriesParameter),
         _availability_series_name(d, PSI.ActivePowerInTimeSeriesParameter),
     ]
-    return names, nothing, _SETTER_REMEDY
+    return names, nothing
 end
 
 function _energy_limit_series(d)
     names = [_availability_series_name(d, EnergyLimitTimeSeriesParameter)]
     if !is_semi_scheduled(d)
-        return names, nothing, _SETTER_REMEDY
+        return names, nothing
     end
     uigf = AustralianElectricityMarkets.get_telemetry(d).uigf
     isnothing(uigf) && throw(ArgumentError("$(PSY.get_name(d)): semi-scheduled but has no UIGF; $_SETTER_REMEDY"))
-    return names, uigf, _SETTER_REMEDY
+    return names, uigf
 end

@@ -109,3 +109,55 @@ end
     # The §6.4 BDU limit is the AGC capability of a device bidding both sides.
     @test fcas_ramping_limits(10.0, 0.2, true, true, false, inactive, state) == (60.0, 0.2)
 end
+
+# AEMO, FCAS Model in NEMDE v3.0, Appendix A.4: GEN01 at 455 MW with 10 MW of each regulation service and 50 MW of
+# each 5 minute service enabled, joint ramping limits of 465 MW and 440 MW.
+@testset "FCAS actual availability reproduces AEMO's worked example" begin
+    service_offers = (
+        # The example prints the slope (670 - 455) / 1.1 of RaiseReg from a rounded trapezium; it does not bind.
+        (BidType.RAISEREG, (15.0, 300.0, 670.0, 1.1, 0.0), 10.0),
+        (BidType.LOWERREG, (10.0, 300.0, 670.0, 0.0, 1.0), 10.0),
+        (BidType.RAISE5MIN, (66.0, 290.0, 690.0, 1.0, 10.0 / 66.0), 50.0),
+        (BidType.LOWER5MIN, (76.0, 290.0, 690.0, 0.0, 1.0), 50.0),
+    )
+    outcomes = [FCASOutcome(; service, offer, energy = 455.0, target) for (service, offer, target) in service_offers]
+    available(service, energy = 455.0; joint_ramping = NaN) =
+        fcas_actual_availability(service, outcomes, energy, BidType.RAISEREG; joint_ramping)
+    @test available(BidType.RAISEREG; joint_ramping = 465.0) ≈ 10.0
+    @test available(BidType.LOWERREG; joint_ramping = 440.0) ≈ 10.0
+    @test available(BidType.RAISE5MIN) ≈ 66.0
+    @test available(BidType.LOWER5MIN) ≈ 76.0
+    # Without the ramping limit the regulation offer's MaxAvail binds, and a market without an offer has none.
+    @test available(BidType.RAISEREG) ≈ 15.0
+    @test available(BidType.RAISE6SEC) == 0.0
+end
+
+@testset "FCAS actual availability on a trapezium's slopes and in its joint capacity" begin
+    reg = (30.0, 0.0, 100.0, 1.0, 1.0)
+    contingency = (40.0, 0.0, 100.0, 1.0, 1.0)
+    unit(energy, reg_mw, r5_mw) = [
+        FCASOutcome(; service = BidType.RAISEREG, offer = reg, energy, target = reg_mw),
+        FCASOutcome(; service = BidType.RAISE5MIN, offer = contingency, energy, target = r5_mw),
+    ]
+    # 90 MW of energy leaves 10 MW on the upper slope, less the 4 MW of regulation for the contingency service and the
+    # 7 MW of contingency for regulation.
+    outcomes = unit(90.0, 4.0, 7.0)
+    @test fcas_actual_availability(BidType.RAISE5MIN, outcomes, 90.0, BidType.RAISEREG) ≈ 6.0
+    @test fcas_actual_availability(BidType.RAISEREG, outcomes, 90.0, BidType.RAISEREG) ≈ 3.0
+    # Beyond the enablement limit nothing is available.
+    @test fcas_actual_availability(BidType.RAISEREG, unit(120.0, 0.0, 0.0), 120.0, BidType.RAISEREG) == 0.0
+    # A scheduled load's upper slope is lower regulation: raise regulation is limited from below.
+    @test fcas_actual_availability(BidType.RAISEREG, unit(12.0, 0.0, 2.0), 12.0, BidType.LOWERREG) ≈ 10.0
+end
+
+@testset "FCAS actual availability of a bidirectional unit's regulation sums its sides within shared limits" begin
+    sides = [
+        FCASOutcome(; service = BidType.RAISEREG, offer = (10.0, 0.0, 20.0, 1.0, 0.0), energy = 14.0, target = 6.0),
+        FCASOutcome(; service = BidType.RAISEREG, offer = (10.0, -20.0, 0.0, 1.0, 0.0), energy = -8.0, target = 8.0),
+    ]
+    available(; kwargs...) = fcas_actual_availability(BidType.RAISEREG, sides, 6.0, BidType.RAISEREG; kwargs...)
+    @test available() ≈ 6.0 + 8.0
+    @test available(; bdu_ramping = 12.0) ≈ 12.0
+    @test available(; bdu_ramping = 12.0, joint_ramping = 15.0) ≈ 9.0
+    @test fcas_actual_availability(BidType.RAISEREG, sides, 6, BidType.RAISEREG; bdu_ramping = 12, joint_ramping = 15) ≈ 9.0
+end

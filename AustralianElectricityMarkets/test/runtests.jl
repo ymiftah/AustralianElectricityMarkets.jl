@@ -95,6 +95,7 @@ const TEST_GROUPS = [
     "nemde_inputs_units" => ("NEMDE inputs run-unit series and accessors", ["nemde_inputs/nemde_units.jl"]),
     "nemde_inputs_range" => ("NEMDE inputs forecasts and date-range rules", ["nemde_inputs/range.jl"]),
     "nemde_inputs_closed_loop" => ("NEMDE inputs of a closed-loop interval", ["nemde_inputs/closed_loop.jl"]),
+    "prices" => ("Regional reference prices", ["prices.jl"]),
     "fast_start" => ("Fast-start state and two-run kernel", ["fast_start.jl"]),
     "precompile_hive" => ("Shipped precompile hive", ["precompile_hive.jl"]),
     "aqua" => ("Aqua", ["aqua.jl"]),

@@ -102,6 +102,13 @@ function _record_in_scope(sys::PSY.System, name::AbstractString, scope::Symbol)
 end
 
 
+# Whether AEMO registers `device` as a market network service, not a regulated interconnector.
+function _is_registered_mnsp(device::PSY.AreaInterchange)
+    registrations = PSY.get_supplemental_attributes(NEMInterconnectorRegistration, device)::Vector{NEMInterconnectorRegistration}
+    return !isempty(registrations) && only(registrations).kind == InterconnectorKind.MNSP
+end
+
+
 """
     _check_mnsp_offers(device)
 
@@ -117,8 +124,7 @@ its [`NEMInterconnectorRegistration`](@ref) has kind `InterconnectorKind.MNSP`.
 function _check_mnsp_offers(device::PSY.AreaInterchange)
     bids, initial = _mnsp_offer_series_present(device)
     present = [bids; initial]
-    registrations = PSY.get_supplemental_attributes(NEMInterconnectorRegistration, device)::Vector{NEMInterconnectorRegistration}
-    required = !isempty(registrations) && only(registrations).kind == InterconnectorKind.MNSP
+    required = _is_registered_mnsp(device)
     (required || any(present)) && !all(present) && throw(
         ArgumentError(
             "AreaInterchange $(PSY.get_name(device)) is an MNSP with incomplete directional offer inputs; " *

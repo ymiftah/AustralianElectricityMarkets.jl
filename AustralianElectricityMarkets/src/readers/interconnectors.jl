@@ -175,7 +175,7 @@ A `DataFrame` with `INTERCONNECTORID`, `REGIONFROM`, `REGIONTO`, `FROMREGIONLOSS
 is not cached.
 """
 function read_interconnector_loss_parameters(db; as_of::Union{Date, DateTime})
-    foreach(table -> _require_cached(db, table), (:INTERCONNECTORCONSTRAINT, :INTERCONNECTOR))
+    _require_cached(db, :INTERCONNECTORCONSTRAINT)
     icc_table = read_hive(db, :INTERCONNECTORCONSTRAINT)
     ic_table = _read_hive_snapshot(db, :INTERCONNECTOR, as_of, as_of)
     return _query(

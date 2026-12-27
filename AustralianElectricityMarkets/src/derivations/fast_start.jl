@@ -3,6 +3,15 @@
 
 
 """
+    FAST_START_THRESHOLD_MW
+
+The energy target in MW above which the commitment run starts a unit in mode 0, and at or below which a unit
+past `T4` in mode 4 goes offline (AEMO *Fast Start Inflexibility Profile*, §5.2).
+"""
+const FAST_START_THRESHOLD_MW = 0.005
+
+
+"""
     is_fast_start(profile) -> Bool
 
 Whether an energy offer's fast-start profile makes the unit a fast-start unit in the interval: the profile is
@@ -44,8 +53,9 @@ end
     fast_start_time_in_mode(mode, dispatch_mode_time, profile) -> Float64
 
 The time in minutes a unit has spent in its starting dispatch mode, as NEMDE's `CurrentModeTime`: the previous
-interval's `DISPATCHMODETIME`, capped at the length of `mode` in `profile`. It is `0.0` in mode 0 and for an offer
-that is not fast-start ([`is_fast_start`](@ref)), and `NaN` when `dispatch_mode_time` is `NaN` in modes 1 to 4.
+interval's `DISPATCHMODETIME`, capped in modes 2 to 4 at the length of `mode` in `profile`. In mode 1 it is not
+capped, so when a rebid cuts `T1` below the time already spent, the excess counts towards the next modes. It is
+`0.0` in mode 0 and for an offer that is not fast-start ([`is_fast_start`](@ref)), and `NaN` when `dispatch_mode_time` is `NaN` in modes 1 to 4.
 
 # Arguments
 - `mode`: the starting dispatch mode, the previous interval's `DISPATCHMODE`, from 0 to 4.
@@ -57,6 +67,7 @@ A `Float64` in minutes.
 """
 function fast_start_time_in_mode(mode::Integer, dispatch_mode_time::Real, profile::Union{Nothing, FastStartProfile})
     (mode == 0 || !is_fast_start(profile)) && return 0.0
+    mode == 1 && return Float64(dispatch_mode_time)
     return min(Float64(dispatch_mode_time), fast_start_mode_length(profile, mode))
 end
 
@@ -119,8 +130,8 @@ end
     fast_start_end_state(start_mode, time_in_mode, profile, run1_mw; interval_minutes = 5.0) -> FastStartEndState
 
 Computes a fast-start unit's end-of-interval dispatch mode and elapsed time after NEMDE's
-commitment run. A unit in mode 0 commits to mode 1 when `run1_mw > 0`, then advances through
-modes 1 to 3 as each segment length `T_k` elapses, remaining in mode 4 with time capped at `T4`.
+commitment run. A unit in mode 0 commits to mode 1 when `run1_mw` is above
+[`FAST_START_THRESHOLD_MW`](@ref), then advances through modes 1 to 3 as each segment length `T_k` elapses, remaining in mode 4 with time capped at `T4`.
 
 # Arguments
 - `start_mode`: the dispatch mode at the start of the interval, from 0 to 4.
@@ -143,7 +154,7 @@ function fast_start_end_state(
         interval_minutes::Real = 5.0,
     )
     0 <= start_mode <= 4 || throw(ArgumentError("fast-start dispatch mode $start_mode is outside 0 to 4"))
-    committed = start_mode == 0 && run1_mw > 0.0
+    committed = start_mode == 0 && run1_mw > FAST_START_THRESHOLD_MW
     mode = committed ? 1 : Int(start_mode)
     elapsed = committed ? 0.0 : Float64(time_in_mode)
     left = Float64(interval_minutes)
@@ -160,6 +171,27 @@ function fast_start_end_state(
     end_time = mode == 0 ? 0.0 : elapsed + left
     mode == 4 && (end_time = min(end_time, profile.t4))
     return FastStartEndState(mode, end_time, since)
+end
+
+
+"""
+    fast_start_next_state(end_state::FastStartEndState, profile, target_mw) -> Tuple{Int, Float64}
+
+The dispatch mode and time in mode a fast-start unit leaves an interval with, from the state the commitment run
+gave it and its energy target of the dispatch run. A unit that has spent `T4` in mode 4 goes to mode 0 when its
+target is at most [`FAST_START_THRESHOLD_MW`](@ref).
+
+# Arguments
+- `end_state`: the unit's [`FastStartEndState`](@ref).
+- `profile`: the offer's [`FastStartProfile`](@ref) at the interval.
+- `target_mw`: the unit's energy target of the dispatch run, MW, on its offer side's axis.
+
+# Returns
+`(mode, time_in_mode)`.
+"""
+function fast_start_next_state(end_state::FastStartEndState, profile::FastStartProfile, target_mw::Real)
+    offline = end_state.mode == 4 && end_state.time_in_mode >= profile.t4 && target_mw <= FAST_START_THRESHOLD_MW
+    return offline ? (0, 0.0) : (end_state.mode, end_state.time_in_mode)
 end
 
 

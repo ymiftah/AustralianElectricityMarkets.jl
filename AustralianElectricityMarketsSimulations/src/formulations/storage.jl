@@ -78,8 +78,8 @@ function _add_dispatch_limit_constraints!(
         container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T},
         model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model::PSI.NetworkModel,
     ) where {T <: PSY.Storage}
-    _add_energy_limit_rows!(container, "energy_limit|max_avail_out", PSI.ActivePowerOutVariable, devices, model, network_model)
-    _add_energy_limit_rows!(container, "energy_limit|max_avail_in", PSI.ActivePowerInVariable, devices, model, network_model)
+    _add_energy_limit_rows!(container, "energy_limit|max_avail_out", PSI.ActivePowerOutVariable, devices)
+    _add_energy_limit_rows!(container, "energy_limit|max_avail_in", PSI.ActivePowerInVariable, devices)
     PSI.add_constraints!(container, PSI.RampConstraint, PSI.ActivePowerOutVariable, devices, model, network_model)
     PSI.add_constraints!(container, NEMUnitConstraint, devices, model, network_model)
     return

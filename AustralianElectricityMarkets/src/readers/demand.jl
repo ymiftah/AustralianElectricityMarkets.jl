@@ -54,8 +54,6 @@ function read_demand_with_conditions(
     window = (lower, end_date)
     summary = _read_hive_snapshot(db, :DUDETAILSUMMARY, start_date, max(start_date, end_date - Minute(5)))
     bucket = _ceil_timestamp_sql("r.SETTLEMENTDATE", resolution)
-    reuse_conditions = !isnothing(conditions) && resolution == Minute(5) &&
-        start_date == ceil(start_date, resolution) && end_date == ceil(end_date, resolution)
     run_query = function (initial_mw_cte::String, extra_params::Vector{Any})
         return _query(
             db,
@@ -104,7 +102,8 @@ function read_demand_with_conditions(
             [extra_params; lower; upper; start_date; end_date],
         )
     end
-    if reuse_conditions
+    if !isnothing(conditions) && resolution == Minute(5) &&
+            start_date == ceil(start_date, resolution) && end_date == ceil(end_date, resolution)
         cond_view = select(conditions, :DUID, :SETTLEMENTDATE, :INITIALMW; copycols = !(conditions isa DataFrame))
         return _with_registered(db, cond_view, "nemde_demand_conditions") do
             return run_query(

@@ -1,20 +1,10 @@
-# ── CSV → Parquet, entirely inside DuckDB ────────────────────────────────────
+# ── CSV → Parquet, via Julia D-line filter + DuckDB ─────────────────────────
 #
-# NEMWEB CSVs mix three record types on one file, identified by the first
-# field of each line:
-#   C  comment/header/trailer record (variable width, often shorter than D)
-#   I  names the real columns for the D records that follow
-#   D  an actual data row
-# Real columns always start at field 5, after a fixed 4-field prefix
-# (record_type, namespace, report, version), e.g.:
-#   I,DISPATCH,REGIONSUM,9,SETTLEMENTDATE,RUNNO,REGIONID,...
-#   I,PARTICIPANT_REGISTRATION,STATION,1,STATIONID,STATIONNAME,...
-# Rather than making DuckDB's CSV parser skip rows structurally (it has no
-# concept of this convention), every line is read as plain VARCHAR and the
-# record type is filtered with a plain SQL WHERE clause.
+# NEMWEB CSVs mix C (comment), I (column header), and D (data) records; real columns start
+# at field 5 after the 4-field prefix (record_type, namespace, report, version).
 
 const _DUCKDB_TYPE_NAMES = Dict{DataType, String}(
-    Float32 => "FLOAT", Float64 => "DOUBLE", Int8 => "TINYINT", Int32 => "INTEGER",
+    Float64 => "DOUBLE", Int8 => "TINYINT", Int32 => "INTEGER",
     Bool => "BOOLEAN", String => "VARCHAR", DateTime => "TIMESTAMP", Date => "DATE",
 )
 
@@ -53,25 +43,24 @@ Commas inside a quoted field do not split it.
 - `SubString{String}`: The field, as a view into `line`.
 """
 function _csv_field(line::String, n::Int)::SubString{String}
-    str = line
-    nbytes = ncodeunits(str)
+    nbytes = ncodeunits(line)
     field_start = 1
     field = 1
     in_quotes = false
     i = 1
     while i <= nbytes
-        c = codeunit(str, i)
+        c = codeunit(line, i)
         if c == UInt8('"')
             in_quotes = !in_quotes
         elseif c == UInt8(',') && !in_quotes
-            field == n && return _unquote(SubString(str, field_start, i - 1))
+            field == n && return _unquote(SubString(line, field_start, i - 1))
             field += 1
             field_start = i + 1
         end
         i += 1
     end
     field == n || throw(ArgumentError("line has $field fields, field $n requested"))
-    return _unquote(SubString(str, field_start, nbytes))
+    return _unquote(SubString(line, field_start, nbytes))
 end
 
 _unquote(field::SubString{String}) = strip(field, '"')
@@ -99,12 +88,8 @@ function _write_d_lines(
         month_filter_column::Union{Nothing, String} = nothing,
         lo::Union{Nothing, String} = nothing, hi::Union{Nothing, String} = nothing,
     )::Vector{String}
-    # Pre-filtering to D-only lines before DuckDB ever sees the file works around a DuckDB
-    # read_csv behavior confirmed directly on a real BIDPEROFFER_D file: feeding it the
-    # *raw* NEMWEB file (narrow C header/trailer + I header rows mixed with wide D rows),
-    # absorbed via null_padding/ignore_errors, produced one MORE row than the true D-row
-    # count. Filtering happens in this single Julia pass over the decompressed stream
-    # instead, rather than shelling out to `grep` or writing the full CSV to disk first.
+    # Pre-filter to D-only lines before DuckDB: feeding raw mixed-width C/I/D files via
+    # null_padding/ignore_errors can miscount rows.
     reader = ZipReader(Mmap.mmap(zip_path))
     entries = zip_names(reader)
     idx = findfirst(e -> endswith(lowercase(e), ".csv"), entries)
@@ -218,7 +203,7 @@ _cast_expr(col::String, T::DataType) = "TRY_CAST(\"$col\" AS $(_duckdb_type(T)))
 
 Read `csv_path` in one DuckDB query, cast columns to `COLUMN_TYPES` (missing ones as typed
 `NULL`), tag rows with `archive_month` and `COPY` them to Hive-partitioned parquet. When
-`month_filter_column` is given, rows are deduplicated on the partition and `sort_by` columns.
+`month_filter_column` is given, rows are deduplicated on the `sort_by` columns.
 
 # Arguments
 - `conn`: DuckDB connection.
@@ -260,7 +245,7 @@ function _csv_to_parquet(
     isempty(cols_extra) || @info "Columns in file not captured by table spec" cols_extra year month
 
     archive_month = Date(year, month, 1)
-    sort_cols = intersect(vcat(partitions, sort_by), table_columns)
+    sort_cols = intersect(sort_by, table_columns)
     order_by = isempty(sort_cols) ? "" : "ORDER BY " * join(("\"$c\"" for c in sort_cols), ", ")
     partition_by = join(partitions, ", ")
 

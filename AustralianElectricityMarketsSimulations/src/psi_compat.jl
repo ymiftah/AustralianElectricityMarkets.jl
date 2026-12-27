@@ -77,6 +77,11 @@ function PSI._unwrap_for_param(::MNSPBandWidthParameter, curve::IS.PiecewiseStep
     return _unwrap_band_widths(curve, expected_axs, "MNSP")
 end
 
+# A starting flow of zero counts as leaving the from area, as in AEMO's dispatch.
+function PSI._unwrap_for_param(::MNSPLossAreaParameter, initial_flow::Float64, _)
+    return Float64(initial_flow >= 0.0)
+end
+
 function PSI._unwrap_for_param(::EnergyBandWidthParameter, curve::IS.PiecewiseStepData, expected_axs)
     return _unwrap_band_widths(curve, expected_axs, "energy"; require_zero_origin = true)
 end
@@ -148,7 +153,7 @@ end
 # type carries several parameters of one type. Devices without the series are left out of the container.
 function _add_time_series_parameters!(
         container::PSI.OptimizationContainer, ::Type{T}, devices, model::PSI.DeviceModel{D, W};
-        time_series_name::String, meta::String = PSI.ISOPT.CONTAINER_KEY_EMPTY_META,
+        time_series_name::String, meta::String = IS.Optimization.CONTAINER_KEY_EMPTY_META,
     ) where {T <: PSI.TimeSeriesParameter, D <: PSY.Component, W <: PSI.AbstractDeviceFormulation}
     settings = PSI.get_settings(container)
     PSI.get_rebuild_model(settings) && PSI.has_container_key(container, T, D, meta) && return
@@ -162,7 +167,8 @@ function _add_time_series_parameters!(
     with_series = D[]
     uuids = String[]
     initial_values = Dict{String, AbstractArray}()
-    for device in devices
+    for d in devices
+        device = d::PSY.Component
         PSY.has_time_series(device, ts_type, time_series_name) || continue
         uuid = string(
             IS.get_time_series_uuid(
@@ -209,5 +215,59 @@ function _add_time_series_parameters!(
         PSI._set_multiplier_at!(multipliers, Float64(PSI.get_multiplier_value(param, device, W())), i)
         PSI.add_component_name!(attributes, names[i], uuids[i])
     end
+    return
+end
+
+
+# --- Primal values cache and optimizer stats of a container ---
+
+# The solved values of the variables keyed `key`: those kept before a pricing run, else the JuMP model's.
+function _solved_values(container::PSI.OptimizationContainer, key::PSI.VariableKey)
+    cached = container.primal_values_cache.variables_cache
+    return haskey(cached, key) ? cached[key] : PSI.jump_value.(PSI.get_variable(container, key))
+end
+
+# The dispatch outcome of `container`'s last solve, held apart from the re-runs that follow it.
+struct _DispatchOutcome
+    variables::Dict{PSI.VariableKey, AbstractArray}
+    expressions::Dict{PSI.ExpressionKey, AbstractArray}
+    aux_variables::Dict{PSI.AuxVarKey, AbstractArray}
+    duals::Dict{PSI.ConstraintKey, AbstractArray}
+    stats::PSI.OptimizerStats
+end
+
+function _DispatchOutcome(container::PSI.OptimizationContainer)
+    cache = container.primal_values_cache
+    solved(cached, all) = isempty(cached) ? Dict(k => PSI.jump_value.(v) for (k, v) in all) : copy(cached)
+    return _DispatchOutcome(
+        solved(cache.variables_cache, PSI.get_variables(container)),
+        solved(cache.expressions_cache, PSI.get_expressions(container)),
+        Dict(k => deepcopy(v) for (k, v) in PSI.get_aux_variables(container)),
+        Dict(k => deepcopy(v) for (k, v) in PSI.get_duals(container)),
+        deepcopy(PSI.get_optimizer_stats(container)),
+    )
+end
+
+# Puts the dispatch of `outcome` back as `container`'s solution, with its prices when `prices` is true. PSI writes
+# results and simulation state from the primal cache whenever it holds values.
+function _restore_dispatch!(container::PSI.OptimizationContainer, outcome::_DispatchOutcome; prices::Bool)
+    _clear_primal_cache!(container)
+    merge!(container.primal_values_cache.variables_cache, outcome.variables)
+    merge!(container.primal_values_cache.expressions_cache, outcome.expressions)
+    for (key, values) in outcome.aux_variables
+        copyto!(PSI.get_aux_variables(container)[key].data, values.data)
+    end
+    if prices
+        for (key, values) in outcome.duals
+            copyto!(PSI.get_duals(container)[key].data, values.data)
+        end
+    end
+    container.optimizer_stats = outcome.stats
+    return
+end
+
+function _clear_primal_cache!(container::PSI.OptimizationContainer)
+    empty!(container.primal_values_cache.variables_cache)
+    empty!(container.primal_values_cache.expressions_cache)
     return
 end

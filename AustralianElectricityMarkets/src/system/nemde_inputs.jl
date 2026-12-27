@@ -110,8 +110,7 @@ end
 Derives and attaches the NEMDE input time series, tie-break service, constraint availability,
 bid band prices, five-minute forecast windows, and availability fingerprint on `sys`.
 Intended to run once as the final stage of system assembly ([`nem_system`](@ref) runs the same
-stages itself); calling it again on a `System` that already holds derived series or
-forecasts replaces the derived series and forecasts.
+stages itself).
 
 # Arguments
 - `sys`: the `PowerSystems.System` carrying raw NEM offers, telemetry, observed state, and constraints.

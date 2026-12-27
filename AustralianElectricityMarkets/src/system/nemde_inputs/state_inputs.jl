@@ -122,7 +122,7 @@ device, the load side's effective fixed loading is subtracted from the generatio
 # Returns
 A `Vector` of `(; target, invoked)` named tuples of the same length as `stamps`.
 """
-function _fixed_load_step_series(device, stamps::AbstractVector{DateTime}; states = observed_unit_states(device, stamps))
+function _fixed_load_step_series(device, stamps::AbstractVector{DateTime}; states)
     gens = _energy_bid_values(device, OfferSide.GEN, :fixed_load, stamps)
     loads = _energy_bid_values(device, OfferSide.LOAD, :fixed_load, stamps)
     storage = device isa PSY.Storage

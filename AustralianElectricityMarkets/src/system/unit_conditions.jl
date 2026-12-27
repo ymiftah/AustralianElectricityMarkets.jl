@@ -105,14 +105,14 @@ function _check_unit_conditions(devices, rows, conditions, grid)
             r -> "$(r.DUID): missing DISPATCHLOAD row(s) for $(r.n) of $(length(grid)) interval(s) (e.g. $(r.SETTLEMENTDATE))",
         ),
         report(
-            missing_value, 4, 1,
+            missing_value, 3, 1,
             r -> "$(r.DUID): missing INITIALMW/RAMPUPRATE/RAMPDOWNRATE at $(r.SETTLEMENTDATE)",
         ),
         report(
-            negative_ramp, 4, 2,
+            negative_ramp, 3, 2,
             r -> "$(r.DUID): negative RAMPUPRATE/RAMPDOWNRATE ($(r.RAMPUPRATE)/$(r.RAMPDOWNRATE)) at $(r.SETTLEMENTDATE)",
         ),
-        report(bad_uigf, 4, 4, r -> "$(r.DUID) at $(r.SETTLEMENTDATE): missing or invalid UIGF");
+        report(bad_uigf, 3, 3, r -> "$(r.DUID) at $(r.SETTLEMENTDATE): missing or invalid UIGF");
         cols = :union,
     ) begin
         sort([:order, :priority])

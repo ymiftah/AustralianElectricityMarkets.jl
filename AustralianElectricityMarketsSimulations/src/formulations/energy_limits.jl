@@ -10,7 +10,7 @@ function _semi_scheduled_devices(devices::Union{Vector{T}, IS.FlattenIteratorWra
 end
 
 """
-    _add_energy_limit_rows!(container, meta, U, devices, model, network_model)
+    _add_energy_limit_rows!(container, meta, U, devices)
 
 Adds the energy limit rows of `meta` for each device and interval, a [`NEMUnitConstraint`](@ref)
 row under the variant's row meta. Each relaxes `U` with its non-negative [`NEMUnitSlack`](@ref)
@@ -21,9 +21,7 @@ before applying its live time-series limit.
 - `meta`: the `NEMUnitSlack` key meta (one of `"energy_limit|max_avail"`, `"energy_limit|uigf"`,
   `"energy_limit|max_avail_out"`, `"energy_limit|max_avail_in"`).
 - `U`: the `PSI.VariableType` of the dispatch the row bounds.
-- `devices`: the devices of `model`.
-- `model`: the `PSI.DeviceModel` with an [`AbstractNEMDispatch`](@ref) formulation.
-- `network_model`: the `PSI.NetworkModel` of the build.
+- `devices`: the devices whose rows are added.
 
 # Returns
 `nothing`.
@@ -31,8 +29,7 @@ before applying its live time-series limit.
 function _add_energy_limit_rows!(
         container::PSI.OptimizationContainer, meta::AbstractString, ::Type{U},
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
-        ::PSI.DeviceModel{T, D}, ::PSI.NetworkModel{<:PM.AbstractPowerModel},
-    ) where {U <: PSI.VariableType, T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
+    ) where {U <: PSI.VariableType, T <: PSY.StaticInjection}
     isempty(devices) && return
     spec = _ENERGY_LIMIT_SPECS[meta]
     names = PSY.get_name.(collect(devices))

@@ -134,14 +134,14 @@ end
     problem_simulation(sys, steps; optimizer, template, folder, name, simulation_name, problem) -> (; simulation, model, skipped_constraints)
 
 Constructs, without building, the PSI simulation of `steps` on `sys`, with the skipped constraints of `template`.
-`problem` is the NEM dispatch problem type, `NEMDispatchProblem` by default.
+`problem` is the NEM dispatch problem type, `NEMDispatchProblem` by default, and `model_kwargs` go to the model.
 """
 function problem_simulation(
         sys::PSY.System, steps; optimizer = nemde_optimizer(), template::PSI.ProblemTemplate = template_nemde(),
         folder::AbstractString = mktempdir(), name = "dispatch", simulation_name = "NEMDE",
-        problem::Type{<:AEMS.AbstractNEMDispatchProblem} = NEMDispatchProblem,
+        problem::Type{<:AEMS.AbstractNEMDispatchProblem} = NEMDispatchProblem, model_kwargs...,
     )
-    model = PSI.DecisionModel(problem, template, sys; optimizer, initial_time = first(steps), name)
+    model = PSI.DecisionModel(problem, template, sys; optimizer, initial_time = first(steps), name, model_kwargs...)
     skipped_constraints = template_skipped_constraints(sys, template)
     models = PSI.SimulationModels(; decision_models = [model])
     sequence = PSI.SimulationSequence(; models, ini_cond_chronology = PSI.InterProblemChronology())

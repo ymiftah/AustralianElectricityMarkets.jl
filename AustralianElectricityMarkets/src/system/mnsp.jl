@@ -129,11 +129,11 @@ function _mnsp_links(db, required, start_date)
     for row in eachrow(duplicates)
         _mnsp_fail("MNSP $(row.INTERCONNECTORID) has duplicate $(lowercase(string(row.direction))) links")
     end
-    is_positive(v) = v isa Real && isfinite(v) && v > 0
+    is_positive(v) = _is_finite_real(v) && v > 0
     for column in (:FROM_REGION_TLF, :TO_REGION_TLF, :MAXCAPACITY), row in eachrow(subset(links, column => ByRow(!is_positive)))
         _mnsp_fail("MNSP $(row.INTERCONNECTORID) link $(row.LINKID) has invalid $column")
     end
-    for row in eachrow(subset(links, :LHSFACTOR => ByRow(v -> !(v isa Real && isfinite(v)))))
+    for row in eachrow(subset(links, :LHSFACTOR => ByRow(!_is_finite_real)))
         _mnsp_fail("MNSP $(row.INTERCONNECTORID) link $(row.LINKID) has invalid LHSFACTOR")
     end
     return links
@@ -161,7 +161,7 @@ function _mnsp_offers(db, date_range, links, intervals)
         )
     end
     link_names = Dict(links.LINKID .=> links.INTERCONNECTORID)
-    nonnegative(v) = v isa Real && isfinite(v) && v >= 0
+    nonnegative(v) = _is_finite_real(v) && v >= 0
     checks = [
         [(:MAXAVAIL, nonnegative), (:RAMPUPRATE, nonnegative)]
         [(column, nonnegative) for column in BAND_AVAIL_COLUMNS]

@@ -10,10 +10,7 @@ unit data.
 # Returns
 `Union{Nothing, NEMOfferCost}`.
 """
-nem_offer_cost(::Any) = nothing
-
-# A stock device's offer lives in its `NEMUnitData`.
-function nem_offer_cost(device::PSY.Component)
+function nem_offer_cost(device)
     unit = nem_unit_data(device)
     return isnothing(unit) ? nothing : unit.offer
 end
@@ -101,7 +98,7 @@ field of its [`NEMFCASBid`](@ref), or `nothing` when `component` bids no such FC
 function fcas_offer_key(component, service::BidType, side::OfferSide)
     cost = nem_offer_cost(component)
     isnothing(cost) && return nothing
-    isempty(_fcas_services(component, service)) && return nothing
+    _has_fcas_service(component, service) || return nothing
     bids = get_fcas_bids(cost)
     i = findfirst(b -> b.service == service && _fcas_bid_side(component, b) == side, bids)
     isnothing(i) && return nothing

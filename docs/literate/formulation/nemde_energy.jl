@@ -151,6 +151,12 @@ end #hide
 # its half-hourly forecast runs
 # ([FCAS Model in NEMDE, §5, pp. 18-19](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/dispatch/policy_and_process/fcas-model-in-nemde.pdf)).
 #
+# A unit can also offer a limit on its energy over the trading day, the `DAILYENERGYCONSTRAINT`
+# column of `BIDDAYOFFER_D`. Energy limits are left to the forecast runs too: AEMO's penalty
+# schedule marks their violations "Pre-Dispatch only"
+# ([Schedule of Constraint Violation Penalty Factors, v8.0](https://www.aemo.com.au/-/media/files/electricity/nem/security_and_reliability/congestion-information/2025/schedule-of-constraint-violation-penalty-factors.pdf), items 14, 15 and 47),
+# so the dispatch model has no row for them.
+#
 # ## Supply meets demand in each region
 #
 # The sign of each participant's contribution to its region is as follows.

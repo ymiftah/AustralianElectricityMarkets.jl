@@ -1,10 +1,3 @@
-# The values of the time series behind `key` on `device`, in order.
-function _series_values(device, key::IS.TimeSeriesKey)
-    ts::PSY.SingleTimeSeries = IS.get_time_series(device, key)
-    return collect(values(PSY.get_time_series_array(device, ts)))
-end
-
-
 # Throws an `ArgumentError` naming `device` unless its derived fixed-loading series are attached and its bids'
 # fixed-loading keys are named as the writer names them.
 function _require_mnsp_fixed_loads(device::PSY.AreaInterchange)
@@ -61,9 +54,12 @@ function _mnsp_offer_series_present(device::PSY.AreaInterchange)
             for dir in MNSP_DIRECTIONS, (field, suffix) in _MNSP_BID_KEYS
     ]
     observed = PSY.get_supplemental_attributes(NEMMNSPObservedState, device)::Vector{NEMMNSPObservedState}
-    initial = !isempty(observed) && only(observed).initial_flow isa IS.StaticTimeSeriesKey
-    initial && _require_key_name(device, only(observed).initial_flow, NEM_MNSP_SERIES.initial_flow)
-    return vec(bids), initial
+    initial_flow = isempty(observed) ? nothing : only(observed).initial_flow
+    if initial_flow isa IS.StaticTimeSeriesKey
+        _require_key_name(device, initial_flow, NEM_MNSP_SERIES.initial_flow)
+        return vec(bids), true
+    end
+    return vec(bids), false
 end
 
 
@@ -110,32 +106,21 @@ function _mnsp_link_tlfs(device::PSY.AreaInterchange, direction::AbstractString)
 end
 
 
-# The offer and availability series each link direction's parameters read; the direction is the key meta.
-_mnsp_offer_series(dir::AbstractString) = getproperty(NEM_MNSP_SERIES, Symbol(dir, "_offer"))
-_mnsp_max_avail_series(dir::AbstractString) = getproperty(NEM_MNSP_SERIES, Symbol(dir, "_max_avail"))
-
-
 function PSI.get_multiplier_value(
-        ::MNSPBandWidthParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss,
+        ::Union{MNSPBandWidthParameter, MNSPLossAreaParameter, MNSPMaxAvailParameter},
+        ::PSY.AreaInterchange, ::NEMInterconnectorLoss,
     )
     return 1.0
 end
 
 
-function PSI.get_multiplier_value(::MNSPMaxAvailParameter, ::PSY.AreaInterchange, ::NEMInterconnectorLoss)
-    return 1.0
-end
-
-
-# A band-width parameter's band axis: `_mnsp_band_labels` of the links carrying the series.
+# A band-width parameter's band axis: `_mnsp_band_labels` set in `_add_mnsp_link_variables!`.
 function PSI.calc_additional_axes(
         container::PSI.OptimizationContainer, ::MNSPBandWidthParameter,
-        devices::Union{Vector{PSY.AreaInterchange}, IS.FlattenIteratorWrapper{PSY.AreaInterchange}},
+        ::Union{Vector{PSY.AreaInterchange}, IS.FlattenIteratorWrapper{PSY.AreaInterchange}},
         ::PSI.DeviceModel{PSY.AreaInterchange, NEMInterconnectorLoss},
     )
-    scratch = _build_stage_state(container)
-    isnothing(scratch.mnsp_band_labels) && (scratch.mnsp_band_labels = _mnsp_band_labels(devices))
-    return (scratch.mnsp_band_labels,)
+    return (_build_stage_state(container).mnsp_band_labels,)
 end
 
 
@@ -149,7 +134,8 @@ function _mnsp_band_labels(devices)
     n = 1
     for d in devices, dir in MNSP_DIRECTIONS
         _has_mnsp_offers(d) || continue
-        curves = _series_values(d, mnsp_bid(d, dir).offer_curves)
+        offer_curves = (mnsp_bid(d, dir)::AustralianElectricityMarkets.NEMMNSPBid).offer_curves::IS.StaticTimeSeriesKey
+        curves = IS.get_time_series_values(d, offer_curves)::Vector{IS.PiecewiseStepData}
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), curves))
     end
     return string.(1:n)
@@ -202,11 +188,11 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     for dir in MNSP_DIRECTIONS
         _add_time_series_parameters!(
             container, MNSPBandWidthParameter, devices, device_model;
-            meta = dir, time_series_name = _mnsp_offer_series(dir),
+            meta = dir, time_series_name = getproperty(NEM_MNSP_SERIES, Symbol(dir, "_offer")),
         )
         _add_time_series_parameters!(
             container, MNSPMaxAvailParameter, devices, device_model;
-            meta = dir, time_series_name = _mnsp_max_avail_series(dir),
+            meta = dir, time_series_name = getproperty(NEM_MNSP_SERIES, Symbol(dir, "_max_avail")),
         )
     end
     closed_loop = _closed_loop(container)
@@ -216,6 +202,9 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
         _add_time_series_parameters!(container, MNSPOperatingParameter, mnsp, device_model; meta, time_series_name = series)
     end
     closed_loop && _add_initial_flow!(container, mnsp)
+    _add_time_series_parameters!(
+        container, MNSPLossAreaParameter, mnsp, device_model; time_series_name = NEM_MNSP_SERIES.initial_flow,
+    )
     _add_mnsp_limit_variables!(container, mnsp)
     link_var = PSI.add_variable_container!(
         container, MNSPLinkFlowVariable(), PSY.AreaInterchange, names, directions, time_steps,
@@ -225,6 +214,9 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
     )
     link_loss = PSI.add_variable_container!(
         container, MNSPLinkLossVariable(), PSY.AreaInterchange, names, directions, time_steps,
+    )
+    to_loss = PSI.add_variable_container!(
+        container, MNSPToAreaLossVariable(), PSY.AreaInterchange, names, directions, time_steps,
     )
     band_var = Dict(
         dir => PSI.add_variable_container!(
@@ -256,10 +248,15 @@ function _add_mnsp_link_variables!(container::PSI.OptimizationContainer, devices
                     jm, lower_bound = lower_loss, upper_bound = upper_loss,
                     base_name = "MNSPLinkLossVariable_{$name,$dir,$t}",
                 )
+                to_part = to_loss[name, dir, t] = JuMP.@variable(jm, base_name = "MNSPToAreaLossVariable_{$name,$dir,$t}")
                 sender, receiver = getproperty(area, Symbol(dir)), getproperty(other, Symbol(dir))
                 JuMP.add_to_expression!(expr[sender, t], -(tlf[dir].from - 1.0), q)
                 JuMP.add_to_expression!(expr[receiver, t], tlf[dir].to - 1.0, q)
-                JuMP.add_to_expression!(expr[sender, t], -tlf[dir].from, loss)
+                # The area supplying the losses follows the starting flow, not the direction dispatched.
+                from_tlf, to_tlf = dir == "forward" ? (tlf[dir].from, tlf[dir].to) : (tlf[dir].to, tlf[dir].from)
+                JuMP.add_to_expression!(expr[area.forward, t], -from_tlf, loss)
+                JuMP.add_to_expression!(expr[area.forward, t], from_tlf, to_part)
+                JuMP.add_to_expression!(expr[area.reverse, t], -to_tlf, to_part)
             end
         end
     end
@@ -274,12 +271,22 @@ function _modeled_mnsp(container::PSI.OptimizationContainer, devices)
 end
 
 
+# The MW a link delivers, which its offer, availability and fixed loading refer to: its flow, less its losses where
+# the receiving area supplies them. The flow already leaves out losses the sending area supplies.
+function _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir::AbstractString, t)
+    flow = link_var[name, dir, t]
+    to_part = to_loss[name, dir, t]
+    dir == "forward" && return flow - to_part
+    return flow - (link_loss[name, dir, t] - to_part)
+end
+
+
 """
     _add_mnsp_link_constraints!(container, devices, loss_models)
 
 Sets MNSP [`MNSPLinkBandVariable`](@ref) upper bounds from [`MNSPBandWidthParameter`](@ref) and adds
 [`MNSPLinkConstraint`](@ref) rows (`"band"`, `"max_avail"`, `"direction"`, `"loss|lb"`, `"loss|ub"`,
-`"flow"`, and `"loss_split"`) for each modelled MNSP in `devices`.
+`"loss_area|..."`, `"flow"`, and `"loss_split"`) for each modelled MNSP in `devices`.
 
 # Returns
 `nothing`.
@@ -298,6 +305,7 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     link_var = PSI.get_variable(container, MNSPLinkFlowVariable(), PSY.AreaInterchange)
     direction_var = PSI.get_variable(container, MNSPLinkDirectionVariable(), PSY.AreaInterchange)
     link_loss = PSI.get_variable(container, MNSPLinkLossVariable(), PSY.AreaInterchange)
+    to_loss = PSI.get_variable(container, MNSPToAreaLossVariable(), PSY.AreaInterchange)
     flow_var = PSI.get_variable(container, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
     loss_var = PSI.get_variable(container, InterconnectorLossVariable(), PSY.AreaInterchange)
     band_var = Dict(dir => PSI.get_variable(container, MNSPLinkBandVariable(), PSY.AreaInterchange, dir) for dir in MNSP_DIRECTIONS)
@@ -317,12 +325,20 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
     link_con = PSI.add_constraints_container!(
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, time_steps; meta = "flow",
     )
+    area_con = Dict(meta => container_for("loss_area|$meta") for meta in ("from_lb", "from_ub", "to_lb", "to_ub"))
+    from_area_supplies, _ = _ts_parameter_accessor(container, MNSPLossAreaParameter, PSY.AreaInterchange)
     split_con = PSI.add_constraints_container!(
         container, MNSPLinkConstraint(), PSY.AreaInterchange, names, time_steps; meta = "loss_split",
     )
 
+    loss_surplus = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "losses|surplus")
+    loss_deficit = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "losses|deficit")
+
     width_ctxs = Dict(dir => _upper_bound_target_context(container, width_keys[dir]) for dir in MNSP_DIRECTIONS)
-    width_label_indices = Dict(dir => Int[width_ctxs[dir].label_lookup[label] for label in labels] for dir in MNSP_DIRECTIONS)
+    width_label_indices = Dict(dir => _upper_bound_label_indices(width_ctxs[dir], labels) for dir in MNSP_DIRECTIONS)
+    avail_mult = Dict(dir => PSI.get_multiplier_array(max_avail[dir]) for dir in MNSP_DIRECTIONS)
+    offer_slacks = Dict(dir => PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir") for dir in MNSP_DIRECTIONS)
+    avail_slacks = Dict(dir => PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir") for dir in MNSP_DIRECTIONS)
 
     for d in mnsp
         name = PSY.get_name(d)
@@ -330,38 +346,40 @@ function _add_mnsp_link_constraints!(container::PSI.OptimizationContainer, devic
         lower_loss, upper_loss = _loss_range(d, loss_model)
         bound = Dict(dir => _mnsp_link_bound(loss_model, dir) for dir in MNSP_DIRECTIONS)
         avails = Dict(dir => PSI.get_parameter_column_refs(max_avail[dir], name) for dir in MNSP_DIRECTIONS)
-        avail_mult = Dict(dir => PSI.get_multiplier_array(max_avail[dir]) for dir in MNSP_DIRECTIONS)
-        width_rows = Dict(
-            dir => (
-                width_ctxs[dir].param_lookup[_psi_get_ts_uuid(width_ctxs[dir].attributes, name)],
-                width_ctxs[dir].mult_lookup[name],
-            ) for dir in MNSP_DIRECTIONS
-        )
+        width_rows = Dict(dir => _upper_bound_rows(width_ctxs[dir], name) for dir in MNSP_DIRECTIONS)
         for t in time_steps
             forward_on = direction_var[name, t]
             for dir in MNSP_DIRECTIONS
                 q = link_var[name, dir, t]
+                delivered = _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir, t)
                 bands = band_var[dir]
                 wctx = width_ctxs[dir]
                 param_row, mult_row = width_rows[dir]
                 for (label, additional_index) in zip(labels, width_label_indices[dir])
                     _register_upper_bound_target!(wctx, param_row, mult_row, additional_index, t, bands[name, label, t], inv_base)
                 end
-                offer_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "offer|$dir")[name, t]
-                avail_slack = PSI.get_variable(container, MNSPSlack(), PSY.AreaInterchange, "max_avail|$dir")[name, t]
-                band_con[name, dir, t] = JuMP.@constraint(jm, sum(bands[name, label, t] for label in labels) + offer_slack == q)
-                avail_con[name, dir, t] = JuMP.@constraint(jm, q - avail_slack <= avail_mult[dir][name, t] * avails[dir][t] / base_power)
+                offer_slack = offer_slacks[dir][name, t]
+                avail_slack = avail_slacks[dir][name, t]
+                band_con[name, dir, t] = JuMP.@constraint(jm, sum(bands[name, label, t] for label in labels) + offer_slack == delivered)
+                avail_con[name, dir, t] = JuMP.@constraint(jm, delivered - avail_slack <= avail_mult[dir][name, t] * avails[dir][t] / base_power)
                 on = dir == "forward" ? forward_on : 1 - forward_on
                 direction_con[name, dir, t] = JuMP.@constraint(jm, q <= bound[dir] * on)
                 loss = link_loss[name, dir, t]
                 loss_lb_con[name, dir, t] = JuMP.@constraint(jm, loss >= lower_loss * on)
                 loss_ub_con[name, dir, t] = JuMP.@constraint(jm, loss <= upper_loss * on)
+                to_part, from_on = to_loss[name, dir, t], from_area_supplies(name, t)
+                area_con["from_lb"][name, dir, t] = JuMP.@constraint(jm, loss - to_part >= lower_loss * from_on)
+                area_con["from_ub"][name, dir, t] = JuMP.@constraint(jm, loss - to_part <= upper_loss * from_on)
+                area_con["to_lb"][name, dir, t] = JuMP.@constraint(jm, to_part >= lower_loss * (1.0 - from_on))
+                area_con["to_ub"][name, dir, t] = JuMP.@constraint(jm, to_part <= upper_loss * (1.0 - from_on))
             end
             link_con[name, t] = JuMP.@constraint(
                 jm, flow_var[name, t] == link_var[name, "forward", t] - link_var[name, "reverse", t]
             )
             split_con[name, t] = JuMP.@constraint(
-                jm, link_loss[name, "forward", t] + link_loss[name, "reverse", t] == loss_var[name, t]
+                jm,
+                link_loss[name, "forward", t] + link_loss[name, "reverse", t] -
+                    loss_surplus[name, t] + loss_deficit[name, t] == loss_var[name, t]
             )
         end
     end
