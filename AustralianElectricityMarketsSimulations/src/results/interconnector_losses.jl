@@ -1,10 +1,6 @@
 # The one variable key of entry type `T` on a `PSY.AreaInterchange`, or `nothing` when there is none.
-function _interchange_key(results, T::Type)
-    found = [
-        k for k in PSI.list_variable_keys(results)
-            if PSI.IS.Optimization.get_entry_type(k) == T &&
-            PSI.IS.Optimization.get_component_type(k) == PSY.AreaInterchange
-    ]
+function _interchange_key(results, ::Type{T}) where {T}
+    found = _variable_keys_of(results, T, PSY.AreaInterchange)
     return isempty(found) ? nothing : only(found)
 end
 

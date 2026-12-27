@@ -115,34 +115,12 @@ function _add_area_balance_slacks!(container::PSI.OptimizationContainer, sys::PS
 end
 
 
-"""
-    _add_unit_slack_variables!(container, meta, T, names, time_steps)
-
-Builds the [`NEMUnitSlack`](@ref) variables of `meta` for `names` of `T`, keyed by `meta`.
-
-# Returns
-The slack variable container.
-"""
-function _add_unit_slack_variables!(
+# Builds and prices a `NEMUnitSlack` variant at its CVP factor.
+function _add_nem_unit_slack!(
         container::PSI.OptimizationContainer, meta::AbstractString, ::Type{T}, names, time_steps,
     ) where {T}
     spec = _nem_unit_slack_spec(meta)
-    return _add_slack_variables!(container, NEMUnitSlack, T, names, time_steps; meta, label = spec.label)
-end
-
-
-"""
-    _add_unit_slack_penalty!(container, meta, T, names)
-
-Prices the [`NEMUnitSlack`](@ref) variables of `meta` for `names` of `T` at the variant's CVP factor
-times the Market Price Cap ([`_add_mpc_penalty!`](@ref)).
-
-# Returns
-`nothing`.
-"""
-function _add_unit_slack_penalty!(container::PSI.OptimizationContainer, meta::AbstractString, ::Type{T}, names) where {T}
-    _add_mpc_penalty!(container, NEMUnitSlack, T, names, _nem_unit_slack_spec(meta).cvp; meta)
-    return
+    return _add_cvp_slack!(container, NEMUnitSlack, T, names, time_steps, spec.cvp; meta, label = spec.label)
 end
 
 
@@ -159,7 +137,11 @@ function _add_device_unit_slacks!(
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
     isempty(devices) && return
-    _add_unit_slack_variables!(container, meta, T, PSY.get_name.(devices), PSI.get_time_steps(container))
+    spec = _nem_unit_slack_spec(meta)
+    _add_slack_variables!(
+        container, NEMUnitSlack, T, PSY.get_name.(devices), PSI.get_time_steps(container);
+        meta, label = spec.label,
+    )
     return
 end
 
@@ -177,6 +159,6 @@ function _add_device_unit_slack_costs!(
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
     isempty(devices) && return
-    _add_unit_slack_penalty!(container, meta, T, PSY.get_name.(devices))
+    _add_mpc_penalty!(container, NEMUnitSlack, T, PSY.get_name.(devices), _nem_unit_slack_spec(meta).cvp; meta)
     return
 end

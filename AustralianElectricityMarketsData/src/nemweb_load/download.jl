@@ -27,11 +27,8 @@ function _get_archive(
         "{table}" => table_name
     )
 
-    # Only a 404 (MissingDataError) justifies trying the other naming pattern - AEMO uses
-    # PUBLIC_DVD for some months and the numbered PUBLIC_ARCHIVE#...#FILEnn# pattern for
-    # others. A TransientDownloadError propagates immediately instead: when NEMWEB is
-    # rate-limiting us, retrying a second URL only adds load, and the retry/backoff already
-    # happened inside _download_and_cache.
+    # Only a 404 (MissingDataError) falls back to the numbered PUBLIC_ARCHIVE pattern;
+    # transient errors propagate immediately rather than adding load on a second URL.
     tmp_zip = tempname(local_tmp_dir()) * ".zip"
     try
         @info "Downloading from primary URL" url
@@ -58,7 +55,6 @@ function _get_archive(
             rm(part_zip; force = true)
             if e2 isa MissingDataError
                 part > 1 && break
-                foreach(p -> rm(p; force = true), zip_paths)
                 throw(
                     MissingDataError(
                         "Requested data for table: $table_name, year: $year, month: $month\n" *
@@ -130,13 +126,9 @@ function _fetch_with_retry(
     )
     last_reason = "unknown"
     for attempt in 1:_DOWNLOAD_MAX_ATTEMPTS
-        transient = false
         response = nothing
         try
-            # status_exception=false so a non-2xx comes back as a response to classify
-            # rather than an exception; retry=false so backoff stays in one place here.
-            # The timeouts turn a wedged socket into a retryable failure instead of an
-            # indefinite hang (see _DOWNLOAD_READ_TIMEOUT_S).
+            # Return non-2xx responses to classify here and keep retry/backoff in one place.
             options = (
                 headers, status_exception = false, retry = false,
                 readtimeout = _DOWNLOAD_READ_TIMEOUT_S,
@@ -150,10 +142,8 @@ function _fetch_with_retry(
                 end
             end
         catch e
-            # Connection-level failure (DNS, reset, timeout) - no status to classify, and
-            # transient by nature.
+            # Connection-level failure (DNS, reset, timeout) is transient.
             (e isa HTTP.Exceptions.HTTPError || e isa Base.IOError) || rethrow()
-            transient = true
             last_reason = sprint(showerror, e)
         end
 
@@ -161,20 +151,19 @@ function _fetch_with_retry(
             if response.status in ok
                 return response
             elseif _is_transient_status(response.status)
-                transient = true
                 last_reason = "HTTP $(response.status)"
             else
                 throw(MissingDataError("HTTP $(response.status): Unable to download from $url"))
             end
         end
 
-        if transient && attempt < _DOWNLOAD_MAX_ATTEMPTS
+        if attempt < _DOWNLOAD_MAX_ATTEMPTS
             delay = _DOWNLOAD_BASE_DELAY_S * 2.0^(attempt - 1)
             @warn "Transient download failure; retrying" url reason = last_reason attempt delay_s = delay
             sleep(delay)
         end
     end
-    return throw(
+    throw(
         TransientDownloadError(
             "$last_reason after $_DOWNLOAD_MAX_ATTEMPTS attempts: $url\n" *
                 "NEMWEB is likely rate-limiting. This is NOT a missing month - re-run to gap-fill."

@@ -73,20 +73,6 @@ end
 
 
 """
-    _add_fcas_energy_terms!(container, expr, device, is_regulation, decremental, dname, t)
-
-Adds `device`'s FCAS energy terms ([`_fcas_energy_terms`](@ref)) into `expr` at `(dname, t)`.
-Throws `ArgumentError` if `device`'s formulation defines no such energy variable.
-"""
-function _add_fcas_energy_terms!(
-        container, expr, device::PSY.Device, is_regulation::Bool, decremental::Bool, dname::AbstractString, t::Int,
-    )
-    _add_fcas_variable_terms!(container, expr, device, _fcas_energy_terms(device, is_regulation, decremental), dname, t)
-    return
-end
-
-
-"""
     _add_fcas_variable_terms!(container, expr, device, terms, dname, t)
 
 Adds each `(VariableType, multiplier)` of `terms` for `device` into `expr` at `(dname, t)`.
@@ -138,24 +124,23 @@ end
 
 
 """
-    _add_fcas_parameter!(container, param, model, sys, ts_name, meta)
+    _add_fcas_parameter!(container, ::Type{T}, model, sys, ts_name, meta)
 
-Adds `param`, keyed by `model`'s component type and `meta`, unless it exists, through PowerSimulations'
-time-series parameter `add_parameters!` for the available components of `model` carrying a `ts_name`
-forecast, on the axes of `_fcas_parameter_axes`.
+Adds time-series parameter `T`, keyed by `model`'s component type and `meta`, unless it already
+exists, via [`_add_time_series_parameters!`](@ref) for the available components of `model`
+carrying `ts_name`.
 
 # Returns
 `nothing`.
 """
 function _add_fcas_parameter!(
-        container::PSI.OptimizationContainer, param::T, model::PSI.DeviceModel{D}, sys::PSY.System,
+        container::PSI.OptimizationContainer, ::Type{T}, model::PSI.DeviceModel{D}, sys::PSY.System,
         ts_name::String, meta::String,
     ) where {T <: PSI.TimeSeriesParameter, D <: PSY.Device}
     PSI.has_container_key(container, T, D, meta) && return
-    ts_type = PSI.get_default_time_series_type(container)
-    devices = D[d for d in PSI.get_available_components(model, sys) if PSY.has_time_series(d, ts_type, ts_name)]
-    isempty(devices) && return
-    _add_time_series_parameters!(container, T, devices, model; meta = meta, time_series_name = ts_name)
+    _add_time_series_parameters!(
+        container, T, PSI.get_available_components(model, sys), model; meta = meta, time_series_name = ts_name,
+    )
     return
 end
 
@@ -234,15 +219,15 @@ function _add_fcas_offer_parameters!(
             (D, decremental) in seen_sides && continue
             push!(seen_sides, (D, decremental))
             name, meta = fcas_effective_series_name(bid_type, decremental), _fcas_offer_meta(bid_type, decremental)
-            _add_fcas_parameter!(container, FCASOfferLimitParameter(), model, sys, name, meta)
-            _add_fcas_parameter!(container, FCASBandWidthParameter(), model, sys, name, meta)
-            _add_fcas_parameter!(container, FCASUpperSlopeParameter(), model, sys, name, meta)
-            _add_fcas_parameter!(container, FCASLowerSlopeParameter(), model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASOfferLimitParameter, model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASBandWidthParameter, model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASUpperSlopeParameter, model, sys, name, meta)
+            _add_fcas_parameter!(container, FCASLowerSlopeParameter, model, sys, name, meta)
         end
         if regulation && !(D in seen_reg)
             push!(seen_reg, D)
             _add_fcas_parameter!(
-                container, FCASRampingLimitParameter(), model, sys, fcas_ramping_series_name(bid_type), string(bid_type),
+                container, FCASRampingLimitParameter, model, sys, fcas_ramping_series_name(bid_type), string(bid_type),
             )
         end
     end
@@ -258,10 +243,12 @@ end
 
 
 """
-    _fcas_capacity_bound(device, bid_type, decremental) -> Float64
+    _fcas_capacity_bound(device, bid_type, decremental; use_slacks = false) -> Float64
 
-The largest effective `MaxAvail` of `device`'s `bid_type` offer on one side, per-unit: over its whole
-`"fcas_effective_..."` series.
+The static upper-bound hint for `device`'s `bid_type` offer on one side over its
+`"fcas_effective_..."` series: the largest effective `MaxAvail` (per-unit) when `use_slacks` is
+`false`, or a `1.0` / `0.0` sentinel when `use_slacks` is `true` (indicating whether the offer is
+ever enabled).
 
 # Returns
 `Float64`.
@@ -325,30 +312,6 @@ end
 
 
 """
-    _add_fcas_max_avail_row!(jm, variable, slack, con, dname, t, max_avail)
-
-Stores `variable - slack <= max_avail` in `con[dname, t]`, omitting the slack term when `slack` is
-`nothing`.
-
-# Arguments
-- `jm`: the JuMP model.
-- `variable`: the capacity variable at `(dname, t)`.
-- `slack`: the MaxAvail [`FCASSlack`](@ref) container, or `nothing`.
-- `con`: the [`FCASUnitConstraint`](@ref) container receiving the row.
-- `dname`: device name indexing `con` and `slack`.
-- `t`: time-step index.
-- `max_avail`: effective `MaxAvail` bound in system-base per-unit.
-
-# Returns
-`nothing`.
-"""
-function _add_fcas_max_avail_row!(jm, variable, slack, con, dname, t, max_avail)
-    con[dname, t] = JuMP.@constraint(jm, variable - _fcas_slack_term(slack, dname, t) <= max_avail)
-    return
-end
-
-
-"""
     _fcas_slack_term(slack, name, t)
 
 The slack variable of `slack` at `(name, t)`, or `0.0` when `slack` is `nothing` (`use_slacks = false`).
@@ -359,58 +322,11 @@ end
 
 
 """
-    _add_fcas_capacity_rows!(container, device, meta, capacity, upper_lhs, lower_lhs, slacks, cons, dname, t)
-
-Adds `device`'s `MaxAvail` and upper/lower joint-capacity rows at `(dname, t)` using
-[`FCASOfferLimitParameter`](@ref), [`FCASUpperSlopeParameter`](@ref), and
-[`FCASLowerSlopeParameter`](@ref).
-
-# Arguments
-- `container`: the `PSI.OptimizationContainer` being built.
-- `device`: the contributing `PSY.Device`.
-- `meta`: the offer parameter meta string ([`_fcas_offer_meta`](@ref)).
-- `capacity`: the device's FCAS capacity variable at `t`.
-- `upper_lhs`: upper joint-capacity LHS expression at `(dname, t)`.
-- `lower_lhs`: lower joint-capacity LHS expression at `(dname, t)`.
-- `slacks`: `(max, upper, lower)` slack containers, each `nothing` when slacks are disabled.
-- `cons`: `(max, upper, lower)` constraint containers receiving the rows.
-- `dname`: device name indexing `slacks` and `cons`.
-- `t`: time-step index.
-
-# Returns
-`nothing`.
-"""
-function _add_fcas_capacity_rows!(
-        container::PSI.OptimizationContainer, device::PSY.Device, meta::String, capacity, upper_lhs, lower_lhs,
-        slacks, cons, dname::String, t::Int,
-    )
-    jm = PSI.get_jump_model(container)
-    limits, multiplier = _fcas_parameter_refs(container, FCASOfferLimitParameter, device, meta)
-    limit(field) = multiplier[dname, field, t] * limits[field, t]
-    _add_fcas_max_avail_row!(jm, capacity, slacks.max, cons.max, dname, t, limit("max_avail"))
-    cons.upper[dname, t] = JuMP.@constraint(
-        jm, upper_lhs + capacity - _fcas_slack_term(slacks.upper, dname, t) <= limit("enablement_max"),
-    )
-    _add_coefficient_target!(
-        container, PSI.ParameterKey(FCASUpperSlopeParameter, typeof(device), meta), dname, t, cons.upper[dname, t], capacity, 1.0,
-    )
-    cons.lower[dname, t] = JuMP.@constraint(
-        jm, lower_lhs - capacity + _fcas_slack_term(slacks.lower, dname, t) >= limit("enablement_min"),
-    )
-    _add_coefficient_target!(
-        container, PSI.ParameterKey(FCASLowerSlopeParameter, typeof(device), meta), dname, t, cons.lower[dname, t], capacity, -1.0,
-    )
-    return
-end
-
-
-"""
     _add_fcas_capacity_constraints!(container, model, devices, label, capacity, metas)
 
 Creates the [`FCASUnitConstraint`](@ref) `MaxAvail` container, upper and lower
 [`FCASJointCapacityConstraint`](@ref) containers, and optional [`FCASSlack`](@ref) variables for
-`devices`, populating their rows from [`FCASJointCapacityLHS`](@ref) via
-[`_add_fcas_capacity_rows!`](@ref).
+`devices`, populating their rows from [`FCASJointCapacityLHS`](@ref).
 
 # Arguments
 - `container`: the `PSI.OptimizationContainer` being built.
@@ -429,6 +345,7 @@ function _add_fcas_capacity_constraints!(
     )
     names = PSY.get_name.(devices)
     time_steps = PSI.get_time_steps(container)
+    jm = PSI.get_jump_model(container)
     upper_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(label)_upper")
     lower_lhs = PSI.get_expression(container, FCASJointCapacityLHS(), FCASService, "$(label)_lower")
     max_meta = "$(label)_maxavail"
@@ -459,10 +376,23 @@ function _add_fcas_capacity_constraints!(
             container, FCASJointCapacityConstraint(), FCASService, names, time_steps; meta = lower_meta,
         ),
     )
-    for (device, dname, meta) in zip(devices, names, metas), t in time_steps
-        _add_fcas_capacity_rows!(
-            container, device, meta, capacity[dname, t], upper_lhs[dname, t], lower_lhs[dname, t], slacks, cons, dname, t,
-        )
+    for (device, dname, meta) in zip(devices, names, metas)
+        limits, multiplier = _fcas_parameter_refs(container, FCASOfferLimitParameter, device, meta)
+        upper_key = PSI.ParameterKey(FCASUpperSlopeParameter, typeof(device), meta)
+        lower_key = PSI.ParameterKey(FCASLowerSlopeParameter, typeof(device), meta)
+        for t in time_steps
+            cap = capacity[dname, t]
+            limit(field) = multiplier[dname, field, t] * limits[field, t]
+            cons.max[dname, t] = JuMP.@constraint(jm, cap - _fcas_slack_term(slacks.max, dname, t) <= limit("max_avail"))
+            cons.upper[dname, t] = JuMP.@constraint(
+                jm, upper_lhs[dname, t] + cap - _fcas_slack_term(slacks.upper, dname, t) <= limit("enablement_max"),
+            )
+            _add_coefficient_target!(container, upper_key, dname, t, cons.upper[dname, t], cap, 1.0)
+            cons.lower[dname, t] = JuMP.@constraint(
+                jm, lower_lhs[dname, t] - cap + _fcas_slack_term(slacks.lower, dname, t) >= limit("enablement_min"),
+            )
+            _add_coefficient_target!(container, lower_key, dname, t, cons.lower[dname, t], cap, -1.0)
+        end
     end
     return
 end
@@ -615,7 +545,7 @@ offer curve series (the `offer_curves` series of its bid, see `fcas_offer_key`),
 function _fcas_band_labels(offers, svc::FCASService)
     n = 1
     for (device, decremental) in offers
-        key = AustralianElectricityMarkets.fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))
+        key = AustralianElectricityMarkets.fcas_offer_key(device, get_bid_type(svc), offer_side(decremental))::IS.StaticTimeSeriesKey
         curves::Vector{IS.PiecewiseStepData} = PSY.get_time_series_values(PSY.SingleTimeSeries, device, IS.get_name(key))
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), curves))
     end
@@ -676,10 +606,9 @@ function _add_fcas_band_constraints!(container::PSI.OptimizationContainer, group
         ctx, label_indices = get!(ctxs, (D, decremental)) do
             widths_key = PSI.ParameterKey(FCASBandWidthParameter, D, _fcas_offer_meta(bid_type, decremental))
             c = _upper_bound_target_context(container, widths_key)
-            return c, Int[c.label_lookup[label] for label in labels]
+            return c, _upper_bound_label_indices(c, labels)
         end
-        param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, dname)]
-        mult_row = ctx.mult_lookup[dname]
+        param_row, mult_row = _upper_bound_rows(ctx, dname)
         for t in time_steps
             for (label, additional_index) in zip(labels, label_indices)
                 _register_upper_bound_target!(ctx, param_row, mult_row, additional_index, t, bands[dname, label, t], 1.0)
@@ -828,11 +757,12 @@ function PSI.construct_service!(
         for (device, decremental) in group.offers
             dname = PSY.get_name(device)
             bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
+            energy_terms = _fcas_energy_terms(device, is_regulation, decremental)
             for t in time_steps
                 var[dname, t] = JuMP.@variable(jm; base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
                 _set_fcas_capacity_bound!(model, var[dname, t], bound)
                 for expr in lhs
-                    _add_fcas_energy_terms!(container, expr[dname, t], device, is_regulation, decremental, dname, t)
+                    _add_fcas_variable_terms!(container, expr[dname, t], device, energy_terms, dname, t)
                 end
                 isnothing(target) || JuMP.add_to_expression!(target[dname, t], var[dname, t])
             end

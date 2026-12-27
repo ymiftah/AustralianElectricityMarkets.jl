@@ -73,21 +73,22 @@ end
 
 
 """
-    _add_fast_start_rows!(container, devices, model::PSI.DeviceModel{T})
+    _add_fast_start_rows!(container, devices)
 
 Adds dispatch-run fast-start [`NEMUnitConstraint`](@ref) rows and [`NEMUnitSlack`](@ref) variables,
 and initializes row bounds for the initial interval for non-storage devices in `devices` with a
 fast-start profile. A closed-loop run also gets the [`FastStartEndMode`](@ref) and
-[`FastStartEndTime`](@ref) of those devices. A no-op for `PSY.Storage` and, apart from these, outside
-fast-start runs.
+[`FastStartEndTime`](@ref) of those devices. A no-op outside fast-start and closed-loop runs.
 
 # Returns
 `nothing`.
 """
-function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, model::PSI.DeviceModel{T}) where {T <: PSY.StaticInjection}
+function _add_fast_start_rows!(
+        container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T},
+    ) where {T <: PSY.StaticInjection}
     run = _fast_start_run(container)
     closed_loop = _closed_loop(container)
-    (T <: PSY.Storage || (isnothing(run) && !closed_loop)) && return
+    (isnothing(run) && !closed_loop) && return
     fast = T[d for d in devices if has_fast_start_profile(d)]
     isempty(fast) && return
     names = PSY.get_name.(fast)
@@ -102,10 +103,7 @@ function _add_fast_start_rows!(container::PSI.OptimizationContainer, devices, mo
     ramp_down = Float64[JuMP.normalized_rhs(c) for c in con_dn]
     dispatch = run == "dispatch"
     if dispatch
-        _add_fast_start_profile_rows!(container, T, names, time_steps)
-        lower_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|lower")
-        upper_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|upper")
-        ramp_up_arr = PSI.get_constraint(container, NEMUnitConstraint(), T, "fast_start|ramp_up")
+        lower_arr, upper_arr, ramp_up_arr = _add_fast_start_profile_rows!(container, T, names, time_steps)
         lower = JuMP.ConstraintRef[lower_arr[name, t] for name in names, t in time_steps]
         upper = JuMP.ConstraintRef[upper_arr[name, t] for name in names, t in time_steps]
         ramp_up_con = JuMP.ConstraintRef[ramp_up_arr[name, t] for name in names, t in time_steps]
@@ -210,11 +208,8 @@ end
 function _add_fast_start_profile_rows!(container::PSI.OptimizationContainer, ::Type{T}, names, time_steps) where {T}
     jump_model = PSI.get_jump_model(container)
     power = PSI.get_variable(container, PSI.ActivePowerVariable(), T)
-    slack(meta) = begin
-        spec = _nem_unit_slack_spec(meta)
-        return _add_cvp_slack!(container, NEMUnitSlack, T, names, time_steps, spec.cvp; meta, label = spec.label)
-    end
-    below, above = slack("fast_start|lower"), slack("fast_start|upper")
+    below = _add_nem_unit_slack!(container, "fast_start|lower", T, names, time_steps)
+    above = _add_nem_unit_slack!(container, "fast_start|upper", T, names, time_steps)
     ramp_slack = PSI.get_variable(container, NEMUnitSlack(), T, "unit_ramp|up")
     rows(meta) = PSI.add_constraints_container!(container, NEMUnitConstraint(), T, names, time_steps; meta)
     lower, upper, ramp_up = rows("fast_start|lower"), rows("fast_start|upper"), rows("fast_start|ramp_up")
@@ -223,7 +218,7 @@ function _add_fast_start_profile_rows!(container::PSI.OptimizationContainer, ::T
         upper[name, t] = JuMP.@constraint(jump_model, power[name, t] - above[name, t] <= 0.0)
         ramp_up[name, t] = JuMP.@constraint(jump_model, power[name, t] - ramp_slack[name, t] <= 0.0)
     end
-    return
+    return lower, upper, ramp_up
 end
 
 # The commitment run's energy target of each unit, per-unit, from `FastStartCommitmentTargetParameter`. A standalone

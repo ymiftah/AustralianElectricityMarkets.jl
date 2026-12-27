@@ -9,25 +9,11 @@ const MATCH_TYPE_TO_PRIMEMOVER = Dict(
     :RenewableDispatch => Set((PrimeMovers.WT, PrimeMovers.WS, PrimeMovers.PVe)),
     :ThermalStandard => Set(
         (
-            PrimeMovers.BT,  # Turbines Used in a Binary Cycle (including those used for geothermal applications)
-            PrimeMovers.CA,  # Combined-Cycle - Steam Part
-            PrimeMovers.CC,  # Combined-Cycle - Aggregated Plant *augmentation of EIA
-            PrimeMovers.CS,  # Combined-Cycle Single-Shaft Combustion turbine and steam turbine share a single generator
-            PrimeMovers.CT,  # Combined-Cycle Combustion Turbine Part
-            PrimeMovers.GT,  # Combustion (Gas) Turbine (including jet engine design)
-            PrimeMovers.IC,  # Internal Combustion (diesel, piston, reciprocating) Engine
-            PrimeMovers.OT,  # Other - Specify on SCHEDULE 9.
-            PrimeMovers.ST,  # Steam Turbine (including nuclear, geothermal and solar steam; does not include combined-cycle turbine)
+            PrimeMovers.BT, PrimeMovers.CA, PrimeMovers.CC, PrimeMovers.CS,
+            PrimeMovers.CT, PrimeMovers.GT, PrimeMovers.IC, PrimeMovers.OT, PrimeMovers.ST,
         )
     ),
-    :HydroDispatch => Set(
-        (
-            PrimeMovers.HA,  # Hydrokinetic, Axial Flow Turbine
-            PrimeMovers.HB,  # Hydrokinetic, Wave Buoy
-            PrimeMovers.HK,  # Hydrokinetic, Other
-            PrimeMovers.HY,  # Hydraulic Turbine (including turbines associated with delivery of water by pipeline)
-        )
-    ),
+    :HydroDispatch => Set((PrimeMovers.HA, PrimeMovers.HB, PrimeMovers.HK, PrimeMovers.HY)),
 )
 
 
@@ -393,7 +379,7 @@ function get_interfaces_dataframe(interconnectors)
         :MAXMWIN => :max_flow_from,
         :MAXMWOUT => :max_flow_to,
         :ICTYPE => ByRow(t -> get(_INTERCONNECTOR_KINDS, t, missing)) => :kind,
-        # Make SNOWY interfaces unavailable by default, review status of this interconnector
+        # SNOWY1 interfaces are unavailable by default.
         [:REGIONFROM, :REGIONTO] => ByRow((from_, to_) -> (from_ != "SNOWY1") && (to_ != "SNOWY1")) => :available
     )
     return interconnectors
@@ -593,7 +579,6 @@ end
 # Operation cost of a `kind` (`:renewable`, `:hydro` or `:thermal`) from a row of `_fill_opex`'s output.
 function _isp_operation_cost(kind::Symbol, row, variable, fixed)
     if kind === :renewable
-        # ISP2025: wind and large-scale solar PV O&M are included in the fixed O&M costs, so the variable cost is 0.
         return RenewableGenerationCost(; variable = CostCurve(LinearCurve(variable, 0.0)), fixed)
     elseif kind === :hydro
         return HydroGenerationCost(; variable = CostCurve(LinearCurve(variable)), fixed)

@@ -364,16 +364,16 @@ function _stage_constraint!(build::_ConstraintBuild, lookup::_TermLookup, inputs
     def = only(eachrow(inputs.definitions[version_key]))
     scan = _scan_constraint_terms(lookup, inputs.terms[version_key], versioned_name, build.empty_region_terms)
 
-    # Under :drop only unit terms are dropped, and a constraint left with no term is skipped.
-    # One whose terms were all dropped has a zero left-hand side: skipped as vacuous if satisfiable.
+    # A constraint whose unit terms were all dropped has a zero left-hand side: skipped as vacuous if satisfiable.
     if !scan.unskippable && scan.skip_reason == :unknown_duid && isempty(scan.terms) &&
             _is_vacuous(gencon_id, def.CONSTRAINTTYPE, inputs.invoked[version_key].RHS)
         push!(build.skipped, (constraint = versioned_name, reason = "vacuous_unknown_duid", missing = unique(scan.missing_keys)))
         append!(build.vacuous, scan.dropped)
         return
     end
-    if scan.unskippable || (!isnothing(scan.skip_reason) && isempty(scan.terms))
-        push!(build.skipped, (constraint = versioned_name, reason = String(scan.skip_reason), missing = unique(scan.missing_keys)))
+    skip_reason = scan.skip_reason
+    if !isnothing(skip_reason) && (scan.unskippable || isempty(scan.terms))
+        push!(build.skipped, (constraint = versioned_name, reason = String(skip_reason), missing = unique(scan.missing_keys)))
         return
     end
     append!(build.dropped, scan.dropped)
@@ -561,7 +561,6 @@ end
 function _add_nem_constraints!(sys, db, date_range; intervention::Integer = 0, fixed_loads::Union{Nothing, DataFrame} = nothing)
     _require_cached(db, :DISPATCHCONSTRAINT)
     isnothing(fixed_loads) && _require_cached(db, :BIDPEROFFER_D; context = "the constraint build reads FIXEDLOAD from it.")
-    # `date_range`'s N+1 timestamps label N interval starts, matching `read_fcas_bids`/`set_demand!`'s half-open convention.
     grid = _dispatch_grid(date_range)
     invoked_all = read_invoked_constraints(db, date_range; intervention)
     modelled = _fixed_load_constraint_rows(sys, something(fixed_loads, read_fixed_loads(db, date_range)))

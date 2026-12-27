@@ -1,11 +1,3 @@
-# The `(meta, side)` pairs whose slacks sit on the energy offer rows, in variable-build order.
-const _ENERGY_OFFER_SLACKS = (
-    ("energy_offer|surplus", OfferSide.GEN),
-    ("energy_offer|deficit", OfferSide.GEN),
-    ("energy_offer|decremental_surplus", OfferSide.LOAD),
-    ("energy_offer|decremental_deficit", OfferSide.LOAD),
-)
-
 # The (above, below) slack metas of an energy offer side.
 function _energy_offer_slacks(side::OfferSide)
     if side == OfferSide.GEN
@@ -24,8 +16,6 @@ _energy_offer_power_variable(::Type{<:PSY.StaticInjection}, ::OfferSide) = PSI.A
 function _energy_offer_power_variable(::Type{<:PSY.Storage}, side::OfferSide)
     return side == OfferSide.GEN ? PSI.ActivePowerOutVariable : PSI.ActivePowerInVariable
 end
-
-_side_label(side::OfferSide) = side == OfferSide.GEN ? "GEN" : "LOAD"
 
 _energy_offer_meta(side::OfferSide) = side == OfferSide.GEN ? "gen" : "load"
 
@@ -48,8 +38,12 @@ function _add_energy_offer_slack_variables!(
         container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    for (meta, side) in _ENERGY_OFFER_SLACKS
-        _add_device_unit_slacks!(container, meta, _energy_offer_devices(devices, side))
+    for side in (OfferSide.GEN, OfferSide.LOAD)
+        selected = _energy_offer_devices(devices, side)
+        isempty(selected) && continue
+        for meta in _energy_offer_slacks(side)
+            _add_device_unit_slacks!(container, meta, selected)
+        end
     end
     return
 end
@@ -67,8 +61,12 @@ function _add_energy_offer_slack_costs!(
         container::PSI.OptimizationContainer,
         devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
     ) where {T <: PSY.StaticInjection}
-    for (meta, side) in _ENERGY_OFFER_SLACKS
-        _add_device_unit_slack_costs!(container, meta, _energy_offer_devices(devices, side))
+    for side in (OfferSide.GEN, OfferSide.LOAD)
+        selected = _energy_offer_devices(devices, side)
+        isempty(selected) && continue
+        for meta in _energy_offer_slacks(side)
+            _add_device_unit_slack_costs!(container, meta, selected)
+        end
     end
     return
 end
@@ -93,10 +91,10 @@ function _check_energy_offer_sides(devices::Union{Vector{T}, IS.FlattenIteratorW
         isempty(stray) && !(T <: PSY.Storage && length(missing_sides) == 1 && any(values(has))) && continue
         problem = if isempty(stray)
             "the device has an energy offer on the other side but no " *
-                "$(_side_label(only(missing_sides))) energy offer series, so this side would be priced at zero"
+                "$(string(only(missing_sides))) energy offer series, so this side would be priced at zero"
         else
-            "the device carries an unpriced $(_side_label(only(stray))) energy offer series; " *
-                "a $(nameof(T)) bids only the $(join(_side_label.(sides), ", ")) side"
+            "the device carries an unpriced $(string(only(stray))) energy offer series; " *
+                "a $(nameof(T)) bids only the $(join(string.(sides), ", ")) side"
         end
         throw(ArgumentError("$(PSY.get_name(d)): $problem."))
     end
@@ -105,18 +103,18 @@ end
 
 
 """
-    _energy_band_count(devices) -> Int
+    _energy_band_count(devices, side::OfferSide) -> Int
 
-The most bands any offer of `devices` has, on either side, over the whole of its `energy_offer`
-series; at least 1.
+The most bands any offer of `devices` has on `side` over the whole of its `energy_offer` series;
+at least 1.
 
 # Returns
 `Int`.
 """
-function _energy_band_count(devices)
+function _energy_band_count(devices, side::OfferSide)
+    name = energy_offer_series_name(side)
     n = 1
-    for d in devices, side in (OfferSide.GEN, OfferSide.LOAD)
-        name = energy_offer_series_name(side)
+    for d in devices
         PSY.has_time_series(d, PSY.SingleTimeSeries, name) || continue
         n = max(n, maximum(c -> length(PSY.get_y_coords(c)), (PSY.get_time_series_values(PSY.SingleTimeSeries, d, name)::Vector{IS.PiecewiseStepData})))
     end
@@ -130,11 +128,9 @@ end
 # The band axis of the energy offer parameters.
 function PSI.calc_additional_axes(
         container::PSI.OptimizationContainer, ::EnergyBandWidthParameter,
-        devices::Union{Vector{D}, IS.FlattenIteratorWrapper{D}}, ::PSI.DeviceModel{D, <:AbstractNEMDispatch},
+        ::Union{Vector{D}, IS.FlattenIteratorWrapper{D}}, ::PSI.DeviceModel{D, <:AbstractNEMDispatch},
     ) where {D <: PSY.StaticInjection}
-    n = _build_stage_state(container).energy_band_count
-    n > 0 || (n = _energy_band_count(devices))
-    return (string.(1:n),)
+    return (string.(1:_build_stage_state(container).energy_band_count),)
 end
 
 # The day band prices of `device`'s energy bid on `side`; throws when the NEMDE inputs have not set them.
@@ -170,7 +166,7 @@ function _add_energy_offer_arguments!(
         isempty(selected) && continue
         names = [PSY.get_name(d) for d in selected]
         meta = _energy_offer_meta(side)
-        count = _energy_band_count(selected)
+        count = _energy_band_count(selected, side)
         labels = string.(1:count)
         bands = PSI.add_variable_container!(container, EnergyOfferBandVariable(), T, names, labels, time_steps; meta)
         series = energy_offer_series_name(side)
@@ -182,10 +178,9 @@ function _add_energy_offer_arguments!(
         end
         widths_key = PSI.ParameterKey(EnergyBandWidthParameter, T, meta)
         ctx = _upper_bound_target_context(container, widths_key)
-        label_indices = Int[ctx.label_lookup[label] for label in labels]
+        label_indices = _upper_bound_label_indices(ctx, labels)
         for name in names
-            param_row = ctx.param_lookup[_psi_get_ts_uuid(ctx.attributes, name)]
-            mult_row = ctx.mult_lookup[name]
+            param_row, mult_row = _upper_bound_rows(ctx, name)
             for t in time_steps, (label, additional_index) in zip(labels, label_indices)
                 var = JuMP.@variable(
                     jm, lower_bound = 0.0, base_name = "EnergyOfferBandVariable_$(meta)_{$name,$label,$t}",
@@ -199,7 +194,7 @@ function _add_energy_offer_arguments!(
 end
 
 """
-    _add_energy_offer_bands!(container, devices, model, side)
+    _add_energy_offer_bands!(container, devices, side)
 
 Adds offer-balance [`NEMUnitConstraint`](@ref) rows and invariant objective band costs for the
 devices in `devices` carrying an energy offer series on `side`. Devices without that series are
@@ -210,7 +205,7 @@ skipped.
 """
 function _add_energy_offer_bands!(
         container::PSI.OptimizationContainer, devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
-        ::PSI.DeviceModel{T, <:AbstractNEMDispatch}, side::OfferSide,
+        side::OfferSide,
     ) where {T <: PSY.StaticInjection}
     selected = _energy_offer_devices(devices, side)
     isempty(selected) && return

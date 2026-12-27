@@ -126,7 +126,8 @@ function check_fcas_requirement_factors(template::PSI.ProblemTemplate, sys::PSY.
         modeled || continue
         required = Set((get_region(r), get_service(r)) for r in get_fcas_requirements(gc))
         for term in get_terms(gc)
-            term isa RegionTerm && (get_region(term), get_bid_type(term)) in required || continue
+            term isa RegionTerm || continue
+            (get_region(term), get_bid_type(term)) in required || continue
             get_factor(term) == 1.0 || push!(
                 problems,
                 "GenericConstraint \"$name\": the $(get_region(term)) $(get_bid_type(term)) term has factor $(get_factor(term)).",

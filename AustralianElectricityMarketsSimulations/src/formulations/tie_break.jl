@@ -28,21 +28,26 @@ function _tie_break_bands(container::PSI.OptimizationContainer, sys::PSY.System)
     active = tie_break_active_bands(sys)
     groups = Dict{Tuple{Bool, String, Int}, Vector{_TieBand}}()
     for (key, variables) in PSI.get_variables(container)
-        PSI.IS.Optimization.get_entry_type(key) == EnergyOfferBandVariable || continue
+        IS.Optimization.get_entry_type(key) == EnergyOfferBandVariable || continue
         decremental = key.meta == _energy_offer_meta(OfferSide.LOAD)
-        T = PSI.IS.Optimization.get_component_type(key)
-        by_device = Dict{String, Vector{Tuple{Int, Int, JuMP.VariableRef}}}()
-        for name in axes(variables, 1), label in axes(variables, 2), t in axes(variables, 3)
-            push!(get!(by_device, name, Tuple{Int, Int, JuMP.VariableRef}[]), (parse(Int, label), t, variables[name, label, t]))
-        end
-        for (name, cells) in by_device
+        T = IS.Optimization.get_component_type(key)
+        labels = axes(variables, 2)
+        bands = parse.(Int, labels)
+        time_steps = axes(variables, 3)
+        for name in axes(variables, 1)
             device = _required_component(T, sys, name)
             region = device_region(device)
             curves = _tie_break_curves(container, device, decremental)
-            for (band, t, var) in cells
-                prices = PSY.get_y_coords(curves[t])
-                band <= length(prices) && (decremental, name, band) in active || continue
-                push!(get!(groups, (decremental, region, t), _TieBand[]), (; price = prices[band], var, name, band, type = T))
+            for (label, band) in zip(labels, bands)
+                (decremental, name, band) in active || continue
+                for t in time_steps
+                    prices = PSY.get_y_coords(curves[t])
+                    band <= length(prices) || continue
+                    push!(
+                        get!(groups, (decremental, region, t), _TieBand[]),
+                        (; price = prices[band], var = variables[name, label, t], name, band, type = T),
+                    )
+                end
             end
         end
     end
@@ -67,11 +72,11 @@ function _add_tie_break_parameter!(
     meta = _tie_break_meta(band, decremental)
     PSI.has_container_key(container, TieBreakScaleParameter, T, meta) && return
     ts_name = tie_break_series_name(band, decremental)
-    ts_type = PSI.get_default_time_series_type(container)
     model = devices_template[Symbol(IS.strip_module_name(T))]
-    devices = T[d for d in PSI.get_available_components(model, sys) if PSY.has_time_series(d, ts_type, ts_name)]
-    isempty(devices) && return
-    _add_time_series_parameters!(container, TieBreakScaleParameter, devices, model; meta = meta, time_series_name = ts_name)
+    _add_time_series_parameters!(
+        container, TieBreakScaleParameter, PSI.get_available_components(model, sys), model;
+        meta = meta, time_series_name = ts_name,
+    )
     return
 end
 

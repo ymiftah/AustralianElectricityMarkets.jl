@@ -130,7 +130,7 @@ function read_solved_prices(
     )
     resolution = something(resolution, PSI.get_resolution(results), DISPATCH_INTERVAL)
     scale = PSY.get_base_power(sys) * interval_hours(resolution)
-    prices = @chain _read_balance_duals(results) begin
+    prices = @chain _read_dual(results, PSI.ConstraintKey(PSI.CopperPlateBalanceConstraint, PSY.Area)) begin
         select(:DateTime => :SETTLEMENTDATE, :name => :REGIONID, :value => ByRow(v -> v / scale) => :ROP)
     end
     _check_prices_finite(prices)
@@ -257,20 +257,15 @@ function read_solved_interval(
         results, sys::PSY.System; administered::Union{Nothing, DataFrame} = nothing,
         market_price_cap::Union{Nothing, Real} = nothing,
     )
-    keys_of(T, C) = [
-        k for k in PSI.list_variable_keys(results)
-            if PSI.IS.Optimization.get_entry_type(k) == T &&
-            (isnothing(C) || PSI.IS.Optimization.get_component_type(k) == C)
-    ]
-    flow_keys = keys_of(PSI.FlowActivePowerVariable, PSY.AreaInterchange)
-    loss_keys = keys_of(InterconnectorLossVariable, PSY.AreaInterchange)
+    flow_keys = _variable_keys_of(results, PSI.FlowActivePowerVariable, PSY.AreaInterchange)
+    loss_keys = _variable_keys_of(results, InterconnectorLossVariable, PSY.AreaInterchange)
     interchange_keys = [flow_keys; loss_keys]
-    dispatch_keys = PSI.VariableKey[k for T in keys(_DISPATCH_SIGNS) for k in keys_of(T, nothing)]
+    dispatch_keys = PSI.VariableKey[k for T in keys(_DISPATCH_SIGNS) for k in _variable_keys_of(results, T)]
     frames = _read_variable_frames(results, [dispatch_keys; interchange_keys])
 
     resolution = something(PSI.get_resolution(results), DISPATCH_INTERVAL)
     prices = read_solved_prices(results, sys; resolution, administered, market_price_cap)
-    signed = [transform(frames[k], :value => (v -> _DISPATCH_SIGNS[PSI.IS.Optimization.get_entry_type(k)] .* v) => :value) for k in dispatch_keys]
+    signed = [transform(frames[k], :value => (v -> _DISPATCH_SIGNS[IS.Optimization.get_entry_type(k)] .* v) => :value) for k in dispatch_keys]
     dispatch = @chain reduce(vcat, signed; init = DataFrame(DateTime = DateTime[], name = String[], value = Float64[])) begin
         groupby([:DateTime, :name])
         combine(:value => sum => :TOTALCLEARED)

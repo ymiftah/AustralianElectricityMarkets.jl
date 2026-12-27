@@ -50,7 +50,6 @@ the recorded rows without re-enabling previously unavailable constraints.
 """
 function _set_constraint_availability!(sys::PSY.System; index = _contributing_device_index(sys))
     stamps = _dispatch_interval_stamps(sys)
-    # A series of one point has no dispatch interval, so no constraint is decided.
     isempty(stamps) && return
     constraints = sort!(collect(PSY.get_components(GenericConstraint, sys)); by = PSY.get_name)
     isempty(constraints) && return

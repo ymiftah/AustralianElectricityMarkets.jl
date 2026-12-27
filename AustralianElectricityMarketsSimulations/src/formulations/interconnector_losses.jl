@@ -59,31 +59,21 @@ end
 # --- attached `InterconnectorLossModel` + per-interconnector validation ---
 
 """
-    _missing_loss_model_error(name, n) -> ArgumentError
-
-The `ArgumentError` naming `name`, an `AreaInterchange` that carries `n` rather than exactly one
-`InterconnectorLossModel`.
-"""
-function _missing_loss_model_error(name::AbstractString, n::Int)
-    return ArgumentError(
-        "AreaInterchange \"$name\" carries $n InterconnectorLossModel supplemental attribute(s); " *
-            "NEMInterconnectorLoss requires exactly one. Build the system with `nem_system`, which " *
-            "attaches it (`attach_interconnector_losses!` in the root package), or give \"$name\" the " *
-            "`NEMInterconnectorLossless` formulation (templates: `interconnectors = :lossless`).",
-    )
-end
-
-
-"""
     _loss_model(device) -> InterconnectorLossModel
 
 The single [`InterconnectorLossModel`](@ref) attached to `device` (an `AreaInterchange`) via
-`attach_interconnector_losses!`. Throws [`_missing_loss_model_error`](@ref) if `device` carries
-zero or more than one.
+`attach_interconnector_losses!`. Throws `ArgumentError` if `device` carries zero or more than one.
 """
 function _loss_model(device::PSY.AreaInterchange)
     models = PSY.get_supplemental_attributes(InterconnectorLossModel, device)::Vector{InterconnectorLossModel}
-    length(models) == 1 || throw(_missing_loss_model_error(PSY.get_name(device), length(models)))
+    length(models) == 1 || throw(
+        ArgumentError(
+            "AreaInterchange \"$(PSY.get_name(device))\" carries $(length(models)) InterconnectorLossModel supplemental attribute(s); " *
+                "NEMInterconnectorLoss requires exactly one. Build the system with `nem_system`, which " *
+                "attaches it (`attach_interconnector_losses!` in the root package), or give \"$(PSY.get_name(device))\" the " *
+                "`NEMInterconnectorLossless` formulation (templates: `interconnectors = :lossless`).",
+        ),
+    )
     return only(models)
 end
 
@@ -168,7 +158,7 @@ function _validate_convex_segments(name::AbstractString, model::InterconnectorLo
                 "segment fill requires a convex curve.",
         ),
     )
-    return nothing
+    return
 end
 
 
@@ -201,7 +191,7 @@ Emits one `@warn` naming every interconnector in `narrow`; silent when `narrow` 
 function _warn_narrow_breakpoints(narrow::Vector{String})
     isempty(narrow) ||
         @warn "NEMInterconnectorLoss: $(length(narrow)) interconnector(s) have a loss-model breakpoint range narrower than their own flow limits; dispatch is tightened to the breakpoint range" narrow
-    return nothing
+    return
 end
 
 
@@ -224,7 +214,10 @@ Throws `ArgumentError` naming every interconnector in `devices` without a foreca
 function _check_loss_demand_coefficients(container::PSI.OptimizationContainer, devices, device_model)
     name = PSI.get_time_series_names(device_model)[LossDemandCoefficientParameter]
     ts_type = PSI.get_default_time_series_type(container)
-    uncovered = [PSY.get_name(d) for d in devices if !PSY.has_time_series(d, ts_type, name)]
+    uncovered = String[]
+    for d::PSY.AreaInterchange in devices
+        PSY.has_time_series(d, ts_type, name) || push!(uncovered, PSY.get_name(d))
+    end
     isempty(uncovered) || throw(
         ArgumentError(
             "NEMInterconnectorLoss: $(length(uncovered)) interconnector(s) carry no \"$name\" forecast: " *
@@ -390,8 +383,7 @@ function _add_loss_constraints!(
     jm = PSI.get_jump_model(container)
     coefficient_key = PSI.ParameterKey(LossDemandCoefficientParameter, PSY.AreaInterchange)
 
-    for d in devices
-        name = PSY.get_name(d)
+    for name in device_names
         model = loss_models[name]
         n = n_segments[name]
         bp1 = model.breakpoints[1]
@@ -470,7 +462,7 @@ function _add_flow_limit_constraint!(container::PSI.OptimizationContainer, devic
         meta = "deficit", label = "InterconnectorFlowDeficitSlack",
     )
 
-    if !all(_has_flow_limit_series.(devices))
+    if !PSI.has_container_key(container, PSI.FromToFlowLimitParameter, PSY.AreaInterchange)
         for device in devices
             name = PSY.get_name(device)
             to_from_limit = PSY.get_flow_limits(device).to_from

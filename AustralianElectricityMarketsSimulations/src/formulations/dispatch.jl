@@ -33,7 +33,7 @@ PSI.get_variable_lower_bound(::PSI.ActivePowerVariable, ::PSY.StaticInjection, :
 PSI.get_variable_upper_bound(::PSI.ActivePowerVariable, ::PSY.StaticInjection, ::AbstractNEMDispatch) = nothing
 
 
-# The dispatch-limit series are stored as absolute system-base per-unit.
+# Ramp rates are stored in system-base per-unit/min; initial power and energy limits are in MW.
 PSI.get_multiplier_value(::RampRateTimeSeriesParameter, ::PSY.StaticInjection, ::AbstractNEMDispatch) = 1.0
 
 PSI.get_multiplier_value(::InitialPowerTimeSeriesParameter, d::PSY.StaticInjection, ::AbstractNEMDispatch) = 1 / PSY.get_system_base_power(d)
@@ -95,8 +95,10 @@ function _has_nem_dispatch_limits(device::PSY.Device)
     if !is_storage
         has_registration(device) || return false
     end
-    observed = _unit_observed(device)
-    telemetry = _unit_telemetry(device)
+    unit = AustralianElectricityMarkets.nem_unit_data(device)
+    isnothing(unit) && return false
+    observed = unit.observed_state
+    telemetry = unit.telemetry
     (isnothing(observed) || isnothing(telemetry)) && return false
     observed.initial_mw isa IS.StaticTimeSeriesKey || return false
     PSY.has_time_series(device, PSY.SingleTimeSeries, PSY.get_name(observed.initial_mw)) || return false
@@ -182,10 +184,13 @@ function _add_dispatch_power_variables!(
     PSI.add_variables!(container, PSI.ActivePowerVariable, devices, D())
     # A non-scheduled unit has no energy offer and is never dispatched for energy (it only offers
     # FCAS), so its energy is held at 0 MW rather than left to the elastic MaxAvail row.
+    power = PSI.get_variable(container, PSI.ActivePowerVariable(), T)
+    time_steps = PSI.get_time_steps(container)
     for d in devices
         is_non_scheduled(d) || continue
-        for t in PSI.get_time_steps(container)
-            JuMP.fix(PSI.get_variable(container, PSI.ActivePowerVariable(), T)[PSY.get_name(d), t], 0.0; force = true)
+        name = PSY.get_name(d)
+        for t in time_steps
+            JuMP.fix(power[name, t], 0.0; force = true)
         end
     end
     _add_device_unit_slacks!(container, "energy_limit|max_avail", devices)
@@ -221,11 +226,11 @@ function _add_dispatch_limit_constraints!(
         container::PSI.OptimizationContainer, devices::IS.FlattenIteratorWrapper{T},
         model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_model::PSI.NetworkModel,
     ) where {T <: PSY.StaticInjection}
-    _add_energy_limit_rows!(container, "energy_limit|max_avail", PSI.ActivePowerVariable, devices, model, network_model)
-    _add_energy_limit_rows!(container, "energy_limit|uigf", PSI.ActivePowerVariable, _semi_scheduled_devices(devices), model, network_model)
+    _add_energy_limit_rows!(container, "energy_limit|max_avail", PSI.ActivePowerVariable, devices)
+    _add_energy_limit_rows!(container, "energy_limit|uigf", PSI.ActivePowerVariable, _semi_scheduled_devices(devices))
     PSI.add_constraints!(container, NEMUnitConstraint, devices, model, network_model)
     PSI.add_constraints!(container, PSI.RampConstraint, PSI.ActivePowerVariable, devices, model, network_model)
-    _add_fast_start_rows!(container, devices, model)
+    _add_fast_start_rows!(container, devices)
     return
 end
 
@@ -241,8 +246,9 @@ end
 
 Argument stage for [`AbstractNEMDispatch`](@ref). Adds area-balance slacks, active power variables
 (fixed to zero for non-scheduled units; out/in variables for storage), energy-limit, fixed-loading
-and energy-offer slacks, ramp-rate, availability, UIGF, initial-power and fixed-loading parameters,
-`ActivePowerBalance` terms, and feedforward arguments.
+and energy-offer slacks, energy-offer band variables and bandwidth parameters, ramp-rate,
+availability, UIGF, initial-power and fixed-loading parameters, `ActivePowerBalance` terms, and
+feedforward arguments.
 
 # Returns
 `nothing`.
@@ -360,8 +366,8 @@ function _add_nem_ramp_constraints!(container::PSI.OptimizationContainer, ::Type
         container, PSI.RampConstraint(), T, names, time_steps; meta = "dn",
     )
 
-    slack_up = _add_ramp_slack!(container, "unit_ramp|up", T, names, time_steps)
-    slack_dn = _add_ramp_slack!(container, "unit_ramp|down", T, names, time_steps)
+    slack_up = _add_nem_unit_slack!(container, "unit_ramp|up", T, names, time_steps)
+    slack_dn = _add_nem_unit_slack!(container, "unit_ramp|down", T, names, time_steps)
 
     base_at = _ramp_base_accessor(container, T, names)
     for name in names, t in time_steps
@@ -371,13 +377,6 @@ function _add_nem_ramp_constraints!(container::PSI.OptimizationContainer, ::Type
         con_dn[name, t] = JuMP.@constraint(jump_model, base - net - slack_dn[name, t] <= down_rate(name, t) * minutes)
     end
     return
-end
-
-
-# The elastic slack of a ramp row, built and priced at its variant's CVP factor.
-function _add_ramp_slack!(container::PSI.OptimizationContainer, meta::AbstractString, ::Type{T}, names, time_steps) where {T}
-    spec = _nem_unit_slack_spec(meta)
-    return _add_cvp_slack!(container, NEMUnitSlack, T, names, time_steps, spec.cvp; meta, label = spec.label)
 end
 
 
@@ -450,8 +449,8 @@ end
 """
     PSI.objective_function!(container, devices, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, network_formulation)
 
-Adds energy offer band variables, constraints, and costs for `devices`, and prices their
-availability, UIGF, fixed-loading, and offer-mismatch slacks in the objective.
+Adds energy offer-balance constraints and band costs for `devices`, and prices their availability,
+UIGF, fixed-loading, and offer-mismatch slacks in the objective.
 
 # Returns
 `nothing`.
@@ -459,12 +458,12 @@ availability, UIGF, fixed-loading, and offer-mismatch slacks in the objective.
 function PSI.objective_function!(
         container::PSI.OptimizationContainer,
         devices::IS.FlattenIteratorWrapper{T},
-        model::PSI.DeviceModel{T, D},
+        ::PSI.DeviceModel{T, D},
         ::Type{<:PM.AbstractPowerModel},
     ) where {T <: PSY.StaticInjection, D <: AbstractNEMDispatch}
-    foreach(side -> _add_energy_offer_bands!(container, devices, model, side), _energy_offer_sides(T))
+    foreach(side -> _add_energy_offer_bands!(container, devices, side), _energy_offer_sides(T))
     _add_energy_limit_slack_costs!(container, devices)
-    _add_fixed_load_costs!(container, devices, T)
+    _add_fixed_load_costs!(container, devices)
     _add_energy_offer_slack_costs!(container, devices)
     return
 end

@@ -30,11 +30,11 @@ using AustralianElectricityMarkets: device_region, mnsp_bid, MNSP_DIRECTIONS, Bi
     FCAS_BDU_RAMPING_CVP_FACTOR, financial_year_mpc, published_market_price_cap, MARKET_PRICE_FLOOR,
     PriceScalingLink, regional_reference_prices, fcas_reference_price, administered_price_cap, get_fcas_requirements, get_service,
     FCAS_BAND_COUNT, FCAS_INACTIVE_LIMIT_MW, fcas_effective_series_name, fcas_ramping_series_name,
-    fcas_upper_regulation_service, fcas_offer_sides, other_regulation, FCASOutcome, fcas_actual_availability, FAST_START_CVP_FACTOR, NEM_FAST_START_SERIES,
+    fcas_upper_regulation_service, fcas_offer_sides, other_regulation, FCASOutcome, fcas_actual_availability, FAST_START_CVP_FACTOR,
     NEMUnitState, has_fast_start_profile, fast_start_unit_inputs, fast_start_end_state, fast_start_next_state, fast_start_envelope,
     fast_start_ramp_up_limit, fast_start_ramp_exempt
 using Chain
-using DataFrames: DataFrame, ByRow, combine, disallowmissing!, eachrow, groupby, innerjoin, leftjoin, nrow, order, rename, select, sort!, transform
+using DataFrames: DataFrame, ByRow, combine, disallowmissing!, eachrow, groupby, innerjoin, leftjoin, nrow, order, rename, select, transform
 using Dates
 using HiGHS
 using JuMP

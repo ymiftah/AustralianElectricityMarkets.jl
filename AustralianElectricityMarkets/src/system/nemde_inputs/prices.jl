@@ -66,7 +66,7 @@ function _set_band_prices!(sys::PSY.System, grid = _nemde_grid(sys))
             _set_fcas_bid!(cost, _with_band_prices(bid, prices))
         end
     end
-    for device in PSY.get_components(PSY.AreaInterchange, sys), bid in collect(PSY.get_supplemental_attributes(NEMMNSPBid, device))
+    for device in PSY.get_components(PSY.AreaInterchange, sys), bid::NEMMNSPBid in collect(PSY.get_supplemental_attributes(NEMMNSPBid, device))
         # A static curve is its own prices.
         curves = bid.offer_curves isa PSY.PiecewiseStepData ? [bid.offer_curves] : _values_on_grid(device, bid.offer_curves, grid)
         prices = _day_band_prices(curves, "$(PSY.get_name(device)) MNSP $(bid.direction)")

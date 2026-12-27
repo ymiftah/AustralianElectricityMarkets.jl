@@ -1,3 +1,10 @@
+function _load_httpfs!(conn::DuckDB.DB)
+    # DuckDB.jl rejects multi-statement strings, so INSTALL and LOAD run separately.
+    DuckDB.execute(conn, "INSTALL httpfs;")
+    DuckDB.execute(conn, "LOAD httpfs;")
+    return
+end
+
 """
     aem_connect(config::HiveConfiguration = HiveConfiguration())
 
@@ -6,10 +13,7 @@ when `config` points at a remote filesystem (S3, GS).
 """
 function aem_connect(config::HiveConfiguration = HiveConfiguration())
     db = DuckDB.DB()
-    if !islocal(config)
-        DuckDB.execute(db, "INSTALL httpfs;")
-        DuckDB.execute(db, "LOAD httpfs;")
-    end
+    islocal(config) || _load_httpfs!(db)
     return AEMDB(; db, config)
 end
 
@@ -47,14 +51,8 @@ extension when `filesystem` is remote (`"s3"`/`"gs"`).
 """
 function new_duckdb_connection(filesystem::String = "file")
     conn = DuckDB.DB()
-    if !islocal(filesystem)
-        # Two separate calls, not one "INSTALL httpfs; LOAD httpfs;" string:
-        # DuckDB.jl 1.5.2 raises "Cannot prepare multiple statements at once!"
-        # on a semicolon-joined multi-statement string (confirmed directly).
-        DuckDB.execute(conn, "INSTALL httpfs;")
-        DuckDB.execute(conn, "LOAD httpfs;")
-    end
-    DBInterface.execute(conn, "SET memory_limit='4GB'")
-    DBInterface.execute(conn, "SET temp_directory='$(local_tmp_dir())'")
+    islocal(filesystem) || _load_httpfs!(conn)
+    DuckDB.execute(conn, "SET memory_limit='4GB'")
+    DuckDB.execute(conn, "SET temp_directory='$(local_tmp_dir())'")
     return conn
 end

@@ -61,16 +61,8 @@ const TABLE_SPECS = [
         ],
         sort_by = ["SETTLEMENTDATE", "RUNNO", "INTERVENTION", "REGIONID", "BIDTYPE", "GENCONID"],
     ),
-    # AEMO retired DISPATCH_FCAS_REQ after the 2025-05 archive month and split it in two
-    # (last published 202505; 202506 onward 404s under both the PUBLIC_DVD and
-    # PUBLIC_ARCHIVE naming patterns). DISPATCH_FCAS_REQ_CONSTRAINT is the successor
-    # carrying the per-(region, service) rows; it renames GENCONID -> CONSTRAINTID and
-    # SETTLEMENTDATE -> INTERVAL_DATETIME, drops INTERVENTION and the
-    # GENCONEFFECTIVEDATE/GENCONVERSIONNO version-pinning pair, and adds LHS/RHS/RRP and
-    # the enablement and FPP cost columns. Readers union the two - see
-    # `read_constraint_fcas_requirements`. AEMO's monthly archive for this table is
-    # cumulative (every row since 2024-12-09), so `month_filter_column` scopes each
-    # cached partition back down to its own archive month.
+    # Successor to DISPATCH_FCAS_REQ from 2025-06 onward; its monthly archive is cumulative,
+    # so `month_filter_column` scopes each cached partition to its own archive month.
     (
         name = "DISPATCH_FCAS_REQ_CONSTRAINT",
         columns = [
@@ -350,7 +342,7 @@ const TABLE_SPECS = [
 const _TABLE_SPECS_BY_NAME = Dict(Symbol(spec.name) => spec for spec in TABLE_SPECS)
 
 
-# ── AEMDB-based lookup and populate: public API ─────────────────────────────
+# ── AEMDB-based lookup: public API ──────────────────────────────────────────
 
 """
     get_table(db::AEMDB, table_name::Symbol) -> DataSource

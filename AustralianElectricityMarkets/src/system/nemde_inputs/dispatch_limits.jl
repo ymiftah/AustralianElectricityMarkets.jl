@@ -16,7 +16,7 @@ rates for two-sided storage, zero for non-scheduled units); units without teleme
 function _set_dispatch_limits!(sys::PSY.System, grid = _nemde_grid(sys))
     base = PSY.get_base_power(sys)
     n = length(grid)
-    interval_hours = Dates.value(Millisecond(step(grid))) / 3_600_000
+    interval_hours = _interval_hours(step(grid))
     _foreach_nem_dispatch_device(sys) do device
         telemetry = nem_unit_data(device).telemetry
         # A unit without telemetry gets no limit series; the NEMDE input check names it.

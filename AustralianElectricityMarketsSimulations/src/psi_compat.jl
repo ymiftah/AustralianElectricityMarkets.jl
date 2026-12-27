@@ -153,7 +153,7 @@ end
 # type carries several parameters of one type. Devices without the series are left out of the container.
 function _add_time_series_parameters!(
         container::PSI.OptimizationContainer, ::Type{T}, devices, model::PSI.DeviceModel{D, W};
-        time_series_name::String, meta::String = PSI.ISOPT.CONTAINER_KEY_EMPTY_META,
+        time_series_name::String, meta::String = IS.Optimization.CONTAINER_KEY_EMPTY_META,
     ) where {T <: PSI.TimeSeriesParameter, D <: PSY.Component, W <: PSI.AbstractDeviceFormulation}
     settings = PSI.get_settings(container)
     PSI.get_rebuild_model(settings) && PSI.has_container_key(container, T, D, meta) && return
@@ -167,7 +167,8 @@ function _add_time_series_parameters!(
     with_series = D[]
     uuids = String[]
     initial_values = Dict{String, AbstractArray}()
-    for device in devices
+    for d in devices
+        device = d::PSY.Component
         PSY.has_time_series(device, ts_type, time_series_name) || continue
         uuid = string(
             IS.get_time_series_uuid(

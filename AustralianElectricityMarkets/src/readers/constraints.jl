@@ -217,11 +217,8 @@ function read_constraint_fcas_requirements(db, date_range; intervention::Integer
     end
 end
 
-# Upper bound for pruning the versioned reference tables. A version effective *after* the
-# newest one NEMDE invoked can never satisfy the exact-equality join, and because each
-# archive month only holds the versions that became effective in it, DuckDB turns this into
-# partition pruning. Bounding below is not valid: a constraint invoked today can be on a
-# version effective years earlier, whose rows live only in that old month's partition.
+# Upper bound for partition-pruning versioned reference tables; no lower bound is valid
+# because a constraint invoked today may still reference an old version's partition.
 function _effective_date_bound(wanted)
     bound = maximum(skipmissing(wanted.GENCONID_EFFECTIVEDATE); init = typemin(DateTime))
     return "CAST('$bound' AS TIMESTAMP)"

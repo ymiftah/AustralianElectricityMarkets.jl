@@ -4,7 +4,7 @@ const _VIOLATION_TOLERANCE_MW = 1.0e-6
 
 # The slack families keyed by their own variable type, as `slack variable type => (family, direction)`. `direction` is
 # `"up"` for a slack that relaxes a `<=` row and `"down"` for one that relaxes a `>=` row.
-const _VIOLATION_FAMILIES = (
+const _VIOLATION_FAMILIES = Dict{DataType, Tuple{String, String}}(
     GenericConstraintSlackUp => ("generic_constraint", "up"),
     GenericConstraintSlackDown => ("generic_constraint", "down"),
     PSI.SystemBalanceSlackUp => ("area_balance", "up"),
@@ -128,18 +128,17 @@ encoded variable key, suffixed with `"__<constraint>"` for generic constraints):
 function read_constraint_violations(
         results::Union{PSI.OptimizationProblemResults, PSI.SimulationProblemResults}, sys::PSY.System,
     )
-    kinds = Dict(_VIOLATION_FAMILIES)
-    is_slack(type) = type in _META_SLACK_TYPES || haskey(kinds, type)
+    is_slack(type) = type in _META_SLACK_TYPES || haskey(_VIOLATION_FAMILIES, type)
     rows = NamedTuple{
         (:family, :name, :DateTime, :MW, :direction, :variable),
         Tuple{String, String, DateTime, Float64, String, String},
     }[]
-    slack_keys = [key for key in PSI.list_variable_keys(results) if is_slack(PSI.IS.Optimization.get_entry_type(key))]
+    slack_keys = [key for key in PSI.list_variable_keys(results) if is_slack(IS.Optimization.get_entry_type(key))]
     frames = _read_variable_frames(results, slack_keys)
     invoked = Dict{String, Set{DateTime}}()
     for key in slack_keys
         type = IS.Optimization.get_entry_type(key)
-        kind = _violation_kind(kinds, type, key.meta)
+        kind = _violation_kind(_VIOLATION_FAMILIES, type, key.meta)
         family, default_dir = kind
         is_gc = family == "generic_constraint"
         base_variable = IS.Optimization.encode_key_as_string(key)

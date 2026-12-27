@@ -38,6 +38,28 @@ const _TieBandRow = @NamedTuple{
 }
 
 
+# The energy offer curves of `device` on `side`, or `nothing` when absent.
+function _energy_offer_curves(device::PSY.Component, side::OfferSide)
+    cost = nem_offer_cost(device)
+    (isnothing(cost) || isnothing(energy_bid(cost, side))) && return nothing
+    name = energy_offer_series_name(side)
+    PSY.has_time_series(device, PSY.SingleTimeSeries, name) || return nothing
+    return PSY.get_time_series_values(PSY.SingleTimeSeries, device, name)::Vector{IS.PiecewiseStepData}
+end
+
+# The segment indices of `curves` with positive width in at least one interval.
+function _active_segment_indices(curves::Vector{IS.PiecewiseStepData})
+    isempty(curves) && return Int[]
+    segments = length(PSY.get_x_coords(first(curves))) - 1
+    return Int[
+        k for k in 1:segments if any(curves) do curve
+                x = PSY.get_x_coords(curve)
+                return k + 1 <= length(x) && x[k + 1] > x[k]
+        end
+    ]
+end
+
+
 """
     _tie_break_band_table(sys, grid) -> DataFrame
 
@@ -56,10 +78,10 @@ function _tie_break_band_table(sys::PSY.System, grid)
     # Rows are collected in a vector, which is far cheaper to grow than a `DataFrame`.
     rows = _TieBandRow[]
     for device in PSY.get_available_components(PSY.StaticInjection, sys), side in (OfferSide.GEN, OfferSide.LOAD)
-        offer = _energy_offer_view(device, side)
-        isnothing(offer) && continue
+        curves = _energy_offer_curves(device, side)
+        isnothing(curves) && continue
         region = device_region(device)
-        _push_band_rows!(rows, side, region, device, grid, offer.curves)
+        _push_band_rows!(rows, side, region, device, grid, curves)
     end
     return DataFrame(rows)
 end
@@ -68,11 +90,10 @@ end
 # a positive width at some interval.
 function _push_band_rows!(rows, side, region, device, grid, curves)
     name = PSY.get_name(device)
-    width(curve, k) = PSY.get_x_coords(curve)[k + 1] - PSY.get_x_coords(curve)[k]
-    segments = length(PSY.get_x_coords(first(curves))) - 1
-    active = [k for k in 1:segments if any(curve -> width(curve, k) > 0, curves)]
+    active = _active_segment_indices(curves)
     for (stamp, curve) in zip(grid, curves), k in active
-        push!(rows, (side, region, device, name, stamp, k, PSY.get_y_coords(curve)[k], width(curve, k)))
+        x = PSY.get_x_coords(curve)
+        push!(rows, (side, region, device, name, stamp, k, PSY.get_y_coords(curve)[k], x[k + 1] - x[k]))
     end
     return
 end
@@ -92,23 +113,12 @@ A `Set`.
 function tie_break_active_bands(sys::PSY.System)
     active = Set{Tuple{Bool, String, Int}}()
     for device in PSY.get_available_components(PSY.StaticInjection, sys), side in (OfferSide.GEN, OfferSide.LOAD)
-        cost = nem_offer_cost(device)
-        (isnothing(cost) || isnothing(energy_bid(cost, side))) && continue
-        series = energy_offer_series_name(side)
-        PSY.has_time_series(device, PSY.SingleTimeSeries, series) || continue
-        curves::Vector{IS.PiecewiseStepData} = PSY.get_time_series_values(PSY.SingleTimeSeries, device, series)
-        isempty(curves) && continue
-        n_segments = length(PSY.get_x_coords(first(curves))) - 1
+        curves = _energy_offer_curves(device, side)
+        isnothing(curves) && continue
         decremental = side == OfferSide.LOAD
         dname = PSY.get_name(device)
-        for k in 1:n_segments
-            for curve in curves
-                x = PSY.get_x_coords(curve)
-                if k + 1 <= length(x) && x[k + 1] > x[k]
-                    push!(active, (decremental, dname, k))
-                    break
-                end
-            end
+        for k in _active_segment_indices(curves)
+            push!(active, (decremental, dname, k))
         end
     end
     return active

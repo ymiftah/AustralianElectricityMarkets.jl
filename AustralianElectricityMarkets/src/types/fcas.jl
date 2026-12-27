@@ -13,7 +13,7 @@ Which sides of an FCAS bid a device carries: `NONE`, `INCREMENTAL` (generation s
     FCASTrapezium(; enablement_min, low_breakpoint, high_breakpoint, enablement_max, max_avail)
 
 AEMO FCAS trapezium parameters for one device's offer into one FCAS market (AEMO, *FCAS Model
-in NEMDE*, §2). Fields are in MW, or per-unit of the system base when read under `SYSTEM_BASE`.
+in NEMDE*, §2). Fields are in MW.
 
 # Fields
 - `enablement_min::Float64`: minimum energy output for FCAS enablement.
@@ -42,10 +42,21 @@ function FCASTrapezium(;
 end
 
 
+"""
+    get_enablement_min(trapezium::FCASTrapezium) -> Float64
+    get_enablement_max(trapezium::FCASTrapezium) -> Float64
+
+The lower and upper enablement limits of an [`FCASTrapezium`](@ref).
+"""
 get_enablement_min(value::FCASTrapezium) = value.enablement_min
 
-get_enablement_max(value::FCASTrapezium) = value.enablement_max
+@doc (@doc get_enablement_min) get_enablement_max(value::FCASTrapezium) = value.enablement_max
 
+"""
+    get_max_avail(trapezium::FCASTrapezium) -> Float64
+
+The maximum availability of an [`FCASTrapezium`](@ref).
+"""
 get_max_avail(value::FCASTrapezium) = value.max_avail
 
 
@@ -212,7 +223,7 @@ end
 
 IS.get_internal(value::FCASService) = value.internal
 
-# The FCASServices for `bid_type` attached to `device`: empty when `device` does not bid that market.
-function _fcas_services(device::PSY.Device, bid_type::BidType)
-    return FCASService[svc for svc in PSY.get_services(device) if svc isa FCASService && get_bid_type(svc) == bid_type]
+# Whether `device` has an `FCASService` attached for `bid_type`.
+function _has_fcas_service(device::PSY.Device, bid_type::BidType)
+    return any(svc -> svc isa FCASService && get_bid_type(svc) == bid_type, PSY.get_services(device))
 end

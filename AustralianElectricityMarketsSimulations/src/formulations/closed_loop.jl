@@ -113,8 +113,8 @@ end
 function _solved_mode(state::PSI.SimulationState, ::Type{T}) where {T <: PSY.Component}
     states = PSI.get_system_states(state)
     PSI.has_dataset(states, PSI.AuxVarKey(FastStartEndMode, T)) || return nothing
-    mode = PSI.get_system_state_value(state, FastStartEndMode(), T)
-    time = PSI.get_system_state_value(state, FastStartEndTime(), T)
+    mode = PSI.get_system_state_value(state, FastStartEndMode(), T)::JuMP.Containers.DenseAxisArray
+    time = PSI.get_system_state_value(state, FastStartEndTime(), T)::JuMP.Containers.DenseAxisArray
     return _SolvedModeLookup(mode, time, Set{String}(String.(axes(mode, 1))))
 end
 
@@ -193,17 +193,17 @@ function PSI.update_parameter_values!(
     family = isnothing(series) ? nothing : AustralianElectricityMarkets.closed_loop_family(series)
     # Before the first solve the system state is NaN, so the observed values written at build stand.
     if PSI.get_execution_count(model) < 1 || isnothing(family) || (family.kind == :ramp && !(T <: PSY.Storage))
-        _stock_update!(P(), model, key, state, true)
+        _stock_update!(model, key, state, true)
         return
     end
     # Skip the stock open-loop parameter read when every component in the container is overwritten.
-    all_covered, entries = _prepare_state_entries!(model, key, param_container, T, family, state)
+    all_covered, entries = _prepare_state_entries!(model, key, param_container, family, state)
     if all_covered
         PSI.IS.@record :execution PSI.ParameterUpdateEvent(
             P, T, attributes, PSI.get_current_timestamp(model), PSI.get_name(model),
         )
     else
-        _stock_update!(P(), model, key, state, false)
+        _stock_update!(model, key, state, false)
     end
     _update_state_dependent_parameter!(model, param_container, P(), T, family, series, state, entries)
     _apply_targets!(container, key)
@@ -223,13 +223,13 @@ function PSI.update_parameter_values!(
         model::PSI.DecisionModel{NEMClosedLoopDispatchProblem},
         key::PSI.ParameterKey{MNSPLossAreaParameter, PSY.AreaInterchange}, state::PSI.SimulationState,
     )
-    _stock_update!(MNSPLossAreaParameter(), model, key, state, true)
+    _stock_update!(model, key, state, true)
     PSI.get_execution_count(model) < 1 && return
     param_container = PSI.get_parameter(PSI.get_optimization_container(model), key)
     attributes = PSI.get_attributes(param_container)
     array = PSI.get_parameter_array(param_container)
     data = PSI.get_parameter_array_data(param_container)
-    flow = PSI.get_system_state_value(state, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)
+    flow = PSI.get_system_state_value(state, PSI.FlowActivePowerVariable(), PSY.AreaInterchange)::JuMP.Containers.DenseAxisArray
     for name in PSI.get_component_names(attributes)
         row = array.lookup[1][_psi_get_ts_uuid(attributes, name)]
         # Rounded, so solver noise about a zero flow does not count as a negative flow.
@@ -241,7 +241,7 @@ end
 
 # PowerSimulations' update of `key`; `targets = false` skips applying the coefficient and bound targets of the
 # parameter, which the caller applies after overwriting the values.
-function _stock_update!(::P, model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState, targets::Bool) where {P, T}
+function _stock_update!(model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState, targets::Bool) where {P, T}
     if targets || !(P <: AbstractNEMFloatTimeSeriesParameter)
         @invoke PSI.update_parameter_values!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState)
         return
@@ -345,7 +345,9 @@ end
 
 # The devices a state-dependent parameter overwrites, built on first use: those with a value for `family`,
 # paired with whether every component registered in `param_container` is overwritten.
-function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, param_container, ::Type{T}, family, state) where {P, T}
+function _prepare_state_entries!(
+        model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, param_container::PSI.ParameterContainer, family, state,
+    ) where {P, T}
     store = _runtime_state(PSI.get_optimization_container(model)).closed_loop_entries
     V = _closed_loop_value_type(P)
     result = get!(store, key) do
@@ -354,7 +356,7 @@ function _prepare_state_entries!(model::PSI.OperationModel, key::PSI.ParameterKe
         base = PSI.get_base_power(container)
         cache = _closed_loop_cache!(model, t)
         output, mode = _solved_output(state, T), _solved_mode!(cache, state, T)
-        attributes = PSI.get_attributes(param_container)
+        attributes = PSI.get_attributes(param_container)::PSI.TimeSeriesAttributes
         lookup = PSI.get_parameter_array(param_container).lookup[1]
         device_model = PSI.get_model(PSI.get_template(model), T)
         entries = _StateEntry{T, V}[]

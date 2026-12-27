@@ -107,8 +107,7 @@ function attach_interconnector_losses!(sys, db; as_of::Union{Date, DateTime})
             skipped[name] = :no_loss_model
             continue
         end
-        # SupplementalAttribute is never stamped with units_info, so unlike GenericConstraint
-        # this per-unitizes once here rather than converting on every read.
+        # Per-unitize once on attachment rather than on every read.
         for old in PSY.get_supplemental_attributes(InterconnectorLossModel, area_interchange)
             PSY.remove_supplemental_attribute!(sys, area_interchange, old)
         end
@@ -153,7 +152,7 @@ function attach_interconnector_flow_limits!(sys, db, date_range; kwargs...)
             ) for d in get_components(AreaInterchange, sys)
         ]
     )
-    # A static limit of zero or less is kept as published, as a fraction of it would be.
+    # Keep a non-positive static limit as-is instead of taking the published bound.
     limit_or_static(limit, static) = static > 0 ? limit : static
     # Signed bounds, ordered and clamped into the static envelope [-MAXMWIN, MAXMWOUT].
     function bounds(static, import_limit, export_limit)

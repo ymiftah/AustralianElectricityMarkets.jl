@@ -27,8 +27,10 @@ function _closed_loop_families()
         NEM_STATE_INPUT_SERIES.fixed_load => ClosedLoopFamily(:fixed_load, true, none),
         NEM_STATE_INPUT_SERIES.fixed_load_invoked => ClosedLoopFamily(:fixed_load, false, none),
     )
-    for bid_type in instances(BidType), decremental in (false, true)
+    for bid_type in FCAS_BID_TYPES, decremental in (false, true)
         families[fcas_effective_series_name(bid_type, decremental)] = ClosedLoopFamily(:fcas_offer, decremental, bid_type)
+    end
+    for bid_type in FCAS_REGULATION_MARKETS
         families[fcas_ramping_series_name(bid_type)] = ClosedLoopFamily(:fcas_ramping, false, bid_type)
     end
     return families
@@ -207,8 +209,7 @@ end
 function _ramp_inputs!(inputs::ClosedLoopInputs)
     ramp = inputs.ramp
     if isnothing(ramp)
-        hours = Dates.value(Millisecond(inputs.resolution)) / 3_600_000
-        ramp = _ClosedLoopRamp(_storage_ramp_inputs(inputs.device, inputs.stamps, hours))
+        ramp = _ClosedLoopRamp(_storage_ramp_inputs(inputs.device, inputs.stamps, _interval_hours(inputs.resolution)))
         inputs.ramp = ramp
     end
     return ramp
@@ -233,10 +234,12 @@ function _fcas_inputs!(inputs::ClosedLoopInputs, bid_type::BidType)
     return get!(inputs.fcas, bid_type) do
         direction = fcas_bid_direction(inputs.device, bid_type)
         direction == FCASBidDirection.NONE && return nothing
-        if isnothing(inputs.fcas_window)
-            inputs.fcas_window = _fcas_window(inputs.device, inputs.stamps, inputs.resolution, inputs.base)
+        window = inputs.fcas_window
+        if isnothing(window)
+            window = _fcas_window(inputs.device, inputs.stamps, inputs.resolution, inputs.base)
+            inputs.fcas_window = window
         end
-        return _fcas_market(inputs.fcas_window, inputs.device, bid_type, direction)
+        return _fcas_market(window, inputs.device, bid_type, direction)
     end
 end
 

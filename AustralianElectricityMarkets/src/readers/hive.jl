@@ -73,15 +73,13 @@ end
 # The cached parquet files of `table_name` whose `archive_month` is read by `read_hive(db, table_name, date_range)`,
 # with the months and their `yyyy-mm` labels.
 function _hive_range_files(db::AEMDB, table_name::Symbol, date_range)
-    months = Dates.firstdayofmonth(Date(first(date_range)) - Day(1)):Month(1):Dates.firstdayofmonth(Date(last(date_range)) + Day(1))
+    first_month = Dates.firstdayofmonth(Date(first(date_range))::Date - Day(1))
+    last_month = Dates.firstdayofmonth(Date(last(date_range))::Date + Day(1))
+    months = first_month:Month(1):last_month
     labels = [Dates.format(m, "yyyy-mm") for m in months]
     matches = _hive_partition_files(db, table_name, Set(labels))
     return String[first(p) for p in matches], months, labels
 end
-
-
-# Whether `read_hive(db, table_name, date_range)` has at least one cached partition to read.
-_cached_in_range(db::AEMDB, table_name::Symbol, date_range) = !isempty(first(_hive_range_files(db, table_name, date_range)))
 
 
 """

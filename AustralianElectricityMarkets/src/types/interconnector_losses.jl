@@ -102,7 +102,6 @@ function loss_curve_vertex_values(model::InterconnectorLossModel, demand::Abstra
     values = [interconnector_losses(model, bp, demand) for bp in breakpoints]
     crossing = findfirst(i -> breakpoints[i] < 0.0 < breakpoints[i + 1], 1:(length(breakpoints) - 1))
     isnothing(crossing) && return values
-    # A chord is bracketting zero, we lift
     a, z = breakpoints[crossing:(crossing + 1)]
     return values .+ model.loss_flow_coefficient * a * z / 2
 end

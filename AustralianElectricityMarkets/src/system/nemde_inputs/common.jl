@@ -2,6 +2,9 @@ const _NEMDE_SINGLE_INTERVAL_KEY = "nemde_single_interval"
 
 _is_single_interval_padded(sys::PSY.System) = get(_system_ext(sys), _NEMDE_SINGLE_INTERVAL_KEY, false) === true
 
+_interval_hours(resolution::Dates.Period) = Dates.value(Millisecond(resolution)) / 3_600_000
+_interval_hours(resolution::Dates.Millisecond) = Dates.value(resolution) / 3_600_000
+
 """
     _dispatch_interval_stamps(sys::PSY.System) -> Vector{DateTime}
 

@@ -108,19 +108,6 @@ offer at width `0.0`. Meta `"gen"` or `"load"`. Sets the upper bounds of
 struct EnergyBandWidthParameter <: AbstractNEMVariableUpperBoundParameter end
 
 
-# The telemetry of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
-function _unit_telemetry(device)
-    unit = AustralianElectricityMarkets.nem_unit_data(device)
-    return isnothing(unit) ? nothing : unit.telemetry
-end
-
-# The observed state of a NEMDE unit, or `nothing` when it is unset or the device carries no unit data.
-function _unit_observed(device)
-    unit = AustralianElectricityMarkets.nem_unit_data(device)
-    return isnothing(unit) ? nothing : unit.observed_state
-end
-
-
 """
     NEMInitialPower <: PSI.InitialConditionType
 

@@ -66,13 +66,9 @@ function NEMStation(;
         internal::IS.InfrastructureSystemsInternal = IS.InfrastructureSystemsInternal(),
     )
     return NEMStation(
-        String(station_id), _station_text(station_name), _station_text(postcode), internal,
+        String(station_id), _nullable_text(station_name), _nullable_text(postcode), internal,
     )
 end
-
-# A nullable STATION text value as a typed field: `missing` and `nothing` both mean absent.
-_station_text(x::AbstractString) = String(x)
-_station_text(::Any) = nothing
 
 IS.get_internal(station::NEMStation) = station.internal
 
@@ -275,7 +271,7 @@ function _require_unit_data(value, what::AbstractString, d)
 end
 
 # The unit data of a device, or an `ArgumentError` when it has none.
-function _stock_unit_data(d::PSY.Component, what::AbstractString)
+function _unit_data(d::PSY.Component, what::AbstractString)
     unit = nem_unit_data(d)
     isnothing(unit) && throw(ArgumentError("$(PSY.get_name(d)) is not a NEM device, so it has no $what"))
     return unit
@@ -302,7 +298,7 @@ The [`NEMRegistration`](@ref) of the device `d`, read from its attached [`NEMUni
 The [`NEMRegistration`](@ref) of `d`.
 """
 function get_registration(d::PSY.Component)
-    return _require_unit_data(_stock_unit_data(d, "registration").registration, "registration", d)
+    return _require_unit_data(_unit_data(d, "registration").registration, "registration", d)
 end
 
 """
@@ -318,7 +314,7 @@ The [`NEMTelemetry`](@ref) of the device `d`, read from its attached [`NEMUnitDa
 The [`NEMTelemetry`](@ref) of `d`.
 """
 function get_telemetry(d::PSY.Component)
-    return _require_unit_data(_stock_unit_data(d, "telemetry").telemetry, "telemetry", d)
+    return _require_unit_data(_unit_data(d, "telemetry").telemetry, "telemetry", d)
 end
 
 """
@@ -334,7 +330,7 @@ The [`NEMObservedState`](@ref) of the device `d`, read from its attached [`NEMUn
 The [`NEMObservedState`](@ref) of `d`.
 """
 function get_observed_state(d::PSY.Component)
-    return _require_unit_data(_stock_unit_data(d, "observed state").observed_state, "observed state", d)
+    return _require_unit_data(_unit_data(d, "observed state").observed_state, "observed state", d)
 end
 
 """

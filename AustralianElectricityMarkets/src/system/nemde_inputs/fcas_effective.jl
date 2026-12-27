@@ -42,7 +42,6 @@ function _fcas_band_widths(curve::PiecewiseStepData, base::Float64)::NTuple{FCAS
     bands <= FCAS_BAND_COUNT || throw(
         ArgumentError("FCAS offer curve has $bands bands, more than $FCAS_BAND_COUNT."),
     )
-    # Each coordinate is divided by the base before differencing, as the written widths always were.
     return ntuple(i -> i <= bands ? Float64(x[i + 1] / base - x[i] / base) : 0.0, FCAS_BAND_COUNT)
 end
 
@@ -240,8 +239,7 @@ function _fcas_agc_capability(window::_FCASWindow, device, service::BidType)
     name = fcas_series_name("fcas_agc_ramp_rate", service)
     has_time_series(device, SingleTimeSeries, name) || return fill(NaN, length(window.stamps))
     rate = get_time_series_values(SingleTimeSeries, device, name; start_time = first(window.stamps), len = length(window.stamps))
-    hours = Dates.value(Millisecond(window.resolution)) / 3_600_000
-    return Float64.(rate) .* hours
+    return Float64.(rate) .* _interval_hours(window.resolution)
 end
 
 
@@ -274,7 +272,7 @@ function _fcas_bid_series(window::_FCASWindow, device::PSY.Device, bid_type::Bid
     end
     return _FCASBidSeries(
         convert(Vector{NTuple{4, Float64}}, points), _values_on_grid(device, bid.max_avail, stamps; field = :max_avail),
-        curves, IS.get_name(bid.trapezium), PSY.get_name(device),
+        curves, IS.get_name(bid.trapezium::IS.StaticTimeSeriesKey), PSY.get_name(device),
     )
 end
 
@@ -385,22 +383,20 @@ function _fcas_interval(
         capability::Float64, bdu::Float64, fast_start::Bool;
         regulation::Bool, storage::Bool, direction::FCASBidDirection, upper::Bool, inactive::Float64,
     )
-    gen_ok = !isnothing(gen_trap) &&
+    gen_ok = !isnothing(gen_trap) && !isnothing(gen_widths) &&
         fcas_preconditions_ok(gen_trap, sum(gen_widths), energy_gen, energy_load, agc_status, regulation, false, storage)
-    load_ok = !isnothing(load_trap) &&
+    load_ok = !isnothing(load_trap) && !isnothing(load_widths) &&
         fcas_preconditions_ok(load_trap, sum(load_widths), energy_gen, energy_load, agc_status, regulation, true, storage)
-    gen_own = gen_ok && fcas_state_stranded_ok(gen_trap, state, storage)
-    load_own = load_ok && fcas_state_stranded_ok(load_trap, state, storage)
-    if regulation && direction == FCASBidDirection.BOTH
-        joint = fcas_both_sides_stranded_ok(gen_trap, load_trap, gen_ok, load_ok, state)
-        gen_enabled, load_enabled = storage ? joint : (gen_own, load_own)
-        enabled = joint[1] | joint[2]
+    if regulation && direction == FCASBidDirection.BOTH && !isnothing(gen_trap) && !isnothing(load_trap)
+        gen_enabled, load_enabled = fcas_both_sides_stranded_ok(gen_trap, load_trap, gen_ok, load_ok, state)
+        enabled = gen_enabled | load_enabled
     else
-        gen_enabled, load_enabled = gen_own, load_own
+        gen_enabled = !isnothing(gen_trap) && gen_ok && fcas_state_stranded_ok(gen_trap, state, storage)
+        load_enabled = !isnothing(load_trap) && load_ok && fcas_state_stranded_ok(load_trap, state, storage)
         enabled = direction == FCASBidDirection.DECREMENTAL ? load_enabled : gen_enabled
     end
-    gen = isnothing(gen_trap) ? nothing : fcas_effective_offer(gen_trap, gen_widths, gen_enabled, inactive)
-    load = isnothing(load_trap) ? nothing : fcas_effective_offer(load_trap, load_widths, load_enabled, inactive)
+    gen = isnothing(gen_trap) || isnothing(gen_widths) ? nothing : fcas_effective_offer(gen_trap, gen_widths, gen_enabled, inactive)
+    load = isnothing(load_trap) || isnothing(load_widths) ? nothing : fcas_effective_offer(load_trap, load_widths, load_enabled, inactive)
     regulation || return gen, load, nothing
     joint_capability = isnan(capability) ? 0.0 : capability
     return gen, load, fcas_ramping_limits(joint_capability, bdu, enabled, upper, fast_start, inactive, state)
