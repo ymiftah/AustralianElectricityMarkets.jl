@@ -287,6 +287,7 @@ function get_batteries_dataframe(bus_df, units)
         leftjoin(bus; on = :bus_name => :name)
         insertcols!(
             :rating => 1.0,
+            :input_limit => 1.0,
             :active_power => 0.0,
             :reactive_power => 0.0,
             :storage_level_limits => (0.0, 1.0),
@@ -655,7 +656,7 @@ function _add_batteries!(sys::PSY.System, batteries_df::AbstractDataFrame)
             reactive_power_limits = (-1.0, 1.0),
             efficiency = row.efficiency,
             base_power = row.base_power,
-            input_active_power_limits = (0.0, 1.0),
+            input_active_power_limits = (0.0, row.input_limit),
             output_active_power_limits = (0.0, 1.0),
         ) for row in eachrow(batteries_df)
     )

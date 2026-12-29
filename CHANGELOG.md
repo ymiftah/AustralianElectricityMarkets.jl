@@ -81,6 +81,8 @@ against 0.1.3.
   Readers of dispatch inputs and outcomes select the pricing or physical run with `intervention`.
 - `NEMBuildReport` and `get_build_report` record what a NEMDE build left out: skipped and
   unavailable constraints, dropped terms, missing intervals and defaulted constraint weights.
+- Regional systems build a battery registered as separate generator and load units as one
+  `EnergyReservoirStorage`, named after its generator unit.
 - `AustralianElectricityMarketsSimulations`:
   - `NEMDispatchProblem` and `NEMClosedLoopDispatchProblem` for
     `DecisionModel(problem, template, sys)`, with the dispatch interval fixed at five minutes, and

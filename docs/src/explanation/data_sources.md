@@ -99,6 +99,15 @@ market rule changes, users should expect occasional irregularities:
   `MNSP_DAYOFFER` or `MNSP_BIDOFFERPERIOD` after July 2026, because Basslink, the last market
   interconnector, became regulated on 1 July 2026. `NEMDEConfiguration` needs these tables only for
   dates with a market interconnector in service.
+- **Battery registrations:** Until the second half of 2024 batteries are registered as separate
+  generator and load units, the last ones until 11 December 2024. AEMO publishes no storage
+  capacity or efficiency for these units. `RegionalNetworkConfiguration` builds each pair as one
+  battery, named after the generator unit, with the storage data of the bidirectional unit that
+  replaced it. For three to four weeks both registrations are in force. The system then holds
+  both batteries, with the bidirectional one unavailable until `set_market_bids!` is called; a
+  range across the switch-over counts the stored energy twice. `NEMDEConfiguration` builds both
+  units, as NEMDE dispatches them. The battery of Kennedy Energy Park (`KEPBG1` and `KEPBL1`)
+  has no bidirectional unit, so regional systems leave out its generator unit.
 - **Changing file layouts:** Across different months and tables, AEMO has used monolithic
   pre-2015 ZIPs, single-file `PUBLIC_DVD_<table>_...zip` archives, and multi-part
   `PUBLIC_ARCHIVE#<table>#FILEnn#...zip` archives. `AustralianElectricityMarketsData` probes

@@ -2,7 +2,8 @@
     nem_system(db, ::RegionalNetworkConfiguration; date_range, kwargs...)
 
 Builds an energy-only regional `PowerSystems.System` over `date_range` with ISP 2025 generator
-operating costs and no [`NEMUnitData`](@ref).
+operating costs and no [`NEMUnitData`](@ref). A battery registered as separate generator and load units
+is one `EnergyReservoirStorage` named after its generator unit.
 
 # Arguments
 - `db`: an `AEMDB` connection.
