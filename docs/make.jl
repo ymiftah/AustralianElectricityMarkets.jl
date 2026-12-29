@@ -39,8 +39,6 @@ makedocs(;
         devbranch = "main",
         devurl = "dev",
         inventory_version = TOML.parsefile(joinpath(@__DIR__, "..", "AustralianElectricityMarkets", "Project.toml"))["version"],
-        # md_output_path = ".",  # for local test
-        # build_vitepress = false  # for local test
     ),
     pages = [
         "Home" => "index.md",
@@ -101,7 +99,6 @@ makedocs(;
         ],
     ],
     checkdocs = :exports,
-    # clean = false, # for local test
 )
 
 DocumenterVitepress.deploydocs(;

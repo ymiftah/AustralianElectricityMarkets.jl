@@ -47,9 +47,10 @@ struct FCASMarket <: PSI.AbstractServiceFormulation end
 """
     FCASCapacityVariable
 
-Variable type for a contributing device's enabled FCAS capacity in one [`FCASService`](@ref),
-bounded above by the device's `MAXAVAIL` for that market and interval. For a `PSY.Storage`
-device bidding a regulation market on both sides, this is not used; see
+Variable type for a contributing device's enabled FCAS capacity in one [`FCASService`](@ref). Its
+per-interval `MAXAVAIL` ceiling is enforced by [`FCASUnitConstraint`](@ref) (with an optional
+elastic [`FCASSlack`](@ref) when `use_slacks = true`). For a `PSY.Storage` device bidding a
+regulation market on both sides, this is not used; see
 [`FCASSideCapacityVariable`](@ref)/[`FCASUnitRegulationTarget`](@ref).
 """
 struct FCASCapacityVariable <: PSI.VariableType end
@@ -60,7 +61,8 @@ struct FCASCapacityVariable <: PSI.VariableType end
 
 Variable type for one side (named `"<service>_gen"`/`"<service>_load"` in its container key) of
 a `PSY.Storage` device's regulation capacity, when it bids that market on both the generation
-and load sides, bounded above by that side's own scaled `MAXAVAIL`.
+and load sides. Each side's per-interval scaled `MAXAVAIL` ceiling is enforced by
+[`FCASUnitConstraint`](@ref).
 """
 struct FCASSideCapacityVariable <: PSI.VariableType end
 
@@ -229,10 +231,12 @@ then the row's own container meta.
 - `"joint_capacity|<meta>"`: a [`FCASJointCapacityConstraint`](@ref) row (AEMO `xxUpperDeficit`/`xxLowerSurplus`),
   priced at `FCAS_CAPACITY_CVP_FACTOR` times the Market Price Cap.
 - `"joint_ramping|<service>"`: a joint ramping row of [`FCASUnitConstraint`](@ref) (AEMO
-  `R5REJointRampDeficit`/`L5REJointRampDeficit`), priced at `FCAS_RAMPING_CVP_FACTOR`.
-- `"max_avail|<meta>"`: a MaxAvail row of [`FCASUnitConstraint`](@ref), priced at `FCAS_MAXAVAIL_CVP_FACTOR`.
+  `R5REJointRampDeficit`/`L5REJointRampDeficit`), priced at `FCAS_RAMPING_CVP_FACTOR` times the
+  Market Price Cap.
+- `"max_avail|<meta>"`: a MaxAvail row of [`FCASUnitConstraint`](@ref), priced at
+  `FCAS_MAXAVAIL_CVP_FACTOR` times the Market Price Cap.
 - `"bdu_ramping|<service>"`: a BDU ramping row of [`FCASUnitConstraint`](@ref), priced at
-  `FCAS_BDU_RAMPING_CVP_FACTOR`.
+  `FCAS_BDU_RAMPING_CVP_FACTOR` times the Market Price Cap.
 """
 struct FCASSlack <: PSI.VariableType end
 

@@ -17,8 +17,8 @@ validation against AEMO documentation and historical dispatch outcomes as time p
 `AustralianElectricityMarkets.jl` builds directly on the
 [Sienna](https://www.nrel.gov/analysis/sienna.html) power system modelling platform
 developed at NREL, in particular
-[`PowerSystems.jl`](https://github.com/NREL-Sienna/PowerSystems.jl) and
-[`PowerSimulations.jl`](https://github.com/NREL-Sienna/PowerSimulations.jl):
+[`PowerSystems.jl`](https://github.com/Sienna-Platform/PowerSystems.jl) and
+[`PowerSimulations.jl`](https://github.com/Sienna-Platform/PowerSimulations.jl):
 
 > Lara, J. D., Barrows, C., Thom, D., Krishnamurthy, D., & Callaway, D. (2021).
 > *PowerSystems.jl - A power system data management package for large scale modeling*.
@@ -40,6 +40,17 @@ validation benchmarks in this repository owe to the work done in `nempy`:
 > Gorman, N., Bruce, A., & MacGill, I. (2022). *Nempy: A Python package for modelling the
 > Australian National Electricity Market dispatch procedure*. Journal of Open Source
 > Software, 7(70), 3596. [https://doi.org/10.21105/joss.03596](https://doi.org/10.21105/joss.03596)
+
+## Market data and non-affiliation
+
+Market data downloaded from NEMWEB and the 2025 IASR operational cost tables bundled in
+`AustralianElectricityMarkets/data/isp2025/` are sourced from the Australian Energy Market Operator
+(AEMO). AEMO Material remains copyright Australian Energy Market Operator Limited (`© AEMO`) under
+[AEMO's Copyright Permissions](https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions)
+and [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal-notices); see
+[Data sources](@ref data-sources) for details. All AEMO data is provided as-is without warranty of
+accuracy or completeness. This project is an independent open-source effort and is not affiliated
+with, sponsored by, or endorsed by AEMO.
 
 ## Expect rough edges
 

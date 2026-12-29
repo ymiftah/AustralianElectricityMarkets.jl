@@ -1,4 +1,4 @@
-# Summarises saved NEM run batch runs: NEMDE errors, error distributions by category, timings and
+# Summarises saved NEMDE batch runs: NEMDE errors, error distributions by category, timings and
 # provenance. From the repository root:
 #
 #     julia --project=benchmarks benchmarks/statistics/simulation_statistics.jl \

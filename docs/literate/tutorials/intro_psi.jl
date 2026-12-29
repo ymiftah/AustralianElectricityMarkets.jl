@@ -18,7 +18,7 @@ include(joinpath(@__DIR__, "..", "..", "literate", "shared", "intro_toy.jl")); #
 # In [Economic dispatch in JuMP](@ref intro-jump) we wrote a two-region dispatch LP by hand,
 # and in [Building a PowerSystems.jl System](@ref intro-psy) we packed the market data into a
 # `PowerSystems.jl` `System`. Here we use
-# [PowerSimulations.jl](https://nrel-sienna.github.io/PowerSimulations.jl/stable/) (PSI) to
+# [PowerSimulations.jl](https://sienna-platform.github.io/PowerSimulations.jl/stable/) (PSI) to
 # generate and solve that same JuMP model automatically from the `System`.
 #
 # PSI separates an optimization problem into three layers:

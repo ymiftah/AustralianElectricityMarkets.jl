@@ -8,7 +8,7 @@ end
 """
     analyze(runs; cache_windows = 24, hive = nothing) -> Dict{String, Any}
 
-Summarises the run batch runs in `runs`, in pooling priority order: per-day comparisons and timings,
+Summarises the NEMDE batch runs in `runs`, in pooling priority order: per-day comparisons and timings,
 pooled NEMDE errors over the first compatible completed attempt per day (with and without over-constrained
 intervals), error distributions by category, and warnings. With `hive`, dispatch errors are also grouped by
 the units' region, dispatch type and schedule type from the cache's `DUDETAILSUMMARY`.
@@ -370,7 +370,7 @@ end
 const USAGE = """
 usage: simulation_statistics.jl RUN [RUN...] [--output FOLDER] [--cache-windows N] [--hive FOLDER]
 
-  RUN                Run batch output folders, in pooling priority order
+  RUN                NEMDE batch output folders, in pooling priority order
   --output FOLDER    Report folder (default: FIRST_RUN/simulation_statistics)
   --cache-windows N  Window count used only to infer update cohorts (default: 24)
   --hive FOLDER      NEMWEB cache; groups dispatch errors by unit region, dispatch and schedule type

@@ -58,8 +58,8 @@ function _get_archive(
                 throw(
                     MissingDataError(
                         "Requested data for table: $table_name, year: $year, month: $month\n" *
-                            "returned HTTP 404 under both known URL patterns, so AEMO does not publish it.\n" *
-                            "Check http://nemweb.com.au/#mms-data-model to confirm availability."
+                            "was not found under either known URL pattern, so AEMO does not publish it.\n" *
+                            "Check https://visualisations.aemo.com.au/aemo/nemweb/MMSDataModelReport/ to confirm availability."
                     )
                 )
             end
@@ -114,7 +114,7 @@ persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
 - `headers`: Request headers.
 - `ok`: Statuses that count as success.
 - `dest`: When a path, the body is streamed to it, truncated at the start of every attempt,
-  instead of being buffered in the response. The file is left in place only on success.
+  instead of being buffered in the response. Callers are responsible for removing `dest` on failure.
 - `http_get`: The request function.
 
 # Returns

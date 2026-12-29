@@ -196,7 +196,7 @@
 # MMSDM name, one directory per archive month:
 #
 # ```text
-# ~/<.nemdb_cache>/<TABLE>/archive_month=YYYY-MM-01/*.parquet
+# ~/.nemdb_cache/<TABLE>/archive_month=YYYY-MM-01/*.parquet
 # ```
 #
 # Each chapter ends with a table that maps its symbols to MMSDM tables and columns. In those

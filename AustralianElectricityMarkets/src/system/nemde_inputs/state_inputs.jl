@@ -109,15 +109,17 @@ end
 
 
 """
-    _fixed_load_step_series(device, stamps::AbstractVector{DateTime}) -> Vector{NamedTuple}
+    _fixed_load_step_series(device, stamps::AbstractVector{DateTime}; states) -> Vector{NamedTuple}
 
 Computes the net-injection fixed-loading target (MW) and invocation flag of `device` at each
-stamp of `stamps` from its energy bids and [`observed_unit_states`](@ref). For a `PSY.Storage`
-device, the load side's effective fixed loading is subtracted from the generation side's.
+stamp of `stamps` from its energy bids and `states`. For a `PSY.Storage` device, the load side's
+effective fixed loading is subtracted from the generation side's.
 
 # Arguments
 - `device`: the NEM device.
 - `stamps`: consecutive interval start timestamps at the series resolution.
+- `states`: vector of [`NEMUnitState`](@ref) values (for example from [`observed_unit_states`](@ref))
+  aligned with `stamps`.
 
 # Returns
 A `Vector` of `(; target, invoked)` named tuples of the same length as `stamps`.

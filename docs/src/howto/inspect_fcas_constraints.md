@@ -44,8 +44,9 @@ scaled = scale_fcas_trapezium(
     trap;
     agc_enablement_min = 70.0,
     agc_enablement_max = 250.0,
-    agc_ramp_rate = 300.0,       # MW/h (25 MW in 5 minutes)
+    agc_max_avail = 25.0,            # MW over the 5-minute interval (300 MW/h)
     uigf = nothing,
+    is_regulation = true,
     zero_enablement_limits = false,  # set true for batteries
 )
 
@@ -110,7 +111,7 @@ readers (no database connection required):
 
 ```julia
 heatrates = read_affine_heatrates()
-thermal_costs = read_isp_thermal_costs_parameters()
+thermal_costs = read_isp_thermal_costs_parameters(2025, "Step Change")
 renewable_costs = read_isp_renewable_costs_parameters()
 coal = read_coal_prices()
 gas = read_gas_prices()

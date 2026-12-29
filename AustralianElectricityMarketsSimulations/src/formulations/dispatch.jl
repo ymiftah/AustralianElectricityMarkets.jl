@@ -470,7 +470,7 @@ end
 
 
 """
-    nem_dispatch_participants(sys; has_limits)
+    nem_dispatch_participants(sys; has_limits = _has_nem_dispatch_limits)
 
 Returns the `PowerSystems.StaticInjection` component types in `sys` that have at least one component
 carrying the dispatch-limit time series required by [`NEMDispatch`](@ref).
@@ -499,7 +499,8 @@ end
 Sets [`NEMDispatch`](@ref) as the device model for every dispatch participant in `sys` and, when
 `tie_breaks` is `true` and `sys` carries an [`EnergyTieBreak`](@ref) service from
 [`nem_system`](@ref AustralianElectricityMarkets.nem_system), sets its [`TieBreakMarket`](@ref)
-service model.
+service model. Repeated calls overwrite the corresponding device and tie-break service models on
+`template`.
 
 # Arguments
 - `template`: the `PowerSimulations.ProblemTemplate` to mutate.

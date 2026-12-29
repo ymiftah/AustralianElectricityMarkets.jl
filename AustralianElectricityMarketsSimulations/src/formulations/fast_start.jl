@@ -322,7 +322,7 @@ end
     PSI.add_feedforward_constraints!(container, model::PSI.DeviceModel{T, <:AbstractNEMDispatch}, devices, ff::FastStartCommitmentFeedforward)
 
 No-op: [`FastStartCommitmentFeedforward`](@ref) only feeds the commitment run's energy targets into
-[`FastStartCommitmentTargetParameter`](@ref), which [`_set_fast_start_rows!`](@ref) reads.
+[`FastStartCommitmentTargetParameter`](@ref), which `_set_fast_start_rows!` reads.
 
 # Returns
 `nothing`.

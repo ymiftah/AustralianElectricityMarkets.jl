@@ -1,7 +1,7 @@
 # [PSI formulation and container types](@id ref-formulation-types)
 
-`PowerSimulations.jl` formulation structs, variable, parameter, expression, constraint, and
-slack types exported by `AustralianElectricityMarketsSimulations`.
+`PowerSimulations.jl` formulation structs exported by `AustralianElectricityMarketsSimulations`,
+along with its `public` variable, parameter, expression, constraint, and slack types.
 
 ## Dispatch and unit types
 

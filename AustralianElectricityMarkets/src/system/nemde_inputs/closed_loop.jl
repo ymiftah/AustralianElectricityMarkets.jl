@@ -280,7 +280,7 @@ written by [`nem_system`](@ref).
 
 # Arguments
 - `inputs`: precomputed [`ClosedLoopInputs`](@ref) of the device.
-- `device`: NEMDE device (the second method constructs [`ClosedLoopInputs`](@ref) for one call).
+- `device`: NEMDE device (the third method constructs [`ClosedLoopInputs`](@ref) for one call).
 - `series_name`: name of the NEMDE input series (see [`is_state_dependent_input`](@ref)).
 - `family`: [`ClosedLoopFamily`](@ref) of the series.
 - `t`: first timestamp of the interval.

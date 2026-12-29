@@ -147,7 +147,7 @@ function _run_chunk(
 end
 
 """
-    _problem_day(db, steps::StepRange{DateTime}, folder; optimizer, time_series_in_memory, cache_size_mib, on_phase = _no_phase, problem = NEMDispatchProblem) -> NamedTuple
+    _problem_day(db, steps::StepRange{DateTime}, folder; optimizer, time_series_in_memory, cache_size_mib, on_phase = _no_phase, problem = NEMDispatchProblem, fast_start = true) -> NamedTuple
 
 Runs the intervals `steps` in consecutive [`dispatch_chunks`](@ref) written to
 `folder/chunk_<k>`. Each chunk is built on a one-chunk `nem_system`, executed and compared with the
@@ -187,7 +187,7 @@ function _problem_day(
 end
 
 """
-    _dispatch_intervals(db, intervals::Vector{DateTime}, folder; optimizer, time_series_in_memory, on_phase = _no_phase) -> NamedTuple
+    _dispatch_intervals(db, intervals::Vector{DateTime}, folder; optimizer, time_series_in_memory, on_phase = _no_phase, fast_start = true) -> NamedTuple
 
 Runs the selected `intervals` of one trading day, which need not be consecutive, as one chunk: a single
 `nem_system` over the day span shared by all of them. Each selected interval then gets a one-step simulation of the
@@ -201,6 +201,7 @@ has a fast-start unit), compared with the dispatch run's published outcome.
 - `optimizer`: the JuMP optimizer, e.g. from [`nemde_optimizer`](@ref).
 - `time_series_in_memory`: whether time series are held in memory rather than written per chunk.
 - `on_phase`: optional callback receiving `:system_build`, `:execute` and `:compare` for each chunk.
+- `fast_start`: run NEMDE's two fast-start runs when the system has a fast-start unit; `false` solves the single model.
 
 # Returns
 The `NamedTuple` of [`_problem_day`](@ref), where `chunks` counts the selected intervals in `n_steps` and
@@ -465,7 +466,7 @@ function _interval_timing_rows(simulation, model, results)
 end
 
 """
-    _write_interval_timings!(simulation, dispatch, results) -> String
+    _write_interval_timings!(simulation, model, results) -> String
 
 Writes `interval_timings.csv` into the model's output directory, one row per phase per step from
 [`_interval_timing_rows`](@ref). Fields the recorder does not provide are `NaN`. `timestamp_utc` is

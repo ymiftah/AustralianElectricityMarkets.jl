@@ -233,7 +233,6 @@ against 0.1.3.
 - Closed-loop initial conditions (`NEMInitialPower`, `NEMInitialFlow`) now support
   `rebuild_model = true` (scalar `Float64` values) alongside non-rebuild recurrent solves.
 - `AustralianElectricityMarketsData._write_d_lines` now closes its ZIP entry stream on error.
-
 - The ISP OPEX fill of `RegionalNetworkConfiguration` generators overwrote every unit of a
   `(kind, isp_technology)` group with the group median instead of filling only the missing
   values, flattening the variable, fixed and thermal cost parameters. Present values are now kept
@@ -263,8 +262,14 @@ against 0.1.3.
   2025 intervals compared with the published NEMDE outcomes.
 - The NEMDE chapters list the assumptions made where AEMO gives no rule and the known deviations
   from NEMDE, and the roadmap lists the planned work.
-- The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
-  commercial licensing inquiries now go through the maintainer's GitHub profile.
+- The maintainer's email address is removed from the `LICENSE` files, `Project.toml` files, READMEs,
+  and documentation; commercial licensing inquiries now go through the maintainer's GitHub profile.
+- Added `AustralianElectricityMarketsSimulations/NOTICE.md` (BSD-3-Clause attribution for adapted
+  `PowerSimulations.jl` code), added `nempy`'s BSD-3-Clause notice to `NOTICE.md` and
+  `benchmarks/data/README.md`, aligned standalone package `LICENSE` files and `docs/` / `benchmarks/`
+  license scope, added `AustralianElectricityMarketsData/README.md`, dropped unused
+  `AustralianElectricityMarkets/data/isp2025/heatrates.csv`, and fixed broken documentation examples,
+  stale docstrings, and unused package dependencies.
 
 ## [0.1.3] - 2026-03-09
 

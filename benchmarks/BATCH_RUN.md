@@ -267,9 +267,9 @@ The cache must contain all tables used by `NEMDEConfiguration`, including
 `DISPATCHINTERCONNECTORRES`, plus the published dispatch and price tables used by
 `read_published_interval`. The three MNSP offer tables (`MNSP_DAYOFFER`, `MNSP_BIDOFFERPERIOD`
 and `DISPATCH_MNSPBIDTRK`) are needed only while a market interconnector is in service. The
-half-open input range ends ten minutes after the final solved interval, so its five-minute input
-grid includes the following interval. To include June 30, retain July 1 inputs through 04:05
-AEST, as well as the applicable July 1 static definitions, bids and penalty settings.
+half-open input range ends five minutes after the final solved interval (`last(steps) + DISPATCH_INTERVAL`),
+so to include June 30 retain July 1 inputs through 04:00 AEST, as well as the applicable July 1
+static definitions, bids and penalty settings.
 Historical/as-of tables may require earlier effective records. The generic constraint
 definitions need every month from July 2009.
 
@@ -420,8 +420,8 @@ its resolved manifest and package sources.
 ## Validation and detailed timing
 
 `nem_system` validates its inputs as the last step of each chunk's system build, over the
-padded five-minute range including the interval after the trading day used by forecast
-preparation. It checks the typed records of every dispatch device, the constraint build
+half-open five-minute range (`first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)`).
+It checks the typed records of every dispatch device, the constraint build
 report (missing intervals, defaulted weights, skipped constraints and dropped terms) and
 both MNSP directional links. Model-level input checks still run. No data is downloaded and
 failed days are retained without retrying. Keep the checkout unchanged during a batch

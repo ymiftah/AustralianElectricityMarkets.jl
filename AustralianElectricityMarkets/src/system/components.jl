@@ -172,7 +172,7 @@ function get_branch_dataframe(bus_df, interconnectors)
         select(Not(:region))
     end
 
-    # Add branches from Load buses to the Gen buses
+    # Add branches from Gen buses to Load buses
     gen_branches = @chain gen_buses begin
         select!(:bus_id => :bus_from, :region, :name => :from)
         leftjoin!(select(load_buses, :bus_id => :bus_to, :region, :name => :to), on = :region)

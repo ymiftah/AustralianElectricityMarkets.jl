@@ -114,7 +114,7 @@ function create_mock_data(hive_root::String; complete_inputs::Bool = false)
         save_hive(vcat(current, superseded), :LOSSMODEL)
     end
 
-    # 2c. LOSSFACTORMODEL — one demand coefficient per (interconnector, connected region).
+    # 2c. LOSSFACTORMODEL: one demand coefficient per (interconnector, connected region).
     save_hive(
         DataFrame(
             INTERCONNECTORID = repeat(["IC$i" for i in 1:n]; inner = 2),

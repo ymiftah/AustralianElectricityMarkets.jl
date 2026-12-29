@@ -215,7 +215,8 @@ Read `csv_path` in one DuckDB query, cast columns to `COLUMN_TYPES` (missing one
 - `sort_by::Vector{String}`: Columns ordering rows within each file.
 - `year::Int`, `month::Int`: The archive month, written as the partition value.
 - `islocal::Bool`: Whether `path` is local, in which case it is created.
-- `month_filter_column`: Column scoping rows to the month, or `nothing`.
+- `month_filter_column`: Non-`nothing` enables `DISTINCT ON (sort_by...)` deduplication across
+  filtered D-lines (row month filtering happens earlier in `_extract_d_lines`); `nothing` disables it.
 - `row_filter`: `column => value` keeping only rows whose raw `column` equals `value`, or `nothing`.
 
 # Returns

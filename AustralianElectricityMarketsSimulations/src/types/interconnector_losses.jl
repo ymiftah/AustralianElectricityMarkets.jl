@@ -8,7 +8,7 @@ Device formulation for `PSY.AreaInterchange` under `PSI.AreaBalancePowerModel` t
 piecewise-linear segment losses from each interchange's [`InterconnectorLossModel`](@ref) and
 [`LossDemandCoefficientParameter`](@ref) between its endpoint areas, with always-enabled priced
 flow slacks and MNSP link offers. Unsupported network models, missing or ambiguous loss models,
-and concave loss curves throw `ArgumentError`; slack penalties and MNSP band costs enter the
+and non-convex loss curves throw `ArgumentError`; slack penalties and MNSP band costs enter the
 objective directly.
 """
 struct NEMInterconnectorLoss <: PSI.AbstractBranchFormulation end

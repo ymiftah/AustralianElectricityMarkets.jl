@@ -239,8 +239,8 @@ function PSI.update_parameter_values!(
     return
 end
 
-# PowerSimulations' update of `key`; `targets = false` skips applying the coefficient and bound targets of the
-# parameter, which the caller applies after overwriting the values.
+# PowerSimulations' update of `key`; `targets = false` skips applying the coefficient, bound, and
+# upper-bound targets of the parameter, which the caller applies after overwriting the values.
 function _stock_update!(model, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState, targets::Bool) where {P, T}
     if targets || !(P <: AbstractNEMFloatTimeSeriesParameter)
         @invoke PSI.update_parameter_values!(model::PSI.OperationModel, key::PSI.ParameterKey{P, T}, state::PSI.SimulationState)

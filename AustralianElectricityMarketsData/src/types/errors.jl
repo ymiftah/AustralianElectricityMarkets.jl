@@ -1,8 +1,7 @@
 """
     MissingDataError
 
-Exception raised when NEMWEB does not publish the requested data (HTTP 404 under every
-known URL pattern).
+Exception raised when requested NEMWEB data is not published or an expected archive entry is absent.
 """
 struct MissingDataError <: Exception
     msg::String

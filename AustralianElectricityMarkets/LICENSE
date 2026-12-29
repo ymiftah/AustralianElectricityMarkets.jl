@@ -1,6 +1,6 @@
 BSD 3-Clause License
 
-Copyright (c) 2025 Youssef Miftah and contributors
+Copyright (c) 2025-2026 Youssef Miftah and contributors
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -27,3 +27,11 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+-------------------------------------------------------------------------------
+
+Material not covered by this license
+
+Bundled datasets sourced from AEMO under data/isp2025/ are not covered by the
+BSD 3-Clause software license above. They remain copyright Australian Energy
+Market Operator Limited under their respective terms; see data/isp2025/README.md.

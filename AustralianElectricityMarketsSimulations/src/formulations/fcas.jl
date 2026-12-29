@@ -127,7 +127,7 @@ end
     _add_fcas_parameter!(container, ::Type{T}, model, sys, ts_name, meta)
 
 Adds time-series parameter `T`, keyed by `model`'s component type and `meta`, unless it already
-exists, via [`_add_time_series_parameters!`](@ref) for the available components of `model`
+exists, via `_add_time_series_parameters!` for the available components of `model`
 carrying `ts_name`.
 
 # Returns

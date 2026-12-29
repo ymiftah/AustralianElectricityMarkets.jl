@@ -28,7 +28,7 @@ end
 """
     get_filesystem(source::DataSource) -> String
 
-The filesystem of `source`, `"file"`, `"s3"` or `"gs"`, from the scheme of its path.
+The URI scheme of `source.path` (for example `"s3"` or `"gs"`), or `"file"` for local paths.
 """
 get_filesystem(source::DataSource) = get_filesystem(source.path)
 

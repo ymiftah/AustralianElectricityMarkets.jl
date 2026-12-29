@@ -3,6 +3,10 @@
 
 Downloads AEMO's NEMWEB MMSDM archives and populates the Hive-partitioned parquet cache with
 [`populate`](@ref) and [`populate_legacy_archive`](@ref).
+
+Downloaded market data is copyright Australian Energy Market Operator Limited (AEMO) and subject to
+AEMO's Copyright Permissions and Privacy and Legal Notices. This project is not affiliated with or
+endorsed by AEMO.
 """
 module AustralianElectricityMarketsData
 

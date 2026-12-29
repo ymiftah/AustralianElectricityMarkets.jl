@@ -488,17 +488,17 @@ end
 
 
 """
-    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys); index = _contributing_device_index(sys)) -> Nothing
+    _set_fcas_effective_offers!(sys, grid = _nemde_grid(sys); index = _contributing_device_index(sys), observed_cache = nothing) -> Nothing
 
 Attaches per-unit effective FCAS offer series ([`fcas_effective_series_name`](@ref)) and
 regulation ramping limit series ([`fcas_ramping_series_name`](@ref)) on `grid` to every
-available device contributing to an [`FCASService`](@ref). Throws `ArgumentError` when two FCAS
-bids of one service map to the same side of a unit.
+available device contributing to an [`FCASService`](@ref).
 
 # Arguments
 - `sys`: the `System` to add to.
 - `grid`: the shared single-time-series timestamps; read from `sys` by default.
 - `index`: precomputed contributing-device map by service UUID.
+- `observed_cache`: optional cached observed-state lookup keyed by device UUID.
 
 # Returns
 `nothing`.

@@ -91,7 +91,7 @@ alongside the `benchmarks/` and `docs/` workspace subprojects and each package's
 Market data is sourced from the [Australian Energy Market Operator (AEMO)](https://www.aemo.com.au/):
 
 * **NEMWEB (MMSDM):** Historical market data downloaded on demand by `AustralianElectricityMarketsData` comes from AEMO's public [NEMWEB](https://www.aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/market-data-nemweb) data archives and data models.
-* **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios). See `AustralianElectricityMarkets/data/isp2025/README.md` for table-level attribution and third-party source notes.
+* **2025 IASR / ISP operational cost tables:** The CSV tables bundled under `AustralianElectricityMarkets/data/isp2025/` are extracted from AEMO's [2025 Inputs, Assumptions and Scenarios Report (IASR) and Inputs and Assumptions Workbook](https://www.aemo.com.au/energy-systems/major-publications/integrated-system-plan-isp/2026-integrated-system-plan-isp/2025-26-inputs-assumptions-and-scenarios). See `AustralianElectricityMarkets/data/isp2025/README.md` for table-level attribution and terms.
 
 AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`) and used under [AEMO's Copyright Permissions](https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions), subject to [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal-notices). All AEMO data is provided as-is without warranty of accuracy or completeness. This project is an independent open-source effort and is not affiliated with, sponsored by, or endorsed by AEMO.
 
@@ -109,9 +109,9 @@ operational decisions without independent verification. See the
 
 The software in this repository is licensed per package:
 
-* `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData` (as well as repository-level scripts and tooling) are licensed under the BSD-3-Clause License (see `LICENSE` and each package's `LICENSE`).
-* `AustralianElectricityMarketsSimulations` is dual-licensed:
+* `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, `AustralianElectricityMarketsData`, `docs/`, and repository-level scripts and tooling are licensed under the BSD-3-Clause License (see `LICENSE` and each package's `LICENSE`).
+* `AustralianElectricityMarketsSimulations` and `benchmarks/` (which imports `AustralianElectricityMarketsSimulations`) are dual-licensed:
   * **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see `AustralianElectricityMarketsSimulations/LICENSE`).
   * **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft obligations. Contact [Youssef Miftah](https://github.com/ymiftah) for commercial licensing inquiries.
 
-Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO (and any applicable third-party contributors) under their respective terms.
+Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO under their respective terms.

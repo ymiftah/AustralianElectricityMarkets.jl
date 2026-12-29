@@ -28,6 +28,8 @@ allows a like-for-like comparison of the energy price error against NEMDE.
 
 The timestamps are interval-ending `SETTLEMENTDATE` values in AEST (UTC+10), sorted, with the
 header `interval`. An interval ending 00:05 through 04:00 belongs to the previous trading day.
+`UNSW-CEEM/nempy` is licensed under the BSD 3-Clause License; see `data/README.md` and the
+repository root `NOTICE.md`.
 
 ## One-command run
 

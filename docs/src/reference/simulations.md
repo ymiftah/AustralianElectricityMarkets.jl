@@ -22,6 +22,7 @@ Pages = [
     "problems/dispatch_sequence.jl",
     "problems/ocd_rerun.jl",
     "problems/optimizer.jl",
+    "build_scratch.jl",
     "time_basis.jl",
 ]
 Private = false
