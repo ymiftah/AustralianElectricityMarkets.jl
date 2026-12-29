@@ -20,4 +20,8 @@ Base.close(::AustralianElectricityMarketsCache.AEMDB)
 AustralianElectricityMarketsData
 AustralianElectricityMarketsData.populate
 AustralianElectricityMarketsData.populate_legacy_archive
+AustralianElectricityMarketsData.MissingDataError
+AustralianElectricityMarketsData.TransientDownloadError
+AustralianElectricityMarketsData.DownloadError
+AustralianElectricityMarketsData.CONSTRAINT_DEFINITION_TABLES
 ```

@@ -107,6 +107,11 @@ _psi_unwrap_for_param(param, val, axes) = PSI._unwrap_for_param(param, val, axes
 function _psi_update_parameter_values!(array, param, attributes, target, model, input)
     return PSI._update_parameter_values!(array, param, attributes, target, model, input)
 end
+_psi_jump_model_filename() = PSI._JUMP_MODEL_FILENAME
+function _psi_set_use_slacks!(network_model::PSI.NetworkModel, use_slacks::Bool)
+    network_model.use_slacks = use_slacks
+    return
+end
 
 # Float64 storage for the constraint-coefficient, constraint-bound, and variable-upper-bound parameters in every build
 # mode. PSI's own method takes `T <: TimeSeriesParameter` and stores JuMP parameter variables for recurrent solves.

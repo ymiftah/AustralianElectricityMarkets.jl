@@ -743,6 +743,7 @@ function PSI.construct_service!(
             container, FCASUnitRegulationTarget(), FCASService, PSY.get_name.(devices), time_steps; meta = name,
         ) : nothing
 
+    is_closed_loop = _closed_loop(container)
     groups = _fcas_offer_groups(name, devices, directions)
     _build_stage_state(container).fcas_offer_groups[String(name)] = groups
     for group in groups
@@ -756,11 +757,13 @@ function PSI.construct_service!(
         label = "$(nameof(typeof(group.variable)))_FCASService_$(group.meta)"
         for (device, decremental) in group.offers
             dname = PSY.get_name(device)
-            bound = _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
+            # In closed-loop runs, live state can enable a unit that was stranded in the observed window,
+            # so leave the per-interval FCASUnitConstraint max_avail row in control without a static open-loop bound.
+            bound = is_closed_loop ? nothing : _fcas_capacity_bound(device, bid_type, decremental; use_slacks = PSI.get_use_slacks(model))
             energy_terms = _fcas_energy_terms(device, is_regulation, decremental)
             for t in time_steps
                 var[dname, t] = JuMP.@variable(jm; base_name = "$(label)_{$dname, $t}", lower_bound = 0.0)
-                _set_fcas_capacity_bound!(model, var[dname, t], bound)
+                isnothing(bound) || _set_fcas_capacity_bound!(model, var[dname, t], bound)
                 for expr in lhs
                     _add_fcas_variable_terms!(container, expr[dname, t], device, energy_terms, dname, t)
                 end

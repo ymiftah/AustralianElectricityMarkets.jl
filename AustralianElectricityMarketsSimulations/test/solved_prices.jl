@@ -49,6 +49,19 @@ end
     # The requirement is 15 MW short, at a violation price of one Market Price Cap.
     @test r6[t1] == (SP_MPC, 1.0e4)
     @test r6[t2] == (SP_MPC, 600.0)
+    @test_throws NEMDispatchError AEMS._check_prices_finite(
+        DataFrame(SETTLEMENTDATE = [t1], REGIONID = ["1"], BIDTYPE = [BidType.RAISE6SEC], ROP = [NaN]);
+        label = "FCAS price",
+    )
+    # Non-finite duals stored in results must fail read_solved_fcas_prices with NEMDispatchError.
+    standalone = stock_standalone(sys, t1; ocd_rerun = false)
+    key = only(k for k in PSI.list_dual_keys(standalone.results) if PSY.IS.Optimization.get_entry_type(k) == AEMS.NEMConstraintLimit)
+    bad_results = deepcopy(standalone.results)
+    df_dual = bad_results.dual_values[key]
+    for col in names(df_dual)
+        eltype(df_dual[!, col]) <: AbstractFloat && (df_dual[!, col] .= NaN)
+    end
+    @test_throws NEMDispatchError read_solved_fcas_prices(bad_results, sys; resolution = TOY_RESOLUTION)
 end
 
 @testset "RRP is missing where no Market Price Cap is known" begin

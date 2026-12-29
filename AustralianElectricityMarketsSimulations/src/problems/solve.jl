@@ -162,6 +162,6 @@ function PSI.serialize_optimization_model(
 end
 
 function PSI.serialize_optimization_model(model::PSI.DecisionModel{<:AbstractNEMDispatchProblem})
-    PSI.serialize_optimization_model(model, joinpath(_output_dir(model), PSI._JUMP_MODEL_FILENAME))
+    PSI.serialize_optimization_model(model, joinpath(_output_dir(model), _psi_jump_model_filename()))
     return
 end

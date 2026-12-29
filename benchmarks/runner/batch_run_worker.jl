@@ -619,7 +619,7 @@ function main(folder, day::Date; worker = _worker_provenance(folder))
                 sprint(TOML.print, Dict(string(k) => v for (k, v) in pairs(totals))),
             )
         finally
-            DuckDB.close(db.db)
+            close(db)
         end
     catch err
         _publish(joinpath(day_folder, "worker_error.txt"), sprint(showerror, err, catch_backtrace()) * "\n")

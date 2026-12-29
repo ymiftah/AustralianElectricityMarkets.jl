@@ -1,5 +1,6 @@
 [deps]
 AustralianElectricityMarkets = "1bf50fc4-d6fd-47c1-85ec-4976c2b5cc58"
+AustralianElectricityMarketsCache = "861c3b18-d81a-4a93-a72f-84d40c351037"
 AustralianElectricityMarketsData = "72087003-a296-4e4a-a8a5-0267d35bd839"
 AustralianElectricityMarketsSimulations = "262ca99f-a0b8-4426-9e4f-bb8b4568790b"
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
@@ -23,6 +24,7 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [compat]
 AustralianElectricityMarkets = "0.2"
+AustralianElectricityMarketsCache = "0.2"
 AustralianElectricityMarketsData = "0.2"
 AustralianElectricityMarketsSimulations = "0.2"
 CSV = "0.10"
@@ -38,5 +40,6 @@ StatsBase = "0.34"
 
 [sources]
 AustralianElectricityMarkets = {path = "../AustralianElectricityMarkets"}
+AustralianElectricityMarketsCache = {path = "../AustralianElectricityMarketsCache"}
 AustralianElectricityMarketsData = {path = "../AustralianElectricityMarketsData"}
 AustralianElectricityMarketsSimulations = {path = "../AustralianElectricityMarketsSimulations"}

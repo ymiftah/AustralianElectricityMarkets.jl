@@ -138,7 +138,7 @@ function create_pscb_nemweb_data(hive_root::String)
             LASTCHANGED = fill(base_datetime, n_gc),
             GENERICCONSTRAINTWEIGHT = fill(1.0, n_gc),
             CONSTRAINTVALUE = values,
-            DYNAMICRHS = fill(0, n_gc),
+            DYNAMICRHS = fill(0.0, n_gc),
             LIMITTYPE = ["FCAS", "FCAS", "TRANSIENT STABILITY", "THERMAL", "THERMAL", "THERMAL", "THERMAL"],
             SOURCE = fill("pscb", n_gc),
             archive_month = fill(am, n_gc),

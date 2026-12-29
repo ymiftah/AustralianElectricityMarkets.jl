@@ -96,7 +96,7 @@ function _add_area_balance_slacks!(container::PSI.OptimizationContainer, sys::PS
     # PSI has no setter; the template's own value is recorded at the first build, so later builds decide from it.
     template_slacks = get!(() -> PSI.get_use_slacks(network_model), ext, "psi_balance_slacks")
     own_slacks = template_slacks && get(ext, "area_balance_slacks", true)
-    network_model.use_slacks = template_slacks && !own_slacks
+    _psi_set_use_slacks!(network_model, template_slacks && !own_slacks)
     own_slacks || return
     PSI.has_container_key(container, AreaBalanceSlack, PSY.Area, AREA_BALANCE_DEFICIT) && return
     areas = PSY.get_name.(PSI.get_available_components(network_model, PSY.Area, sys))

@@ -33,6 +33,27 @@ function read_mnsp_offers(db, date_range)
                    CAST(SETTLEMENTDATE - INTERVAL 5 MINUTE - INTERVAL 4 HOUR AS DATE) AS TRADINGDATE
             FROM $(read_hive(db, :DISPATCH_MNSPBIDTRK, date_range))
             WHERE RUNNO = 1 AND SETTLEMENTDATE >= ? AND SETTLEMENTDATE < ?
+            QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, LINKID ORDER BY archive_month DESC) = 1
+        ),
+        day_offer AS (
+            SELECT SETTLEMENTDATE, LINKID, PARTICIPANTID, OFFERDATE, VERSIONNO,
+                   PRICEBAND1, PRICEBAND2, PRICEBAND3, PRICEBAND4, PRICEBAND5,
+                   PRICEBAND6, PRICEBAND7, PRICEBAND8, PRICEBAND9, PRICEBAND10
+            FROM $(read_hive(db, :MNSP_DAYOFFER))
+            QUALIFY row_number() OVER (
+                PARTITION BY SETTLEMENTDATE, LINKID, PARTICIPANTID, OFFERDATE, VERSIONNO
+                ORDER BY archive_month DESC
+            ) = 1
+        ),
+        per_offer AS (
+            SELECT TRADINGDATE, LINKID, OFFERDATETIME, PERIODID, MAXAVAIL, FIXEDLOAD, RAMPUPRATE,
+                   BANDAVAIL1, BANDAVAIL2, BANDAVAIL3, BANDAVAIL4, BANDAVAIL5,
+                   BANDAVAIL6, BANDAVAIL7, BANDAVAIL8, BANDAVAIL9, BANDAVAIL10
+            FROM $(read_hive(db, :MNSP_BIDOFFERPERIOD, bid_window))
+            QUALIFY row_number() OVER (
+                PARTITION BY TRADINGDATE, LINKID, OFFERDATETIME, PERIODID
+                ORDER BY archive_month DESC
+            ) = 1
         )
         SELECT trk.INTERVAL_DATETIME, trk.LINKID, trk.PARTICIPANTID, p.MAXAVAIL, p.FIXEDLOAD, p.RAMPUPRATE,
                o.PRICEBAND1, o.PRICEBAND2, o.PRICEBAND3, o.PRICEBAND4, o.PRICEBAND5,
@@ -40,11 +61,11 @@ function read_mnsp_offers(db, date_range)
                p.BANDAVAIL1, p.BANDAVAIL2, p.BANDAVAIL3, p.BANDAVAIL4, p.BANDAVAIL5,
                p.BANDAVAIL6, p.BANDAVAIL7, p.BANDAVAIL8, p.BANDAVAIL9, p.BANDAVAIL10
         FROM trk
-        INNER JOIN $(read_hive(db, :MNSP_DAYOFFER)) AS o
+        INNER JOIN day_offer AS o
             ON o.SETTLEMENTDATE = trk.OFFERSETTLEMENTDATE AND o.LINKID = trk.LINKID
            AND o.PARTICIPANTID = trk.PARTICIPANTID AND o.OFFERDATE = trk.OFFEREFFECTIVEDATE
            AND o.VERSIONNO = trk.OFFERVERSIONNO
-        INNER JOIN $(read_hive(db, :MNSP_BIDOFFERPERIOD, bid_window)) AS p
+        INNER JOIN per_offer AS p
             ON p.TRADINGDATE = trk.TRADINGDATE AND p.LINKID = trk.LINKID
            AND p.OFFERDATETIME = trk.OFFEREFFECTIVEDATE
            AND p.PERIODID = date_diff('minute', CAST(trk.TRADINGDATE AS TIMESTAMP) + INTERVAL 4 HOUR, trk.INTERVAL_DATETIME) / 5
@@ -77,6 +98,7 @@ links = read_mnsp_links(db; as_of = DateTime(2026, 6, 15))
 ```
 """
 function read_mnsp_links(db; as_of::Union{Date, DateTime})
+    _require_cached(db, :MNSP_INTERCONNECTOR)
     return _query(
         db,
         """
@@ -84,7 +106,7 @@ function read_mnsp_links(db; as_of::Union{Date, DateTime})
                LHSFACTOR, MAXCAPACITY
         FROM $(read_hive(db, :MNSP_INTERCONNECTOR))
         WHERE EFFECTIVEDATE <= ?
-        QUALIFY row_number() OVER (PARTITION BY LINKID ORDER BY EFFECTIVEDATE DESC, VERSIONNO DESC) = 1
+        QUALIFY row_number() OVER (PARTITION BY LINKID ORDER BY EFFECTIVEDATE DESC, VERSIONNO DESC, archive_month DESC) = 1
         ORDER BY INTERCONNECTORID, LINKID
         """,
         [as_of],

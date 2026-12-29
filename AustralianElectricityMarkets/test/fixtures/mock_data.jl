@@ -539,7 +539,7 @@ function create_mock_data(hive_root::String; complete_inputs::Bool = false)
                 gc in gencon_ids ? requirement_mw(split(gc, "_")[end]) : 100.0
                     for gc in all_gencon_ids
             ],
-            DYNAMICRHS = fill(0, n_all),
+            DYNAMICRHS = fill(0.0, n_all),
             LIMITTYPE = fill("FCAS", n_all),
             SOURCE = fill("mock", n_all),
             archive_month = fill("2025-01", n_all)

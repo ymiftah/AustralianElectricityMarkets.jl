@@ -3,6 +3,7 @@
 module CachePopulation
 
     using AustralianElectricityMarkets
+    using AustralianElectricityMarketsCache: cached_months
     using AustralianElectricityMarketsData
     using Dates
 
@@ -68,7 +69,7 @@ module CachePopulation
     """
     function uncached_months(db, plan)
         pending = Pair{Symbol, Vector{Date}}[
-            table => setdiff(months, AustralianElectricityMarketsData.cached_months(get_table(db, table)))
+            table => setdiff(months, cached_months(get_table(db, table)))
                 for (table, months) in plan
         ]
         return filter(!isempty ∘ last, pending)

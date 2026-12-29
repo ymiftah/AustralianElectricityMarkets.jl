@@ -10,4 +10,7 @@ Thin wrapper pairing a DuckDB connection with the configuration of the data loca
 @kwdef struct AEMDB
     db::DuckDB.DB
     config::HiveConfiguration = HiveConfiguration()
+    closed::Base.RefValue{Bool} = Ref(false)
 end
+
+Base.isopen(db::AEMDB) = !db.closed[]

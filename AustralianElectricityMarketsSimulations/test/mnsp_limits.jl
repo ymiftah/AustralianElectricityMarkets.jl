@@ -85,6 +85,14 @@ end
         out = _solve_mnsp_limit_case(_mnsp_limit_case(; forward = (100.0, [(100.0, 10.0)]), fixed_forward = fixed); target = 20.0)
         @test _mnsp_limit_value(out, "fixed_load|surplus|forward") ≈ expected atol = 1.0e-6
     end
+    # With an uninvoked instruction and negative link loss (loss_constant = 0.9, initial < 0),
+    # delivered flow (110 MW) exceeds the breakpoint extent (100 MW) without triggering fixed_load|surplus.
+    sys = _mnsp_limit_case(;
+        forward = (150.0, [(150.0, 10.0)]), initial = -10.0,
+        curve = (; breakpoints = [-100.0, 100.0], loss_constant = 0.9),
+    )
+    out = _solve_mnsp_limit_case(sys; target = 100.0)
+    @test _mnsp_limit_value(out, "fixed_load|surplus|forward") ≈ 0.0 atol = 1.0e-6
 end
 
 @testset "Fixed loading overrides commercial availability by CVP priority" begin

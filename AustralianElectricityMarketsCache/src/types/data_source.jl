@@ -40,6 +40,11 @@ Whether `source` lives on the local filesystem.
 islocal(source::DataSource) = islocal(get_filesystem(source))
 
 
+function _join_hive_path(root::String, part::String, local_fs::Bool)::String
+    return local_fs ? joinpath(root, part) : string(rstrip(root, '/'), "/", part)
+end
+
+
 """
     DataSource(table_name, table_columns, config=HiveConfiguration();
                table_sort_by=String[], month_filter_column=nothing, row_filter=nothing)
@@ -60,7 +65,7 @@ function DataSource(
         table_columns,
         table_sort_by,
         [ARCHIVE_MONTH_PARTITION],
-        joinpath(parse_hive_root(config), table_name),
+        _join_hive_path(parse_hive_root(config), table_name, islocal(config)),
         month_filter_column,
         row_filter,
     )

@@ -50,6 +50,20 @@ function set_regional_availability!(
     floor(start, resolution) == start || throw(
         ArgumentError("the start $start is not a multiple of the resolution $resolution on the epoch grid"),
     )
+    fuels = Dict(PrimeMovers.PVe => "solar", PrimeMovers.WT => "wind", PrimeMovers.WS => "wind")
+    device_rows = [
+        (;
+            device,
+            name = get_name(device),
+            available = get_available(device),
+            renewable = device isa RenewableGen,
+            fuel = device isa RenewableGen ? get(fuels, get_prime_mover_type(device), missing) : missing,
+            region = device isa RenewableGen ? device_region(device) : missing,
+            capacity = with_units_base(() -> get_max_active_power(device), sys, "NATURAL_UNITS"),
+        ) for device in Iterators.flatten((get_components(RenewableGen, sys), get_components(HydroGen, sys)))
+    ]
+    isempty(device_rows) && return
+
     stamps = _dispatch_grid(date_range, resolution)
     # The readers use only the first and last values, so the bounds pass as a pair.
     bounds = (start, DateTime(last(date_range)))
@@ -60,20 +74,7 @@ function set_regional_availability!(
         :SETTLEMENTDATE, :REGIONID => :region, :SS_SOLAR_UIGF => :solar, :SS_WIND_UIGF => :wind,
     )
 
-    fuels = Dict(PrimeMovers.PVe => "solar", PrimeMovers.WT => "wind", PrimeMovers.WS => "wind")
-    devices = DataFrame(
-        [
-            (;
-                device,
-                name = get_name(device),
-                available = get_available(device),
-                renewable = device isa RenewableGen,
-                fuel = device isa RenewableGen ? get(fuels, get_prime_mover_type(device), missing) : missing,
-                region = device isa RenewableGen ? device_region(device) : missing,
-                capacity = with_units_base(() -> get_max_active_power(device), sys, "NATURAL_UNITS"),
-            ) for device in Iterators.flatten((get_components(RenewableGen, sys), get_components(HydroGen, sys)))
-        ]
-    )
+    devices = DataFrame(device_rows)
     # Summed NATURAL capacity of the semi-scheduled units per region and fuel, over all units in sys.
     denominators = @chain devices begin
         subset(:name => ByRow(in(Set(uigf.DUID))), :fuel => ByRow(!ismissing))
@@ -100,7 +101,7 @@ function set_regional_availability!(
         replace_single_series!(
             sys, device,
             single_series(
-                NEM_SERIES.max_active_power, group.SETTLEMENTDATE, group.per_unit;
+                NEM_SERIES.max_active_power, group.SETTLEMENTDATE, group.per_unit, resolution;
                 scaling_factor_multiplier = get_max_active_power,
             ),
         )

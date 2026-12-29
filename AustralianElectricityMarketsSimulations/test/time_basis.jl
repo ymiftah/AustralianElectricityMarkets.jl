@@ -19,6 +19,10 @@ end
     steps = DateTime(2025, 1, 1, 0, 5):Minute(5):DateTime(2025, 1, 1, 0, 10)
     @test_throws ArgumentError chunks(steps; chunk = Minute(7))
     @test_throws ArgumentError chunks(steps; chunk = :calendar_day)
+    # Empty 5-minute range returns an empty vector; non-5-minute steps are rejected.
+    @test chunks(DateTime(2025, 1, 1, 0, 10):Minute(5):DateTime(2025, 1, 1, 0, 5)) == StepRange{DateTime}[]
+    @test_throws ArgumentError chunks(DateTime(2025, 1, 1, 0, 0):Minute(30):DateTime(2025, 1, 1, 1, 0))
+    @test_throws ArgumentError chunks(DateTime(2025, 1, 1, 0, 10):Minute(-5):DateTime(2025, 1, 1, 0, 5))
     # Two trading days split at 04:05 on the second day, by default.
     @test length(chunks(DateTime(2026, 1, 1, 4, 5):Minute(5):DateTime(2026, 1, 3, 4, 0))) == 2
 end

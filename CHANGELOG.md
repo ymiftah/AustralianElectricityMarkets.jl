@@ -245,6 +245,36 @@ against 0.1.3.
 - `read_constraint_terms` and `read_uigf` read `DUDETAILSUMMARY` from every cached archive, so a
   registration row that a later archive closed could still map a connection point to a unit.
   `read_constraint_terms` now uses the registration predicate of `read_units`.
+- Closed-loop FCAS problems (`NEMClosedLoopDispatchProblem`) no longer apply static open-loop
+  variable upper bounds to FCAS capacity variables, so units stranded in the observed window can be
+  enabled once closed-loop dispatch brings them into range.
+- Unused `InterconnectorLossSegmentFullVariable` binary cells (when interconnectors have different
+  breakpoint counts) are now bounded to `[0, 0]`, `dispatch_chunks` now validates the 5-minute step
+  and handles empty ranges, MNSP inactive fixed-loading relaxation now uses a 100,000 MW floor so
+  negative losses or zero-extent curves cannot spuriously bind, `read_solved_fcas_prices` now checks
+  dual finiteness, and remaining private `PowerSimulations` accesses are wrapped in `psi_compat.jl`.
+- `read_mnsp_offers`, `read_mnsp_links`, and `read_demand` now deduplicate overlapping
+  `archive_month` partitions by `archive_month DESC`, `read_mnsp_links` checks that
+  `MNSP_INTERCONNECTOR` is cached, `read_demand` and `read_uigf` use the half-open interval-ending
+  `DUDETAILSUMMARY` predicate (`START_DATE < SETTLEMENTDATE <= END_DATE`), `set_regional_availability!`
+  now handles single-interval ranges and thermal/storage-only systems, `read_units` fixes its
+  omission check and warning text, and `_composite_up_ramp` propagates `NaN` `initial_mw`.
+- `AustralianElectricityMarketsCache` now escapes `temp_directory` with `sql_quote`, isolates per-PID
+  temp directories, closes DuckDB connections on initialization failure, tracks closed state via
+  `Base.isopen(db)` so `Base.show` is safe on closed and remote `AEMDB` instances, joins remote URIs
+  with `/` on Windows, and declares `cached_date_range` `public`.
+- `AustralianElectricityMarketsData` now uses HTTPS URLs, sends a package-identifying `User-Agent`
+  header, classifies only HTTP 404 as `MissingDataError` and other non-transient HTTP/protocol
+  errors as `DownloadError` (with `Base.showerror` methods and `public` declarations), explicitly
+  types all 20 remaining `TABLE_SPECS` columns in `COLUMN_TYPES`, fixes multi-byte UTF-8 CSV field
+  slicing, releases `Mmap` handles before unlinking ZIPs, handles quoted `I,` headers and mid-file
+  schema changes, writes local partitions atomically via staging, rejects inverted/empty date
+  ranges, validates `Content-Range` and range-block lengths in legacy archive reads, and reuses a
+  single DuckDB connection across deduplicated tables in `populate_legacy_archive`.
+- `benchmarks/nempy/nempy_benchmark.jl` now honours `--populate-only` and `--hive` and computes
+  `error_rrp` from `RRP_solved - RRP_published`; `benchmarks/runner/populate_cache.jl` imports
+  `cached_months` from `AustralianElectricityMarketsCache`; and `benchmarks/runner/batch_run_worker.jl`
+  closes the cache with `close(db)`.
 
 ### Documentation
 

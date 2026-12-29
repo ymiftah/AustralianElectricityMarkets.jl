@@ -350,7 +350,7 @@ end
             "GENCONDATA",
             "SELECT 'VSML_ZERO' AS GENCONID, DATE '2013-08-21' AS EFFECTIVEDATE, 1 AS VERSIONNO, " *
                 "'published' AS DESCRIPTION, '>=' AS CONSTRAINTTYPE, TIMESTAMP '2025-01-01' AS LASTCHANGED, " *
-                "5.0 AS GENERICCONSTRAINTWEIGHT, 0.0 AS CONSTRAINTVALUE, 0 AS DYNAMICRHS, " *
+                "5.0 AS GENERICCONSTRAINTWEIGHT, 0.0 AS CONSTRAINTVALUE, 0.0 AS DYNAMICRHS, " *
                 "'published limit' AS LIMITTYPE, 'mock' AS SOURCE, '2025-01' AS archive_month",
         )
         append_rows(

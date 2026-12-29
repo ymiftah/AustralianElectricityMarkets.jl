@@ -42,8 +42,8 @@ and the `DUDETAIL` version in force at the later of `first(date_range)` and that
 A `DataFrame` with one row per commissioned `DUID`, including `CO2E_ENERGY_SOURCE`,
 `CO2E_EMISSIONS_FACTOR`, `REGISTERED_FROM`, `REGISTERED_UNTIL` (`2999-12-31` while open), and
 `CHANGES_IN_RANGE` (`true` when `REGIONID`, `DISPATCHTYPE`, or `SCHEDULE_TYPE` changes within the
-range). Warns about units that change within the range and currently registered units omitted by
-the range.
+range). Warns about units that change within the range and registered units omitted for lacking a
+matching `DUDETAIL` or `COMMISSIONED` `STATIONOPERATINGSTATUS` row.
 
 # Example
 ```julia
@@ -133,16 +133,16 @@ function read_units(db, date_range)
     changed = subset(units, :CHANGES_IN_RANGE).DUID
     isempty(changed) ||
         @warn "read_units: $(length(changed)) unit(s) change REGIONID/DISPATCHTYPE/SCHEDULE_TYPE inside [$as_of, $through]; the earliest registration row overlapping the range is used throughout" first_changed = first(changed, 5)
-    current = _query(
+    registered = _query(
         db,
         """
         SELECT DISTINCT DUID FROM $summary
-        WHERE (END_DATE IS NULL OR year(END_DATE) = 2999) AND START_DATE < ?
+        WHERE START_DATE < ? AND (END_DATE IS NULL OR END_DATE >= ?)
         """,
-        [through],
+        [through, as_of],
     )
-    dropped = setdiff(current.DUID, units.DUID)
+    dropped = setdiff(registered.DUID, units.DUID)
     isempty(dropped) ||
-        @warn "read_units: $(length(dropped)) currently registered unit(s) are not registered between $as_of and $through and were omitted" first_dropped = first(dropped, 5)
+        @warn "read_units: $(length(dropped)) unit(s) registered in [$as_of, $through] lack a matching DUDETAIL or COMMISSIONED STATIONOPERATINGSTATUS row and were omitted" first_dropped = first(dropped, 5)
     return units
 end

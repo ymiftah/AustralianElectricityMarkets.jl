@@ -38,7 +38,15 @@ Base.IndexStyle(::Type{<:_RemoteBytes}) = IndexLinear()
 function _remote_block(v::_RemoteBytes, block::Int)::Vector{UInt8}
     return get!(v.blocks, block) do
         lo = block * _REMOTE_BLOCK_BYTES
-        return v.fetch_range(lo, min(lo + _REMOTE_BLOCK_BYTES, v.length) - 1)
+        hi = min(lo + _REMOTE_BLOCK_BYTES, v.length) - 1
+        expected = hi - lo + 1
+        data = v.fetch_range(lo, hi)
+        length(data) == expected || throw(
+            DownloadError(
+                "Range request bytes=$lo-$hi returned $(length(data)) bytes, expected $expected"
+            )
+        )
+        return data
     end
 end
 
@@ -79,19 +87,28 @@ end
 
 
 """
-    _open_monthly_archive(year::Int, month::Int) -> _RemoteBytes
+    _open_monthly_archive(year::Int, month::Int; http_get = HTTP.get) -> _RemoteBytes
 
 Open the monolithic MMSDM archive `MMSDM_<year>_<month>.zip` for range reads. Throws
-[`MissingDataError`](@ref) when NEMWEB does not host it.
+[`MissingDataError`](@ref) when NEMWEB does not host it, or [`DownloadError`](@ref) if the
+server returns an invalid or unsupported range response.
 """
-function _open_monthly_archive(year::Int, month::Int)
+function _open_monthly_archive(year::Int, month::Int; http_get = HTTP.get)
     url = replace(
         NEMWEB_MONTHLY_ARCHIVE_URL,
         "{year}" => year, "{month:02d}" => lpad(month, 2, '0'),
     )
-    fetch_range(lo, hi) = _fetch_with_retry(url; headers = ["Range" => "bytes=$lo-$hi"], ok = (206,)).body
-    probe = _fetch_with_retry(url; headers = ["Range" => "bytes=0-0"], ok = (206,))
-    total = parse(Int, last(split(HTTP.header(probe, "Content-Range"), '/')))
+    fetch_range(lo, hi) = _fetch_with_retry(url; headers = ["Range" => "bytes=$lo-$hi"], ok = (206,), http_get).body
+    probe = _fetch_with_retry(url; headers = ["Range" => "bytes=0-0"], ok = (206,), http_get)
+    content_range = HTTP.header(probe, "Content-Range")
+    m = match(r"^bytes\s+\d+-\d+/(\d+)$", strip(content_range))
+    isnothing(m) && throw(
+        DownloadError("Invalid or missing Content-Range header $(repr(content_range)) from $url")
+    )
+    total = parse(Int, m.captures[1])
+    total > 0 || throw(
+        DownloadError("Empty archive reported by Content-Range $(repr(content_range)) from $url")
+    )
     return _RemoteBytes(fetch_range, total)
 end
 
@@ -120,6 +137,7 @@ end
 
 
 function _check_legacy_date_range(start_date::Date, end_date::Date)
+    _validate_date_range(start_date, end_date)
     if start_date < LEGACY_ARCHIVE_FIRST_MONTH || Dates.firstdayofmonth(end_date) > LEGACY_ARCHIVE_LAST_MONTH
         throw(
             ArgumentError(
@@ -172,10 +190,10 @@ function populate_legacy_archive(
     )
     _check_legacy_date_range(start_date, end_date)
     months = Dates.firstdayofmonth(start_date):Month(1):Dates.firstdayofmonth(end_date)
-    sources = [(t, get_table(db, t)) for t in tables]
-    cached_by_table = Dict(t => (force_new ? Date[] : cached_months(src)) for (t, src) in sources)
+    sources = [(t, get_table(db, t)) for t in unique(tables)]
     conn = new_duckdb_connection(get_filesystem(db.config))
     try
+        cached_by_table = Dict(t => (force_new ? Date[] : cached_months(src; conn)) for (t, src) in sources)
         for date in months
             year, month = Dates.year(date), Dates.month(date)
             needed = [(t, src) for (t, src) in sources if !(date in cached_by_table[t])]

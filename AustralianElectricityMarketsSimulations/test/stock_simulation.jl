@@ -767,6 +767,42 @@ end
     @test checked > 0
 end
 
+@testset "closed loop: a unit stranded in the open-loop window is not pinned to 0 MW FCAS" begin
+    # Park City starts at 0 MW in both observed intervals with a 2 MW/min ramp (10 MW/interval)
+    # and RAISE6SEC enablement_min = 5 MW, so open-loop effective max_avail is 0 MW at every stamp.
+    # In step 1 Alta (max 50 MW) cannot serve all 60 MW of load, so Park City dispatches to 10 MW.
+    # In closed-loop step 2 Park City starts at 10 MW >= 5 MW, unstranding RAISE6SEC and enabling 10 MW.
+    units = [
+        TOY_CHEAP => toy_unit(50.0, [(50.0, 20.0)]; initial = [50.0, 50.0], ramp_up = 100.0, ramp_down = 100.0),
+        TOY_EXPENSIVE => toy_unit(100.0, [(100.0, 80.0)]; initial = [0.0, 0.0], ramp_up = 2.0, ramp_down = 100.0),
+    ]
+    sys = nem_toy_system(
+        units, [60.0, 70.0]; horizon = TOY_RESOLUTION, mutate! = (s, stamps) -> begin
+            park = PSY.get_component(ThermalStandard, s, TOY_EXPENSIVE)
+            add_toy_fcas_offer!(s, park, stamps, BidType.RAISE6SEC, fill((5.0, 10.0, 90.0, 100.0, 25.0), 2), fill([(25.0, 1.0)], 2))
+            add_toy_fcas_market!(s, stamps, BidType.RAISE6SEC, [TOY_EXPENSIVE], "F_R6", [10.0, 10.0])
+            return
+        end,
+    )
+    park = PSY.get_component(ThermalStandard, sys, TOY_EXPENSIVE)
+    eff_series = PSY.get_time_series_values(
+        PSY.SingleTimeSeries, park, AustralianElectricityMarkets.fcas_effective_series_name(BidType.RAISE6SEC, false),
+    )
+    @test all(x -> iszero(first(x)), eff_series)
+
+    closed = stock_simulate(sys; problem = NEMClosedLoopDispatchProblem, ocd_rerun = false)
+    container = PSI.get_optimization_container(closed.model)
+    cap_var = PSI.get_variable(container, AEMS.FCASCapacityVariable(), FCASService, "1_RAISE6SEC")
+    @test !PSI.JuMP.has_upper_bound(cap_var[TOY_EXPENSIVE, 1])
+
+    fcas = read_solved_fcas_dispatch(closed.results, sys)
+    t1, t2 = STOCK_STEPS
+    step1 = only(filter(r -> r.SETTLEMENTDATE == t1 && r.DUID == TOY_EXPENSIVE && r.BIDTYPE == BidType.RAISE6SEC, fcas).TARGET)
+    step2 = only(filter(r -> r.SETTLEMENTDATE == t2 && r.DUID == TOY_EXPENSIVE && r.BIDTYPE == BidType.RAISE6SEC, fcas).TARGET)
+    @test step1 ≈ 0.0 atol = TOY_TOLERANCE
+    @test step2 ≈ 10.0 atol = TOY_TOLERANCE
+end
+
 # Two batteries outside every FCAS market, so a rebuilt model can leave one of them out.
 const REBUILD_BATTERY_FIRST = "RebuildBatteryFirst"
 const REBUILD_BATTERY_SECOND = "RebuildBatterySecond"
