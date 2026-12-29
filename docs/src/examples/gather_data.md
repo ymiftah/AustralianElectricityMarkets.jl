@@ -84,8 +84,8 @@ populate(db, Date(2024, 1, 1), Date(2024, 1, 2))
 ```
 
 `populate` is idempotent per archive month and skips months already present on disk. Pass
-`force_new = true` to re-download existing months (required after schema additions such as
-`DUDETAILSUMMARY.DISPATCHSUBTYPE`).
+`force_new = true` to re-download existing months, for instance when a cached month lacks a column
+of its table.
 
 Constraint definitions revised before 2015 live only in NEMWEB's monolithic pre-2015
 archives. Backfill them with `populate_legacy_archive`, which extracts only `GENCONDATA`

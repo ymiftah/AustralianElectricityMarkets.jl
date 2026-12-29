@@ -19,8 +19,8 @@ using CairoMakie #hide
 # | `T-V-MNSP1` | Tasmania and Victoria | Basslink |
 # | `NSW1-SA1` | New South Wales and South Australia | Project EnergyConnect, from 1 October 2026 |
 #
-# With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The published
-# [benchmark](@ref benchmark) covers 2025, before the loop existed.
+# With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The
+# [benchmark](@ref benchmark) covers 2025 only, so it does not test the loop.
 #
 # Each interconnector has a defined direction, from one region to the other. Its flow
 # ``x_i`` is positive in that direction and negative against it.
@@ -28,10 +28,9 @@ using CairoMakie #hide
 # Most interconnectors are **regulated**: they earn a regulated revenue, offer nothing into
 # the market, and NEMDE is free to set their flow. A **market network service provider
 # (MNSP)** instead offers transfer capacity at a price, like a generator. Terranora and
-# Murraylink carry "MNSP" in their identifiers for historical reasons and are regulated.
-# Basslink was the last MNSP. `INTERCONNECTORCONSTRAINT` records it as regulated from
-# 1 July 2026, and every interconnector has been regulated since. The kind in force over a
-# run is read from that table, so earlier runs still model Basslink's offers.
+# Murraylink are regulated, although their identifiers contain "MNSP". Basslink is an MNSP
+# until 30 June 2026 and regulated from 1 July 2026. The kind in force over a run is read from
+# `INTERCONNECTORCONSTRAINT`, so a run before that date models Basslink's offers.
 #
 # ## Flow limits
 #
@@ -117,8 +116,8 @@ let #hide
     fig #hide
 end #hide
 
-# *Constructed coefficients. The chord from -100 to 100 MW reads 5 MW at zero flow.
-# Subtracting 5 MW from every breakpoint value moves the curve down and keeps its slopes.*
+# *Constructed coefficients. The chord from -50 to 50 MW reads 1.25 MW at zero flow.
+# Subtracting 1.25 MW from every breakpoint value moves the curve down and keeps its slopes.*
 #
 # !!! note "Assumption in AustralianElectricityMarketsSimulations"
 #     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
@@ -408,7 +407,7 @@ end #hide
 # | ``X_{i,n}`` | Flow breakpoints | `LOSSMODEL` | `LOSSSEGMENT`, `MWBREAKPOINT` | Effective date | Input |
 # | ``D_r`` | Demand in the loss equation | `DISPATCHREGIONSUM` | `INITIALSUPPLY` + `DEMANDFORECAST` | Interval end | Input |
 # | | Battery charging at the start, removed from ``D_r`` | `DISPATCHLOAD` | `INITIALMW` of bidirectional units | Interval end | Input |
-# | ``\overline x_i``, ``\underline x_i`` | Flow limits | `DISPATCHINTERCONNECTORRES` | `EXPORTLIMIT`, `IMPORTLIMIT` | Interval end | Result, used as input |
+# | ``\overline x_i``, ``\underline x_i`` | Flow limits; the lower limit is minus `MAXMWIN` | `INTERCONNECTORCONSTRAINT` | `MAXMWOUT`, `MAXMWIN` | Effective date | Input |
 # | ``c^d_{i,b}`` | MNSP band prices | `MNSP_DAYOFFER` | `LINKID`, `PRICEBAND1` to `PRICEBAND10` | Trading day | Input |
 # | ``Q^d_{i,b}``, ``A^d_i`` | MNSP band quantities and availability | `MNSP_BIDOFFERPERIOD` | `LINKID`, `PERIODID`, `BANDAVAIL1` to `BANDAVAIL10`, `MAXAVAIL` | Trading day and period (`TRADINGDATE`, `PERIODID`) | Input |
 # | ``\mathrm{LF}^{\mathrm{send}}_i``, ``\mathrm{LF}^{\mathrm{recv}}_i`` | MNSP loss factors at each end | `MNSP_INTERCONNECTOR` | `LINKID`, `FROM_REGION_TLF`, `TO_REGION_TLF` | Effective date | Input |
@@ -416,5 +415,6 @@ end #hide
 # | ``x_i``, ``L_i`` | Flow and losses | `DISPATCHINTERCONNECTORRES` | `MWFLOW`, `MWLOSSES` | Interval end | Result |
 #
 # An MNSP's two directions are stored as two **links**, each with its own `LINKID` and its
-# own from and to region. Older archives hold MNSP quantities in `MNSP_PEROFFER` instead of
-# `MNSP_BIDOFFERPERIOD`. Loss equations are revised each financial year, on 1 July.
+# own from and to region. Loss equations are revised each financial year, on 1 July.
+# `LOSSFACTORMODEL` omits the New South Wales demand coefficient of `V-SA` for 2025-26, so the package
+# takes it from AEMO's 2025-26 Marginal Loss Factors report.

@@ -221,7 +221,7 @@ has one row for the day, and `interval_runtimes.csv` has one row per interval:
 
 The solve, dual, update, GC and compilation columns are inside the phases, so do not add them to `total_s`.
 Each interval's simulation folder is removed once read, so there are no native PSI simulation folders.
-`chunk_1/interval_timings.csv` holds the schema 2 rows of every interval, and `timers_build_chunk_1.toml` and
+`chunk_1/interval_timings.csv` holds the timing rows of every interval, and `timers_build_chunk_1.toml` and
 `timers_execute_chunk_1.toml` hold PSI's timer trees summed over the day's intervals. `provenance.toml`
 records the sampling settings under `interval_sampling`. `benchmarks/statistics/simulation_statistics.jl` reads the run
 unchanged. `benchmarks/data/nempy_2024h2_intervals.csv` has the interval list of nempy's 2024 H2 benchmark.
@@ -241,25 +241,17 @@ retains its successful days and records both counts in `outcome.toml`.
 
 ### Solver and system defaults
 
-The workspace runs on the registered PowerSimulations 0.38 and PowerSystems 5.12 releases. It
-temporarily pins an unreleased upstream commit of InfrastructureSystems
-([`787856a`](https://github.com/Sienna-Platform/InfrastructureSystems.jl/commit/787856aff5c3af5350e175a35530deb0b11f3785),
-which limits the forecast cache's initial sizing read to one forecast window) and one of HDF5.
-After updating the checkout, compare `Pkg.status` with these revisions. A root
-`Pkg.resolve()` applies root source pins only; for a stale subproject pin, run
-`Pkg.add(url = ..., rev = ...)` with that project active. Existing frozen run
-launches retain their own dependency versions.
+The workspace runs on the registered PowerSimulations 0.38 and PowerSystems 5.12 releases.
 
 - HiGHS with `mip_rel_gap = 1e-9` and `mip_abs_gap = 1e-10`.
 - One solver thread, the default `template_nemde()` template, and `intervention = 0` (pricing run).
 - A new system and model per trading day, with interval parameters updated in
-  place within the day. The existing workflow also splits at 00:05 on July 1.
+  place within the day. The June 30 trading day is split at 00:05 on July 1.
 - Historical metered `INITIALMW` at each interval, rather than the previous
   replica's dispatch target.
-- File-backed system time series and a 64 MiB PSI results write cache, limiting
-  memory retained for time series and buffered results. The worker process is
-  reused for every day of the run; PSI timers are reset between days, so a sampled
-  day's first timer file does not hold the previous day's last build.
+- In-memory system time series (`--time-series-in-memory`) and a 64 MiB PSI results write
+  cache. The worker process is reused for every day of the run; PSI timers are reset between
+  days, so a sampled day's first timer file does not hold the previous day's last build.
 
 Each selected trading day contains **288 interval-ending timestamps**, from
 04:05 AEST on that date through 04:00 AEST the following date. Market timestamps
@@ -362,7 +354,7 @@ Each day folder contains:
   missing and non-finite row counts reported separately.
 - `skipped_constraints.csv`, `constraint_violations.csv`, `ramp_violations.csv`.
 - `chunk_1/` (and `chunk_2/` at the financial-year boundary): native PSI simulation
-  folders, logs, `simulation_store.h5` and file-backed system time series.
+  folders, logs, `simulation_store.h5` and, with `--time-series-in-memory false`, the system time series.
 
 Prices are in $/MWh and power quantities are in MW. Compare solved prices with
 published **ROP**, the unadjusted dispatch price. The solved `RRP` applies the price cap and floor,
@@ -385,21 +377,20 @@ import PowerSimulations as PSI
 db = aem_connect(HiveConfiguration(hive_location = joinpath(homedir(), ".nemdb_cache")))
 optimizer = nemde_optimizer(; threads = 1, output_flag = false)
 template = template_nemde()
-folder = "$HOME/aem_validation/consecutive-days"
+folder = joinpath(homedir(), "aem_validation", "consecutive-days")
 
 for (k, steps) in enumerate(dispatch_chunks(trading_day_steps(Date(2026, 1, 1))))
     chunk_folder = joinpath(folder, "chunk_$k")
+    time_series_directory = mkpath(joinpath(chunk_folder, "time_series"))
     horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
     sys = nem_system(
         db, NEMDEConfiguration(); date_range = horizon, time_series_in_memory = false,
-        time_series_directory = joinpath(chunk_folder, "time_series"),
+        time_series_directory,
     )
-    model = PSI.DecisionModel(
+    (; models, sequence) = nem_dispatch_sequence(
         NEMDispatchProblem, template, sys; optimizer, initial_time = first(steps), name = "dispatch",
     )
     skipped = template_skipped_constraints(sys, template)
-    models = PSI.SimulationModels(; decision_models = [model])
-    sequence = PSI.SimulationSequence(; models, ini_cond_chronology = PSI.InterProblemChronology())
     simulation = PSI.Simulation(;
         name = "problem_workflow", steps = length(steps), models, sequence,
         simulation_folder = chunk_folder, initial_time = first(steps),
@@ -423,9 +414,7 @@ at each solved flow with `read_interconnector_loss_gaps(results, sys)`.
 
 ## HDF5 dependency
 
-The environment requires HDF5 0.17.5 or later (`HDF5 = "0.17.5"` in `[compat]`), which
-contains the datatype-handle cleanup needed to prevent construction overhead growing across
-repeated builds. Instantiate the checked-out project before launching; the worker snapshots
+The environment requires HDF5 0.17.5 or later (`HDF5 = "0.17.5"` in `[compat]`). Instantiate the checked-out project before launching; the worker snapshots
 its resolved manifest and package sources.
 
 ## Validation and detailed timing
@@ -452,33 +441,32 @@ logged for that step's simulation time (zero when the step logs none, as for the
 step of a chunk). The `solve_and_write` span runs from there to the step's
 `ProblemExecutionEvent` done, so it also holds the objective rebuild that follows the
 parameter updates, initial-condition updates and the simulation state update. Solver fields come from
-`PSI.read_optimizer_stats`. Schema version 2 is in the `schema_version` column.
+`PSI.read_optimizer_stats`. The `schema_version` column holds the version of this layout, 2.
 
-Schema 2 changes the meaning of these fields:
+The fields are:
 
-- `phase`: `solve_impl` and `result_write` are replaced by `solve_and_write`, which
-  covers the solve, pricing, auxiliary calculation and result write.
-- `wall_s`: the `parameter_update` wall now starts at the step's execution start,
-  so it includes any time before the first logged update.
+- `phase`: `parameter_update`, or `solve_and_write`, which covers the solve, pricing,
+  auxiliary calculation and result write.
+- `wall_s`: the length of the span. The `parameter_update` span starts at the step's
+  execution start, so it includes any time before the first logged update.
 - `allocated_bytes`, `gc_s`: on `solve_and_write` rows these are the allocation and GC
   time of the optimizer call itself (`solve_bytes_alloc`, `sec_in_gc`), not of the
   whole phase.
 - `timed_solve_s`, `pricing_s`, `auxiliary_s`: on `solve_and_write` rows, the optimizer's
-  own timers for the solve, dual and auxiliary calculations, unchanged in meaning.
-- `execution_count`: the zero-based step index within the chunk, as before.
+  own timers for the solve, dual and auxiliary calculations.
+- `execution_count`: the zero-based step index within the chunk.
 - `timestamp_utc`: the end of the phase, converted from the recorder's local clock with
   the offset at write time rounded to 15 minutes; a run spanning a daylight-saving change
   is off by an hour on one side of it.
 
-Unavailable in schema 2 and written as `NaN`: `compilation_s` on every row, and
+Unavailable and written as `NaN`: `compilation_s` on every row, and
 `allocated_bytes`, `gc_s` and the solver fields on `parameter_update` rows. Native
 `timers_build_chunk_*.toml` and `timers_execute_chunk_*.toml` retain the nested PSI
 timing tree. MIP, pricing and auxiliary solve times are nested in the solve span; do
 not sum both. The state update is inside `solve_and_write`, so do not subtract the
-execution timers' state update from it. The statistics report refuses to pool schema 1
-and schema 2 runs. Add the unmeasured residual
-to reconcile phase totals with overall wall time; compilation/GC measurements are not
-whole-run coverage.
+execution timers' state update from it. The statistics report refuses to pool runs with
+different `schema_version` values. Add the unmeasured residual to reconcile phase totals
+with overall wall time; compilation/GC measurements are not whole-run coverage.
 
 ## Dual price range probe
 

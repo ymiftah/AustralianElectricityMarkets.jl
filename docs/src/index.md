@@ -74,7 +74,7 @@ Pkg.add([
 
 This installs the current `main` branch; add `rev = "<tag or commit>"` to each `PackageSpec` to pin
 a version. `Pkg.add("AustralianElectricityMarkets")` installs version 0.1.3 from the General
-registry, which predates the split into four packages.
+registry, not the version documented here.
 
 ## Quick start
 

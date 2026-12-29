@@ -104,10 +104,9 @@ against 0.1.3.
     `comparison_summary` against the published outcome, with the share of values within tolerance
     and the gap to the published `RRP`.
 - The `benchmarks/` workspace subproject (`--project=benchmarks`) holds the NEMDE validation and
-  benchmarking tooling: `benchmarks/batch_run.jl` runs trading days or sampled intervals on the run
-  API, `benchmarks/simulation_statistics.jl` summarises saved runs, `benchmarks/nempy_benchmark.jl`
-  reproduces nempy's 1000-interval price benchmark, and `benchmarks/report/` renders the Quarto
-  benchmark reports.
+  benchmarking tooling: `benchmarks/runner/batch_run.jl` runs trading days or sampled intervals on
+  the run API, `benchmarks/statistics/simulation_statistics.jl` summarises saved runs, and
+  `benchmarks/nempy/nempy_benchmark.jl` runs a benchmark of nempy's design on a calendar year.
 - The batch runner's default `--sample` draws whole trading days across the demand and price load
   duration curves (`--sample-days`, default 20), then intervals from those days across the same
   curves. Each trading day is built as one `nem_system` and solved in one worker.
@@ -177,9 +176,8 @@ against 0.1.3.
   setting; PSI's own balance slacks are no longer left off by an earlier build.
 - The per-build scratch of the formulations is a typed struct, and reads of PowerSimulations
   parameter attributes use its accessors where it has them.
-- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38.5 release
-  instead of a fork, with its compat held at that version, and InfrastructureSystems is taken from
-  its upstream repository.
+- `AustralianElectricityMarketsSimulations` runs on the registered PowerSimulations 0.38.5, HDF5 and
+  InfrastructureSystems releases, with the PowerSimulations compat held at that version.
 - A NEM dispatch `DecisionModel` defaults `warm_start` to `false` and does not run PowerSimulations'
   numerical-bounds check; `check_numerical_bounds = true` throws an `ArgumentError`. A solve whose
   pricing run fails is a failed solve, and its integer variables are made integer again.
@@ -265,11 +263,10 @@ against 0.1.3.
   `README.md`, `docs/src/index.md`, and `AustralianElectricityMarkets/data/isp2025/README.md`, and
   removed unused `docs/data/` Git LFS snapshots.
 - The docs site title is shortened to `AEM.jl`, so it fits the sidebar header.
-- An About > Benchmark page reports selected results of the latest NEMDE benchmark batch: 1,000
-  sampled 2025 intervals compared with the published NEMDE outcomes for accuracy and runtime.
-- The NEMDE chapters list more of the known deviations from AEMO (joint-ramping rates, daily energy
-  limits, run types), state that the published `ROP` comes from the
-  over-constrained dispatch re-run when there is one, and the roadmap orders the remaining work.
+- An About > Benchmark page reports the accuracy of the latest NEMDE benchmark run: 1,000 sampled
+  2025 intervals compared with the published NEMDE outcomes.
+- The NEMDE chapters list the assumptions made where AEMO gives no rule and the known deviations
+  from NEMDE, and the roadmap lists the planned work.
 - The maintainer's email address is removed from the `LICENSE` files, READMEs and documentation;
   commercial licensing inquiries now go through the maintainer's GitHub profile.
 

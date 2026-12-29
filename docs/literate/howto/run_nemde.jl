@@ -1,6 +1,6 @@
 begin
     using AustralianElectricityMarkets
-    using AustralianElectricityMarketsData: populate
+    using AustralianElectricityMarketsData: populate, populate_legacy_archive
     using AustralianElectricityMarketsSimulations
     using DataFrames
     using Dates
@@ -22,11 +22,15 @@ end;
 # ## The data
 #
 # The run reads the local cache and downloads nothing. The tables it needs are those of
-# `table_requirements(NEMDEConfiguration())`; uncomment the loop below to cache January 2025.
+# `table_requirements(NEMDEConfiguration())`; uncomment the lines below to cache them. AEMO
+# publishes a constraint definition only in the month it changes, so the definition tables need
+# every month since July 2009. MNSP offers can be dated in the month before the run.
 
 db = aem_connect();
+## populate_legacy_archive(db)  # constraint definitions, July 2009 to December 2014
+## definitions = (:GENCONDATA, :SPDREGIONCONSTRAINT, :SPDINTERCONNECTORCONSTRAINT, :SPDCONNECTIONPOINTCONSTRAINT)
 ## for table in table_requirements(NEMDEConfiguration())
-##     populate(db, table, Date(2025, 1, 1), Date(2025, 1, 3))
+##     populate(db, table, table in definitions ? Date(2015, 1, 1) : Date(2024, 12, 1), Date(2025, 1, 3))
 ## end
 
 # Three intervals on the morning of 2 January 2025 (interval-ending `SETTLEMENTDATE` in AEST):
