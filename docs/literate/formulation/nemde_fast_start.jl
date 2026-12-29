@@ -315,12 +315,18 @@ end #hide
 #
 # !!! note "Assumption in AustralianElectricityMarketsSimulations"
 #     **AEMO:** does not say what happens to a unit whose rebid changes `T1` to `T4` while it is
-#     starting.
+#     in mode 1.
+#     **AustralianElectricityMarketsSimulations:** applies the new profile from the published
+#     minutes, and minutes past a shortened `T1` count towards the next modes. This gives AEMO's
+#     state in all 102 such rebids published from July 2024 to June 2026.
+#
+# !!! note "Deviation in AustralianElectricityMarketsSimulations"
+#     **AEMO:** publishes the mode and minutes that follow a rebid in mode 2 or 3, and does not
+#     document the rule behind them.
 #     **AustralianElectricityMarketsSimulations:** applies the new profile from the published mode
-#     and minutes. In mode 1, minutes past a shortened `T1` count towards the next modes, as in all
-#     102 such rebids AEMO published from July 2024 to June 2026. In mode 2 this gives AEMO's state
-#     in 25 of 35 rebids. In mode 3 the minutes often differ from AEMO's, which does not
-#     change the profile rows until the unit reaches mode 4.
+#     and minutes. In mode 2 this gives AEMO's state in 25 of 35 rebids. In mode 3 the minutes
+#     often differ from AEMO's, which does not change the profile rows until the unit reaches
+#     mode 4.
 #
 # In a closed-loop run each interval after the first starts a unit from the mode and minutes in
 # mode it ended the previous solve in, with the same two starting-mode resets, as AEMO carries

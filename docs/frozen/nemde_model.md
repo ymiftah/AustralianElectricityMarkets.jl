@@ -1,4 +1,4 @@
-<!-- frozen source=7bbb01c275c2083ad80c6e65d0905359cd6fca6191c04bdb93763475fba0fb72 -->
+<!-- frozen source=7a6de39302b551c6a9188944b313e2bb816eb7b1c7de54e2f11d26209ea389ee -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -150,29 +150,29 @@ formulations and run workflow of `AustralianElectricityMarketsSimulations` go be
 against that documentation, a chapter note says so (stock `PowerSimulations.jl`
 formulations can behave differently). The notes are of two kinds.
 
-An **assumption** fills a gap in AEMO's documents. It was chosen so that the solved dispatch
-matches AEMO's published dispatch outputs, and it is not known to change them.
+An **assumption** fills a gap in AEMO's documents. It is not known to change the results.
 
 | Area | Not documented by AEMO | Assumption | Chapter |
 | --- | --- | --- | --- |
 | Interconnector losses | Where the breakpoint losses are placed | They are shifted to zero at zero flow | [Interconnectors](@ref nemde-interconnectors) |
 | Interconnector losses | How segment order is enforced | Segments fill in order through binary variables, a mixed-integer programme, and prices are the marginal values of a re-solve with the integer decisions fixed | [Interconnectors](@ref nemde-interconnectors) |
 | Interconnector losses | Whether a flow can leave the range of the breakpoints | The outer breakpoints bound the flow | [Interconnectors](@ref nemde-interconnectors) |
-| Market interconnector | The rows that keep both directions from flowing at once | A binary allows one direction per interval, and one pair of slacks prices violations of its loss equations | [Interconnectors](@ref nemde-interconnectors) |
-| Market interconnector | Which region supplies the losses when the link starts from zero flow | The from region, as in AEMO's published balances | [Interconnectors](@ref nemde-interconnectors) |
-| Fast-start | The state of a unit whose rebid changes its profile while it is starting | The new profile applies from the published mode and minutes, and minutes past a shortened `T1` carry over | [Fast-start](@ref nemde-fast-start) |
+| Market interconnector (until 30 June 2026) | The rows that keep both directions from flowing at once | A binary allows one direction per interval, and one pair of slacks prices violations of its loss equations | [Interconnectors](@ref nemde-interconnectors) |
+| Market interconnector (until 30 June 2026) | Which region supplies the losses when the link starts from zero flow | The from region, as in AEMO's published balances | [Interconnectors](@ref nemde-interconnectors) |
+| Fast-start | The state of a unit whose rebid changes its profile while it is in mode 1 | The new profile applies from the published minutes, and minutes past a shortened `T1` carry over | [Fast-start](@ref nemde-fast-start) |
 | FCAS actual availability | How the two regulation offers of a battery are combined | The room of each side is added, within the limits the sides share | [FCAS](@ref nemde-fcas) |
 | Generic constraints | The treatment of terms of units not registered over the range | They are dropped and contribute zero | [Prices](@ref nemde-prices) |
 | Tie-breaking | The unit of the tie-break slack | Slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
-| Over-constrained re-run | How far a violated constraint is relaxed when the first re-run is still over-constrained | By its remaining violation plus 0.01 MW, up to five times | [Prices](@ref nemde-prices) |
-| Price scaling | The scaling of prices from a region at the market floor price | The rule for capped regions, mirrored | [Prices](@ref nemde-prices) |
+| Over-constrained re-run | How far a violated constraint is relaxed when the first re-run is still over-constrained | By its remaining violation plus 0.01 MW, in at most five re-runs. If none resolves the interval, its prices are those of the first solve | [Prices](@ref nemde-prices) |
+| Price scaling | The scaling of prices from a region at the market floor price | The rule for capped regions, mirrored. No published interval was used to check it. The average loss factor is limited to between 1/1.5 and 1.5, for capped regions too | [Prices](@ref nemde-prices) |
 
-A **deviation** is a known difference from AEMO's documented formulation, under which the
-results can differ from AEMO's.
+A **deviation** is a known difference from NEMDE, under which the results can differ from
+AEMO's.
 
 | Area | Deviation | Chapter |
 | --- | --- | --- |
 | FCAS regulation | The AGC ramp rate is not in MMSDM and is estimated from published values | [FCAS](@ref nemde-fcas) |
+| Fast-start | A unit whose rebid changes its profile while it is in mode 2 or 3 can take another mode or time in mode than in NEMDE | [Fast-start](@ref nemde-fast-start) |
 | Basslink | NEMDE's second run, with the frequency controller off, is not repeated | [Interconnectors](@ref nemde-interconnectors) |
 | Prices | Market suspension prices are not applied, and administered price periods are read from AEMO's published flags | [Prices](@ref nemde-prices) |
 

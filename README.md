@@ -53,8 +53,8 @@ a version. `AustralianElectricityMarketsCache` is required by all the others, an
 `AustralianElectricityMarketsSimulations` requires `AustralianElectricityMarkets`.
 
 > [!NOTE]
-> `Pkg.add("AustralianElectricityMarkets")` installs version 0.1.3 from the General registry, which
-> predates the split into four packages. Use the snippet above instead.
+> `Pkg.add("AustralianElectricityMarkets")` installs version 0.1.3 from the General registry, not
+> the version documented here. Use the snippet above instead.
 
 ## Quick start
 

@@ -187,8 +187,8 @@ end #hide
 # !!! note "Wholesale demand response cache column"
 #     `AustralianElectricityMarkets` builds WDR units (`DISPATCHTYPE = LOAD`,
 #     `DISPATCHSUBTYPE = WDR`) as available `ThermalStandard` generators dispatched on their
-#     `GEN` bids. Older caches populated without `DUDETAILSUMMARY.DISPATCHSUBTYPE` leave them
-#     unavailable until `DUDETAILSUMMARY` is repopulated with `populate(...; force_new = true)`.
+#     `GEN` bids. A cached `DUDETAILSUMMARY` partition without the `DISPATCHSUBTYPE` column leaves
+#     them unavailable; repopulate it with `populate(...; force_new = true)`.
 #
 # ## References
 #

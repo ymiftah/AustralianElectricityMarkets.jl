@@ -21,10 +21,9 @@ interconnector flows and loss models (`DISPATCHINTERCONNECTORRES`, `LOSSMODEL`,
 
 AEMO publishes the public subset of this database in the **NEMWEB MMSDM Historical Data
 Archive** (`https://nemweb.com.au/Data_Archive/Wholesale_Electricity/MMSDM/`). The archive
-was originally packaged for market participants to bulk-load into local relational databases
-using AEMO's Data Interchange / SQL Loader tooling (`MMSDM_Historical_Data_SQLLoader/DATA/`),
-which is why its files use AEMO's `I`/`D`/`C` CSV record format and retain `PUBLIC_DVD_`
-naming from the era when archives were distributed on optical media.
+is packaged for bulk loading into a relational database with AEMO's Data Interchange / SQL Loader
+tooling (`MMSDM_Historical_Data_SQLLoader/DATA/`): its files use AEMO's `I`/`D`/`C` CSV record
+format.
 
 Archive history extends back to **July 2009**:
 
@@ -49,7 +48,7 @@ not a live feed:
 
 - **Lag for recent dates:** The current month (and often the first part of the following
   month) is not yet available in the MMSDM archive. Near-real-time 5-minute and daily files
-  live in separate NEMWEB `Current` and `Archive` folders, which the package does not ingest (yet).
+  live in separate NEMWEB `Current` and `Archive` folders, which the package does not read.
 - **Registration snapshots:** Certain registration tables (`DUDETAILSUMMARY`, `DUDETAIL`,
   `GENUNITS`, `DUALLOC`, `STATION`, `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and
   `INTERCONNECTORCONSTRAINT`) ship the full table in every monthly archive rather than only
@@ -92,9 +91,9 @@ market rule changes, users should expect occasional irregularities:
   it with `DISPATCH_FCAS_REQ_CONSTRAINT`, renaming key columns (`GENCONID` to
   `CONSTRAINTID`, `SETTLEMENTDATE` to `INTERVAL_DATETIME`) and publishing cumulative
   history in each monthly file (which AEM filters back to the archive month). Because
-  [`read_hive`](@ref) reads Parquet partitions with `union_by_name = true`, previously
-  cached partitions return `NULL` for newly added columns until re-populated with
-  `force_new = true`.
+  [`read_hive`](@ref) reads Parquet partitions with `union_by_name = true`, a cached
+  partition without a given column returns `NULL` for it. Re-populate that month with
+  `force_new = true` to fill it.
 - **Market interconnector offers:** The archive has no `DISPATCH_MNSPBIDTRK` after June 2026, and no
   `MNSP_DAYOFFER` or `MNSP_BIDOFFERPERIOD` after July 2026, because Basslink, the last market
   interconnector, became regulated on 1 July 2026. `NEMDEConfiguration` needs these tables only for
