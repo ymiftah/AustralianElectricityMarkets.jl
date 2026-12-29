@@ -82,7 +82,9 @@ against 0.1.3.
 - `NEMBuildReport` and `get_build_report` record what a NEMDE build left out: skipped and
   unavailable constraints, dropped terms, missing intervals and defaulted constraint weights.
 - Regional systems build a battery registered as separate generator and load units as one
-  `EnergyReservoirStorage`, named after its generator unit.
+  `EnergyReservoirStorage`, named after its generator unit, with the storage data of the
+  bidirectional unit that replaced it. Dates with such batteries also need `DUDETAIL` and
+  `DUDETAILSUMMARY` cached for December 2024 or later.
 - `AustralianElectricityMarketsSimulations`:
   - `NEMDispatchProblem` and `NEMClosedLoopDispatchProblem` for
     `DecisionModel(problem, template, sys)`, with the dispatch interval fixed at five minutes, and

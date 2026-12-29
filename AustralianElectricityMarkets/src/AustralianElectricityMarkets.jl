@@ -107,7 +107,7 @@ include("derivations/fcas.jl")
 
 include("readers/Readers.jl")
 using .Readers
-using .Readers: _table_is_cached, _require_cached, _aggregate_offers, PRICE_BAND_COLUMNS, BAND_AVAIL_COLUMNS
+using .Readers: _table_is_cached, _require_cached, _aggregate_offers, _read_first_bidirectional_units, PRICE_BAND_COLUMNS, BAND_AVAIL_COLUMNS
 
 for name in names(Readers)
     (name == :Readers || !Base.isexported(Readers, name)) && continue
@@ -127,7 +127,6 @@ include("accessors/bids.jl")
 include("accessors/field_docs.jl")
 include("system/interface.jl")
 include("system/demand.jl")
-include("system/split_batteries.jl")
 include("system/bids.jl")
 include("system/unit_conditions.jl")
 include("system/regional_availability.jl")

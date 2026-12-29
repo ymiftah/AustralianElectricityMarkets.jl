@@ -70,7 +70,10 @@ after `nem_system`.
   (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`,
   `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, and `INTERCONNECTORCONSTRAINT` in
   `read_interconnectors`) are read from the archive month matching `date_range`, not from
-  the newest archive on disk. Caching newer months therefore never alters past builds.
+  the newest archive on disk. Caching newer months therefore never alters past builds. The
+  storage data of batteries registered as separate generator and load units is the exception:
+  `RegionalNetworkConfiguration` takes it from any cached archive that holds the bidirectional
+  unit that replaced them.
 
 ## Open-loop vs. closed-loop dispatch
 

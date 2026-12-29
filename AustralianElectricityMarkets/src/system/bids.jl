@@ -346,7 +346,7 @@ function _set_regional_market_bids!(sys::PSY.System, offers::DataFrame, factors:
         is_non_scheduled_load(device) && continue
         name = get_name(device)
         required = _bid_direction.(energy_offer_sides(device))
-        duids = [direction == BidDirection.LOAD ? get(_SPLIT_BATTERY_LOADS, name, name) : name for direction in required]
+        duids = [direction == BidDirection.LOAD ? get(get_ext(device), "load_duid", name) : name for direction in required]
         rows = [get(groups, (duid, string(direction)), nothing) for (duid, direction) in zip(duids, required)]
         if any(isnothing, rows)
             set_available!(device, false)

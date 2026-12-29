@@ -43,7 +43,7 @@ function _nem_network(db; date_range, nemde::Bool = false, time_series_in_memory
     @debug "parsing scheduled loads"
     scheduled_loads_df = get_scheduled_loads_dataframe(bus_df, units)
     if !nemde
-        batteries_df, scheduled_loads_df = _with_split_batteries(batteries_df, scheduled_loads_df, bus_df, unit_df)
+        batteries_df, scheduled_loads_df = _with_split_batteries(db, batteries_df, scheduled_loads_df, bus_df, unit_df)
     end
 
     @debug "parsing interconnectors/area interchanges / transmission interface"

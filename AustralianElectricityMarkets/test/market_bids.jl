@@ -232,27 +232,27 @@
 
     @testset "the load side of a split battery takes its load unit's offers and loss factor" begin
         sys = nem_system(db, RegionalNetworkConfiguration(); date_range = mock_range_at(first(interval)))
-        set_name!(sys, get_component(EnergyReservoirStorage, sys, "BW01"), "HPRG1")
+        battery = get_component(EnergyReservoirStorage, sys, "BW01")
+        get_ext(battery)["load_duid"] = "BW01L"
         offers = read_offers(db, interval)
-        offers.DUID = [d == "BW01" ? (direction == "LOAD" ? "HPRL1" : "HPRG1") : d for (d, direction) in zip(offers.DUID, offers.DIRECTION)]
+        offers.DUID = [d == "BW01" && direction == "LOAD" ? "BW01L" : d for (d, direction) in zip(offers.DUID, offers.DIRECTION)]
         factors = read_loss_factors(db, interval)
-        factors.DUID = [d == "BW01" ? "HPRG1" : d for d in factors.DUID]
-        load_copy = subset(factors, :DUID => ByRow(==("HPRG1")))
-        load_copy.DUID .= "HPRL1"
+        load_copy = subset(factors, :DUID => ByRow(==("BW01")))
+        load_copy.DUID .= "BW01L"
         load_copy.LOAD_LOSS_FACTOR .= 0.5
         factors = vcat(factors, load_copy)
-        gen_factor = only(subset(factors, :DUID => ByRow(==("HPRG1")))).GEN_LOSS_FACTOR
+        gen_factor = only(subset(factors, :DUID => ByRow(==("BW01")))).GEN_LOSS_FACTOR
 
         AEM._set_regional_market_bids!(sys, offers, factors, interval)
-        hprg1 = get_component(EnergyReservoirStorage, sys, "HPRG1")
-        @test get_available(hprg1)
-        cost = get_operation_cost(hprg1)
+        battery = get_component(EnergyReservoirStorage, sys, "BW01")
+        @test get_available(battery)
+        cost = get_operation_cost(battery)
         @test cost isa MarketBidCost
-        stored(getter) = [get_function_data(get_value_curve(c)) for c in values(getter(hprg1, cost; start_time = first(interval), len = length(grid)))]
+        stored(getter) = [get_function_data(get_value_curve(c)) for c in values(getter(battery, cost; start_time = first(interval), len = length(grid)))]
         stored_decremental = stored(get_decremental_variable_cost)
         stored_incremental = stored(get_incremental_variable_cost)
-        expected_decremental = expected_curves(rows_by_stamp(offers, "HPRL1", BidType.ENERGY, AEM.BidDirection.LOAD), AEM.BidDirection.LOAD)
-        expected_incremental = expected_curves(rows_by_stamp(offers, "HPRG1", BidType.ENERGY, AEM.BidDirection.GEN), AEM.BidDirection.GEN)
+        expected_decremental = expected_curves(rows_by_stamp(offers, "BW01L", BidType.ENERGY, AEM.BidDirection.LOAD), AEM.BidDirection.LOAD)
+        expected_incremental = expected_curves(rows_by_stamp(offers, "BW01", BidType.ENERGY, AEM.BidDirection.GEN), AEM.BidDirection.GEN)
         @test all(k -> _matches(get_y_coords(stored_decremental[k]), expected_decremental[k].y ./ 0.5), eachindex(grid))
         @test all(k -> _matches(get_y_coords(stored_incremental[k]), expected_incremental[k].y ./ gen_factor), eachindex(grid))
     end

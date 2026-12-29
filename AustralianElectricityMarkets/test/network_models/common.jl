@@ -20,71 +20,71 @@
         end
     end
 
-    @testset "a battery registered as separate generator and load units is one storage unit in a regional system" begin
-        RM = AustralianElectricityMarkets
-        bus_df = RM.get_bus_dataframe(read_interconnectors(db, MOCK_DATE_RANGE))
-        units = read_units(db, MOCK_DATE_RANGE)
-        # BW02 becomes the generator half and PUMP1 the load half of a split battery; BW01 the bidirectional unit.
-        renamed = Dict("BW02" => "HPRG1", "PUMP1" => "HPRL1", "BW01" => "HPR1")
-        units.DUID = [get(renamed, d, d) for d in units.DUID]
-        allowmissing!(units, [:MAXSTORAGECAPACITY, :STORAGEIMPORTEFFICIENCYFACTOR, :STORAGEEXPORTEFFICIENCYFACTOR])
-        units.CO2E_ENERGY_SOURCE = [d == "HPRG1" ? "Battery Storage" : s for (d, s) in zip(units.DUID, units.CO2E_ENERGY_SOURCE)]
-        units.MAXCAPACITY = [d == "HPRG1" ? 150.0 : d == "HPRL1" ? 120.0 : c for (d, c) in zip(units.DUID, units.MAXCAPACITY)]
-        units[units.DUID .== "HPRG1", [:MAXSTORAGECAPACITY, :STORAGEIMPORTEFFICIENCYFACTOR, :STORAGEEXPORTEFFICIENCYFACTOR]] .= missing
-        unit_df = RM._map_unit_technology(units)
-        batteries_df, loads_df = RM._with_split_batteries(
-            RM.get_batteries_dataframe(bus_df, unit_df), RM.get_scheduled_loads_dataframe(bus_df, unit_df), bus_df, unit_df,
+    @testset "a battery registered as separate generator and load units is one storage unit" begin
+        damage(hive, steps...) = foldl((h, (table, query)) -> damaged_cache(h, table, query).config.hive_location, steps; init = hive)
+        connect(hive) = aem_connect(HiveConfiguration(hive_location = hive, filesystem = "file"))
+        regional(hive) = nem_system(connect(hive), RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
+        hive = damage(
+            AEM_TEST_HIVE_DIR,
+            :GENUNITS => "UPDATE input SET CO2E_ENERGY_SOURCE = 'Battery Storage' WHERE GENSETID = 'GEN2'",
+            :DUDETAILSUMMARY => [
+                "UPDATE input SET STATIONID = 'BAYSW' WHERE DUID = 'PUMP1'",
+                # A scheduled load beside a generator that is not a battery, like pumped hydro, stays a load.
+                "UPDATE input SET STATIONID = 'ERARING' WHERE DUID = 'PUMP2'",
+                # A second bidirectional unit at the station, registered after the range (like WDBESS2).
+                "INSERT INTO input SELECT * REPLACE ('BW05' AS DUID, TIMESTAMP '2026-01-01 00:00:00' AS START_DATE) FROM input WHERE DUID = 'BW01'",
+            ],
+            :DUDETAIL => [
+                "UPDATE input SET STATIONID = 'BAYSW', MAXCAPACITY = 80 WHERE DUID = 'PUMP1'",
+                "UPDATE input SET STATIONID = 'ERARING' WHERE DUID = 'PUMP2'",
+                "UPDATE input SET MAXSTORAGECAPACITY = NULL, STORAGEIMPORTEFFICIENCYFACTOR = NULL, STORAGEEXPORTEFFICIENCYFACTOR = NULL WHERE DUID = 'BW02'",
+                # BW05 starts after BW01, so BW01's first version is the first unit of the station.
+                "INSERT INTO input SELECT * REPLACE ('BW05' AS DUID, TIMESTAMP '2026-01-01 00:00:00' AS EFFECTIVEDATE, 300 AS MAXSTORAGECAPACITY) FROM input WHERE DUID = 'BW01' AND VERSIONNO = 1",
+                # A later version of the replacement, whose storage data the pair must not take.
+                "INSERT INTO input SELECT * REPLACE (2 AS VERSIONNO, 500 AS MAXSTORAGECAPACITY) FROM input WHERE DUID = 'BW01' AND VERSIONNO = 1",
+            ],
         )
-        sys = System(100.0)
-        RM._add_buses!(sys, bus_df)
-        RM._add_batteries!(sys, batteries_df)
-        RM._add_scheduled_loads!(sys, loads_df)
 
-        hprg1 = get_component(EnergyReservoirStorage, sys, "HPRG1")
-        @test hprg1 isa EnergyReservoirStorage && get_available(hprg1)
-        with_units_base(sys, "NATURAL_UNITS") do
-            @test get_input_active_power_limits(hprg1).max ≈ 120.0
-            @test get_output_active_power_limits(hprg1).max ≈ 150.0
-            @test get_storage_capacity(hprg1) ≈ 194.0
+        system = regional(hive)
+        bw02 = get_component(EnergyReservoirStorage, system, "BW02")
+        @test get_available(bw02)
+        with_units_base(system, "NATURAL_UNITS") do
+            @test get_input_active_power_limits(bw02).max ≈ 80.0
+            @test get_output_active_power_limits(bw02).max ≈ 100.0
+            @test get_storage_capacity(bw02) ≈ 200.0
+            @test get_efficiency(bw02).in ≈ 0.9 && get_efficiency(bw02).out ≈ 0.9
         end
-        @test isnothing(get_component(Device, sys, "HPRL1"))
-        hpr1 = get_component(EnergyReservoirStorage, sys, "HPR1")
-        @test !isnothing(hpr1) && !get_available(hpr1)
-        @test !isnothing(get_component(InterruptiblePowerLoad, sys, "PUMP2"))
+        @test get_ext(bw02)["load_duid"] == "PUMP1"
+        @test isnothing(get_component(Device, system, "PUMP1"))
+        @test !isnothing(get_component(InterruptiblePowerLoad, system, "PUMP2"))
+        @test get_component(Device, system, "ER01") isa ThermalStandard
+        @test !get_available(get_component(EnergyReservoirStorage, system, "BW01"))
 
-        without_load = subset(unit_df, :DUID => ByRow(!=("HPRL1")))
-        batteries_plain = RM.get_batteries_dataframe(bus_df, without_load)
-        loads_plain = RM.get_scheduled_loads_dataframe(bus_df, without_load)
-        batteries_out, loads_out = RM._with_split_batteries(batteries_plain, loads_plain, bus_df, without_load)
-        @test batteries_out === batteries_plain
-        @test loads_out === loads_plain
+        nemde, _ = nem_network(connect(hive); date_range = MOCK_DATE_RANGE)
+        @test get_component(Device, nemde, "BW02") isa ThermalStandard
+        @test get_component(Device, nemde, "PUMP1") isa InterruptiblePowerLoad
+        @test get_available(get_component(EnergyReservoirStorage, nemde, "BW01"))
 
-        only_split, _ = RM._with_split_batteries(
-            RM.get_batteries_dataframe(bus_df, unit_df)[1:0, :], RM.get_scheduled_loads_dataframe(bus_df, unit_df), bus_df, unit_df,
+        # The replacement registered only in a later archive still gives the storage data.
+        later = damage(
+            hive,
+            :DUDETAIL => "UPDATE input SET archive_month = '2025-02' WHERE DUID = 'BW01'",
+            :DUDETAILSUMMARY => "UPDATE input SET archive_month = '2025-02' WHERE DUID = 'BW01'",
         )
-        @test only_split.name == ["HPRG1"]
-    end
+        later_system = regional(later)
+        @test get_storage_capacity(get_component(EnergyReservoirStorage, later_system, "BW02")) ≈ 2.0
+        @test isnothing(get_component(Device, later_system, "BW01"))
 
-    @testset "nem_system builds a split battery as one storage unit, nem_network as its two units" begin
-        hive = AEM_TEST_HIVE_DIR
-        renames = ["UPDATE input SET DUID = '$to' WHERE DUID = '$from'" for (from, to) in ("BW02" => "HPRG1", "PUMP1" => "HPRL1", "BW01" => "HPR1")]
-        for table in (:DUDETAIL, :DUDETAILSUMMARY, :DUALLOC)
-            statements = table == :DUDETAIL ?
-                [renames; "UPDATE input SET MAXSTORAGECAPACITY = NULL, STORAGEIMPORTEFFICIENCYFACTOR = NULL, STORAGEEXPORTEFFICIENCYFACTOR = NULL WHERE DUID = 'HPRG1'"] :
-                renames
-            hive = damaged_cache(hive, table, statements).config.hive_location
-        end
-        split_db = damaged_cache(hive, :GENUNITS, "UPDATE input SET CO2E_ENERGY_SOURCE = 'Battery Storage' WHERE GENSETID = 'GEN2'")
+        # Without any cached replacement the pair cannot be built.
+        unreplaced = damage(hive, :DUDETAIL => "DELETE FROM input WHERE DUID IN ('BW01', 'BW05')")
+        @test_throws "BW02" regional(unreplaced)
 
-        regional = nem_system(split_db, RegionalNetworkConfiguration(); date_range = MOCK_DATE_RANGE)
-        @test get_component(EnergyReservoirStorage, regional, "HPRG1") isa EnergyReservoirStorage
-        @test isnothing(get_component(Device, regional, "HPRL1"))
-        @test !get_available(get_component(EnergyReservoirStorage, regional, "HPR1"))
-
-        nemde, _ = nem_network(split_db; date_range = MOCK_DATE_RANGE)
-        @test get_component(Device, nemde, "HPRG1") isa ThermalStandard
-        @test get_component(Device, nemde, "HPRL1") isa InterruptiblePowerLoad
-        @test get_available(get_component(EnergyReservoirStorage, nemde, "HPR1"))
+        # A pair that AEMO does not schedule (like Kennedy Energy Park) is built without the generator device.
+        unscheduled = damage(
+            unreplaced,
+            :DUDETAILSUMMARY => "UPDATE input SET SCHEDULE_TYPE = 'NON-SCHEDULED' WHERE DUID IN ('BW02', 'PUMP1')",
+        )
+        @test isnothing(get_component(Device, regional(unscheduled), "BW02"))
     end
 
     @testset "read_units keeps units without a GENUNITS row" begin
