@@ -283,10 +283,12 @@ function get_batteries_dataframe(bus_df, units)
             :MAXSTORAGECAPACITY => :storage_capacity,
             [:STORAGEIMPORTEFFICIENCYFACTOR, :STORAGEEXPORTEFFICIENCYFACTOR] => ByRow(tuple) => :efficiency,
             :MAXCAPACITY => :base_power,
+            :DUID => :load_duid,
         )
         leftjoin(bus; on = :bus_name => :name)
         insertcols!(
             :rating => 1.0,
+            :input_limit => 1.0,
             :active_power => 0.0,
             :reactive_power => 0.0,
             :storage_level_limits => (0.0, 1.0),
@@ -346,6 +348,57 @@ function get_scheduled_loads_dataframe(bus_df, units)
         unique(:name)
     end
     return loads
+end
+
+"""
+    _with_split_batteries(db, batteries_df, scheduled_loads_df, bus_df, units) -> (batteries_df, scheduled_loads_df)
+
+Adds to `batteries_df` one battery, named after its generator unit, for each battery that `units` registers as
+separate scheduled generator and load units at one station, and removes the load unit from `scheduled_loads_df`.
+The storage capacity and efficiencies are those of the first bidirectional unit of the station, which is marked
+unavailable when registered beside the pair. Throws an `ArgumentError` when no cached archive holds that unit.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+- `batteries_df`: a `DataFrame` as returned by `get_batteries_dataframe`.
+- `scheduled_loads_df`: a `DataFrame` as returned by `get_scheduled_loads_dataframe`.
+- `bus_df`: a `DataFrame` of bus data, as returned by `get_bus_dataframe`.
+- `units`: a `DataFrame` of unit data with `TECHNOLOGY::PrimeMovers` mapped.
+
+# Returns
+The two `DataFrame`s, unchanged when `units` has no such pair.
+"""
+function _with_split_batteries(db, batteries_df, scheduled_loads_df, bus_df, units)
+    scheduled = subset(units, :SCHEDULE_TYPE => ByRow(isequal("SCHEDULED")))
+    load_units = @chain scheduled begin
+        subset(:DISPATCHTYPE => ByRow(isequal("LOAD")))
+        select(:STATIONID, :DUID => :load_duid, :MAXCAPACITY => :load_capacity)
+    end
+    pairs = @chain scheduled begin
+        subset(:DISPATCHTYPE => ByRow(isequal("GENERATOR")), :TECHNOLOGY => ByRow(isequal(PrimeMovers.BA)))
+        select(Not([:MAXSTORAGECAPACITY, :STORAGEIMPORTEFFICIENCYFACTOR, :STORAGEEXPORTEFFICIENCYFACTOR]))
+        innerjoin(load_units; on = :STATIONID)
+    end
+    isempty(pairs) && return batteries_df, scheduled_loads_df
+
+    # DUDETAIL has no storage data for the pair, only for the bidirectional unit that replaced it.
+    replacements = rename(_read_first_bidirectional_units(db), :DUID => :replacement)
+    unknown = antijoin(pairs, replacements; on = :STATIONID).DUID
+    isempty(unknown) || throw(
+        ArgumentError(
+            "no cached archive holds the bidirectional units that replaced $(join(unknown, ", ")), which give their storage " *
+                "data: run `populate(db, Date(2024, 12, 1), Date(2024, 12, 31); tables = [:DUDETAIL, :DUDETAILSUMMARY])` first.",
+        ),
+    )
+    split = innerjoin(pairs, replacements; on = :STATIONID)
+    charging = select(split, :DUID => :name, :load_duid, [:load_capacity, :MAXCAPACITY] => ByRow(/) => :input_limit)
+    split_df = innerjoin(select(get_batteries_dataframe(bus_df, split), Not([:load_duid, :input_limit])), charging; on = :name)
+
+    # Both registrations overlap for some weeks. Market bids make both available, with a zero MAXAVAIL on the idle one.
+    replaced = Set(split.replacement)
+    batteries = transform(batteries_df, [:name, :available] => ByRow((n, a) -> a && !(n in replaced)) => :available)
+    loads = subset(scheduled_loads_df, :name => ByRow(!in(Set(split.load_duid))))
+    return vcat(batteries, split_df), loads
 end
 
 
@@ -655,8 +708,9 @@ function _add_batteries!(sys::PSY.System, batteries_df::AbstractDataFrame)
             reactive_power_limits = (-1.0, 1.0),
             efficiency = row.efficiency,
             base_power = row.base_power,
-            input_active_power_limits = (0.0, 1.0),
+            input_active_power_limits = (0.0, row.input_limit),
             output_active_power_limits = (0.0, 1.0),
+            ext = row.load_duid == row.name ? Dict{String, Any}() : Dict{String, Any}("load_duid" => row.load_duid),
         ) for row in eachrow(batteries_df)
     )
     return add_components!(sys, battery_components)

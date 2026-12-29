@@ -96,7 +96,8 @@ the pull request, and state any departure from AEMO there.
   column list changes.
 - Registration tables whose monthly archive holds the whole table (`DUDETAILSUMMARY`, `DUDETAIL`,
   `GENUNITS`, `STATION`, `INTERCONNECTOR`, ...) are read from the archive of the `date_range`
-  (`_read_hive_snapshot`), never from the newest one on disk.
+  (`_read_hive_snapshot`), never from the newest one on disk. An exception is
+  `_read_first_bidirectional_units`: a split battery's storage data exists only in later archives.
 - DuckDB.jl cannot prepare multiple statements at once: issue each in its own `DuckDB.execute`.
 - PowerSystems component types that get serialized must live in the top-level
   `AustralianElectricityMarkets` module, not a submodule, or `System` JSON round-trips break.

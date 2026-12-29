@@ -146,3 +146,30 @@ function read_units(db, date_range)
         @warn "read_units: $(length(dropped)) currently registered unit(s) are not registered between $as_of and $through and were omitted" first_dropped = first(dropped, 5)
     return units
 end
+
+"""
+    _read_first_bidirectional_units(db) -> DataFrame
+
+Reads the first bidirectional unit registered at each station and the storage data of its first `DUDETAIL` version, from
+every cached archive of `DUDETAILSUMMARY` and `DUDETAIL`.
+
+# Arguments
+- `db`: an `AEMDB` connection.
+
+# Returns
+A `DataFrame` with one row per `STATIONID`: `STATIONID`, `DUID`, `MAXSTORAGECAPACITY`, `STORAGEIMPORTEFFICIENCYFACTOR` and
+`STORAGEEXPORTEFFICIENCYFACTOR`.
+"""
+function _read_first_bidirectional_units(db)
+    return _query(
+        db,
+        """
+        SELECT s.STATIONID, d.DUID, d.MAXSTORAGECAPACITY, d.STORAGEIMPORTEFFICIENCYFACTOR, d.STORAGEEXPORTEFFICIENCYFACTOR
+        FROM $(read_hive(db, :DUDETAIL)) AS d
+        INNER JOIN (
+            SELECT DISTINCT DUID, STATIONID FROM $(read_hive(db, :DUDETAILSUMMARY)) WHERE DISPATCHTYPE = 'BIDIRECTIONAL'
+        ) AS s ON s.DUID = d.DUID
+        QUALIFY row_number() OVER (PARTITION BY s.STATIONID ORDER BY d.EFFECTIVEDATE, d.VERSIONNO, d.archive_month DESC) = 1
+        """,
+    )
+end

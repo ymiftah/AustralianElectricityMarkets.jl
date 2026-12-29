@@ -282,9 +282,10 @@ end
 
 Attaches market bids over `date_range` to `sys` and updates unit availability: [`NEMOfferCost`](@ref)
 energy and FCAS bids (plus [`add_fcas_services!`](@ref)) on systems with [`NEMUnitData`](@ref), or
-loss-referred energy `MarketBidCost` curves on systems without [`NEMUnitData`](@ref). Units missing
-a required energy direction are set unavailable, and repeat calls replace existing bid series and
-bids for the same direction and service.
+loss-referred energy `MarketBidCost` curves on systems without [`NEMUnitData`](@ref). There, a battery
+registered as separate generator and load units takes the offers and loss factor of its load unit on the
+load side. Units missing a required energy direction are set unavailable, and repeat calls replace
+existing bid series and bids for the same direction and service.
 
 # Arguments
 - `sys`: the `PowerSystems.System` (with or without [`NEMUnitData`](@ref)).
@@ -345,24 +346,27 @@ function _set_regional_market_bids!(sys::PSY.System, offers::DataFrame, factors:
         is_non_scheduled_load(device) && continue
         name = get_name(device)
         required = _bid_direction.(energy_offer_sides(device))
-        rows = [get(groups, (name, string(direction)), nothing) for direction in required]
+        duids = [direction == BidDirection.LOAD ? get(get_ext(device), "load_duid", name) : name for direction in required]
+        rows = [get(groups, (duid, string(direction)), nothing) for (duid, direction) in zip(duids, required)]
         if any(isnothing, rows)
             set_available!(device, false)
             push!(unbid, name)
             continue
         end
-        haskey(loss_factor, name) || throw(
-            ArgumentError("set_market_bids!: $name has no DUDETAILSUMMARY loss factor over $date_range"),
-        )
+        for duid in duids
+            haskey(loss_factor, duid) || throw(
+                ArgumentError("set_market_bids!: $duid has no DUDETAILSUMMARY loss factor over $date_range"),
+            )
+        end
         set_available!(device, true)
         set_operation_cost!(
             device,
             MarketBidCost(; no_load_cost = 0.0, start_up = (hot = 0.0, warm = 0.0, cold = 0.0), shut_down = 0.0),
         )
-        for (direction, direction_rows) in zip(required, rows)
+        for (direction, direction_rows, duid) in zip(required, rows, duids)
             gen = direction == BidDirection.GEN
             curves = _referred_curves_on_grid(
-                _bid_on_grid(direction_rows, grid), direction, gen ? loss_factor[name].gen : loss_factor[name].load,
+                _bid_on_grid(direction_rows, grid), direction, gen ? loss_factor[duid].gen : loss_factor[duid].load,
             )
             prefix = gen ? "incremental" : "decremental"
             initial = gen ? zeros(length(grid)) : first.(get_y_coords.(curves))
