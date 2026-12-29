@@ -47,24 +47,17 @@ julia -O1 --project=benchmarks benchmarks/nempy/nempy_benchmark.jl \
 
 ## Populate the cache
 
-The run reads the local cache and downloads nothing, so populate July to December 2024 first.
-The tables are those of `table_requirements(NEMDEConfiguration())`. `DISPATCH_FCAS_REQ` covers the
-months before 2025-06, and `DISPATCH_FCAS_REQ_CONSTRAINT` only applies from 2025-06, so skip it here.
+The run reads the local cache and downloads nothing, so populate July to December 2024 first:
 
-```julia
-using AustralianElectricityMarkets
-using AustralianElectricityMarketsData: populate
-using Dates
-
-db = aem_connect()
-tables = filter(!=(:DISPATCH_FCAS_REQ_CONSTRAINT), table_requirements(NEMDEConfiguration()))
-for table in tables
-    populate(db, table, Date(2024, 6, 30), Date(2024, 12, 31))
-end
+```bash
+julia --project=benchmarks benchmarks/runner/populate_cache.jl --first 2024-06-30 --last 2024-12-31
 ```
 
+The script downloads every table of `table_requirements(NEMDEConfiguration())` over the period, and the
+constraint definitions of every month since July 2009.
+
 The range starts on 2024-06-30 because the first intervals of 2024-07-01 (00:05 to 04:00) belong to
-that trading day. `populate` is idempotent and skips months already cached.
+that trading day. Months already cached are skipped.
 
 ## Run
 

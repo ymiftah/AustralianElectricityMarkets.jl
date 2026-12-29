@@ -377,21 +377,20 @@ import PowerSimulations as PSI
 db = aem_connect(HiveConfiguration(hive_location = joinpath(homedir(), ".nemdb_cache")))
 optimizer = nemde_optimizer(; threads = 1, output_flag = false)
 template = template_nemde()
-folder = "$HOME/aem_validation/consecutive-days"
+folder = joinpath(homedir(), "aem_validation", "consecutive-days")
 
 for (k, steps) in enumerate(dispatch_chunks(trading_day_steps(Date(2026, 1, 1))))
     chunk_folder = joinpath(folder, "chunk_$k")
+    time_series_directory = mkpath(joinpath(chunk_folder, "time_series"))
     horizon = first(steps):DISPATCH_INTERVAL:(last(steps) + DISPATCH_INTERVAL)
     sys = nem_system(
         db, NEMDEConfiguration(); date_range = horizon, time_series_in_memory = false,
-        time_series_directory = joinpath(chunk_folder, "time_series"),
+        time_series_directory,
     )
-    model = PSI.DecisionModel(
+    (; models, sequence) = nem_dispatch_sequence(
         NEMDispatchProblem, template, sys; optimizer, initial_time = first(steps), name = "dispatch",
     )
     skipped = template_skipped_constraints(sys, template)
-    models = PSI.SimulationModels(; decision_models = [model])
-    sequence = PSI.SimulationSequence(; models, ini_cond_chronology = PSI.InterProblemChronology())
     simulation = PSI.Simulation(;
         name = "problem_workflow", steps = length(steps), models, sequence,
         simulation_folder = chunk_folder, initial_time = first(steps),
@@ -415,9 +414,7 @@ at each solved flow with `read_interconnector_loss_gaps(results, sys)`.
 
 ## HDF5 dependency
 
-The environment requires HDF5 0.17.5 or later (`HDF5 = "0.17.5"` in `[compat]`), which
-contains the datatype-handle cleanup needed to prevent construction overhead growing across
-repeated builds. Instantiate the checked-out project before launching; the worker snapshots
+The environment requires HDF5 0.17.5 or later (`HDF5 = "0.17.5"` in `[compat]`). Instantiate the checked-out project before launching; the worker snapshots
 its resolved manifest and package sources.
 
 ## Validation and detailed timing

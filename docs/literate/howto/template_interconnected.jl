@@ -13,7 +13,7 @@ end;
 # `template_interconnected()` and `fast_start = false`.
 #
 # `template_interconnected()` adds lossless regulated interchanges to the energy-only preset.
-# Flows respect `IMPORTLIMIT` and `EXPORTLIMIT` (penalised under CVP item 5), MNSP links such
+# Flows respect the static limits `MAXMWIN` and `MAXMWOUT` (penalised under CVP item 5), MNSP links such
 # as Basslink are treated as regulated flows without MNSP offers, and loss columns are
 # `missing`. Without marginal losses or generic constraints, regional prices separate only
 # where a flow limit binds.

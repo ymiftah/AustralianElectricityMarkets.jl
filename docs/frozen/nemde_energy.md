@@ -1,4 +1,4 @@
-<!-- frozen source=09fa607c6db119405f3389ebf7959e858755387a722c86d86eace9aba18e6df3 -->
+<!-- frozen source=c4329b1b86b1590df9bd3f90a1f7bf90fc44650ba59e6d18b901842f1b65a45a -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_energy.jl"
 ```
@@ -182,8 +182,8 @@ The marginal value of this constraint, ``\lambda_r``, is the regional energy pri
 !!! note "Wholesale demand response cache column"
     `AustralianElectricityMarkets` builds WDR units (`DISPATCHTYPE = LOAD`,
     `DISPATCHSUBTYPE = WDR`) as available `ThermalStandard` generators dispatched on their
-    `GEN` bids. Older caches populated without `DUDETAILSUMMARY.DISPATCHSUBTYPE` leave them
-    unavailable until `DUDETAILSUMMARY` is repopulated with `populate(...; force_new = true)`.
+    `GEN` bids. A cached `DUDETAILSUMMARY` partition without the `DISPATCHSUBTYPE` column leaves
+    them unavailable; repopulate it with `populate(...; force_new = true)`.
 
 ## References
 

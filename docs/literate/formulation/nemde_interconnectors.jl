@@ -116,8 +116,8 @@ let #hide
     fig #hide
 end #hide
 
-# *Constructed coefficients. The chord from -100 to 100 MW reads 5 MW at zero flow.
-# Subtracting 5 MW from every breakpoint value moves the curve down and keeps its slopes.*
+# *Constructed coefficients. The chord from -50 to 50 MW reads 1.25 MW at zero flow.
+# Subtracting 1.25 MW from every breakpoint value moves the curve down and keeps its slopes.*
 #
 # !!! note "Assumption in AustralianElectricityMarketsSimulations"
 #     **AEMO:** the published documents do not describe how NEMDE enforces segment order.
@@ -407,7 +407,7 @@ end #hide
 # | ``X_{i,n}`` | Flow breakpoints | `LOSSMODEL` | `LOSSSEGMENT`, `MWBREAKPOINT` | Effective date | Input |
 # | ``D_r`` | Demand in the loss equation | `DISPATCHREGIONSUM` | `INITIALSUPPLY` + `DEMANDFORECAST` | Interval end | Input |
 # | | Battery charging at the start, removed from ``D_r`` | `DISPATCHLOAD` | `INITIALMW` of bidirectional units | Interval end | Input |
-# | ``\overline x_i``, ``\underline x_i`` | Flow limits | `DISPATCHINTERCONNECTORRES` | `EXPORTLIMIT`, `IMPORTLIMIT` | Interval end | Result, used as input |
+# | ``\overline x_i``, ``\underline x_i`` | Flow limits; the lower limit is minus `MAXMWIN` | `INTERCONNECTORCONSTRAINT` | `MAXMWOUT`, `MAXMWIN` | Effective date | Input |
 # | ``c^d_{i,b}`` | MNSP band prices | `MNSP_DAYOFFER` | `LINKID`, `PRICEBAND1` to `PRICEBAND10` | Trading day | Input |
 # | ``Q^d_{i,b}``, ``A^d_i`` | MNSP band quantities and availability | `MNSP_BIDOFFERPERIOD` | `LINKID`, `PERIODID`, `BANDAVAIL1` to `BANDAVAIL10`, `MAXAVAIL` | Trading day and period (`TRADINGDATE`, `PERIODID`) | Input |
 # | ``\mathrm{LF}^{\mathrm{send}}_i``, ``\mathrm{LF}^{\mathrm{recv}}_i`` | MNSP loss factors at each end | `MNSP_INTERCONNECTOR` | `LINKID`, `FROM_REGION_TLF`, `TO_REGION_TLF` | Effective date | Input |
@@ -416,3 +416,5 @@ end #hide
 #
 # An MNSP's two directions are stored as two **links**, each with its own `LINKID` and its
 # own from and to region. Loss equations are revised each financial year, on 1 July.
+# `LOSSFACTORMODEL` omits the New South Wales demand coefficient of `V-SA` for 2025-26, so the package
+# takes it from AEMO's 2025-26 Marginal Loss Factors report.

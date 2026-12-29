@@ -158,8 +158,8 @@
 # | FCAS actual availability | How the two regulation offers of a battery are combined | The room of each side is added, within the limits the sides share | [FCAS](@ref nemde-fcas) |
 # | Generic constraints | The treatment of terms of units not registered over the range | They are dropped and contribute zero | [Prices](@ref nemde-prices) |
 # | Tie-breaking | The unit of the tie-break slack | Slacks are priced at `TIE_BREAK_CVP_FACTOR` (`1e-6` \$/MWh) directly, not multiplied by MPC | [Prices](@ref nemde-prices) |
-# | Over-constrained re-run | How far a violated constraint is relaxed when the first re-run is still over-constrained | By its remaining violation plus 0.01 MW, up to five times | [Prices](@ref nemde-prices) |
-# | Price scaling | The scaling of prices from a region at the market floor price | The rule for capped regions, mirrored. No published interval was used to check it | [Prices](@ref nemde-prices) |
+# | Over-constrained re-run | How far a violated constraint is relaxed when the first re-run is still over-constrained | By its remaining violation plus 0.01 MW, in at most five re-runs. If none resolves the interval, its prices are those of the first solve | [Prices](@ref nemde-prices) |
+# | Price scaling | The scaling of prices from a region at the market floor price | The rule for capped regions, mirrored. No published interval was used to check it. The average loss factor is limited to between 1/1.5 and 1.5, for capped regions too | [Prices](@ref nemde-prices) |
 #
 # A **deviation** is a known difference from NEMDE, under which the results can differ from
 # AEMO's.
