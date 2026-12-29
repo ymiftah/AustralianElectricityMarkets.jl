@@ -99,7 +99,7 @@ When solved prices or dispatch diverge from published NEMDE outcomes:
 | Error / symptom | Cause | Fix |
 | --- | --- | --- |
 | `validate_template` refuses a `System` after availability edits | Device availability changed after `nem_system` derived the NEMDE inputs. | Set device availability before calling `nem_system`, or rebuild `sys` from the cache. |
-| Wholesale demand response (WDR) units marked unavailable | Cache has an old `DUDETAILSUMMARY` partition without the `DISPATCHSUBTYPE` column. | Repopulate with `populate(db, :DUDETAILSUMMARY, start, stop; force_new = true)`. |
+| Wholesale demand response (WDR) units marked unavailable | The cached `DUDETAILSUMMARY` partition has no `DISPATCHSUBTYPE` column. | Repopulate with `populate(db, :DUDETAILSUMMARY, start, stop; force_new = true)`. |
 | Missing registration rows for an older month | Registration tables (`DUDETAILSUMMARY`, `DUDETAIL`, `GENUNITS`, `DUALLOC`, `STATION`, `STATIONOPERATINGSTATUS`, `INTERCONNECTOR`, `INTERCONNECTORCONSTRAINT`) are read from the archive of `date_range` rather than the newest archive on disk. | Populate those tables for the archive month of `date_range`. |
 | Missing `GENCONDATA` or `SPD*CONSTRAINT` definitions | Constraint was last modified before 2015. | Run `populate_legacy_archive(db)` once to cache pre-2015 definitions. |
 | `read_solved_fcas_prices` throws `ArgumentError` about `resolution` | Single-interval `OptimizationProblemResults` does not record a step resolution. | Pass `resolution = DISPATCH_INTERVAL` explicitly. |

@@ -92,8 +92,7 @@ summarised under `energy_price` in the report.
 
 `nempy/check_thresholds.jl` reads the `analysis/` folder of a run and fails when the share of energy
 prices, dispatch targets, FCAS prices or interconnector flows that match AEMO's published outcome
-falls below its floor. The floors sit just below the 1000-interval 2025 run, so a full benchmark run
-doubles as a regression check:
+falls below its floor. The floors sit just below the shares of a 1000-interval run over 2025:
 
 ```sh
 julia --project=benchmarks benchmarks/nempy/check_thresholds.jl <output>/analysis

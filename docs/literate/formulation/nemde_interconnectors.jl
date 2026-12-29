@@ -19,8 +19,8 @@ using CairoMakie #hide
 # | `T-V-MNSP1` | Tasmania and Victoria | Basslink |
 # | `NSW1-SA1` | New South Wales and South Australia | Project EnergyConnect, from 1 October 2026 |
 #
-# With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The published
-# [benchmark](@ref benchmark) covers 2025, before the loop existed.
+# With `NSW1-SA1`, New South Wales, Victoria and South Australia form a loop. The
+# [benchmark](@ref benchmark) covers 2025 only, so it does not test the loop.
 #
 # Each interconnector has a defined direction, from one region to the other. Its flow
 # ``x_i`` is positive in that direction and negative against it.
@@ -28,10 +28,9 @@ using CairoMakie #hide
 # Most interconnectors are **regulated**: they earn a regulated revenue, offer nothing into
 # the market, and NEMDE is free to set their flow. A **market network service provider
 # (MNSP)** instead offers transfer capacity at a price, like a generator. Terranora and
-# Murraylink carry "MNSP" in their identifiers for historical reasons and are regulated.
-# Basslink was the last MNSP. `INTERCONNECTORCONSTRAINT` records it as regulated from
-# 1 July 2026, and every interconnector has been regulated since. The kind in force over a
-# run is read from that table, so earlier runs still model Basslink's offers.
+# Murraylink are regulated, although their identifiers contain "MNSP". Basslink is an MNSP
+# until 30 June 2026 and regulated from 1 July 2026. The kind in force over a run is read from
+# `INTERCONNECTORCONSTRAINT`, so a run before that date models Basslink's offers.
 #
 # ## Flow limits
 #
@@ -416,5 +415,4 @@ end #hide
 # | ``x_i``, ``L_i`` | Flow and losses | `DISPATCHINTERCONNECTORRES` | `MWFLOW`, `MWLOSSES` | Interval end | Result |
 #
 # An MNSP's two directions are stored as two **links**, each with its own `LINKID` and its
-# own from and to region. Older archives hold MNSP quantities in `MNSP_PEROFFER` instead of
-# `MNSP_BIDOFFERPERIOD`. Loss equations are revised each financial year, on 1 July.
+# own from and to region. Loss equations are revised each financial year, on 1 July.

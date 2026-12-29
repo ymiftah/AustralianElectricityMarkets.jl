@@ -910,8 +910,8 @@ soc = read_variable(res, "EnergyVariable__EnergyReservoirStorage")
 ## Regional dispatch with storage
 
 Finally, let's see how batteries fit into the regional generation mix. In the NEM,
-batteries were historically registered as separate generator and load units; the
-**Integrated Resource Provider (IRP)** category now captures their bidirectional role.
+a grid-scale battery is registered as a bidirectional unit by an
+**Integrated Resource Provider (IRP)**.
 Plotting net storage dispatch (`out - in`) shows batteries as positive when discharging
 and negative when charging:
 
