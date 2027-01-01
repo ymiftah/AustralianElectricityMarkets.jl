@@ -58,8 +58,8 @@ function _get_archive(
                 throw(
                     MissingDataError(
                         "Requested data for table: $table_name, year: $year, month: $month\n" *
-                            "returned HTTP 404 under both known URL patterns, so AEMO does not publish it.\n" *
-                            "Check http://nemweb.com.au/#mms-data-model to confirm availability."
+                            "was not found under either known URL pattern, so AEMO does not publish it.\n" *
+                            "Check https://visualisations.aemo.com.au/aemo/nemweb/MMSDataModelReport/ to confirm availability."
                     )
                 )
             end
@@ -87,6 +87,9 @@ const _DOWNLOAD_READ_TIMEOUT_S = 300
 "Seconds to wait for the TCP connection itself."
 const _DOWNLOAD_CONNECT_TIMEOUT_S = 30
 
+"User-Agent header sent with NEMWEB HTTP requests."
+const _DOWNLOAD_USER_AGENT = "AustralianElectricityMarketsData.jl"
+
 
 """
     _is_transient_status(status::Integer) -> Bool
@@ -99,22 +102,29 @@ function _is_transient_status(status::Integer)
 end
 
 
+function _with_user_agent(headers)
+    has_ua = any(p -> lowercase(String(first(p))) == "user-agent", headers)
+    has_ua && return headers
+    return vcat(["User-Agent" => _DOWNLOAD_USER_AGENT], collect(Pair{String, String}, headers))
+end
+
+
 """
     _fetch_with_retry(url::String; headers = Pair{String, String}[], ok = (200,),
                       dest = nothing, http_get = HTTP.get) -> HTTP.Response
 
 GET `url`, retrying transient failures with exponential backoff.
 
-Throws [`MissingDataError`](@ref) on a non-transient status outside `ok` (404 included), or
-[`TransientDownloadError`](@ref) if a transient failure ([`_is_transient_status`](@ref))
-persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
+Throws [`MissingDataError`](@ref) on HTTP 404, [`DownloadError`](@ref) on any other
+non-transient status outside `ok`, or [`TransientDownloadError`](@ref) if a transient failure
+([`_is_transient_status`](@ref)) persists across [`_DOWNLOAD_MAX_ATTEMPTS`](@ref) attempts.
 
 # Arguments
 - `url::String`: URL to fetch.
-- `headers`: Request headers.
+- `headers`: Request headers; a package-identifying `User-Agent` is added if absent.
 - `ok`: Statuses that count as success.
 - `dest`: When a path, the body is streamed to it, truncated at the start of every attempt,
-  instead of being buffered in the response. The file is left in place only on success.
+  instead of being buffered in the response. Callers are responsible for removing `dest` on failure.
 - `http_get`: The request function.
 
 # Returns
@@ -124,13 +134,14 @@ function _fetch_with_retry(
         url::String; headers = Pair{String, String}[], ok = (200,),
         dest::Union{Nothing, String} = nothing, http_get = HTTP.get,
     )
+    req_headers = _with_user_agent(headers)
     last_reason = "unknown"
     for attempt in 1:_DOWNLOAD_MAX_ATTEMPTS
         response = nothing
         try
             # Return non-2xx responses to classify here and keep retry/backoff in one place.
             options = (
-                headers, status_exception = false, retry = false,
+                headers = req_headers, status_exception = false, retry = false,
                 readtimeout = _DOWNLOAD_READ_TIMEOUT_S,
                 connect_timeout = _DOWNLOAD_CONNECT_TIMEOUT_S,
             )
@@ -152,8 +163,10 @@ function _fetch_with_retry(
                 return response
             elseif _is_transient_status(response.status)
                 last_reason = "HTTP $(response.status)"
+            elseif response.status == 404
+                throw(MissingDataError("HTTP 404: Unable to download from $url"))
             else
-                throw(MissingDataError("HTTP $(response.status): Unable to download from $url"))
+                throw(DownloadError("HTTP $(response.status): Unable to download from $url"))
             end
         end
 

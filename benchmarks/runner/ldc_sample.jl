@@ -4,7 +4,7 @@
 _source(hive, table) = "read_parquet('$hive/$table/*/*.parquet', hive_partitioning = true, union_by_name = true)"
 
 # The NEM-average price (mean of the five regional RRP values) and the system demand (sum of TOTALDEMAND) of each
-# complete interval in `first_day - 1 day 04:05` through `last_day 04:00`, with the trading day of each.
+# complete interval in `first_day 04:05` through `last_day + 1 day 04:00`.
 function _interval_load_price_sql(hive, first_day::Date, last_day::Date)
     return "SELECT p.SETTLEMENTDATE AS interval, AVG(p.RRP) AS price, SUM(d.TOTALDEMAND) AS demand_mw " *
         "FROM $(_source(hive, "DISPATCHPRICE")) p JOIN $(_source(hive, "DISPATCHREGIONSUM")) d " *

@@ -66,16 +66,20 @@ end
 
 # Populates the NEMDE tables for `year` in a subprocess on the benchmarks environment so `--help` and
 # `--skip-run` stay fast; DISPATCH_FCAS_REQ_CONSTRAINT only exists from 2025-06.
-function populate_cache(year, tables = nothing)
+function populate_cache(year, hive::AbstractString = expanduser("~/.nemdb_cache"), tables = nothing)
     list = tables === nothing ? "table_requirements(NEMDEConfiguration())" : repr(tables)
     code = """
     using AustralianElectricityMarkets, AustralianElectricityMarketsData, Dates
-    db = aem_connect()
-    for table in $list
-        first_day = table == :DISPATCH_FCAS_REQ_CONSTRAINT ? max(Date($year, 1, 1), Date(2025, 6, 1)) : Date($year, 1, 1)
-        first_day > Date($year, 12, 31) && continue
-        @info "populating" table
-        AustralianElectricityMarketsData.populate(db, table, first_day, Date($year, 12, 31))
+    db = aem_connect(HiveConfiguration(hive_location = $(repr(String(hive)))))
+    try
+        for table in $list
+            first_day = table == :DISPATCH_FCAS_REQ_CONSTRAINT ? max(Date($year, 1, 1), Date(2025, 6, 1)) : Date($year, 1, 1)
+            first_day > Date($year, 12, 31) && continue
+            @info "populating" table
+            AustralianElectricityMarketsData.populate(db, table, first_day, Date($year, 12, 31))
+        end
+    finally
+        close(db)
     end
     """
     run(`$(Base.julia_cmd()) --project=$BENCH_ENV -e $code`)
@@ -239,7 +243,7 @@ function analyse(options)
     prices = read_days(output, "comparison_prices.csv")
     if prices !== nothing
         @chain prices begin
-            transform!([:ROP_solved, :ROP_published] => ((s, p) -> s .- p) => :error_rop, [:ROP_solved, :RRP_published] => ((s, p) -> s .- p) => :error_rrp)
+            transform!([:ROP_solved, :ROP_published] => ((s, p) -> s .- p) => :error_rop, [:RRP_solved, :RRP_published] => ((s, p) -> s .- p) => :error_rrp)
             leftjoin!(_, rename(ldc_info, :interval => :SETTLEMENTDATE); on = :SETTLEMENTDATE)
             write_csv("price_errors.csv", _)
         end
@@ -323,8 +327,8 @@ function main(args = ARGS)
     elseif options["skip-run"] != "true"
         ispath(joinpath(options["output"], "ldc_sample.csv")) && error("output folder already holds a run: $(options["output"])")
         year = parse(Int, options["year"])
-        if options["populate"] == "true"
-            populate_cache(year)
+        if options["populate"] == "true" || options["populate-only"] == "true"
+            populate_cache(year, options["hive"])
         end
         options["populate-only"] == "true" && return
         ldc, sample = ldc_sample(options)

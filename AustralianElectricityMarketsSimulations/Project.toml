@@ -1,7 +1,7 @@
 name = "AustralianElectricityMarketsSimulations"
 uuid = "262ca99f-a0b8-4426-9e4f-bb8b4568790b"
 version = "0.2.0"
-authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
+authors = ["Youssef Miftah and contributors"]
 
 [workspace]
 projects = ["test"]

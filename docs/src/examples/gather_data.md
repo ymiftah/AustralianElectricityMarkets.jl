@@ -11,7 +11,7 @@ to change the path or storage backend (`"file"`, `"s3"`, or `"gs"`):
 
 ```julia
 using AustralianElectricityMarkets
-using AustralianElectricityMarketsCache: cached_months
+using AustralianElectricityMarketsCache: cached_months, get_table
 
 config = HiveConfiguration(
     hive_location = "/path/to/my_cache",
@@ -58,7 +58,7 @@ already cached for a table:
 ```julia
 table_requirements(RegionalNetworkConfiguration())
 table_requirements(NEMDEConfiguration())
-cached_months(db, :DISPATCHPRICE)
+cached_months(get_table(db, :DISPATCHPRICE))
 ```
 
 ## Populate the cache

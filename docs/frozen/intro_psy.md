@@ -1,4 +1,4 @@
-<!-- frozen source=dc7ec368c2a6d425293e6c81117cf185a41d9170c5d24b47be9593bc784fda27 -->
+<!-- frozen source=6f2646b99f0024ed4d7d873bd7850342f0336c269b7c8140102c2ad3eda2da52 -->
 ```@meta
 EditURL = "../../literate/tutorials/intro_psy.jl"
 ```
@@ -15,7 +15,7 @@ end;
 # [Building a PowerSystems.jl System](@id intro-psy)
 
 In [Economic dispatch in JuMP](@ref intro-jump), our two-region market lived in plain Julia
-dictionaries and named tuples. [PowerSystems.jl](https://nrel-sienna.github.io/PowerSystems.jl/stable/)
+dictionaries and named tuples. [PowerSystems.jl](https://sienna-platform.github.io/PowerSystems.jl/stable/)
 (PSY) provides a typed data model for power systems so that market data can be validated,
 inspected, serialized, and shared across different optimization models.
 

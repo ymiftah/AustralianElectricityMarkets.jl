@@ -1,9 +1,9 @@
 # PSI ignores a failed dual LP and leaves the duals NaN, so check them before reporting prices.
-function _check_prices_finite(prices::DataFrame)
+function _check_prices_finite(prices::DataFrame; label::AbstractString = "regional price")
     bad = prices[.!isfinite.(prices.ROP), :]
     isempty(bad) || throw(
         NEMDispatchError(
-            "Interval $(minimum(bad.SETTLEMENTDATE)) has non-finite regional price duals; the dual pass failed.",
+            "Interval $(minimum(bad.SETTLEMENTDATE)) has non-finite $label duals; the dual pass failed.",
         ),
     )
     return
@@ -147,7 +147,8 @@ duals across built [`GenericConstraint`](@ref)s whose [`get_fcas_requirements`](
 `(region, service)` pair, each dual taken once: the regional FCAS terms of these constraints have a factor of 1, as
 NEMDE requires, and [`check_fcas_requirement_factors`](@ref) refuses a build otherwise. Duals keep solver sign (non-negative for binding `>=`, non-positive for
 `<=`); warns if a constraint with FCAS requirements has no recorded dual. `RRP` is `ROP` between zero and the
-Market Price Cap, or the administered price cap in an administered price period.
+Market Price Cap, or the administered price cap in an administered price period. Throws a
+[`NEMDispatchError`](@ref) if any FCAS price dual is not finite.
 
 # Arguments
 - `results`: `PSI.OptimizationProblemResults` or `PSI.SimulationProblemResults` recording
@@ -207,6 +208,10 @@ function read_solved_fcas_prices(
         append!(out_services, fill(service, length(stamps)))
         append!(out_rops, rops)
     end
+    fcas_prices = DataFrame(;
+        SETTLEMENTDATE = out_stamps, REGIONID = out_regions, BIDTYPE = out_services, ROP = out_rops,
+    )
+    _check_prices_finite(fcas_prices; label = "FCAS price")
     checked_cap = isnothing(market_price_cap) ? nothing : _checked_market_price_cap(market_price_cap)
     pairs = _administered_pairs(administered, :fcas)
     out_rrps = Vector{Union{Missing, Float64}}(undef, length(out_rops))
@@ -220,10 +225,7 @@ function read_solved_fcas_prices(
             out_rrps[i] = fcas_reference_price(out_rops[i]; market_price_cap = cap, administered_price_cap = apc)
         end
     end
-    fcas_prices = DataFrame(;
-        SETTLEMENTDATE = out_stamps, REGIONID = out_regions, BIDTYPE = out_services, ROP = out_rops,
-        RRP = out_rrps,
-    )
+    fcas_prices.RRP = out_rrps
     return disallowmissing!(fcas_prices, :RRP; error = false)
 end
 

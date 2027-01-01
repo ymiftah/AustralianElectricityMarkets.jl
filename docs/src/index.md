@@ -150,9 +150,12 @@ AEMO Material is copyright Australian Energy Market Operator Limited (`© AEMO`)
 
 The software in this repository is licensed per package:
 
-- `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`, and `AustralianElectricityMarketsData` are licensed under the BSD-3-Clause License.
-- `AustralianElectricityMarketsSimulations` is dual-licensed:
+- `AustralianElectricityMarkets`, `AustralianElectricityMarketsCache`,
+  `AustralianElectricityMarketsData`, `docs/`, and repository-level scripts and tooling are
+  licensed under the BSD-3-Clause License.
+- `AustralianElectricityMarketsSimulations` and `benchmarks/` (which imports
+  `AustralianElectricityMarketsSimulations`) are dual-licensed:
   - **Open-source license:** GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`; see `AustralianElectricityMarketsSimulations/LICENSE`).
   - **Commercial license:** Available for proprietary or commercial use without AGPL-3.0 copyleft obligations. Contact [Youssef Miftah](https://github.com/ymiftah) for commercial licensing inquiries.
 
-Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO (and any applicable third-party contributors) under their respective terms.
+Bundled datasets sourced from AEMO are not covered by these software licenses; they remain copyright AEMO under their respective terms.

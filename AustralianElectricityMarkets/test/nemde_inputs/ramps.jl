@@ -19,6 +19,12 @@ end
     @test isnan(effective_regulation_max_avail(50.0, NaN))
 end
 
+@testset "composite_ramp_rates propagates NaN initial_mw even when opposing ramp is zero" begin
+    up, down = composite_ramp_rates(10.0, 0.0, 10.0, 0.0, 5.0, NEMUnitState(NaN, 0))
+    @test isnan(up)
+    @test isnan(down)
+end
+
 # A NEM run System on the mock hive, with its NEMDE inputs written by `nem_system`.
 const _RP_SYS = nemde_test_system()
 

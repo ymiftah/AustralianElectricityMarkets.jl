@@ -104,8 +104,8 @@ function read_uigf(db, date_range; resolution::Dates.Period = Minute(5), interve
             WHERE UIGF IS NOT NULL AND EXISTS (
                 SELECT 1 FROM $summary AS dus
                 WHERE dus.DUID = src.DUID AND dus.SCHEDULE_TYPE = 'SEMI-SCHEDULED'
-                  AND dus.START_DATE <= src.SETTLEMENTDATE
-                  AND (dus.END_DATE IS NULL OR dus.END_DATE > src.SETTLEMENTDATE)
+                  AND dus.START_DATE < src.SETTLEMENTDATE
+                  AND (dus.END_DATE IS NULL OR dus.END_DATE >= src.SETTLEMENTDATE)
             )
             QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, DUID ORDER BY archive_month DESC) = 1
         ),

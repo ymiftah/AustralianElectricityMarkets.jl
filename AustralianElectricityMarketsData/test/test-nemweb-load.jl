@@ -1,8 +1,9 @@
 using AustralianElectricityMarketsData: HiveConfiguration
 using AustralianElectricityMarketsData:
-    DataSource, get_table, MissingDataError, TransientDownloadError, ARCHIVE_MONTH_PARTITION,
-    _extract_d_lines, _csv_to_parquet, new_duckdb_connection, _get_archive, NEMWEB_URL, NEMWEB_URL_ALT,
-    _month_filter_bounds, _csv_field, _download_and_cache
+    DataSource, get_table, MissingDataError, TransientDownloadError, DownloadError,
+    ARCHIVE_MONTH_PARTITION, _extract_d_lines, _csv_to_parquet, new_duckdb_connection,
+    _get_archive, NEMWEB_URL, NEMWEB_URL_ALT, _month_filter_bounds, _csv_field,
+    _download_and_cache, _fetch_with_retry, _open_monthly_archive, _DOWNLOAD_USER_AGENT
 using AustralianElectricityMarketsData.AustralianElectricityMarketsCache: TABLE_SPECS
 using DataFrames, Dates, Logging, ZipFile, DuckDB, DBInterface, HTTP, Test
 
@@ -573,7 +574,12 @@ end
     paths = _get_legacy_archive("GENCONDATA", 2013, 8; open_archive = (y, m) -> archive)
     try
         @test length(paths) == 1
-        lines = readlines(IOBuffer(first(_extract_d_lines(paths)) |> read))
+        d_path, _ = _extract_d_lines(paths)
+        lines = try
+            readlines(d_path)
+        finally
+            rm(d_path; force = true)
+        end
         @test any(startswith("D,TEST,GENCONDATA"), lines)
         @test !any(contains("SPDREGIONCONSTRAINT"), lines)
     finally
@@ -602,4 +608,163 @@ end
     db = aem_connect(HiveConfiguration(hive_location = mktempdir()))
     @test_throws ArgumentError populate_legacy_archive(db, :GENCONDATA, Date(2015, 1, 1), Date(2015, 1, 1))
     @test_throws ArgumentError populate_legacy_archive(db, :GENCONDATA, Date(2009, 6, 1), Date(2009, 6, 1))
+    @test_throws ArgumentError populate_legacy_archive(db, :GENCONDATA, Date(2013, 9, 1), Date(2013, 8, 1))
+    @test_throws ArgumentError populate_legacy_archive(db; start_date = Date(2013, 9, 1), end_date = Date(2013, 8, 1))
+end
+
+@testset "NEMWEB URLs use HTTPS and all TABLE_SPECS columns are in COLUMN_TYPES" begin
+    @test startswith(NEMWEB_URL, "https://")
+    @test startswith(NEMWEB_URL_ALT, "https://")
+    all_spec_cols = Set(reduce(vcat, s.columns for s in TABLE_SPECS))
+    missing_cols = setdiff(all_spec_cols, keys(AustralianElectricityMarketsData.COLUMN_TYPES))
+    @test isempty(missing_cols)
+    @test AustralianElectricityMarketsData.COLUMN_TYPES["DYNAMICRHS"] == Float64
+    @test AustralianElectricityMarketsData.COLUMN_TYPES["FORCE_SCADA"] == Int8
+end
+
+@testset "Base.showerror formats download error types cleanly" begin
+    @test sprint(showerror, MissingDataError("not found")) == "MissingDataError: not found"
+    @test sprint(showerror, TransientDownloadError("rate limited")) == "TransientDownloadError: rate limited"
+    @test sprint(showerror, DownloadError("HTTP 401")) == "DownloadError: HTTP 401"
+end
+
+@testset "_fetch_with_retry: sends User-Agent and separates 404 from DownloadError" begin
+    seen_headers = Ref{Any}(nothing)
+    function capture_http(status)
+        return function (url; headers = Pair{String, String}[], kwargs...)
+            seen_headers[] = headers
+            return HTTP.Response(status, "")
+        end
+    end
+    _fetch_with_retry("https://example.invalid/a.zip"; http_get = capture_http(200))
+    @test any(p -> first(p) == "User-Agent" && last(p) == _DOWNLOAD_USER_AGENT, seen_headers[])
+
+    @test_throws MissingDataError _fetch_with_retry("https://example.invalid/a.zip"; http_get = capture_http(404))
+    for status in (400, 401, 407, 410, 501)
+        @test_throws DownloadError _fetch_with_retry("https://example.invalid/a.zip"; http_get = capture_http(status))
+    end
+    # Unexpected 200 when a range response (206) is required must be a DownloadError, not MissingDataError.
+    @test_throws DownloadError _fetch_with_retry(
+        "https://example.invalid/a.zip"; ok = (206,), http_get = capture_http(200),
+    )
+end
+
+@testset "_get_archive & _add_data: DownloadError propagates without truncating parts or being masked" begin
+    table, year, month = "T", 2024, 1
+    primary = _primary_url(table, year, month)
+    alt1, alt2 = (_alt_url(table, year, month, p) for p in 1:2)
+    written = String[]
+    download!(url, cache_path) = begin
+        if url == primary
+            throw(MissingDataError("404: $url"))
+        elseif url == alt1
+            write(cache_path, UInt8[1])
+            push!(written, cache_path)
+            return nothing
+        elseif url == alt2
+            throw(DownloadError("HTTP 401: $url"))
+        else
+            error("unexpected url $url")
+        end
+    end
+    @test_throws DownloadError _get_archive(table, year, month; download! = download!)
+    @test !any(isfile, written)
+
+    source = DataSource("DISPATCHPRICE", ["SETTLEMENTDATE", "REGIONID", "RRP"], HiveConfiguration(hive_location = mktempdir()))
+    @test_throws DownloadError AustralianElectricityMarketsData._add_data(
+        source, 2024, 1; fetch_archive = (t, y, m) -> throw(DownloadError("HTTP 401")),
+    )
+end
+
+@testset "_csv_field & _write_d_lines: UTF-8 safety, quoted headers, and mid-file schema changes" begin
+    line = "D,TEST,T,1,\"café\",naïve,résumé"
+    @test _csv_field(line, 5) == "café"
+    @test _csv_field(line, 6) == "naïve"
+    @test _csv_field(line, 7) == "résumé"
+
+    # Quoted headers and repeated identical I records succeed; non-ASCII month field does not throw StringIndexError.
+    tmp = tempname() * ".csv"
+    open(tmp, "w") do io
+        println(io, "I,TEST,T,1,\"INTERVAL_DATETIME\",\"NOTE\"")
+        println(io, "D,TEST,T,1,2026/06/01 00:05:00,\"café\"")
+        println(io, "I,TEST,T,1,\"INTERVAL_DATETIME\",\"NOTE\"")
+        println(io, "D,TEST,T,1,2026/06/02 00:05:00,\"résumé\"")
+        println(io, "D,TEST,T,1,éééééééééééééééééééé,\"non-ascii-timestamp\"")
+    end
+    zip_path = make_zip_with_csv(tmp)
+    try
+        lo, hi = _month_filter_bounds(2026, 6)
+        d_path, cols = _extract_d_lines(zip_path; month_filter_column = "INTERVAL_DATETIME", lo, hi)
+        try
+            @test cols == ["INTERVAL_DATETIME", "NOTE"]
+            @test length(readlines(d_path)) == 2
+        finally
+            rm(d_path; force = true)
+        end
+    finally
+        rm(tmp; force = true)
+        rm(zip_path; force = true)
+    end
+
+    # Mid-file I record with different columns throws ArgumentError.
+    tmp_bad = tempname() * ".csv"
+    open(tmp_bad, "w") do io
+        println(io, "I,TEST,T,1,REGIONID,RRP")
+        println(io, "D,TEST,T,1,NSW1,10.0")
+        println(io, "I,TEST,T,2,REGIONID,RRP,EXTRA")
+        println(io, "D,TEST,T,2,VIC1,20.0,1")
+    end
+    zip_bad = make_zip_with_csv(tmp_bad)
+    try
+        @test_throws ArgumentError _extract_d_lines(zip_bad)
+    finally
+        rm(tmp_bad; force = true)
+        rm(zip_bad; force = true)
+    end
+end
+
+@testset "_add_data: failed parquet conversion preserves existing local partition" begin
+    tmpdir = mktempdir()
+    source = DataSource(
+        "DISPATCHPRICE", ["SETTLEMENTDATE", "REGIONID", "RRP"],
+        HiveConfiguration(hive_location = tmpdir);
+        row_filter = "MISSING_COL" => "X",
+    )
+    partition_dir = joinpath(source.path, "archive_month=2024-01-01")
+    mkpath(partition_dir)
+    stub = joinpath(partition_dir, "existing.parquet")
+    write(stub, UInt8[9, 8, 7])
+
+    csv_path = make_nemweb_csv("DISPATCHPRICE", ["SETTLEMENTDATE", "REGIONID", "RRP"], [("2024/01/15 05:00:00", "NSW1", "10.0")])
+    zip_path = make_zip_with_csv(csv_path)
+    try
+        @test_throws ArgumentError AustralianElectricityMarketsData._add_data(
+            source, 2024, 1; fetch_archive = (t, y, m) -> [zip_path],
+        )
+        @test isfile(stub)
+        @test read(stub) == UInt8[9, 8, 7]
+    finally
+        rm(csv_path; force = true)
+        rm(zip_path; force = true)
+    end
+end
+
+@testset "populate: rejects inverted and empty date ranges" begin
+    tmpdir = mktempdir()
+    db = aem_connect(HiveConfiguration(hive_location = tmpdir))
+    source = get_table(db, :DISPATCHPRICE)
+    @test_throws ArgumentError populate(source, Date(2025, 2, 1):Month(1):Date(2025, 1, 1))
+    @test_throws ArgumentError populate(db, :DISPATCHPRICE, Date(2025, 2, 1), Date(2025, 1, 1))
+    @test_throws ArgumentError populate(db, Date(2025, 2, 1), Date(2025, 1, 1); tables = [:DISPATCHPRICE])
+end
+
+@testset "legacy range validation: malformed Content-Range and short blocks throw DownloadError" begin
+    bad_range_http(header_val) = (url; kwargs...) -> HTTP.Response(206, ["Content-Range" => header_val], UInt8[0])
+    @test_throws DownloadError _open_monthly_archive(2013, 8; http_get = bad_range_http(""))
+    @test_throws DownloadError _open_monthly_archive(2013, 8; http_get = bad_range_http("bytes 0-0/*"))
+    @test_throws DownloadError _open_monthly_archive(2013, 8; http_get = bad_range_http("bytes 0-0/0"))
+
+    short_remote = _RemoteBytes((lo, hi) -> UInt8[1, 2], 10)
+    @test_throws DownloadError short_remote[1]
+    @test_throws DownloadError short_remote[1:5]
 end

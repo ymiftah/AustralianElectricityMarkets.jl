@@ -68,19 +68,25 @@ function read_demand_with_conditions(
                 SELECT d.SETTLEMENTDATE, bdu.REGIONID, sum(least(d.INITIALMW, 0.0)) AS INITIALCHARGE
                 FROM initial_mw d
                 JOIN bdu ON d.DUID = bdu.DUID
-                    AND bdu.START_DATE <= d.SETTLEMENTDATE
-                    AND (bdu.END_DATE IS NULL OR bdu.END_DATE > d.SETTLEMENTDATE)
+                    AND bdu.START_DATE < d.SETTLEMENTDATE
+                    AND (bdu.END_DATE IS NULL OR bdu.END_DATE >= d.SETTLEMENTDATE)
                 GROUP BY ALL
             ),
-            demand_run AS (
+            demand_run_raw AS (
                 SELECT SETTLEMENTDATE, REGIONID, TOTALDEMAND, INITIALSUPPLY, DEMANDFORECAST,
-                       SS_SOLAR_UIGF, SS_WIND_UIGF
+                       SS_SOLAR_UIGF, SS_WIND_UIGF, archive_month
                 FROM (
                     SELECT * FROM $(read_hive(db, :DISPATCHREGIONSUM, window))
                     UNION ALL BY NAME SELECT * FROM $_REGIONAL_UIGF_COLUMNS
                 )
                 WHERE SETTLEMENTDATE > ? AND SETTLEMENTDATE <= ?
                 $run_filter
+            ),
+            demand_run AS (
+                SELECT SETTLEMENTDATE, REGIONID, TOTALDEMAND, INITIALSUPPLY, DEMANDFORECAST,
+                       SS_SOLAR_UIGF, SS_WIND_UIGF
+                FROM demand_run_raw
+                QUALIFY row_number() OVER (PARTITION BY SETTLEMENTDATE, REGIONID ORDER BY archive_month DESC) = 1
             ),
             raw_demand AS (
                 SELECT $bucket AS SETTLEMENTDATE, r.REGIONID, r.TOTALDEMAND, r.SS_SOLAR_UIGF, r.SS_WIND_UIGF,

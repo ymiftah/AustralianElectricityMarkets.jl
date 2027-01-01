@@ -650,4 +650,19 @@ end
         set_regional_availability!(sys, db, date_range; resolution)
         @test natural_values(sys, get_component(RenewableDispatch, sys, "PVZ1")) ≈ zeros(length(stamps))
     end
+
+    @testset "handles a single-interval range and a thermal-only system" begin
+        sys_one = regional_system()
+        one_interval = DateTime(2025, 1, 1, 0, 0):Minute(5):DateTime(2025, 1, 1, 0, 5)
+        set_regional_availability!(sys_one, db, one_interval; resolution = Minute(5))
+        bw03 = get_component(RenewableDispatch, sys_one, "BW03")
+        @test has_time_series(bw03, SingleTimeSeries, "max_active_power")
+        @test first(natural_values(sys_one, bw03)) ≈ 40.0
+
+        sys_thermal = regional_system()
+        for dev in collect(Iterators.flatten((get_components(RenewableGen, sys_thermal), get_components(HydroGen, sys_thermal))))
+            remove_component!(sys_thermal, dev)
+        end
+        @test set_regional_availability!(sys_thermal, db, date_range; resolution) === nothing
+    end
 end

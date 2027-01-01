@@ -1,7 +1,7 @@
 name = "AustralianElectricityMarketsData"
 uuid = "72087003-a296-4e4a-a8a5-0267d35bd839"
 version = "0.2.0"
-authors = ["Youssef Miftah <miftahyo@outlook.fr> and contributors"]
+authors = ["Youssef Miftah and contributors"]
 
 [workspace]
 projects = ["test"]

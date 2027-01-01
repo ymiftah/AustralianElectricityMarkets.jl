@@ -28,7 +28,7 @@ end
 """
     get_filesystem(source::DataSource) -> String
 
-The filesystem of `source`, `"file"`, `"s3"` or `"gs"`, from the scheme of its path.
+The URI scheme of `source.path` (for example `"s3"` or `"gs"`), or `"file"` for local paths.
 """
 get_filesystem(source::DataSource) = get_filesystem(source.path)
 
@@ -38,6 +38,11 @@ get_filesystem(source::DataSource) = get_filesystem(source.path)
 Whether `source` lives on the local filesystem.
 """
 islocal(source::DataSource) = islocal(get_filesystem(source))
+
+
+function _join_hive_path(root::String, part::String, local_fs::Bool)::String
+    return local_fs ? joinpath(root, part) : string(rstrip(root, '/'), "/", part)
+end
 
 
 """
@@ -60,7 +65,7 @@ function DataSource(
         table_columns,
         table_sort_by,
         [ARCHIVE_MONTH_PARTITION],
-        joinpath(parse_hive_root(config), table_name),
+        _join_hive_path(parse_hive_root(config), table_name, islocal(config)),
         month_filter_column,
         row_filter,
     )

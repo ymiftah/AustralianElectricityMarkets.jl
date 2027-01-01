@@ -183,6 +183,7 @@ end
 # cannot ramp down, the load rate when it reaches zero only past the interval, else the blend.
 # Negating `initial_mw` and swapping `(gen_up, load_down)` -> `(load_up, gen_down)` gives the decrease.
 function _composite_up_ramp(initial_mw::Real, gen_up::Real, load_down::Real, period::Real)
+    isnan(initial_mw) && return NaN
     initial_mw >= 0 && return Float64(gen_up)
     iszero(load_down) && return 0.0
     abs(initial_mw / load_down) >= period && return Float64(load_down)

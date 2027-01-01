@@ -259,6 +259,20 @@ end
         # Every cell of the dense container is assigned, so a dense traversal (duals, readers) cannot hit an undefined reference.
         @test all(idx -> isassigned(rows.data, idx), eachindex(rows.data))
     end
+    # Unused segment-order cells for IC2 (labels "2" and "3") stay bounded to [0, 0] across the dual pass.
+    full = PSI.get_variable(container, AEMS.InterconnectorLossSegmentFullVariable(), PSY.AreaInterchange)
+    for t in PSI.get_time_steps(container)
+        for lbl in ("2", "3")
+            v = full["IC2", lbl, t]
+            @test PSI.JuMP.is_binary(v) && !PSI.JuMP.is_fixed(v)
+            @test PSI.JuMP.lower_bound(v) == 0.0 && PSI.JuMP.upper_bound(v) == 0.0
+        end
+        for (name, lbl) in (("IC2", "1"), ("IC1", "1"), ("IC1", "2"), ("IC1", "3"))
+            v = full[name, lbl, t]
+            @test PSI.JuMP.is_binary(v) && !PSI.JuMP.is_fixed(v)
+            @test PSI.JuMP.lower_bound(v) == 0.0 && PSI.JuMP.upper_bound(v) == 1.0
+        end
+    end
     # PSI reads the duals of a constraint type over its whole container; this raised UndefRefError on a ragged one.
     template = _loss_template(sys)
     PSI.set_device_model!(

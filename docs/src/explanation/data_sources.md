@@ -84,7 +84,8 @@ market rule changes, users should expect occasional irregularities:
 - **Missing months, dates, or intervals:** Some tables only exist from the date a market
   feature or rule change took effect, and historical archives occasionally have missing
   files, empty partitions, or missing 5-minute intervals. If a table returns HTTP `404`
-  under all known URL patterns for a month, `populate` raises a `MissingDataError`.
+  under all known URL patterns for a month, `populate` logs an error and skips that month
+  rather than aborting the whole range.
 - **Schema changes and table replacements:** AEMO evolves the MMS Data Model over time.
   Columns are added to existing tables (for example, `DUDETAILSUMMARY.DISPATCHSUBTYPE`,
   introduced for wholesale demand response units), and whole tables are occasionally retired
@@ -139,6 +140,6 @@ and [AEMO's Privacy and Legal Notices](https://www.aemo.com.au/privacy-and-legal
   copyright terms and attribution requirements.
 - **Separation from software licenses:** The open-source and commercial software licenses of
   `AustralianElectricityMarkets.jl` apply only to the Julia source code in this repository,
-  not to AEMO data downloaded at runtime or bundled under `data/isp2025/`. This project is
+  not to AEMO data downloaded at runtime or bundled under `AustralianElectricityMarkets/data/isp2025/`. This project is
   an independent open-source effort and is not affiliated with, sponsored by, or endorsed by
   AEMO.

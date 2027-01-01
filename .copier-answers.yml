@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-Authors: Youssef Miftah <miftahyo@outlook.fr> and contributors
+Authors: Youssef Miftah and contributors
 JuliaMinVersion: '1.13'
 License: nothing
 LicenseCopyrightHolders: Youssef Miftah
@@ -9,4 +9,4 @@ PackageUUID: 1bf50fc4-d6fd-47c1-85ec-4976c2b5cc58
 StrategyConfirmIncluded: false
 StrategyLevel: 1
 StrategyReviewExcluded: false
-_src_path: /home/simba/.julia/packages/BestieTemplate/GuTb8
+_src_path: https://github.com/JuliaBesties/BestieTemplate.jl

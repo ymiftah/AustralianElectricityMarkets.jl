@@ -250,4 +250,136 @@ let
         # No cached month in range: the error names the months and the populate call, with no all-partitions fallback.
         @test_throws r"2029-12, 2030-01.*populate\(db, :DISPATCHLOAD, 2029-12-01, 2030-01-31\)" read_hive(db, :DISPATCHLOAD, DateTime(2030, 1, 1):Dates.Minute(5):DateTime(2030, 1, 1, 1))
     end
+
+    @testset "read_mnsp_offers & read_mnsp_links deduplicate archive_month and require cache" begin
+        range = DateTime(2025, 1, 1, 11, 55):Dates.Minute(5):DateTime(2025, 1, 1, 12, 5)
+        dup_hive = joinpath(mktempdir(), "dup_mnsp")
+        cp(hive_dir, dup_hive)
+        let ddb = DuckDB.DB(), conn = DuckDB.connect(ddb)
+            DuckDB.execute(conn, "SET preserve_identifier_case=true")
+            # Duplicate rows across adjacent partitions that read_hive scans:
+            # - MNSP_DAYOFFER & MNSP_INTERCONNECTOR scan all partitions (2025-02 wins over 2025-01).
+            # - DISPATCH_MNSPBIDTRK & MNSP_BIDOFFERPERIOD scan 2024-12 + 2025-01 on a month-boundary query
+            #   (2025-01 wins over stale 2024-12 rows).
+            for (table, target_month, replace_sql) in (
+                    ("DISPATCH_MNSPBIDTRK", "2024-12", ""),
+                    ("MNSP_BIDOFFERPERIOD", "2024-12", "REPLACE (111.0 AS MAXAVAIL)"),
+                    ("MNSP_DAYOFFER", "2025-02", "REPLACE (777.0 AS PRICEBAND2)"),
+                    ("MNSP_INTERCONNECTOR", "2025-02", "REPLACE (612.0 AS MAXCAPACITY)"),
+                )
+                tdir = joinpath(dup_hive, table)
+                part_dir = joinpath(tdir, "archive_month=$target_month")
+                mkpath(part_dir)
+                out_file = joinpath(part_dir, "dup.parquet")
+                DuckDB.execute(
+                    conn,
+                    "COPY (SELECT * EXCLUDE (archive_month) $replace_sql FROM read_parquet('$tdir/**/*.parquet', hive_partitioning=true) WHERE archive_month = '2025-01') TO '$out_file' (FORMAT PARQUET)",
+                )
+            end
+            DuckDB.disconnect(conn)
+            DuckDB.close(ddb)
+        end
+        dup_db = aem_connect(HiveConfiguration(hive_location = dup_hive, filesystem = "file"))
+        # Spanning 2024-12-31 into 2025-01-01 makes read_hive scan both 2024-12 and 2025-01 for DISPATCH_MNSPBIDTRK.
+        boundary_range = DateTime(2024, 12, 31, 23, 55):Dates.Minute(5):DateTime(2025, 1, 1, 12, 5)
+        offers = read_mnsp_offers(dup_db, boundary_range)
+        @test nrow(offers) == nrow(read_mnsp_offers(db, boundary_range))
+        @test allunique(zip(offers.INTERVAL_DATETIME, offers.LINKID))
+        first_tas = only(offers[(offers.INTERVAL_DATETIME .== DateTime(2025, 1, 1, 11, 55)) .& (offers.LINKID .== "BLNKTAS"), :])
+        @test first_tas.PRICEBAND2 == 777.0
+        @test first_tas.MAXAVAIL == 594.0
+
+        links = read_mnsp_links(dup_db; as_of = DateTime(2025, 1, 1))
+        @test only(links[links.LINKID .== "BLNKTAS", :MAXCAPACITY]) == 612.0
+
+        rm(joinpath(dup_hive, "MNSP_INTERCONNECTOR"); recursive = true)
+        @test_throws r"MNSP_INTERCONNECTOR" read_mnsp_links(dup_db; as_of = DateTime(2025, 1, 1))
+    end
+
+    @testset "read_demand deduplicates DISPATCHREGIONSUM by archive_month" begin
+        dup_hive = joinpath(mktempdir(), "dup_demand")
+        cp(hive_dir, dup_hive)
+        let ddb = DuckDB.DB(), conn = DuckDB.connect(ddb)
+            DuckDB.execute(conn, "SET preserve_identifier_case=true")
+            tdir = joinpath(dup_hive, "DISPATCHREGIONSUM")
+            # Write stale 2024-12 rows with +100 MW demand for the same 2025-01-01 timestamps;
+            # querying from 2025-01-01 00:00 makes read_hive scan both 2024-12 and 2025-01.
+            df_dup = DataFrame(
+                DuckDB.execute(
+                    conn,
+                    "SELECT * REPLACE (TOTALDEMAND + 100.0 AS TOTALDEMAND, '2024-12' AS archive_month) FROM read_parquet('$tdir/**/*.parquet', hive_partitioning=true) WHERE archive_month = '2025-01'",
+                ),
+            )
+            DuckDB.register_data_frame(conn, df_dup, "dup_rows")
+            DuckDB.execute(conn, "COPY (SELECT * FROM dup_rows) TO '$tdir' (FORMAT PARQUET, PARTITION_BY (archive_month), OVERWRITE_OR_IGNORE TRUE)")
+            DuckDB.unregister_table(conn, "dup_rows")
+            DuckDB.disconnect(conn)
+            DuckDB.close(ddb)
+        end
+        dup_db = aem_connect(HiveConfiguration(hive_location = dup_hive, filesystem = "file"))
+        boundary_range = DateTime(2025, 1, 1, 0, 0):Dates.Minute(5):DateTime(2025, 1, 1, 0, 15)
+        for intervention in (0, 1)
+            df = read_demand(dup_db, boundary_range; intervention)
+            base = read_demand(db, boundary_range; intervention)
+            @test nrow(df) == nrow(base)
+            @test df.TOTALDEMAND ≈ base.TOTALDEMAND
+        end
+    end
+
+    @testset "DUDETAILSUMMARY half-open interval-ending boundary in read_demand and read_uigf" begin
+        # An interval ending at t_end = 2025-01-01 04:00:00 belongs to a registration with END_DATE == t_end,
+        # and does NOT belong to one with START_DATE == t_end.
+        t_end = DateTime(2025, 1, 1, 4, 0)
+        ended_bdu = damaged_cache(
+            hive_dir, :DUDETAILSUMMARY,
+            "UPDATE input SET END_DATE = TIMESTAMP '2025-01-01 04:00:00' WHERE DUID = 'BW01'",
+        )
+        df_end = read_demand(ended_bdu, t_end:Dates.Minute(5):(t_end + Dates.Minute(5)))
+        @test only(df_end[df_end.REGIONID .== "VIC1", :LOSSDEMAND]) == 990.0 + 480 + 25 - 30
+
+        started_bdu = damaged_cache(
+            hive_dir, :DUDETAILSUMMARY,
+            "UPDATE input SET START_DATE = TIMESTAMP '2025-01-01 04:00:00' WHERE DUID = 'BW01'",
+        )
+        df_start = read_demand(started_bdu, t_end:Dates.Minute(5):(t_end + Dates.Minute(5)))
+        @test only(df_start[df_start.REGIONID .== "VIC1", :LOSSDEMAND]) == 990.0 + 480 + 25
+
+        t_uigf = DateTime(2025, 1, 1, 0, 5)
+        ended_ss = damaged_cache(
+            hive_dir, :DUDETAILSUMMARY,
+            "UPDATE input SET END_DATE = TIMESTAMP '2025-01-01 00:05:00' WHERE DUID = 'BW03'",
+        )
+        @test "BW03" in read_uigf(ended_ss, t_uigf:Dates.Minute(5):(t_uigf + Dates.Minute(5))).DUID
+
+        started_ss = damaged_cache(
+            hive_dir, :DUDETAILSUMMARY,
+            "UPDATE input SET START_DATE = TIMESTAMP '2025-01-01 00:05:00' WHERE DUID = 'BW03'",
+        )
+        @test !("BW03" in read_uigf(started_ss, t_uigf:Dates.Minute(5):(t_uigf + Dates.Minute(5))).DUID)
+    end
+
+    @testset "read_units warns when a registered unit (including finite END_DATE) lacks DUDETAIL" begin
+        missing_detail = damaged_cache(
+            hive_dir, :DUDETAIL, "DELETE FROM input WHERE DUID = 'BW03'",
+        )
+        # Also give BW03 a finite END_DATE in DUDETAILSUMMARY to confirm non-2999 rows are checked.
+        fin_hive = joinpath(mktempdir(), "finite_end")
+        cp(missing_detail.config.hive_location, fin_hive)
+        let ddb = DuckDB.DB(), conn = DuckDB.connect(ddb)
+            DuckDB.execute(conn, "SET preserve_identifier_case=true")
+            tdir = joinpath(fin_hive, "DUDETAILSUMMARY")
+            df_s = DataFrame(DuckDB.execute(conn, "SELECT * FROM read_parquet('$tdir/**/*.parquet', hive_partitioning=true)"))
+            rm(tdir; recursive = true)
+            DuckDB.register_data_frame(conn, df_s, "s_in")
+            DuckDB.execute(
+                conn,
+                "COPY (SELECT * REPLACE (CASE WHEN DUID = 'BW03' THEN DATE '2025-06-01' ELSE END_DATE END AS END_DATE) FROM s_in) TO '$tdir' (FORMAT PARQUET, PARTITION_BY (archive_month))",
+            )
+            DuckDB.disconnect(conn)
+            DuckDB.close(ddb)
+        end
+        fin_db = aem_connect(HiveConfiguration(hive_location = fin_hive, filesystem = "file"))
+        units = @test_logs (:warn, r"lack a matching DUDETAIL or COMMISSIONED STATIONOPERATINGSTATUS") match_mode = :any read_units(fin_db, MOCK_DATE_RANGE)
+        @test !("BW03" in units.DUID)
+    end
 end

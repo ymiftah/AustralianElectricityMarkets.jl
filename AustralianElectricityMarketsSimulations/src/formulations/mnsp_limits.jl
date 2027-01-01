@@ -117,9 +117,9 @@ function _add_mnsp_operating_constraints!(container, devices)
         lower = PSI.add_constraints_container!(container, MNSPLinkConstraint(), T, names, steps; meta = "fixed_load|$(dir)_lower")
         for device in mnsp
             name = PSY.get_name(device)
-            bound = _mnsp_link_bound(device, dir)
+            inactive_relax = max(_mnsp_link_bound(device, dir), _FIXED_LOAD_INACTIVE_MW / base)
             for t in steps
-                relax = bound * (1.0 - invoked(name, t))
+                relax = inactive_relax * (1.0 - invoked(name, t))
                 delivered = _mnsp_delivered_flow(link_var, link_loss, to_loss, name, dir, t)
                 upper[name, t] = JuMP.@constraint(jm, delivered - surplus[name, t] <= target(name, t) / base + relax)
                 lower[name, t] = JuMP.@constraint(jm, delivered + deficit[name, t] >= target(name, t) / base - relax)

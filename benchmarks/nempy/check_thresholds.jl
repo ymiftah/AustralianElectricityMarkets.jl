@@ -9,7 +9,7 @@ const FLOORS = [
     ("price_errors.csv", "energy ROP within 0.001 \$/MWh", 1.0e-3, 0.985),
     ("dispatch_errors.csv", "dispatch target within 0.01 MW", 1.0e-2, 0.999),
     ("dispatch_errors.csv", "dispatch target within 1 MW", 1.0, 0.9995),
-    ("fcas_errors.csv", "FCAS price within 0.001 \$/MW", 1.0e-3, 0.98),
+    ("fcas_errors.csv", "FCAS price within 0.001 \$/MWh", 1.0e-3, 0.98),
     ("interconnector_errors.csv", "interconnector flow within 0.01 MW", 1.0e-2, 0.97),
 ]
 

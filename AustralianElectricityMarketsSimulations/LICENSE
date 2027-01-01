@@ -1,3 +1,24 @@
+AustralianElectricityMarketsSimulations.jl licensing
+====================================================
+
+Copyright (c) 2025-2026 Youssef Miftah and contributors
+
+AustralianElectricityMarketsSimulations.jl is dual-licensed. You may use this
+package under either of the following, at your choice:
+
+1. Open-source license: the GNU Affero General Public License, version 3 or
+   (at your option) any later version (AGPL-3.0-or-later), reproduced verbatim
+   below.
+
+2. Commercial license: available for proprietary or commercial use without the
+   AGPL-3.0 copyleft obligations. Contact Youssef Miftah
+   (https://github.com/ymiftah) for commercial licensing inquiries.
+
+Notices for third-party BSD 3-Clause code adapted in this package are in
+NOTICE.md in this directory.
+
+-------------------------------------------------------------------------------
+
 GNU AFFERO GENERAL PUBLIC LICENSE
 Version 3, 19 November 2007
 

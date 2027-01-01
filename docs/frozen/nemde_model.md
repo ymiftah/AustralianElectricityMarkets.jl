@@ -1,4 +1,4 @@
-<!-- frozen source=7a6de39302b551c6a9188944b313e2bb816eb7b1c7de54e2f11d26209ea389ee -->
+<!-- frozen source=a190708e6bae6eaaca334589a76fa70bb0d20b6b2e4f48500ad500bfd3418274 -->
 ```@meta
 EditURL = "../../literate/formulation/nemde_model.jl"
 ```
@@ -201,7 +201,7 @@ archives. The cache built by `AustralianElectricityMarketsData` stores each tabl
 MMSDM name, one directory per archive month:
 
 ```text
-~/<.nemdb_cache>/<TABLE>/archive_month=YYYY-MM-01/*.parquet
+~/.nemdb_cache/<TABLE>/archive_month=YYYY-MM-01/*.parquet
 ```
 
 Each chapter ends with a table that maps its symbols to MMSDM tables and columns. In those

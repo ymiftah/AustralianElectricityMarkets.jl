@@ -1,4 +1,4 @@
-<!-- frozen source=35a28ddf246af3594c84c085f25ced76d6d8ec87eee6b48913003152b2645952 -->
+<!-- frozen source=68caa03b431381724c8c3ba6e569a68c26cb5827b9fbefddb3631de12fcdd95e -->
 ```@meta
 EditURL = "../../literate/tutorials/intro_psi.jl"
 ```
@@ -23,7 +23,7 @@ end;
 In [Economic dispatch in JuMP](@ref intro-jump) we wrote a two-region dispatch LP by hand,
 and in [Building a PowerSystems.jl System](@ref intro-psy) we packed the market data into a
 `PowerSystems.jl` `System`. Here we use
-[PowerSimulations.jl](https://nrel-sienna.github.io/PowerSimulations.jl/stable/) (PSI) to
+[PowerSimulations.jl](https://sienna-platform.github.io/PowerSimulations.jl/stable/) (PSI) to
 generate and solve that same JuMP model automatically from the `System`.
 
 PSI separates an optimization problem into three layers:

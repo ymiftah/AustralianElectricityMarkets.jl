@@ -5,7 +5,7 @@ Verifies that `sys` carries the inputs that `template` depends on and that `temp
 dispatch participant of `sys`. Run by `PSI.validate_template` before the model is built.
 
 # Arguments
-- `template`: the `PSI.ProblemTemplate` the run builds, e.g. [`template_nemde`](@ref)().
+- `template`: the `PSI.ProblemTemplate` the run builds, e.g. [`template_nemde`](@ref)`()`.
 - `sys`: the NEMDE system.
 
 # Returns

@@ -53,17 +53,22 @@ function _csv_field(line::String, n::Int)::SubString{String}
         if c == UInt8('"')
             in_quotes = !in_quotes
         elseif c == UInt8(',') && !in_quotes
-            field == n && return _unquote(SubString(line, field_start, i - 1))
+            field == n && return _unquote(SubString(line, field_start, prevind(line, i)))
             field += 1
             field_start = i + 1
         end
         i += 1
     end
     field == n || throw(ArgumentError("line has $field fields, field $n requested"))
-    return _unquote(SubString(line, field_start, nbytes))
+    return _unquote(SubString(line, field_start, lastindex(line)))
 end
 
 _unquote(field::SubString{String}) = strip(field, '"')
+
+function _parse_header_columns(line::String)::Vector{String}
+    fields = split(line, ",")
+    return String.(strip.(fields[5:end], Ref((' ', '\t', '\r', '\n', '"'))))
+end
 
 
 """
@@ -72,7 +77,8 @@ _unquote(field::SubString{String}) = strip(field, '"')
 
 Stream the ZIP's first `.csv` entry, writing its "D" data-record lines to `out` and returning
 the "I" record's column names. When `month_filter_column` is given, a line is kept only when the
-first 19 characters of that field satisfy `lo < field <= hi`.
+first 19 characters of that field satisfy `lo < field <= hi`. Throws `ArgumentError` if a later
+"I" record changes the column schema mid-file.
 
 # Arguments
 - `out::IO`: Destination for the kept lines.
@@ -89,38 +95,55 @@ function _write_d_lines(
         lo::Union{Nothing, String} = nothing, hi::Union{Nothing, String} = nothing,
     )::Vector{String}
     # Pre-filter to D-only lines before DuckDB: feeding raw mixed-width C/I/D files via
-    # null_padding/ignore_errors can miscount rows.
-    reader = ZipReader(Mmap.mmap(zip_path))
-    entries = zip_names(reader)
-    idx = findfirst(e -> endswith(lowercase(e), ".csv"), entries)
-    isnothing(idx) && throw(MissingDataError("No CSV file found in $zip_path"))
-
+    # null_padding/ignore_errors can miscount rows. Release the mapping before returning so
+    # callers can unlink zip_path immediately on Windows and reclaim /tmp space on Linux.
+    buf = open(zip_path, "r") do f
+        return Mmap.mmap(f)
+    end
     available_cols = String[]
-    filter_idx = nothing
-    io = zip_openentry(reader, entries[idx])
     try
-        for line in eachline(io)
-            if startswith(line, "D,")
-                if !isnothing(filter_idx)
-                    # The first 19 characters drop any fractional seconds, so the boundary instant stays in the earlier month.
-                    field = _csv_field(line, 4 + filter_idx)
-                    stamp = SubString(field, 1, min(19, ncodeunits(field)))
-                    (lo < stamp <= hi) || continue
-                end
-                println(out, line)
-            elseif isempty(available_cols) && startswith(line, "I,")
-                # I: I, namespace, report, version, col1, col2, ...
-                available_cols = String.(strip.(split(line, ",")[5:end]))
-                if !isnothing(month_filter_column)
-                    filter_idx = findfirst(==(month_filter_column), available_cols)
-                    isnothing(filter_idx) && throw(
-                        ArgumentError("month filter column $month_filter_column not in the columns of $zip_path: $available_cols")
-                    )
+        reader = ZipReader(buf)
+        entries = zip_names(reader)
+        idx = findfirst(e -> endswith(lowercase(e), ".csv"), entries)
+        isnothing(idx) && throw(MissingDataError("No CSV file found in $zip_path"))
+
+        filter_idx = nothing
+        io = zip_openentry(reader, entries[idx])
+        try
+            for line in eachline(io)
+                if startswith(line, "D,")
+                    if !isnothing(filter_idx)
+                        # The first 19 characters drop any fractional seconds, so the boundary instant stays in the earlier month.
+                        field = _csv_field(line, 4 + filter_idx)
+                        stamp = first(field, 19)
+                        (lo < stamp <= hi) || continue
+                    end
+                    println(out, line)
+                elseif startswith(line, "I,")
+                    # I: I, namespace, report, version, col1, col2, ...
+                    header_cols = _parse_header_columns(line)
+                    if isempty(available_cols)
+                        available_cols = header_cols
+                        if !isnothing(month_filter_column)
+                            filter_idx = findfirst(==(month_filter_column), available_cols)
+                            isnothing(filter_idx) && throw(
+                                ArgumentError("month filter column $month_filter_column not in the columns of $zip_path: $available_cols")
+                            )
+                        end
+                    elseif header_cols != available_cols
+                        throw(
+                            ArgumentError(
+                                "$(basename(zip_path)) changed columns mid-file from $(available_cols) to $(header_cols)"
+                            )
+                        )
+                    end
                 end
             end
+        finally
+            close(io)
         end
     finally
-        close(io)
+        finalize(buf)
     end
     isempty(available_cols) && throw(MissingDataError("No I (header) record found in $zip_path"))
     return available_cols
@@ -215,7 +238,8 @@ Read `csv_path` in one DuckDB query, cast columns to `COLUMN_TYPES` (missing one
 - `sort_by::Vector{String}`: Columns ordering rows within each file.
 - `year::Int`, `month::Int`: The archive month, written as the partition value.
 - `islocal::Bool`: Whether `path` is local, in which case it is created.
-- `month_filter_column`: Column scoping rows to the month, or `nothing`.
+- `month_filter_column`: Non-`nothing` enables `DISTINCT ON (sort_by...)` deduplication across
+  filtered D-lines (row month filtering happens earlier in `_extract_d_lines`); `nothing` disables it.
 - `row_filter`: `column => value` keeping only rows whose raw `column` equals `value`, or `nothing`.
 
 # Returns

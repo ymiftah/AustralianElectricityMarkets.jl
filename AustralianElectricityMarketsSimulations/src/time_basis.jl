@@ -61,15 +61,21 @@ end
 Splits `steps` into consecutive chunks that do not cross a NEM trading-day or financial-year boundary.
 
 # Arguments
-- `steps`: the interval-ending timestamps to split.
+- `steps`: the interval-ending timestamps to split; must have step [`DISPATCH_INTERVAL`](@ref).
+  An empty range returns an empty vector.
 - `chunk`: `:trading_day`, or a `Dates.Period` that is a positive multiple of [`DISPATCH_INTERVAL`](@ref)
   setting the maximum span of each chunk.
 
 # Returns
-A `Vector` of `StepRange{DateTime}` partitioning `steps`. Throws `ArgumentError` for an invalid `chunk`.
+A `Vector` of `StepRange{DateTime}` partitioning `steps`. Throws `ArgumentError` for an invalid `chunk`
+or step.
 """
 function dispatch_chunks(steps::StepRange{DateTime}; chunk::Union{Symbol, Dates.Period} = :trading_day)
     _check_chunk(chunk)
+    step(steps) == DISPATCH_INTERVAL || throw(
+        ArgumentError("dispatch_chunks: steps must have step $DISPATCH_INTERVAL, got $(step(steps))."),
+    )
+    isempty(steps) && return StepRange{DateTime}[]
     starts = DateTime[]
     for t in steps
         starts_trading_day = Time(t) == Time(4, 5)

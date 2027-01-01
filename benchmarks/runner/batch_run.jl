@@ -1,4 +1,4 @@
-# Overnight batch runner for run dispatch. The supervisor samples trading days and runs them in one
+# Overnight batch runner for NEMDE dispatch. The supervisor samples trading days and runs them in one
 # persistent worker process per supervisor (`--worker-loop <folder>`, days on stdin), which loads the
 # market and optimisation packages.
 isdefined(@__MODULE__, :BatchRunSupport) || include("batch_run_support.jl")

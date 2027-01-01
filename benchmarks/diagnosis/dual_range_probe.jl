@@ -24,7 +24,7 @@ const MOI = JuMP.MOI
 const DECISION = "dispatch"
 # Right-hand-side moves, in MW, at which the one-sided price is read.
 const H_MW = (1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0, 10.0)
-# Tolerance, in the price's unit ($/MWh for energy, $/MW for FCAS), for matching a re-run price to a dual range.
+# Tolerance, in $/MWh, for matching a re-run price to a dual range.
 const MATCH_TOL = 1.0e-6
 # Commit of the checkout that ran the probe, recorded in every row.
 const GIT_COMMIT = try

@@ -316,8 +316,10 @@ function _add_loss_variables!(
             end
             if !isnothing(full_var)
                 for (s, label) in enumerate(order_labels)
+                    # PSI's dual pass checks only the first element for binary/bound presence, so every
+                    # cell carries binary + [0, 1] (active) or [0, 0] (unused) to preserve bounds across solves.
                     full_var[name, label, t] = JuMP.@variable(
-                        jm, binary = true,
+                        jm, binary = true, lower_bound = 0.0, upper_bound = s < n ? 1.0 : 0.0,
                         base_name = "InterconnectorLossSegmentFullVariable_{$name,$s,$t}",
                     )
                 end

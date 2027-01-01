@@ -114,7 +114,7 @@ function create_mock_data(hive_root::String; complete_inputs::Bool = false)
         save_hive(vcat(current, superseded), :LOSSMODEL)
     end
 
-    # 2c. LOSSFACTORMODEL — one demand coefficient per (interconnector, connected region).
+    # 2c. LOSSFACTORMODEL: one demand coefficient per (interconnector, connected region).
     save_hive(
         DataFrame(
             INTERCONNECTORID = repeat(["IC$i" for i in 1:n]; inner = 2),
@@ -539,7 +539,7 @@ function create_mock_data(hive_root::String; complete_inputs::Bool = false)
                 gc in gencon_ids ? requirement_mw(split(gc, "_")[end]) : 100.0
                     for gc in all_gencon_ids
             ],
-            DYNAMICRHS = fill(0, n_all),
+            DYNAMICRHS = fill(0.0, n_all),
             LIMITTYPE = fill("FCAS", n_all),
             SOURCE = fill("mock", n_all),
             archive_month = fill("2025-01", n_all)

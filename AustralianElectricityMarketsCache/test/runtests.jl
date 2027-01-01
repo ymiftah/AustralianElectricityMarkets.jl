@@ -122,6 +122,43 @@ end
     end
 end
 
+@testset "display: Base.show on open local, closed, and remote AEMDB" begin
+    root = mktempdir()
+    make_partitions(root, "DISPATCHPRICE", ["2024-01-01", "2024-02-01"])
+    db = aem_connect(HiveConfiguration(hive_location = root))
+    @test isopen(db)
+    compact = sprint(show, db)
+    @test occursin("AEMDB(", compact) && occursin("filesystem=\"file\"", compact)
+
+    plain = sprint(show, MIME("text/plain"), db)
+    @test occursin("DISPATCHPRICE", plain)
+    @test occursin("2024-01-01 … 2024-02-29", plain)
+
+    # Closed AEMDB never queries DuckDB on display.
+    close(db)
+    @test !isopen(db)
+    closed_plain = sprint(show, MIME("text/plain"), db)
+    @test occursin("status: closed", closed_plain)
+    @test !occursin("DISPATCHPRICE", closed_plain)
+
+    # Remote AEMDB skips synchronous remote glob queries on display.
+    remote_db = AEMDB(;
+        db = Cache.new_duckdb_connection("file"),
+        config = HiveConfiguration(hive_location = "bucket/prefix/", filesystem = "s3"),
+    )
+    try
+        @test get_table(remote_db, :DISPATCHPRICE).path == "s3://bucket/prefix/DISPATCHPRICE"
+        remote_plain = sprint(show, MIME("text/plain"), remote_db)
+        @test occursin("remote cache", remote_plain)
+    finally
+        close(remote_db)
+    end
+
+    # Windows backslash partition paths parse the same as POSIX paths.
+    win_files = ["C:\\cache\\T\\archive_month=2024-03-01\\part-0.parquet"]
+    @test Cache._months_from_paths(win_files) == [Date(2024, 3, 1)]
+end
+
 @testset "Aqua" begin
     Aqua.test_all(Cache; ambiguities = false, persistent_tasks = false)
 end

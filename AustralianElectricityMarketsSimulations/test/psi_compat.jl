@@ -298,3 +298,12 @@ end
     @test PSI.solve!(strict) == PSI.RunStatus.FAILED
     @test PSI.is_milp(PSI.get_optimization_container(strict))
 end
+
+@testset "psi_compat wrappers for model filename and network use_slacks" begin
+    @test AEMS._psi_jump_model_filename() == PSI._JUMP_MODEL_FILENAME
+    nm = PSI.NetworkModel(PSI.AreaBalancePowerModel; use_slacks = true)
+    AEMS._psi_set_use_slacks!(nm, false)
+    @test !PSI.get_use_slacks(nm)
+    AEMS._psi_set_use_slacks!(nm, true)
+    @test PSI.get_use_slacks(nm)
+end
