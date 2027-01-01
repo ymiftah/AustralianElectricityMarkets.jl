@@ -9,7 +9,8 @@ costs), batteries, controllable loads, and area interfaces over `date_range`.
 - `date_range`: half-open range of interval-ending stamps over which units and interconnectors are
   resolved.
 - `nemde`: when `true`, attaches [`NEMUnitData`](@ref) and [`NEMRegistration`](@ref) to each
-  dispatch device and builds legacy split-battery generators.
+  dispatch device and builds legacy split-battery generators; when `false`, builds each split battery as
+  one storage unit (`_with_split_batteries`).
 - `time_series_in_memory`: store time series in memory when `true`.
 - `kwargs...`: passed to the `PowerSystems.System` constructor.
 
@@ -41,6 +42,9 @@ function _nem_network(db; date_range, nemde::Bool = false, time_series_in_memory
     batteries_df = get_batteries_dataframe(bus_df, unit_df)
     @debug "parsing scheduled loads"
     scheduled_loads_df = get_scheduled_loads_dataframe(bus_df, units)
+    if !nemde
+        batteries_df, scheduled_loads_df = _with_split_batteries(db, batteries_df, scheduled_loads_df, bus_df, unit_df)
+    end
 
     @debug "parsing interconnectors/area interchanges / transmission interface"
     interfaces_df = get_interfaces_dataframe(interconnectors)
